@@ -18,8 +18,15 @@ const MAX_PICTURE_SIDE: u32 = 2048;
 /// The most a photo's description or picture may hold.
 const MAX_DETAILS_BYTES: u64 = 256 * 1024;
 const MAX_PICTURE_BYTES: u64 = 16 * 1024 * 1024;
-/// The photos a tile may hold; a busier tile keeps the first (they are spread over it).
-const MAX_PHOTOS_PER_TILE: usize = 4_000;
+/// The photos read from one tile at most (a busy Mapillary tile holds tens of
+/// thousands, one every few metres along each street driven).
+const MAX_READ_PER_TILE: usize = 60_000;
+/// Of the photos within this distance of each other (metres) one is kept: a 360°
+/// photo before a flat one, then the newest.
+const THIN_CELL_M: f64 = 8.0;
+/// The photos a tile keeps after thinning; a busier tile keeps the first.
+const MAX_PHOTOS_PER_TILE: usize = 8_000;
+const METRES_PER_DEGREE: f64 = 111_320.0;
 /// Mapillary's photos are all under this licence (its terms).
 const MAPILLARY_LICENCE: &str = "CC BY-SA 4.0";
 
@@ -193,18 +200,54 @@ fn points(
     let extent = f64::from(layer.extent.max(1));
     let inside = |&(x, y): &(f64, f64)| (0.0..extent).contains(&x) && (0.0..extent).contains(&y);
     let mut photos = Vec::new();
-    for feature in &layer.features {
+    'features: for feature in &layer.features {
         if feature.kind != GeomType::Point {
             continue;
         }
         for point in feature.parts.iter().flatten().copied().filter(inside) {
-            if photos.len() >= MAX_PHOTOS_PER_TILE {
-                return photos;
+            if photos.len() >= MAX_READ_PER_TILE {
+                break 'features;
             }
             let (lat, lon) = key.point(point.0 / extent, point.1 / extent);
             photos.extend(photo(feature, lat, lon));
         }
     }
+    thinned(photos)
+}
+
+/// One photo per [`THIN_CELL_M`] square: a 360° photo before a flat one, then the
+/// newest; at most [`MAX_PHOTOS_PER_TILE`].
+fn thinned(photos: Vec<Photo>) -> Vec<Photo> {
+    let Some(first) = photos.first() else {
+        return photos;
+    };
+    let metres_per_lon = METRES_PER_DEGREE * first.lat.to_radians().cos().max(1e-6);
+    let cell = |photo: &Photo| {
+        (
+            (photo.lon * metres_per_lon / THIN_CELL_M).floor() as i64,
+            (photo.lat * METRES_PER_DEGREE / THIN_CELL_M).floor() as i64,
+        )
+    };
+    let better = |a: &Photo, b: &Photo| (a.panorama, a.taken_ms) > (b.panorama, b.taken_ms);
+    let mut kept: std::collections::HashMap<(i64, i64), Photo> =
+        std::collections::HashMap::with_capacity(photos.len().min(MAX_PHOTOS_PER_TILE));
+    for photo in photos {
+        match kept.entry(cell(&photo)) {
+            std::collections::hash_map::Entry::Occupied(mut held) => {
+                if better(&photo, held.get()) {
+                    held.insert(photo);
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(free) => {
+                free.insert(photo);
+            }
+        }
+    }
+    let mut photos: Vec<Photo> = kept.into_values().collect();
+    // The same order whatever the map's: by place.
+    photos.sort_by(|a, b| a.lat.total_cmp(&b.lat).then(a.lon.total_cmp(&b.lon)));
+    photos.truncate(MAX_PHOTOS_PER_TILE);
+    photos.shrink_to_fit();
     photos
 }
 
@@ -562,6 +605,32 @@ mod tests {
             photos[0].page(),
             "https://www.mapillary.com/app/?pKey=498763468214164"
         );
+    }
+
+    #[test]
+    fn photos_a_few_metres_apart_are_thinned_to_the_best() {
+        let photo = |lat: f64, panorama: bool, taken_ms: i64| Photo {
+            source: PhotoSource::Mapillary,
+            id: format!("{taken_ms}").into(),
+            lat,
+            lon: 11.0,
+            heading_deg: None,
+            panorama,
+            taken_ms: Some(taken_ms),
+        };
+        // 1 m apart: one kept, the 360° one; then the newest of two flat ones; and
+        // one 50 m away on its own.
+        let step = 1.0 / METRES_PER_DEGREE;
+        let kept = thinned(vec![
+            photo(50.0 + 0.5 * step, false, 3),
+            photo(50.0 + 1.5 * step, true, 1),
+            photo(50.0 + 20.5 * step, false, 1),
+            photo(50.0 + 21.5 * step, false, 2),
+            photo(50.0 + 50.5 * step, false, 1),
+        ]);
+        let ids: Vec<&str> = kept.iter().map(|photo| &*photo.id).collect();
+        assert_eq!(ids, ["1", "2", "1"]);
+        assert!(kept[0].panorama);
     }
 
     #[test]

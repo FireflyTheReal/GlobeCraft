@@ -527,8 +527,18 @@ mod tests {
 
     /// A corner as `GpuCorner` lays it out.
     fn corner(at: [f32; 2], colour: [u8; 4], roof_at: [u16; 2], roof: u32) -> Vec<u8> {
+        corner_at(at, 0.5, colour, roof_at, roof)
+    }
+
+    fn corner_at(
+        at: [f32; 2],
+        nearness: f32,
+        colour: [u8; 4],
+        roof_at: [u16; 2],
+        roof: u32,
+    ) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for value in [at[0], at[1], 0.5] {
+        for value in [at[0], at[1], nearness] {
             bytes.extend(value.to_le_bytes());
         }
         bytes.extend(colour);
@@ -840,6 +850,49 @@ mod tests {
         let lit = night.iter().filter(|pixel| pixel[0] > 150).count();
         // Some of the sixteen windows are lit warm, not all.
         assert!(lit > 0 && lit < panes, "{lit} lit of {panes}");
+    }
+
+    #[test]
+    fn windows_follow_a_wall_in_perspective() {
+        let Some((device, queue)) = device() else {
+            eprintln!("No GPU adapter: skipped");
+            return;
+        };
+        // A wall 12 m along (four bays) and one storey up, whose right end is four times
+        // as far as its left (so a quarter as tall): the near bay takes more of the
+        // picture than the three far ones. Drawn straight on screen (affine), each half
+        // would hold two bays.
+        let metres = |value: f32| (value * 100.0) as u16;
+        let seed = globecraft_render::live_layers::WALL_FACE | 12345;
+        let up_m = 3.52;
+        let mut corners = Vec::new();
+        for (at, nearness, place) in [
+            ([-1.0, -1.0], 1.0, [0.0, 0.0]),
+            ([1.0, -0.25], 0.25, [12.0, 0.0]),
+            ([1.0, 0.25], 0.25, [12.0, up_m]),
+            ([-1.0, 1.0], 1.0, [0.0, up_m]),
+        ] {
+            corners.extend(corner_at(
+                at,
+                nearness,
+                [200, 200, 200, 255],
+                place.map(metres),
+                seed,
+            ));
+        }
+        let size = 128;
+        let picture = drawn_alone(&device, &queue, &corners, size);
+        // The middle row runs along the wall half way up, through its windows.
+        let row = size as usize / 2;
+        let panes: Vec<bool> = picture[row * size as usize..(row + 1) * size as usize]
+            .iter()
+            .map(|pixel| pixel[0] < 150)
+            .collect();
+        let windows = |half: &[bool]| {
+            half.windows(2).filter(|pair| pair[1] && !pair[0]).count() + usize::from(half[0])
+        };
+        let (left, right) = panes.split_at(size as usize / 2);
+        assert_eq!((windows(left), windows(right)), (1, 3), "{panes:?}");
     }
 
     #[test]

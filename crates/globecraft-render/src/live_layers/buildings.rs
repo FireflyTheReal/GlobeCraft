@@ -13,13 +13,22 @@
 //! middle can still sort wrongly; a depth buffer (the GPU path) is the real fix.
 use super::roof_imagery::{NO_ROOF, ROOF_AT_SCALE, RoofImagery, RoofRun};
 
-/// A wall's corner (`BuildingVertex::roof` at or above it): the rest is the block's
-/// seed (`WALL_SEEDS`), and `roof_at` the corner's place on the wall in
-/// centimetres, along its edge and up from the ground, for the windows the depth
-/// pass draws (`buildings_depth.wgsl`).
+/// A wall's corner (`BuildingVertex::roof` at or above it): then the block's storeys
+/// (`WALL_STOREYS_SHIFT`) and seed (`WALL_SEEDS`), and `roof_at` the corner's place on
+/// the wall in centimetres, along its edge and up from the ground, stretched so the
+/// wall holds whole window bays and storeys, for the windows the depth pass draws
+/// (`buildings_depth.wgsl`).
 pub const WALL_FACE: u32 = 0x8000_0000;
-/// The seeds below `NO_ROOF`'s.
-const WALL_SEEDS: u32 = 0x7FFF_FFFE;
+/// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
+const WALL_SEEDS: u32 = 0x00FF_FFFE;
+/// Where the block's storey count sits (0: no limit): no windows above it, in a gable.
+const WALL_STOREYS_SHIFT: u32 = 24;
+const MAX_WALL_STOREYS: u32 = 0x7F;
+/// The depth pass's window bay and storey (metres, `BAY_M` and `STOREY_M` there).
+const WINDOW_BAY_M: f64 = 3.0;
+const WINDOW_STOREY_M: f64 = 3.2;
+/// Walls narrower than this (metres) have no windows: one would fill them.
+const MIN_WINDOWED_EDGE_M: f64 = 2.0;
 /// Blocks lower than this, or with walls shorter than this (metres), have no windows.
 const MIN_WINDOWED_TOP_M: f32 = 5.0;
 const MIN_WINDOWED_WALL_M: f32 = 2.5;
@@ -453,7 +462,15 @@ fn block(
     // Sheds, garages and thin canopies get no windows.
     let windowed = building.top_m >= MIN_WINDOWED_TOP_M
         && building.top_m - building.base_m >= MIN_WINDOWED_WALL_M;
-    // The block's walls: `WALL_FACE` and a seed that varies its lit windows.
+    // Whole storeys up to the eaves (the lowest top of the walls): heights on the walls
+    // are stretched to them, so no row of windows is cut by the roof.
+    let eaves_m = shaped.map_or(building.top_m, |roof| {
+        roof.tops_m.iter().copied().fold(building.top_m, f32::min)
+    });
+    let storeys = (f64::from(eaves_m) / WINDOW_STOREY_M).round().max(1.0);
+    let storey_stretch = storeys * WINDOW_STOREY_M / f64::from(eaves_m).max(MIN_WALL_M);
+    let storeys = storeys as u32;
+    // The block's walls: `WALL_FACE`, its storeys and a seed that varies its lit windows.
     let wall_seed =
         building
             .rings
@@ -462,7 +479,12 @@ fn block(
             .map_or(WALL_FACE, |&(lat, lon)| {
                 let mixed = ((lat * 1e6) as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
                     ^ ((lon * 1e6) as i64 as u64);
-                WALL_FACE | ((mixed >> 33) as u32 & WALL_SEEDS)
+                let limit = if storeys <= MAX_WALL_STOREYS {
+                    storeys
+                } else {
+                    0
+                };
+                WALL_FACE | (limit << WALL_STOREYS_SHIFT) | ((mixed >> 33) as u32 & WALL_SEEDS)
             });
     for (index, &(lat, lon)) in building.rings.iter().flatten().enumerate() {
         let surface = basis.surface_position(lat, lon);
@@ -623,6 +645,9 @@ fn block(
                 continue;
             }
             let edge_m = (scratch.base[b] - scratch.base[a]).length() * METRES_PER_RADIUS;
+            // Whole bays along the wall: its length on the wall is stretched to them.
+            let bays_m = (edge_m / WINDOW_BAY_M).round().max(1.0) * WINDOW_BAY_M;
+            let edge_windowed = windowed && edge_m >= MIN_WINDOWED_EDGE_M;
             let lit = colour(wall, light.on(normal, up, 1.0), alpha);
             let dark = colour(wall, light.on(normal, up, 0.0), alpha);
             let tops_m = shaped.map_or((top_m, top_m), |roof| {
@@ -642,7 +667,7 @@ fn block(
                         base_seen: scratch.base_on_screen[at],
                         top_seen: scratch.top_on_screen[at],
                         top_m,
-                        along_m: share * edge_m,
+                        along_m: share * bays_m,
                     };
                 }
                 let base = scratch.base[a].lerp(scratch.base[b], share);
@@ -654,7 +679,7 @@ fn block(
                     base_seen: on_screen(base),
                     top_seen: on_screen(top),
                     top_m: height_m,
-                    along_m: share * edge_m,
+                    along_m: share * bays_m,
                 }
             };
             let mut start = end(0.0);
@@ -702,8 +727,9 @@ fn block(
                         };
                         let middle = world.iter().sum::<DVec3>() / 4.0;
                         // Each corner's place on the wall, for its windows.
-                        let height =
-                            |end: &WallEnd, share: f64| base_m + share * (end.top_m - base_m);
+                        let height = |end: &WallEnd, share: f64| {
+                            (base_m + share * (end.top_m - base_m)) * storey_stretch
+                        };
                         let on_wall = [
                             [start.along_m, height(&start, from[0])],
                             [stop.along_m, height(&stop, from[1])],
@@ -719,7 +745,7 @@ fn block(
                             &seen,
                             Paint {
                                 colour,
-                                photo: windowed.then_some(Photo {
+                                photo: edge_windowed.then_some(Photo {
                                     at: &on_wall,
                                     block: wall_seed,
                                     tint: colour,
@@ -1503,9 +1529,18 @@ mod tests {
         }
         let walls: Vec<&GpuCorner> = mesh.gpu.iter().filter(|c| c.roof != NO_ROOF).collect();
         assert!(!walls.is_empty());
-        // Their feet on the ground, their tops at the roof.
+        // Their feet on the ground, their tops at the roof: 30 m stretched to nine whole
+        // storeys of 3.2 m, which the walls carry, so no row of windows is cut.
         assert!(walls.iter().any(|c| c.roof_at[1] == 0));
-        assert!(walls.iter().any(|c| c.roof_at[1] == 3000));
+        assert!(walls.iter().any(|c| c.roof_at[1] == 2880));
+        assert!(
+            walls
+                .iter()
+                .all(|c| (c.roof >> WALL_STOREYS_SHIFT) & MAX_WALL_STOREYS == 9)
+        );
+        // Along each wall, whole bays of 3 m.
+        let along = walls.iter().map(|c| c.roof_at[0]).max().unwrap();
+        assert_eq!(f64::from(along) % (WINDOW_BAY_M * WALL_UNITS_PER_M), 0.0);
         assert_eq!(premultiplied([200, 100, 50, 128]), [100, 50, 25, 128]);
         assert_eq!(premultiplied([200, 100, 50, 255]), [200, 100, 50, 255]);
     }

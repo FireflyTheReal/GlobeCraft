@@ -12,6 +12,11 @@
 // `NO_TILE` in `app::buildings`.
 const NO_ROOF: u32 = 0xffffffffu;
 const WALL_FACE: u32 = 0x80000000u;
+// Below `WALL_FACE`: the block's storeys (0: no limit) and its seed
+// (`WALL_STOREYS_SHIFT`, `WALL_SEEDS`).
+const WALL_STOREYS_SHIFT: u32 = 24u;
+const WALL_STOREYS: u32 = 0x7fu;
+const WALL_SEEDS: u32 = 0x00ffffffu;
 // `roof_at` on a wall reads 0 to 1 for 0 to this many metres.
 const WALL_SPAN_M: f32 = 655.35;
 // Storeys and window bays (metres), and the window within each (shares).
@@ -61,8 +66,16 @@ fn vertex(
     @location(3) roof_at: vec2<f32>,
     @location(4) roof: u32,
 ) -> Corner {
-    return Corner(vec4<f32>(at, nearness, 1.0), colour, roof_at, roof);
+    // `nearness` is the inverse of the corner's depth along the view (times one
+    // number for the whole mesh): as `w`, its depth makes the tiles and windows follow
+    // the faces in perspective (with `w` one they slid along long faces, straight on
+    // screen), and its depth stays `nearness`.
+    let w = 1.0 / max(nearness, MIN_NEARNESS);
+    return Corner(vec4<f32>(at * w, nearness * w, w), colour, roof_at, roof);
 }
+
+// The least nearness taken for a corner's depth (all are above zero).
+const MIN_NEARNESS: f32 = 1e-6;
 
 // A small integer hash (PCG): which windows are lit.
 fn hash(value: u32) -> u32 {
@@ -71,18 +84,22 @@ fn hash(value: u32) -> u32 {
     return (word >> 22u) ^ word;
 }
 
-// A wall with its windows: storeys and bays in metres from its foot and its corner.
+// A wall with its windows: storeys and bays in metres from its foot and its corner
+// (stretched on the CPU so each wall holds whole bays and storeys).
 fn windowed(corner: Corner, metres: vec2<f32>, detail: f32) -> vec4<f32> {
     let cell = metres / vec2<f32>(BAY_M, STOREY_M);
     let within = fract(cell);
+    let index = vec2<u32>(floor(cell));
+    // No windows above the eaves' storeys (in a gable).
+    let storeys = (corner.roof >> WALL_STOREYS_SHIFT) & WALL_STOREYS;
+    let under_eaves = f32(storeys == 0u || index.y < storeys);
     let pane = step(WINDOW_SIDE, within.x) * step(within.x, 1.0 - WINDOW_SIDE)
-        * step(WINDOW_LOW, within.y) * step(within.y, WINDOW_HIGH) * detail;
+        * step(WINDOW_LOW, within.y) * step(within.y, WINDOW_HIGH) * detail * under_eaves;
     // The colour is premultiplied: its light is the colour over its alpha.
     let alpha = max(corner.colour.a, 1e-3);
     let light = corner.colour.rgb / alpha;
     let dark = 1.0 - smoothstep(DUSK_LIGHT.x, DUSK_LIGHT.y, dot(light, vec3<f32>(0.3, 0.5, 0.2)));
-    let index = vec2<u32>(floor(cell));
-    let seed = corner.roof & ~WALL_FACE;
+    let seed = corner.roof & WALL_SEEDS;
     let lit = f32(f32(hash(seed ^ hash(index.x ^ hash(index.y)))) / 4294967295.0 < LIT_WINDOWS);
     let glass = mix(light * GLASS, LAMPLIGHT, dark * lit);
     return vec4<f32>(mix(light, glass, pane) * alpha, corner.colour.a);
