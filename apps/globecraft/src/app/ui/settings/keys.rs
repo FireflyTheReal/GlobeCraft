@@ -22,7 +22,7 @@ impl App {
         });
     }
 
-    pub(super) fn settings_keys(&mut self, ui: &mut egui::Ui) {
+    pub(in crate::app) fn settings_keys(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         ui.weak(lang.text("settings-keys-intro"));
         if globecraft_data::secret_store::available() {

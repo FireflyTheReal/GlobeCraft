@@ -99,7 +99,7 @@ key was not stored.
 
 ## User-added layers
 
-A layer added through Add Data may name any HTTP(S) host. Its host is listed in
+A layer added through Data Sources (a web map or points and lines of your own) may name any HTTP(S) host. Its host is listed in
 Settings → Network under "Your data", with the reload interval when it is a live URL.
 A file on this computer has no host and is never uploaded. The request carries
 `GlobeCraft/<version> (3D globe; user-added layer; +https://github.com/FireflyTheReal/GlobeCraft)`.
