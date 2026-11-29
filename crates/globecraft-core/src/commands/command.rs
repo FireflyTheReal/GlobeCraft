@@ -154,6 +154,7 @@ pub enum SatelliteCommand {
 pub enum PhotoCommand {
     Select(SelectPhoto),
     Clear,
+    Large(Switch),
 }
 
 /// The map legend.
@@ -337,6 +338,7 @@ command_table! {
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),
+    "photo.large" => Photos(PhotoCommand::Large(Switch)),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),
     "time.play" => Time(TimeCommand::Play(Play)),

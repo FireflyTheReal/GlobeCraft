@@ -3,11 +3,12 @@
 //! licence and a link to its service's page.
 use super::App;
 use super::here::Card;
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 use globecraft_core::commands::PhotoCommand;
 use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::street_photos::{Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles};
+use globecraft_render::panorama::{self, Look};
 use globecraft_render::street_photos::{PhotoMarker, marker_at, markers};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -23,6 +24,13 @@ const PICKED_RING_POINTS: f32 = 8.0;
 const PANORAMAX_COLOUR: Color32 = Color32::from_rgb(255, 170, 40);
 const MAPILLARY_COLOUR: Color32 = Color32::from_rgb(5, 203, 99);
 const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
+/// The large view: its size at first and at least, the line under the picture, and how
+/// far a scroll zooms (per point scrolled) and how far in a flat photo zooms.
+const LARGE_HEIGHT_POINTS: f32 = 560.0;
+const LARGE_MIN_SIZE: Vec2 = vec2(420.0, 320.0);
+const LARGE_FOOTER_POINTS: f32 = 30.0;
+const ZOOM_PER_POINT: f64 = 0.003;
+const MAX_FLAT_ZOOM: f32 = 8.0;
 
 /// The photo tiles, the markers last drawn, and the picked photo.
 #[derive(Default)]
@@ -52,6 +60,26 @@ pub(super) struct SelectedPhoto {
     photo: Photo,
     pick: PhotoPick,
     shown: Option<Result<Shown, String>>,
+    /// The large view is open, and where it looks.
+    large: bool,
+    look: Look,
+    flat: FlatView,
+}
+
+/// A flat photo in the large view: zoomed (one: whole) around a point of it (0 to 1).
+#[derive(Clone, Copy)]
+struct FlatView {
+    zoom: f32,
+    centre: Pos2,
+}
+
+impl Default for FlatView {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            centre: Pos2::new(0.5, 0.5),
+        }
+    }
 }
 
 /// A photo that arrived: its picture on the GPU, and what its service says of it.
@@ -223,12 +251,25 @@ impl App {
                     }),
                     photo,
                     shown: None,
+                    large: false,
+                    look: Look::default(),
+                    flat: FlatView::default(),
                 });
                 Ok(json!({"source": source_code(source), "id": id, "page": page}))
             }
             PhotoCommand::Clear => {
                 self.map_data.photos.selected = None;
                 Ok(Value::Null)
+            }
+            PhotoCommand::Large(switch) => {
+                let selected = self
+                    .map_data
+                    .photos
+                    .selected
+                    .as_mut()
+                    .ok_or("no photo is shown (photo.select)")?;
+                selected.large = switch.on.unwrap_or(!selected.large);
+                Ok(json!({"on": selected.large}))
             }
         }
     }
@@ -261,6 +302,7 @@ impl App {
             });
         }
         let photo = selected.photo.clone();
+        let mut open_large = false;
         match &selected.shown {
             None => {
                 ui.horizontal(|ui| {
@@ -277,10 +319,21 @@ impl App {
             Some(Ok(shown)) => {
                 let size = shown.texture.size_vec2();
                 let width = ui.available_width().min(size.x);
-                ui.add(
-                    egui::Image::new(&shown.texture)
-                        .fit_to_exact_size(egui::vec2(width, width * size.y / size.x.max(1.0))),
-                );
+                let picture = ui
+                    .add(
+                        egui::Image::new(&shown.texture)
+                            .fit_to_exact_size(egui::vec2(width, width * size.y / size.x.max(1.0)))
+                            .sense(Sense::click()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::ZoomIn);
+                let label = if photo.panorama {
+                    "photo-look-around"
+                } else {
+                    "photo-open-large"
+                };
+                if picture.clicked() || ui.button(lang.text(label)).clicked() {
+                    open_large = true;
+                }
                 if let Some(author) = &shown.author {
                     ui.label(lang.format("photo-author", &[("author", author.clone().into())]));
                 }
@@ -301,14 +354,121 @@ impl App {
                 &[("date", taken.date_naive().to_string().into())],
             ));
         }
-        if photo.panorama {
-            ui.weak(lang.text("photo-panorama-help"));
-        }
         if ui
             .button(lang.format("photo-open-page", &[("source", photo.source.name().into())]))
             .clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(photo.page()));
         }
+        if open_large {
+            self.run_reporting("photo.large", json!({"on": true}));
+        }
+    }
+
+    /// The picked photo large over the globe: a 360° photo to look around in (drag,
+    /// scroll), a flat one to zoom into.
+    pub(super) fn photo_window(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(selected) = &mut self.map_data.photos.selected else {
+            return;
+        };
+        if !selected.large {
+            return;
+        }
+        let Some(Ok(shown)) = &selected.shown else {
+            return;
+        };
+        let photo = &selected.photo;
+        let (look, flat) = (&mut selected.look, &mut selected.flat);
+        let title = lang.format(
+            "photo-large-title",
+            &[("source", photo.source.name().into())],
+        );
+        let (open, _) = super::ui::surface::Surface::dialog(
+            "street_photo_large",
+            &title,
+            super::ui::surface::Width::Large,
+        )
+        .height(LARGE_HEIGHT_POINTS)
+        .resizable(LARGE_MIN_SIZE)
+        .show(ctx, lang, |ui| {
+            let size = ui.available_size() - vec2(0.0, LARGE_FOOTER_POINTS);
+            let (rect, response) =
+                ui.allocate_exact_size(size.max(vec2(1.0, 1.0)), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 0.0, Color32::BLACK);
+            let scroll = if response.hovered() {
+                ui.input(|input| input.smooth_scroll_delta.y)
+            } else {
+                0.0
+            };
+            let zoom = (f64::from(scroll) * ZOOM_PER_POINT).exp();
+            if photo.panorama {
+                if response.dragged() {
+                    let moved = response.drag_delta();
+                    *look = look.dragged(moved.x, moved.y, rect.height());
+                }
+                *look = look.zoomed(zoom);
+                let (corners, triangles) = panorama::mesh(*look, rect);
+                let mut mesh = egui::Mesh::with_texture(shown.texture.id());
+                mesh.vertices = corners
+                    .into_iter()
+                    .map(|(pos, uv)| egui::epaint::Vertex {
+                        pos,
+                        uv: Pos2::new(uv[0], uv[1]),
+                        color: Color32::WHITE,
+                    })
+                    .collect();
+                mesh.indices = triangles;
+                painter.add(egui::Shape::mesh(mesh));
+            } else {
+                flat.show(&painter, rect, &response, zoom as f32, &shown.texture);
+            }
+            ui.horizontal(|ui| {
+                ui.weak(lang.text(if photo.panorama {
+                    "photo-look-around-help"
+                } else {
+                    "photo-zoom-help"
+                }));
+                let mut credit = Vec::new();
+                if let Some(author) = &shown.author {
+                    credit.push(author.clone());
+                }
+                credit.push(shown.licence.clone());
+                ui.weak(credit.join(" · "));
+            });
+        });
+        if !open {
+            selected.large = false;
+        }
+    }
+}
+
+impl FlatView {
+    /// The photo fitted to `rect`, zoomed by scrolling and moved by dragging.
+    fn show(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        response: &egui::Response,
+        zoom: f32,
+        texture: &egui::TextureHandle,
+    ) {
+        let size = texture.size_vec2();
+        let fit = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0));
+        let shown = Rect::from_center_size(rect.center(), size * fit);
+        self.zoom = (self.zoom * zoom).clamp(1.0, MAX_FLAT_ZOOM);
+        if response.dragged() {
+            let moved = response.drag_delta() / shown.size() / self.zoom;
+            self.centre -= moved;
+        }
+        // The part shown stays inside the photo.
+        let half = 0.5 / self.zoom;
+        self.centre = Pos2::new(
+            self.centre.x.clamp(half, 1.0 - half),
+            self.centre.y.clamp(half, 1.0 - half),
+        );
+        let part = Rect::from_center_size(self.centre, Vec2::splat(2.0 * half));
+        painter.image(texture.id(), shown, part, Color32::WHITE);
     }
 }

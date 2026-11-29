@@ -710,6 +710,14 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     command!("photo.clear", "photo-clear", "close", Map, View, NO_PARAMS),
     command!(
+        "photo.large",
+        "photo-large",
+        "camera",
+        Map,
+        Interface,
+        TOGGLE
+    ),
+    command!(
         "time.set",
         "time-set",
         "history",

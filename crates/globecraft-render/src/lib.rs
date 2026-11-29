@@ -1126,6 +1126,7 @@ pub mod planet;
 pub mod scale_bar;
 pub mod weather;
 
+pub mod panorama;
 pub mod still;
 pub mod street_photos;
 pub mod view;

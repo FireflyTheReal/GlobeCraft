@@ -713,6 +713,7 @@ impl eframe::App for App {
         self.menu_windows(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
+        self.photo_window(ui);
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
         ui::focus::paint_focus_ring(ui.ctx());

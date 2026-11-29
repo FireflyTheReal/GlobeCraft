@@ -70,6 +70,7 @@ Parameters are a JSON object; none is required unless marked.
 | `world.earthModel` | Earth Model | Choose the WGS 84 ellipsoid or a perfect sphere for geometry and distances. | `model` (string), required: one of `wgs84_g2296`, `perfect_sphere` | yes |
 | `photo.select` | Show a Street-Level Photo | Shows a photo from the street-level photos around the view in the side pane, with who took it and its licence. | `id` (string), required: The photo's id at that service<br>`source` (string), required: one of `panoramax`, `mapillary`: The service holding the photo | yes |
 | `photo.clear` | Close the Photo | Closes the street-level photo shown. | — | yes |
+| `photo.large` | Show the Photo Large | Opens the photo shown over the globe: a 360° photo to look around in, a flat one to zoom into. | `on` (boolean): Omit to toggle | no |
 
 ## Live
 
