@@ -12,6 +12,19 @@
 //! shortcut: roofs triangulate into long slivers on big buildings, and a sliver's
 //! middle can still sort wrongly; a depth buffer (the GPU path) is the real fix.
 use super::roof_imagery::{NO_ROOF, ROOF_AT_SCALE, RoofImagery, RoofRun};
+
+/// A wall's corner (`BuildingVertex::roof` at or above it): the rest is the block's
+/// seed (`WALL_SEEDS`), and `roof_at` the corner's place on the wall in
+/// centimetres, along its edge and up from the ground, for the windows the depth
+/// pass draws (`buildings_depth.wgsl`).
+pub const WALL_FACE: u32 = 0x8000_0000;
+/// The seeds below `NO_ROOF`'s.
+const WALL_SEEDS: u32 = 0x7FFF_FFFE;
+/// Blocks lower than this, or with walls shorter than this (metres), have no windows.
+const MIN_WINDOWED_TOP_M: f32 = 5.0;
+const MIN_WINDOWED_WALL_M: f32 = 2.5;
+/// `roof_at` on a wall: centimetres, up to 655 m.
+const WALL_UNITS_PER_M: f64 = 100.0;
 use super::{LiveInput, altitude_fade};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
@@ -77,7 +90,8 @@ pub struct BuildingVertex {
     /// (`BuildingMesh::roof_imagery`'s `blocks`), or `NO_ROOF`; where in the block it
     /// lies, 0 to `ROOF_AT_SCALE` across its two tiles east and south. A renderer that
     /// can sample the tiles draws the roof as them, times `tint`, in place of
-    /// `colour`.
+    /// `colour`. A wall's corner is `WALL_FACE` and its block's seed, at its place on the
+    /// wall (centimetres), for windows.
     pub roof: u32,
     pub roof_at: [u16; 2],
     /// The light on a photographed roof, with the block's opacity.
@@ -238,8 +252,9 @@ pub(super) fn project(
                     at,
                     nearness,
                     colour: face.colour,
-                    roof: if roof == NO_ROOF {
-                        NO_ROOF
+                    // Walls and plain faces are no block.
+                    roof: if roof >= WALL_FACE {
+                        roof
                     } else {
                         first_block + roof
                     },
@@ -423,6 +438,20 @@ fn block(
         })
     };
     let shaped = building.shaped.as_deref();
+    // Sheds, garages and thin canopies get no windows.
+    let windowed = building.top_m >= MIN_WINDOWED_TOP_M
+        && building.top_m - building.base_m >= MIN_WINDOWED_WALL_M;
+    // The block's walls: `WALL_FACE` and a seed that varies its lit windows.
+    let wall_seed =
+        building
+            .rings
+            .first()
+            .and_then(|ring| ring.first())
+            .map_or(WALL_FACE, |&(lat, lon)| {
+                let mixed = ((lat * 1e6) as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    ^ ((lon * 1e6) as i64 as u64);
+                WALL_FACE | ((mixed >> 33) as u32 & WALL_SEEDS)
+            });
     for (index, &(lat, lon)) in building.rings.iter().flatten().enumerate() {
         let surface = basis.surface_position(lat, lon);
         // Under a shaped roof each wall's top is the roof's height there.
@@ -581,6 +610,7 @@ fn block(
             if normal.dot(camera - middle) <= 0.0 {
                 continue;
             }
+            let edge_m = (scratch.base[b] - scratch.base[a]).length() * METRES_PER_RADIUS;
             let lit = colour(wall, light.on(normal, up, 1.0), alpha);
             let dark = colour(wall, light.on(normal, up, 0.0), alpha);
             let tops_m = shaped.map_or((top_m, top_m), |roof| {
@@ -600,6 +630,7 @@ fn block(
                         base_seen: scratch.base_on_screen[at],
                         top_seen: scratch.top_on_screen[at],
                         top_m,
+                        along_m: share * edge_m,
                     };
                 }
                 let base = scratch.base[a].lerp(scratch.base[b], share);
@@ -611,6 +642,7 @@ fn block(
                     base_seen: on_screen(base),
                     top_seen: on_screen(top),
                     top_m: height_m,
+                    along_m: share * edge_m,
                 }
             };
             let mut start = end(0.0);
@@ -657,6 +689,15 @@ fn block(
                             world.map(on_screen)
                         };
                         let middle = world.iter().sum::<DVec3>() / 4.0;
+                        // Each corner's place on the wall, for its windows.
+                        let height =
+                            |end: &WallEnd, share: f64| base_m + share * (end.top_m - base_m);
+                        let on_wall = [
+                            [start.along_m, height(&start, from[0])],
+                            [stop.along_m, height(&stop, from[1])],
+                            [stop.along_m, height(&stop, to[1])],
+                            [start.along_m, height(&start, to[0])],
+                        ];
                         face(
                             out,
                             basis,
@@ -664,7 +705,14 @@ fn block(
                             (middle - camera).length_squared(),
                             &world,
                             &seen,
-                            colour.into(),
+                            Paint {
+                                colour,
+                                photo: windowed.then_some(Photo {
+                                    at: &on_wall,
+                                    block: wall_seed,
+                                    tint: colour,
+                                }),
+                            },
                         );
                     };
                     // In the shade below that height, in the sun above it.
@@ -808,6 +856,8 @@ struct WallEnd {
     base_seen: Option<Corner>,
     top_seen: Option<Corner>,
     top_m: f64,
+    /// How far along the wall's edge (metres).
+    along_m: f64,
 }
 
 /// A wall's top at `share` along its edge: straight between its ends' `tops_m` and
@@ -1037,8 +1087,15 @@ fn face(
     let tint = photo.map_or(colour, |photo| photo.tint);
     match photo {
         Some(photo) => out.roof.extend(tiles_at.iter().map(|at| {
-            let place =
-                |value: f64| ((value / 2.0).clamp(0.0, 1.0) as f32 * ROOF_AT_SCALE).round() as u16;
+            let place = |value: f64| {
+                if photo.block >= WALL_FACE {
+                    (value * WALL_UNITS_PER_M)
+                        .round()
+                        .clamp(0.0, f64::from(u16::MAX)) as u16
+                } else {
+                    ((value / 2.0).clamp(0.0, 1.0) as f32 * ROOF_AT_SCALE).round() as u16
+                }
+            };
             ([place(at[0]), place(at[1])], photo.block)
         })),
         None => out
@@ -1066,6 +1123,8 @@ impl From<[u8; 4]> for Paint<'_> {
 
 /// A roof face drawn as imagery tiles: where each of its corners (`face`'s `world`,
 /// in order) lies in its block of tiles (`RoofPlace::at`), the block, and its light.
+/// A wall's: its corners' places on the wall in metres (along its edge, up from the
+/// ground), `WALL_FACE` with its seed, and its colour.
 #[derive(Clone, Copy)]
 struct Photo<'a> {
     at: &'a [[f64; 2]],
@@ -1423,9 +1482,18 @@ mod tests {
             let y = rect.min.y + (1.0 - corner.clip[1]) / 2.0 * rect.height();
             assert!((x - vertex.at.x).abs() < 1e-3 && (y - vertex.at.y).abs() < 1e-3);
             assert_eq!(corner.clip[2], vertex.nearness);
-            // Without imagery nothing is photographed.
-            assert_eq!(corner.roof, NO_ROOF);
+            // Without imagery nothing is photographed: plain faces, and walls with
+            // their place on the wall for windows (the blocks stand 0 to 30 m).
+            assert!(corner.roof == NO_ROOF || corner.roof >= WALL_FACE);
+            if corner.roof != NO_ROOF {
+                assert!(corner.roof_at[1] <= 3000, "{:?}", corner.roof_at);
+            }
         }
+        let walls: Vec<&GpuCorner> = mesh.gpu.iter().filter(|c| c.roof != NO_ROOF).collect();
+        assert!(!walls.is_empty());
+        // Their feet on the ground, their tops at the roof.
+        assert!(walls.iter().any(|c| c.roof_at[1] == 0));
+        assert!(walls.iter().any(|c| c.roof_at[1] == 3000));
         assert_eq!(premultiplied([200, 100, 50, 128]), [100, 50, 25, 128]);
         assert_eq!(premultiplied([200, 100, 50, 255]), [200, 100, 50, 255]);
     }

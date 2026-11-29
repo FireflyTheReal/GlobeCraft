@@ -5,8 +5,29 @@
 // or a coarser stand-in), its colour the light on it (`BuildingVertex::roof`,
 // `roof_at`, `tint`).
 
-// `NO_ROOF` in `live_layers::roof_imagery`, `NO_TILE` in `app::buildings`.
+// A wall's corner carries `WALL_FACE` and its block's seed, and its place on the
+// wall in centimetres (along its edge, up from the ground): windows are drawn on it.
+//
+// `NO_ROOF` in `live_layers::roof_imagery`, `WALL_FACE` in `live_layers::buildings`,
+// `NO_TILE` in `app::buildings`.
 const NO_ROOF: u32 = 0xffffffffu;
+const WALL_FACE: u32 = 0x80000000u;
+// `roof_at` on a wall reads 0 to 1 for 0 to this many metres.
+const WALL_SPAN_M: f32 = 655.35;
+// Storeys and window bays (metres), and the window within each (shares).
+const STOREY_M: f32 = 3.2;
+const BAY_M: f32 = 3.0;
+const WINDOW_LOW: f32 = 0.32;
+const WINDOW_HIGH: f32 = 0.78;
+const WINDOW_SIDE: f32 = 0.26;
+// Glass by day: the wall's light on a darker, bluer pane.
+const GLASS: vec3<f32> = vec3<f32>(0.40, 0.45, 0.53);
+// Windows fade out where a bay is this small on screen (bays per pixel).
+const WINDOW_FADE: vec2<f32> = vec2<f32>(0.12, 0.3);
+// After dark, this share of windows is lit warm; dark is a wall darker than these.
+const LIT_WINDOWS: f32 = 0.42;
+const LAMPLIGHT: vec3<f32> = vec3<f32>(1.0, 0.80, 0.52);
+const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 const NO_TILE: u32 = 0xffffffffu;
 // A cell without a tile (none loaded, or no room in the atlas): a plain roof grey,
 // `ROOF` in `live_layers::buildings`.
@@ -43,10 +64,41 @@ fn vertex(
     return Corner(vec4<f32>(at, nearness, 1.0), colour, roof_at, roof);
 }
 
+// A small integer hash (PCG): which windows are lit.
+fn hash(value: u32) -> u32 {
+    let state = value * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// A wall with its windows: storeys and bays in metres from its foot and its corner.
+fn windowed(corner: Corner, metres: vec2<f32>, detail: f32) -> vec4<f32> {
+    let cell = metres / vec2<f32>(BAY_M, STOREY_M);
+    let within = fract(cell);
+    let pane = step(WINDOW_SIDE, within.x) * step(within.x, 1.0 - WINDOW_SIDE)
+        * step(WINDOW_LOW, within.y) * step(within.y, WINDOW_HIGH) * detail;
+    // The colour is premultiplied: its light is the colour over its alpha.
+    let alpha = max(corner.colour.a, 1e-3);
+    let light = corner.colour.rgb / alpha;
+    let dark = 1.0 - smoothstep(DUSK_LIGHT.x, DUSK_LIGHT.y, dot(light, vec3<f32>(0.3, 0.5, 0.2)));
+    let index = vec2<u32>(floor(cell));
+    let seed = corner.roof & ~WALL_FACE;
+    let lit = f32(f32(hash(seed ^ hash(index.x ^ hash(index.y)))) / 4294967295.0 < LIT_WINDOWS);
+    let glass = mix(light * GLASS, LAMPLIGHT, dark * lit);
+    return vec4<f32>(mix(light, glass, pane) * alpha, corner.colour.a);
+}
+
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
+    // Derivatives only in uniform control flow: taken before any branch.
+    let metres = corner.roof_at * WALL_SPAN_M;
+    let bays = fwidth(metres / vec2<f32>(BAY_M, STOREY_M));
+    let detail = 1.0 - smoothstep(WINDOW_FADE.x, WINDOW_FADE.y, max(bays.x, bays.y));
     if (corner.roof == NO_ROOF) {
         return corner.colour;
+    }
+    if (corner.roof >= WALL_FACE) {
+        return windowed(corner, metres, detail);
     }
     let block = blocks[corner.roof];
     let place = clamp(corner.roof_at * 2.0, vec2<f32>(0.0), vec2<f32>(1.999999));

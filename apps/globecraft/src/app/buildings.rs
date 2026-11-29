@@ -697,6 +697,148 @@ mod tests {
         assert_eq!(pixel(6, 4), green);
     }
 
+    /// `corners` (a quad: two triangles) drawn alone into a `size`-pixel square
+    /// picture with an empty atlas; its pixels, row by row.
+    fn drawn_alone(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        corners: &[u8],
+        size: u32,
+    ) -> Vec<[u8; 4]> {
+        let texture = |format, samples, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: size,
+                    height: size,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let buffer = |bytes: &[u8], usage| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: bytes.len() as u64,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&buffer, 0, bytes);
+            buffer
+        };
+        let atlas = RoofAtlas::new(device);
+        let pipeline = pipeline(device);
+        let records = buffer(&[0xFF; BLOCK_BYTES], wgpu::BufferUsages::STORAGE);
+        let roofs = roof_bindings(
+            device,
+            &pipeline,
+            &atlas.view,
+            &roof_sampler(device),
+            &records,
+        );
+        let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|index| index.to_le_bytes())
+            .collect();
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
+        let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
+        let shown = texture(COLOUR_FORMAT, 1, attachment | wgpu::TextureUsages::COPY_SRC);
+        let shown_view = shown.create_view(&Default::default());
+        let (corner_buffer, triangle_buffer) = (
+            buffer(corners, wgpu::BufferUsages::VERTEX),
+            buffer(&triangles, wgpu::BufferUsages::INDEX),
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        draw_pass(
+            &mut encoder,
+            &pipeline,
+            &roofs,
+            Targets {
+                samples: &samples,
+                depth: &depth,
+                shown: &shown_view,
+            },
+            Drawn {
+                corners: (&corner_buffer, corners.len() as u64),
+                triangles: (&triangle_buffer, triangles.len() as u64),
+                count: 6,
+            },
+        );
+        let row = (4 * size).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            shown.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &read,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            shown.size(),
+        );
+        queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+        (0..size)
+            .flat_map(|y| (0..size).map(move |x| (y, x)))
+            .map(|(y, x)| {
+                let at = (y * row + 4 * x) as usize;
+                [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn walls_show_windows_by_day_and_some_lit_at_night() {
+        let Some((device, queue)) = device() else {
+            eprintln!("No GPU adapter: skipped");
+            return;
+        };
+        // A wall 12 m along and 12 m up filling the picture: four bays, four storeys.
+        let wall = |colour: [u8; 4]| {
+            let metres = |value: f32| (value * 100.0) as u16;
+            let seed = globecraft_render::live_layers::WALL_FACE | 12345;
+            let mut corners = Vec::new();
+            for (at, place) in [
+                ([-1.0, -1.0], [0.0, 0.0]),
+                ([1.0, -1.0], [12.0, 0.0]),
+                ([1.0, 1.0], [12.0, 12.0]),
+                ([-1.0, 1.0], [0.0, 12.0]),
+            ] {
+                corners.extend(corner(at, colour, place.map(metres), seed));
+            }
+            corners
+        };
+        let day = drawn_alone(&device, &queue, &wall([200, 200, 200, 255]), 64);
+        let panes = day.iter().filter(|pixel| pixel[0] < 150).count();
+        // Panes cover about a quarter of the wall; the rest is the wall's colour.
+        assert!((600..1600).contains(&panes), "{panes} panes");
+        assert!(
+            day.iter()
+                .filter(|pixel| **pixel == [200, 200, 200, 255])
+                .count()
+                > 2000
+        );
+        let night = drawn_alone(&device, &queue, &wall([10, 10, 10, 255]), 64);
+        let lit = night.iter().filter(|pixel| pixel[0] > 150).count();
+        // Some of the sixteen windows are lit warm, not all.
+        assert!(lit > 0 && lit < panes, "{lit} lit of {panes}");
+    }
+
     #[test]
     fn the_atlas_keeps_tiles_in_use_and_replaces_the_oldest() {
         let Some((device, queue)) = device() else {
