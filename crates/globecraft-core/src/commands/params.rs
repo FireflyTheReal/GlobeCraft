@@ -381,6 +381,12 @@ params! {
         pub norad: Identifier,
     }
 
+    /// `photo.select`
+    pub struct SelectPhoto {
+        pub source: String,
+        pub id: String,
+    }
+
     /// `time.set`
     pub struct SetTime {
         pub time: TimeValue,

@@ -50,6 +50,8 @@ pub enum MapLayer {
     /// Names of the oceans, seas, exclusive economic zones and undersea features
     /// (Marine Regions).
     SeaNames,
+    /// Where street-level photos were taken (Panoramax; Mapillary with a key), close up.
+    StreetPhotos,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -86,7 +88,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -117,6 +119,7 @@ impl MapLayer {
         Self::Waters,
         Self::SeaNames,
         Self::Parks,
+        Self::StreetPhotos,
     ];
 
     /// Stable identifier used in settings files and assistant commands.
@@ -152,6 +155,7 @@ impl MapLayer {
             Self::Peaks => "peaks",
             Self::Waters => "waters",
             Self::Parks => "parks",
+            Self::StreetPhotos => "street_photos",
         }
     }
 
@@ -192,6 +196,7 @@ impl MapLayer {
             Self::Peaks => "layers-peaks-toggle",
             Self::Waters => "layers-waters-toggle",
             Self::Parks => "layers-parks-toggle",
+            Self::StreetPhotos => "layers-street-photos-toggle",
         }
     }
 
@@ -227,6 +232,7 @@ impl MapLayer {
             Self::Waters => "river",
             Self::SeaNames => "river",
             Self::Parks => "park",
+            Self::StreetPhotos => "camera",
         }
     }
 
@@ -240,7 +246,8 @@ impl MapLayer {
             | Self::Peaks
             | Self::Waters
             | Self::SeaNames
-            | Self::Parks => LayerGroup::Geography,
+            | Self::Parks
+            | Self::StreetPhotos => LayerGroup::Geography,
             Self::Terrain | Self::Grid | Self::GridLabels | Self::TimeZones => LayerGroup::Globe,
             Self::Atmosphere
             | Self::Sunlight
@@ -280,6 +287,7 @@ impl MapLayer {
                 | Self::Buildings
                 | Self::Traffic
                 | Self::Terrain
+                | Self::StreetPhotos
         )
     }
 

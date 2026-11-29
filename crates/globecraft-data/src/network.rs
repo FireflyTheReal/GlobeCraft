@@ -51,6 +51,8 @@ pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
+pub(crate) const STREET_PHOTOS_USER_AGENT: &str =
+    user_agent!("street-level photos; Panoramax / Mapillary");
 pub const USER_DATA_USER_AGENT: &str =
     user_agent!("3D globe; user-added layer; +https://github.com/FireflyTheReal/GlobeCraft");
 pub const ASSISTANT_USER_AGENT: &str = user_agent!("AI assistant");
@@ -161,6 +163,26 @@ pub static SERVICES: &[Service] = &[
         category: Category::MapData,
         hosts: &["overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com"],
         user_agent: Some(BOUNDARY_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "panoramax",
+        name: "Panoramax",
+        name_key: None,
+        category: Category::MapData,
+        // The photos themselves come from the instance that holds each one.
+        hosts: &["api.panoramax.xyz"],
+        user_agent: Some(STREET_PHOTOS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "mapillary",
+        name: "Mapillary",
+        name_key: None,
+        category: Category::MapData,
+        // The photos themselves come from Meta's image servers.
+        hosts: &["tiles.mapillary.com", "graph.mapillary.com"],
+        user_agent: Some(STREET_PHOTOS_USER_AGENT),
         limit: RequestLimit::OnDemand,
     },
     Service {

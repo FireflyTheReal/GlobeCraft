@@ -1127,6 +1127,7 @@ pub mod scale_bar;
 pub mod weather;
 
 pub mod still;
+pub mod street_photos;
 pub mod view;
 
 pub mod live_layers;

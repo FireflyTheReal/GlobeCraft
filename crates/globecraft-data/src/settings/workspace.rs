@@ -32,10 +32,12 @@ pub enum PaneTab {
     Satellite,
     /// What's here: the point pressed on the globe.
     Here,
+    /// The street-level photo picked on the globe.
+    Photo,
 }
 
 impl PaneTab {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Assistant,
         Self::Measure,
         Self::Legend,
@@ -45,6 +47,7 @@ impl PaneTab {
         Self::Flight,
         Self::Satellite,
         Self::Here,
+        Self::Photo,
     ];
     pub fn code(self) -> &'static str {
         match self {
@@ -57,6 +60,7 @@ impl PaneTab {
             Self::Flight => "flight",
             Self::Satellite => "satellite",
             Self::Here => "here",
+            Self::Photo => "photo",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {
@@ -64,7 +68,10 @@ impl PaneTab {
     }
     /// Tabs showing one selected thing: they open with the selection and close with it.
     pub fn is_details(self) -> bool {
-        matches!(self, Self::Flight | Self::Satellite | Self::Here)
+        matches!(
+            self,
+            Self::Flight | Self::Satellite | Self::Here | Self::Photo
+        )
     }
 }
 

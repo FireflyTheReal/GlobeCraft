@@ -109,6 +109,7 @@ pub(super) enum Card {
     Flight,
     Satellite,
     Here,
+    Photo,
 }
 
 impl App {
@@ -119,6 +120,7 @@ impl App {
             Card::Flight => PaneTab::Flight,
             Card::Satellite => PaneTab::Satellite,
             Card::Here => PaneTab::Here,
+            Card::Photo => PaneTab::Photo,
         });
         if keep != Card::Flight {
             self.picked.flight.clear();
@@ -129,6 +131,9 @@ impl App {
         }
         if keep != Card::Here {
             self.pointer.here_card = None;
+        }
+        if keep != Card::Photo {
+            self.map_data.photos.selected = None;
         }
     }
 }

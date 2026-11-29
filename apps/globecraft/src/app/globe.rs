@@ -287,6 +287,19 @@ impl App {
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
+            && let Some(photo) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.street_photo_at(p))
+        {
+            let params = serde_json::json!({
+                "source": photo.source.name().to_ascii_lowercase(),
+                "id": &*photo.id,
+            });
+            self.run_reporting("photo.select", params);
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
             && (self.picked.flight.selected().is_some()
                 || self.picked.satellite.selected().is_some())
         {
@@ -996,6 +1009,7 @@ impl App {
         }
         self.user_layers.paint_features(painter);
         self.user_layers.hover(painter, rect, self.lang);
+        self.paint_street_photos(painter, &display_basis, rect);
         self.draw_live_layers(
             painter,
             &display_basis,

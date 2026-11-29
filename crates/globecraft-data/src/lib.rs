@@ -40,6 +40,7 @@ pub mod search;
 pub mod secret_store;
 pub mod settings;
 pub mod sky;
+pub mod street_photos;
 #[cfg(test)]
 mod test_inputs;
 pub mod tiles;

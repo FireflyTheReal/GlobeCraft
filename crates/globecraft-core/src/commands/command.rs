@@ -21,6 +21,7 @@ pub enum Command {
     Time(TimeCommand),
     Flights(FlightCommand),
     Satellites(SatelliteCommand),
+    Photos(PhotoCommand),
     Legend(LegendCommand),
     Settings(SettingsCommand),
     Info(InfoCommand),
@@ -145,6 +146,13 @@ pub enum FlightCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SatelliteCommand {
     Select(SelectSatellite),
+    Clear,
+}
+
+/// The street-level photo shown: `photo.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PhotoCommand {
+    Select(SelectPhoto),
     Clear,
 }
 
@@ -327,6 +335,8 @@ command_table! {
     "satellite.select" => Satellites(SatelliteCommand::Select(SelectSatellite)),
     "satellite.clear" => Satellites(SatelliteCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
+    "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
+    "photo.clear" => Photos(PhotoCommand::Clear),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),
     "time.play" => Time(TimeCommand::Play(Play)),

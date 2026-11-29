@@ -356,6 +356,10 @@ pub(super) struct GroundSource {
     altitude_km: f64,
 }
 impl GroundSource {
+    /// The relief the heights are for (its exaggeration and elevation generation).
+    pub(super) fn ground(&self) -> Option<globecraft_render::overlays::OverlayGround> {
+        self.ground
+    }
     pub(super) fn heights(&self) -> Option<globecraft_render::overlays::GroundHeights<'_>> {
         globecraft_render::overlays::GroundHeights::new(
             Some(&self.cache),

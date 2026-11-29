@@ -881,6 +881,40 @@ impl App {
                     "https://docs.overturemaps.org/attribution/",
                 );
             }
+            MapLayer::StreetPhotos => {
+                let max_km = globecraft_data::street_photos::MAX_ALTITUDE_KM;
+                let tiles = &self.map_data.photos.tiles;
+                let status = if self.cam.alt > max_km {
+                    lang.format(
+                        "street-photos-zoom-help",
+                        &[("altitude", self.distance_units().altitude(max_km).into())],
+                    )
+                } else if let Some(error) = tiles.error() {
+                    lang.format("transport-error-status", &[("error", error.into())])
+                } else if tiles.loading() {
+                    lang.text("transport-loading-status").into()
+                } else {
+                    lang.text("street-photos-help").into()
+                };
+                note(ui, t, &status);
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(
+                                self.keys.edit(globecraft_data::keys::MAPILLARY),
+                            )
+                            .password(true)
+                            .hint_text(lang.text("layers-street-photos-key")),
+                        )
+                        .changed()
+                    {
+                        self.store_key(globecraft_data::keys::MAPILLARY);
+                    }
+                });
+                credit(ui, "Panoramax", "https://panoramax.fr/");
+                credit(ui, "Mapillary", "https://www.mapillary.com/");
+            }
             MapLayer::Traffic => {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT + 46.0);

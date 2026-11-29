@@ -204,6 +204,7 @@ impl App {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Buildings);
                     app.layer_small(ui, MapLayer::Ferries);
+                    app.layer_small(ui, MapLayer::StreetPhotos);
                 });
             },
         );
@@ -463,5 +464,6 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Waters => "ribbon-layer-waters",
         MapLayer::SeaNames => "ribbon-layer-sea-names",
         MapLayer::Parks => "ribbon-layer-parks",
+        MapLayer::StreetPhotos => "ribbon-layer-street-photos",
     })
 }

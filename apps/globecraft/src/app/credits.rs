@@ -93,6 +93,13 @@ impl App {
         {
             credits.push(BUILDINGS_CREDIT.to_owned());
         }
+        if earth
+            && self.layer(MapLayer::StreetPhotos)
+            && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
+            && !self.map_data.photos.current.is_empty()
+        {
+            credits.push(lg.text("street-photos-credit").to_owned());
+        }
         if earth && self.layer(MapLayer::SeaNames) && self.live.marine_names.names().is_some() {
             credits.push(lg.text("sea-names-credit").to_owned());
         }

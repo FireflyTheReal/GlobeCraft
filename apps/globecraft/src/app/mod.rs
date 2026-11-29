@@ -73,6 +73,7 @@ mod selected_flight;
 mod selected_satellite;
 mod sky_layer;
 mod still_shot;
+mod street_photos;
 mod system_access;
 mod time;
 mod timezones;
@@ -559,6 +560,7 @@ impl eframe::App for App {
                 poi: self.poi_layers().any(),
                 roads: self.layer(MapLayer::Roads),
                 buildings: self.layer(MapLayer::Buildings),
+                photos: self.layer(MapLayer::StreetPhotos),
             },
         );
         let scene = self.imagery_time();

@@ -24,14 +24,24 @@ pub struct KeyedService {
 }
 
 pub const TOMTOM: &str = "tomtom";
+pub const MAPILLARY: &str = "mapillary";
 
-pub static SERVICES: &[KeyedService] = &[KeyedService {
-    id: TOMTOM,
-    name_key: "keys-tomtom",
-    help_key: "keys-tomtom-help",
-    signup_url: "https://developer.tomtom.com/",
-    hosts: &["api.tomtom.com"],
-}];
+pub static SERVICES: &[KeyedService] = &[
+    KeyedService {
+        id: TOMTOM,
+        name_key: "keys-tomtom",
+        help_key: "keys-tomtom-help",
+        signup_url: "https://developer.tomtom.com/",
+        hosts: &["api.tomtom.com"],
+    },
+    KeyedService {
+        id: MAPILLARY,
+        name_key: "keys-mapillary",
+        help_key: "keys-mapillary-help",
+        signup_url: "https://www.mapillary.com/dashboard/developers",
+        hosts: &["tiles.mapillary.com", "graph.mapillary.com"],
+    },
+];
 
 fn keys_file() -> PathBuf {
     crate::paths::config_dir().join("service-keys.json")

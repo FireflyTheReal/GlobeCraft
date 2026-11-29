@@ -1,8 +1,8 @@
 use crate::network::{
     AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT, CLOUD_USER_AGENT,
-    RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, SUGGEST_USER_AGENT,
-    TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT, VESSELS_USER_AGENT,
-    WAYBACK_USER_AGENT,
+    RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
+    SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
+    VESSELS_USER_AGENT, WAYBACK_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -33,6 +33,8 @@ pub(crate) enum Policy {
     Satellites,
     /// Map tiles and feature files the user added.
     UserData,
+    /// Street-level photos: where they were taken, and the photos.
+    StreetPhotos,
 }
 pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     if crate::network::offline() {
@@ -65,6 +67,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Aurora => AURORA_USER_AGENT,
         Policy::Satellites => SATELLITES_USER_AGENT,
         Policy::UserData => USER_DATA_USER_AGENT,
+        Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
     };
     builder = builder.user_agent(agent);
     match policy {
@@ -86,7 +89,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Aircraft | Policy::Vessels | Policy::Aurora | Policy::Satellites => {
             builder = builder.timeout(Duration::from_secs(25))
         }
-        Policy::UserData => {
+        Policy::UserData | Policy::StreetPhotos => {
             builder = builder
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(60))
