@@ -4,6 +4,7 @@ mod poi;
 mod roof_imagery;
 mod sun_march;
 mod transport;
+mod trees;
 mod worker;
 use crate::motion;
 use crate::overlays::{Ground, GroundHeights, OverlayGround, TerrainVisibility};
@@ -112,6 +113,8 @@ pub struct LiveInput {
     pub view: LiveView,
     pub roads: Option<Arc<[Road]>>,
     pub buildings: Option<Arc<BuildingSnapshot>>,
+    /// Trees, drawn with the blocks.
+    pub trees: Option<Arc<globecraft_data::trees::TreeSnapshot>>,
     /// Where the sun is (unit vector), when Sunlight is on: blocks are lit by it. The
     /// app moves it in steps, so a still view keeps its blocks between them.
     pub sun: Option<glam::DVec3>,
@@ -183,6 +186,7 @@ impl LiveInput {
     /// no tile of them fading in or out.
     fn same_buildings(&self, other: &Self) -> bool {
         same(&self.buildings, &other.buildings)
+            && same(&self.trees, &other.trees)
             && self.imagery == other.imagery
             && self.sun == other.sun
             && (self.now == other.now || !self.buildings_fading())
@@ -192,6 +196,10 @@ impl LiveInput {
         self.buildings
             .as_ref()
             .is_some_and(|snapshot| snapshot.fading(self.now))
+            || self
+                .trees
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.fading(self.now))
     }
     fn same_transport(&self, other: &Self) -> bool {
         same(&self.transport, &other.transport)

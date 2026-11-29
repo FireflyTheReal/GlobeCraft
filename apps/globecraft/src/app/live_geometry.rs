@@ -122,6 +122,7 @@ impl App {
             },
             roads: self.map_data.roads.current.clone(),
             buildings: self.map_data.buildings.current.clone(),
+            trees: self.map_data.buildings.trees_current.clone(),
             sun: self
                 .layer(globecraft_core::layers::MapLayer::Sunlight)
                 .then(|| {
@@ -237,6 +238,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: None,
@@ -305,6 +307,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: None,

@@ -686,6 +686,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: Some(vec![ship; 100].into()),

@@ -46,6 +46,7 @@ pub mod tiles;
 pub mod timezones;
 pub mod traffic;
 pub mod transport;
+pub mod trees;
 pub mod updater;
 pub mod user_data;
 pub mod vector_tiles;

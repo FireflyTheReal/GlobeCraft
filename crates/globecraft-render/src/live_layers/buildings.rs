@@ -160,29 +160,30 @@ pub(super) fn project(
     imagery: Option<&TileCache>,
 ) -> BuildingMesh {
     let imagery = imagery.zip(input.imagery);
-    let Some(snapshot) = &input.buildings else {
-        return BuildingMesh::default();
-    };
     let view = &input.view;
     let opacity = altitude_fade(MAX_ALTITUDE_KM, view.altitude_km);
-    if opacity <= 0.0 {
+    let tree_opacity = altitude_fade(globecraft_data::trees::MAX_ALTITUDE_KM, view.altitude_km);
+    let snapshot = input.buildings.as_deref().filter(|_| opacity > 0.0);
+    let trees = input.trees.as_deref().filter(|_| tree_opacity > 0.0);
+    if snapshot.is_none() && trees.is_none() {
         return BuildingMesh::default();
     }
     let visibility = TerrainVisibility::new(&view.basis, ground)
         .map(|visibility| visibility.with_depth(input.depth.as_deref(), view.rect));
     let reach = view.rect.expand(VIEW_MARGIN_POINTS);
     // Which part of each wall and roof the sun reaches past the other blocks (C3b).
+    let no_tiles = Vec::new();
+    let building_tiles = snapshot.map_or(&no_tiles, |snapshot| &snapshot.tiles);
     let march = input
         .sun
-        .map(|sun| super::sun_march::SunMarch::new(&snapshot.tiles, sun));
+        .map(|sun| super::sun_march::SunMarch::new(building_tiles, sun));
     // Blocks are projected on every core, a run of them per job, then joined. A tile
     // just shown fades in, one replaced fades out (`TileFade`), instead of popping.
-    let runs: Vec<Faces> = snapshot
-        .tiles
+    let mut runs: Vec<Faces> = building_tiles
         .par_iter()
         .enumerate()
         .filter_map(|(index, tile)| {
-            let fade = opacity * snapshot.fade(index).opacity(input.now);
+            let fade = opacity * snapshot?.fade(index).opacity(input.now);
             (fade > 0.0).then_some((tile, fade))
         })
         .flat_map(|(tile, fade)| {
@@ -209,6 +210,17 @@ pub(super) fn project(
             faces
         })
         .collect();
+    // Trees among the blocks, ordered with them.
+    if let Some(trees) = trees {
+        runs.extend(super::trees::runs(
+            input,
+            trees,
+            ground,
+            visibility.as_ref(),
+            reach,
+            tree_opacity,
+        ));
+    }
     // Every face with the run it is in; the nearest faces, then far to near. The runs
     // keep their points and triangles where they are, and the mesh is laid out on
     // every core too: done on one, these steps took longer than the projection
@@ -312,7 +324,7 @@ pub(super) fn project(
 
 /// Faces with their points and triangles.
 #[derive(Default)]
-struct Faces {
+pub(super) struct Faces {
     faces: Vec<Face>,
     points: Vec<Corner>,
     /// Each point's place in its roof's block, and the block (`BuildingVertex::roof`,
@@ -1026,7 +1038,7 @@ fn convex_hull_into(points: &[(f64, f64)], order: &mut Vec<usize>, hull: &mut Ve
 /// front of it: left out whole, the walls and roofs beside the camera went
 /// missing at street level and the blocks behind showed through (user's
 /// recording, 2026-11-16).
-fn face(
+pub(super) fn face(
     out: &mut Faces,
     basis: &globecraft_core::camera::Basis,
     rect: Rect,
@@ -1107,7 +1119,7 @@ fn face(
 
 /// A face's colour, and for a roof drawn as imagery tiles, its place in them.
 #[derive(Clone, Copy)]
-struct Paint<'a> {
+pub(super) struct Paint<'a> {
     colour: [u8; 4],
     photo: Option<Photo<'a>>,
 }
@@ -1175,7 +1187,7 @@ fn lifted(colour: [f32; 3], min_luminance: f32) -> [f32; 3] {
     colour.map(|channel| (channel + lift).min(1.0))
 }
 
-fn colour(base: [f32; 3], light: [f32; 3], alpha: u8) -> [u8; 4] {
+pub(super) fn colour(base: [f32; 3], light: [f32; 3], alpha: u8) -> [u8; 4] {
     let [r, g, b] = std::array::from_fn(|i| (base[i] * light[i] * 255.0).clamp(0.0, 255.0) as u8);
     [r, g, b, alpha]
 }
@@ -1183,7 +1195,7 @@ fn colour(base: [f32; 3], light: [f32; 3], alpha: u8) -> [u8; 4] {
 /// How a block is lit: with the sun as the ground is (`pixel::Daylight`, the sky's
 /// light and the sun's apart, so walls facing a low sun glow and the others go
 /// blue), without it from a fixed light.
-struct Light {
+pub(super) struct Light {
     direction: DVec3,
     sun: Option<(crate::pixel::Daylight, glam::Vec4)>,
 }
@@ -1191,7 +1203,7 @@ struct Light {
 impl Light {
     /// The light on a block whose top stands `top` (Earth radii) over the sea: the top
     /// sees the sun a little before the ground does (`Daylight::raised`).
-    fn at(sun: Option<DVec3>, up: DVec3, top: f64) -> Self {
+    pub(super) fn at(sun: Option<DVec3>, up: DVec3, top: f64) -> Self {
         match sun {
             Some(sun) => {
                 let cosine = up.dot(sun);
@@ -1222,7 +1234,7 @@ impl Light {
     }
     /// The light on a face with this outward normal (`up` for a roof), `seen` the
     /// share of the sun other blocks leave it.
-    fn on(&self, normal: DVec3, up: DVec3, seen: f32) -> [f32; 3] {
+    pub(super) fn on(&self, normal: DVec3, up: DVec3, seen: f32) -> [f32; 3] {
         let cosine = normal.dot(self.direction);
         match self.sun {
             Some((daylight, tint)) => {
@@ -1620,6 +1632,52 @@ mod tests {
             [1, 2, 3, 255].into(),
         );
         assert!(out.roof.iter().all(|&(_, block)| block == NO_ROOF));
+    }
+
+    #[test]
+    fn trees_stand_among_the_blocks_and_far_ones_are_left_out() {
+        use globecraft_data::trees::{Tree, TreeSnapshot, TreeTile};
+        let tree = |lat: f64, needles: bool| Tree {
+            lat,
+            lon: 11.0005,
+            height_m: 12.0,
+            crown_m: 7.0,
+            needles,
+        };
+        let planted = |trees: Vec<Tree>| {
+            Some(Arc::new(TreeSnapshot {
+                tiles: vec![Arc::new(TreeTile { trees })],
+                zoom: 13,
+                fades: Vec::new(),
+            }))
+        };
+        let mut input = view(60.0, 0.0);
+        input.buildings = None;
+        input.trees = planted(vec![tree(48.0, false), tree(48.0005, true)]);
+        let mesh = project(&input, None, None);
+        let green = |mesh: &BuildingMesh| {
+            mesh.vertices
+                .iter()
+                .filter(|vertex| {
+                    vertex.colour[1] > vertex.colour[0] && vertex.colour[1] > vertex.colour[2]
+                })
+                .count()
+        };
+        // Crowns (green) and trunks; no blocks.
+        assert!(green(&mesh) > 0);
+        assert!(
+            mesh.vertices
+                .iter()
+                .any(|vertex| vertex.colour[0] > vertex.colour[1])
+        );
+        assert!(mesh.vertices.iter().all(|vertex| vertex.roof == NO_ROOF));
+        // With the blocks, the trees are in the same mesh.
+        let mut both = view(60.0, 0.0);
+        both.trees = input.trees.clone();
+        assert!(project(&both, None, None).vertices.len() > mesh.vertices.len());
+        // A tree 5 km away is too far to draw.
+        input.trees = planted(vec![tree(48.045, false)]);
+        assert!(project(&input, None, None).vertices.is_empty());
     }
 
     #[test]

@@ -77,12 +77,26 @@ impl MapDataState {
         } else {
             None
         };
+        self.buildings
+            .trees
+            .update(runtime, buildings, query.view, wake());
+        self.buildings.trees_current = if buildings {
+            self.buildings.trees.shared_snapshot()
+        } else {
+            None
+        };
         // Their tiles fade in and out: drawn again until they are done.
+        let now = std::time::Instant::now();
         if self
             .buildings
             .current
             .as_ref()
-            .is_some_and(|snapshot| snapshot.fading(std::time::Instant::now()))
+            .is_some_and(|snapshot| snapshot.fading(now))
+            || self
+                .buildings
+                .trees_current
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.fading(now))
         {
             ctx.request_repaint();
         }

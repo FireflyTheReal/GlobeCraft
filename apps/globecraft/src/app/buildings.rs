@@ -35,6 +35,9 @@ pub(super) struct BuildingOverlay {
     pub(super) tiles: globecraft_data::buildings::BuildingTiles,
     /// The tiles of blocks drawn.
     pub(super) current: Option<Arc<BuildingSnapshot>>,
+    /// Trees, shown with the blocks (D3), and the tiles of them drawn.
+    pub(super) trees: globecraft_data::trees::TreeTiles,
+    pub(super) trees_current: Option<Arc<globecraft_data::trees::TreeSnapshot>>,
     /// The interface's GPU, when wgpu presents it.
     pub(super) gpu: Option<egui_wgpu::RenderState>,
     picture: Option<Picture>,

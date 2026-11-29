@@ -32,7 +32,7 @@ pub fn set_disk_cache_limit(bytes: u64) {
 }
 
 /// The vector sets cached on disk.
-const DISK_SETS: [&str; 5] = ["transport", "roads", "poi", "places", "buildings"];
+const DISK_SETS: [&str; 6] = ["transport", "roads", "poi", "places", "buildings", "trees"];
 
 fn disk_path(set: &str) -> std::path::PathBuf {
     crate::paths::cache_dir().join(format!("map_data_{set}.sqlite"))
