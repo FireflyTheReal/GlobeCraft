@@ -48,16 +48,26 @@ struct Shown {
 
 impl Shown {
     fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.mesh, &other.mesh) && self.frame == other.frame
+        Arc::ptr_eq(&self.mesh, &other.mesh)
+            && match (&self.frame, &other.frame) {
+                (Some(a), Some(b)) => {
+                    a.texture == b.texture
+                        && Arc::ptr_eq(&a.pixels, &b.pixels)
+                        && a.size == b.size
+                        && a.screen_rows == b.screen_rows
+                }
+                (None, None) => true,
+                _ => false,
+            }
     }
 }
 
-/// The globe's frame on screen: its texture, its pixels (whose address changes with
-/// each new frame) and its size.
-#[derive(Clone, Copy, PartialEq)]
+/// The globe's frame on screen: its texture, its pixels (a new one with each new
+/// frame) and its size.
+#[derive(Clone)]
 pub(super) struct ShownFrame {
     pub(super) texture: egui::TextureId,
-    pub(super) pixels: usize,
+    pub(super) pixels: Arc<Vec<u8>>,
     pub(super) size: [u32; 2],
     /// The share of its rows the screen covers (below one for a frame reaching
     /// below the screen, `Basis::extended_below`).
@@ -77,6 +87,9 @@ struct Picture {
     id: egui::TextureId,
     /// Bound in the frame picture's place while it is not on the GPU.
     blank: wgpu::TextureView,
+    /// The frame's picture uploaded by the roofs themselves, at its size
+    /// (`own_photo`).
+    own: Option<wgpu::Texture>,
 }
 
 impl BuildingOverlay {
@@ -98,7 +111,7 @@ impl BuildingOverlay {
         }
         let wanted = Shown {
             mesh: mesh.clone(),
-            frame,
+            frame: frame.clone(),
         };
         if self
             .drawn
@@ -176,7 +189,7 @@ fn render(
     let device = &gpu.device;
     // The frame's texture as the GPU holds it, at the frame's size: one replaced
     // this frame is still the old one until egui paints.
-    let photo = {
+    let shared = {
         let renderer = gpu.renderer.read();
         renderer
             .texture(&frame.texture)
@@ -194,6 +207,11 @@ fn render(
         gpu.renderer.write().free_texture(&old.id);
     }
     let picture = picture.get_or_insert_with(|| Picture::new(gpu, size));
+    // A frame of a new size is on the GPU only once egui paints: until then its
+    // pixels in a texture of the roofs' own. Waiting left the blocks of the view
+    // before over the new one, and drawing the roofs plain meanwhile flashed them
+    // (Julien, 2026-11-30).
+    let photo = shared.or_else(|| picture.own_photo(gpu, &frame));
 
     // Laid out by the live-layer worker for the view the mesh was projected for, and
     // written into buffers kept from mesh to mesh: made anew for each, a dense city's
@@ -452,7 +470,50 @@ impl Picture {
                     view_formats: &[],
                 })
                 .create_view(&Default::default()),
+            own: None,
         }
+    }
+
+    /// `frame`'s pixels in the roofs' own texture, made anew at a new size.
+    fn own_photo(
+        &mut self,
+        gpu: &egui_wgpu::RenderState,
+        frame: &ShownFrame,
+    ) -> Option<wgpu::TextureView> {
+        let [width, height] = frame.size;
+        if frame.pixels.len() != 4 * width as usize * height as usize {
+            return None;
+        }
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        if self.own.as_ref().is_none_or(|own| own.size() != size) {
+            self.own = Some(gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frame for the roofs"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // As egui keeps the frame's own picture: premultiplied sRGB.
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            }));
+        }
+        let own = self.own.as_ref()?;
+        gpu.queue.write_texture(
+            own.as_image_copy(),
+            &frame.pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * width),
+                rows_per_image: None,
+            },
+            size,
+        );
+        Some(own.create_view(&Default::default()))
     }
 }
 

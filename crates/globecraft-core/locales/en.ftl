@@ -568,6 +568,7 @@ layers-pressure-toggle = Air pressure
 ribbon-layer-temperature = Temperature
 ribbon-layer-pressure = Pressure
 legend-temperature = Temperature 2 m above the ground
+legend-pressure = Air pressure at sea level
 layers-timezones-toggle = Time zones
 layers-sea-names-toggle = Sea and undersea names
 ribbon-layer-sea-names = Sea Names

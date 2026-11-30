@@ -7,7 +7,7 @@ use globecraft_data::gfs::{LATITUDES, LONGITUDES};
 use globecraft_data::surface_weather::ScalarField;
 
 /// Kelvin at 0 °C.
-const ZERO_CELSIUS_K: f32 = 273.15;
+pub const ZERO_CELSIUS_K: f32 = 273.15;
 /// The colour scale: the cold of a polar winter to a desert's heat (°C and colour),
 /// as the legend shows it.
 pub const TEMPERATURE_SCALE: [(f32, [u8; 3]); 8] = [
@@ -19,6 +19,17 @@ pub const TEMPERATURE_SCALE: [(f32, [u8; 3]); 8] = [
     (20.0, [245, 225, 90]),
     (30.0, [245, 135, 50]),
     (40.0, [190, 30, 45]),
+];
+/// The pressure's colour scale (hPa at sea level and colour): deep lows purple to
+/// strong highs red, ordinary pressure pale, as the legend shows it.
+pub const PRESSURE_SCALE: [(f32, [u8; 3]); 7] = [
+    (960.0, [110, 40, 160]),
+    (985.0, [50, 90, 210]),
+    (1000.0, [80, 175, 225]),
+    (1013.0, [215, 230, 215]),
+    (1025.0, [245, 210, 90]),
+    (1035.0, [240, 130, 50]),
+    (1050.0, [190, 35, 40]),
 ];
 /// Pascal per hectopascal: isobars and their labels are in hectopascals.
 pub const PA_PER_HPA: f32 = 100.0;
@@ -34,27 +45,38 @@ const CENTRE_MAX_LATITUDE_DEG: f64 = 80.0;
 
 /// The colour of a temperature of `celsius`, between the scale's steps.
 pub fn temperature_colour(celsius: f32) -> [u8; 3] {
-    let upper = TEMPERATURE_SCALE
+    on_scale(&TEMPERATURE_SCALE, celsius)
+}
+
+/// The colour of a pressure of `pa` at sea level, between the scale's steps.
+pub fn pressure_colour(pa: f32) -> [u8; 3] {
+    on_scale(&PRESSURE_SCALE, pa / PA_PER_HPA)
+}
+
+/// The colour of `value` on `scale` (values rising), between its steps.
+fn on_scale(scale: &[(f32, [u8; 3])], value: f32) -> [u8; 3] {
+    let upper = scale
         .iter()
-        .position(|&(at, _)| at > celsius)
-        .unwrap_or(TEMPERATURE_SCALE.len() - 1)
+        .position(|&(at, _)| at > value)
+        .unwrap_or(scale.len() - 1)
         .max(1);
-    let ((low, from), (high, to)) = (TEMPERATURE_SCALE[upper - 1], TEMPERATURE_SCALE[upper]);
-    let share = ((celsius - low) / (high - low)).clamp(0.0, 1.0);
+    let ((low, from), (high, to)) = (scale[upper - 1], scale[upper]);
+    let share = ((value - low) / (high - low)).clamp(0.0, 1.0);
     std::array::from_fn(|channel| {
         (f32::from(from[channel]) + (f32::from(to[channel]) - f32::from(from[channel])) * share)
             .round() as u8
     })
 }
 
-/// The temperature (kelvin) seen from `basis`, at `alpha`, as a `width` × `height`
-/// straight-alpha RGBA image of `rect`.
-pub fn project_temperature(
+/// `field` seen from `basis` in the colours `colour` gives its values, at `alpha`, as
+/// a `width` × `height` straight-alpha RGBA image of `rect`.
+pub fn project_field(
     basis: &Basis,
     rect: Rect,
     width: usize,
     height: usize,
     field: &ScalarField,
+    colour: impl Fn(f32) -> [u8; 3] + Sync,
     alpha: f32,
 ) -> Vec<u8> {
     use rayon::prelude::*;
@@ -72,7 +94,7 @@ pub fn project_temperature(
                     let Some((lat, lon)) = basis.pick(rect, Pos2::new(sx, sy)) else {
                         continue;
                     };
-                    let [r, g, b] = temperature_colour(field.at(lat, lon) - ZERO_CELSIUS_K);
+                    let [r, g, b] = colour(field.at(lat, lon));
                     pixel.copy_from_slice(&[r, g, b, alpha]);
                 }
             });
@@ -264,6 +286,8 @@ mod tests {
         assert_eq!(temperature_colour(0.0), TEMPERATURE_SCALE[3].1);
         assert_eq!(temperature_colour(55.0), TEMPERATURE_SCALE[7].1);
         assert_eq!(temperature_colour(5.0), [160, 220, 183]);
+        assert_eq!(pressure_colour(101_300.0), PRESSURE_SCALE[3].1);
+        assert_eq!(pressure_colour(90_000.0), PRESSURE_SCALE[0].1);
     }
 
     /// A low in the middle of rising pressure: its isobars are rings around it, and it
@@ -335,7 +359,15 @@ mod tests {
         }
         .basis(1.0);
         let warm = field(|_, _| ZERO_CELSIUS_K + 20.0);
-        let pixels = project_temperature(&basis, rect, 9, 9, &warm, 0.5);
+        let pixels = project_field(
+            &basis,
+            rect,
+            9,
+            9,
+            &warm,
+            |kelvin| temperature_colour(kelvin - ZERO_CELSIUS_K),
+            0.5,
+        );
         let [r, g, b] = TEMPERATURE_SCALE[5].1;
         assert_eq!(&pixels[(4 * 9 + 4) * 4..(4 * 9 + 5) * 4], &[r, g, b, 128]);
         assert_eq!(&pixels[..4], &[0, 0, 0, 0]);

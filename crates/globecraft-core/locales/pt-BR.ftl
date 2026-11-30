@@ -568,6 +568,7 @@ layers-pressure-toggle = Pressão do ar
 ribbon-layer-temperature = Temperatura
 ribbon-layer-pressure = Pressão
 legend-temperature = Temperatura a 2 m do chão
+legend-pressure = Pressão do ar ao nível do mar
 layers-timezones-toggle = Fusos horários
 layers-sea-names-toggle = Nomes de mares e do fundo do mar
 ribbon-layer-sea-names = Nomes do mar

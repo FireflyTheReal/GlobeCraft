@@ -1682,21 +1682,28 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 p.line(&[(15.5, y), (18.0, y)], 1.1, ink);
             }
         }
-        "isobars" => {
-            // Curved isobars around a low, its L at the middle.
-            for radius in [6.5f32, 10.0] {
-                let ring: Vec<(f32, f32)> = (0..=28)
-                    .map(|i| {
-                        let t = i as f32 / 28.0 * std::f32::consts::TAU;
-                        (
-                            12.0 + radius * 1.05 * t.cos(),
-                            12.0 + radius * 0.8 * t.sin(),
-                        )
-                    })
-                    .collect();
-                p.line(&ring, 1.3, ink);
+        "barometer" => {
+            // A barometer: its dial with a scale over the top and the needle.
+            p.circle(12.0, 12.5, 9.5, None, Some((1.5, ink)));
+            for step in 0..=8 {
+                let angle = (210.0 - 30.0 * step as f32).to_radians();
+                let (sin, cos) = angle.sin_cos();
+                let (inner, outer) = if step % 2 == 0 {
+                    (6.0, 8.3)
+                } else {
+                    (7.0, 8.3)
+                };
+                p.line(
+                    &[
+                        (12.0 + cos * inner, 12.5 - sin * inner),
+                        (12.0 + cos * outer, 12.5 - sin * outer),
+                    ],
+                    1.1,
+                    ink,
+                );
             }
-            p.line(&[(10.8, 9.8), (10.8, 14.2), (13.8, 14.2)], 1.7, red);
+            p.line(&[(12.0, 12.5), (16.6, 7.6)], 1.8, red);
+            p.circle(12.0, 12.5, 1.6, Some(ink), None);
         }
         "earthquake" => {
             // A seismograph's trace: quiet, then a jolt.

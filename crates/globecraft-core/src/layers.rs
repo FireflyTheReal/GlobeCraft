@@ -250,7 +250,7 @@ impl MapLayer {
             Self::StreetPhotos => "camera",
             Self::Wind => "wind",
             Self::Temperature => "thermometer",
-            Self::Pressure => "isobars",
+            Self::Pressure => "barometer",
         }
     }
 

@@ -223,6 +223,12 @@ fn surface_weather_screenshot() {
         .handle()
         .block_on(globecraft_data::gfs::download::<Pressure>(now, None))
         .expect("pressure");
+    let (wind, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<
+            globecraft_data::wind::WindField,
+        >(now, None))
+        .expect("wind");
     let mut h = harness(ThemePreference::Dark);
     let app = h.state_mut();
     app.live.temperature.set_field((*temperature).clone());
@@ -251,6 +257,20 @@ fn surface_weather_screenshot() {
     .expect("camera");
     settle(&mut h, 6.0);
     save(&mut h, &dir, "62-pressure-tilted");
+    // The wind alone over the North Pacific, as NOAA's weatherView shows it.
+    let app = h.state_mut();
+    app.live.wind.set_field((*wind).clone());
+    for (layer, visible) in [("pressure", false), ("wind", true)] {
+        app.run("layer.show", json!({"layer": layer, "visible": visible}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 48.3, "lon": 178.4, "altitude_km": 6300.0, "tilt_deg": 0.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 6.0);
+    save(&mut h, &dir, "62-wind-pacific");
 }
 
 /// A 360° street-level photo in the large view (D4): a made-up panorama, sky over

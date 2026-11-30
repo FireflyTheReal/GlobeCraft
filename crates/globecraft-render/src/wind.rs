@@ -1,7 +1,8 @@
-//! Wind particles (D6): short-lived particles carried by the wind over the part of the
-//! globe in view, each leaving a fading trail. They move at a speed on screen that
+//! Wind particles (D6): particles carried by the wind over the part of the globe in
+//! view, each leaving a long fading trail, so the wind reads as streamlines (as NOAA's
+//! weatherView draws it, Julien 2026-11-30). They move at a speed on screen that
 //! follows the wind's and not the zoom, so a breeze crawls and a storm races at any
-//! height. The app draws their trails.
+//! height; even a calm draws a line. The app draws their trails.
 use crate::overlays::{Ground, TerrainVisibility, pick_on_ground};
 use emath::{Pos2, Rect, Vec2};
 use glam::DVec3;
@@ -10,20 +11,26 @@ use globecraft_data::wind::WindField;
 
 const METRES_PER_DEGREE: f64 = 111_320.0;
 /// One particle for this many square points of the view, at most `MAX_PARTICLES`.
-const POINTS_PER_PARTICLE: f32 = 420.0;
-pub const MAX_PARTICLES: usize = 6_000;
+const POINTS_PER_PARTICLE: f32 = 1_100.0;
+pub const MAX_PARTICLES: usize = 2_500;
 /// Particles born in one step at most over the relief: picking a place on it walks a
 /// ray, so a view that jumps fills again over a few steps instead of in one slow one.
 /// Without the relief all are born at once.
 const MAX_RELIEF_BIRTHS_PER_STEP: usize = MAX_PARTICLES / 4;
 /// A trail's oldest piece is drawn this bright against its newest.
 const TRAIL_TAIL_SHARE: f32 = 0.35;
-/// Points a second a particle moves on screen per metre a second of wind.
-const POINTS_PER_SECOND_PER_MPS: f64 = 3.0;
-/// The positions a trail keeps (one per step).
-pub const TRAIL: usize = 10;
-/// A particle lives this long (seconds), its life drawn between the two.
-const LIFE_SECS: (f32, f32) = (2.0, 6.0);
+/// Points a second a particle moves on screen in a calm, and more per square root of
+/// the wind's metres a second: 10 at 1 m/s, 23 at 10, 34 at 25. A trail as long as
+/// the wind is fast left a breeze's invisible.
+const CALM_POINTS_PER_SECOND: f64 = 4.0;
+const POINTS_PER_SECOND_PER_ROOT_MPS: f64 = 6.0;
+/// The positions a trail keeps, one every `TRAIL_EVERY` steps: about four seconds of
+/// its way.
+pub const TRAIL: usize = 40;
+const TRAIL_EVERY: u8 = 3;
+/// A particle lives this long (seconds), its life drawn between the two: longer than
+/// its trail.
+const LIFE_SECS: (f32, f32) = (5.0, 12.0);
 /// The longest step taken at once (seconds): a slow frame does not fling them.
 const MAX_STEP_SECS: f32 = 0.1;
 /// How far apart on screen the view's scale is measured (points).
@@ -48,6 +55,8 @@ struct Particle {
     /// Where each of `trail` was on screen in the view last stepped.
     seen: [Option<Pos2>; TRAIL],
     len: usize,
+    /// Steps since the newest kept position (the head moves on until the next).
+    since: u8,
     age_s: f32,
     life_s: f32,
 }
@@ -174,6 +183,7 @@ impl WindParticles {
                 trail: [Place::default(); TRAIL],
                 seen: [None; TRAIL],
                 len: 0,
+                since: 0,
                 age_s,
                 life_s,
             });
@@ -188,8 +198,8 @@ impl WindParticles {
             return Vec::new();
         };
         let seconds = f64::from(dt_s.clamp(0.0, MAX_STEP_SECS));
-        // Metres a particle moves per metre a second of wind this step.
-        let carried = seconds * POINTS_PER_SECOND_PER_MPS * metres_per_point;
+        // Metres on the ground for a point on screen moved this step.
+        let carried = seconds * metres_per_point;
         // A view moved: every trail is projected again; else only each new place. What
         // the relief hid stays hidden until the place leaves the trail.
         let same_view = self.view == Some((*basis, rect));
@@ -198,8 +208,9 @@ impl WindParticles {
             Some(_) => MAX_RELIEF_BIRTHS_PER_STEP,
             None => usize::MAX,
         };
-        // A trail made at once takes steps of a usual frame (30 a second).
-        let step_m = TRAIL_STEP_SECS * POINTS_PER_SECOND_PER_MPS * metres_per_point;
+        // A trail made at once takes steps of a usual frame (30 a second), a position
+        // kept every `TRAIL_EVERY`.
+        let step_m = TRAIL_STEP_SECS * f64::from(TRAIL_EVERY) * metres_per_point;
         let mut strokes = Vec::with_capacity(self.particles.len() * (TRAIL - 1));
         for index in 0..self.particles.len() {
             let mut particle = self.particles[index].clone();
@@ -213,7 +224,11 @@ impl WindParticles {
             let moved = head.and_then(|head| carry(field, view, head, carried));
             match moved {
                 Some((place, at)) if particle.age_s < particle.life_s => {
-                    if particle.len == TRAIL {
+                    if particle.since > 0 && particle.len > 1 {
+                        // The head moves on to the next kept position.
+                        particle.trail[particle.len - 1] = place;
+                        particle.seen[particle.len - 1] = at;
+                    } else if particle.len == TRAIL {
                         particle.trail.rotate_left(1);
                         particle.seen.rotate_left(1);
                         particle.trail[TRAIL - 1] = place;
@@ -223,6 +238,7 @@ impl WindParticles {
                         particle.seen[particle.len] = at;
                         particle.len += 1;
                     }
+                    particle.since = (particle.since + 1) % TRAIL_EVERY;
                 }
                 // Dead, gone from the view, or not yet born: born again. One that died
                 // of age fades in from its birth; one that left the view or the view
@@ -231,6 +247,7 @@ impl WindParticles {
                 _ => {
                     let aged = particle.len > 0 && particle.age_s >= particle.life_s;
                     particle.len = 0;
+                    particle.since = 0;
                     particle.life_s = LIFE_SECS.0 + self.random() * (LIFE_SECS.1 - LIFE_SECS.0);
                     particle.age_s = if aged {
                         0.0
@@ -283,8 +300,14 @@ impl WindParticles {
 /// A trail made at birth takes steps this long (seconds): a frame at 30 a second.
 const TRAIL_STEP_SECS: f64 = 1.0 / 30.0;
 
-/// `head` carried `carried` metres per metre a second of the wind there: its new place
-/// and where it shows, unless it left the view (a place the relief hides stays).
+/// Points a second a particle moves on screen in a wind of `speed_mps`.
+fn screen_speed(speed_mps: f64) -> f64 {
+    CALM_POINTS_PER_SECOND + POINTS_PER_SECOND_PER_ROOT_MPS * speed_mps.max(0.0).sqrt()
+}
+
+/// `head` carried along the wind there for `carried` metres on the ground per point
+/// a second on screen (`screen_speed`): its new place and where it shows, unless it
+/// left the view (a place the relief hides stays).
 fn carry(
     field: &WindField,
     view: &WindView<'_>,
@@ -292,6 +315,13 @@ fn carry(
     carried: f64,
 ) -> Option<(Place, Option<Pos2>)> {
     let (east, north) = field.at(head.lat, head.lon);
+    let speed = f64::from(east).hypot(f64::from(north));
+    // Metres moved per metre a second of wind; no way to go in a dead calm.
+    let carried = if speed > 1e-6 {
+        carried * screen_speed(speed) / speed
+    } else {
+        0.0
+    };
     let lat = head.lat + f64::from(north) * carried / METRES_PER_DEGREE;
     let lon = head.lon
         + f64::from(east) * carried / (METRES_PER_DEGREE * head.lat.to_radians().cos().max(1e-3));
@@ -359,15 +389,29 @@ mod tests {
             (800.0 * 600.0 / POINTS_PER_PARTICLE) as usize
         );
         assert!(strokes.len() > 1_000, "{}", strokes.len());
-        // An east wind of 10 m/s moves them right (north is up) at about 30 points a
-        // second: a step of a thirtieth of a second is about a point.
-        let moved: Vec<Vec2> = strokes
-            .iter()
-            .map(|stroke| stroke.to - stroke.from)
-            .collect();
-        let mean = moved.iter().fold(Vec2::ZERO, |sum, step| sum + *step) / moved.len() as f32;
-        assert!(mean.x > 0.8 && mean.x < 1.2, "{mean:?}");
-        assert!(mean.y.abs() < 0.1, "{mean:?}");
+        // An east wind moves them right (north is up).
+        let mean = strokes.iter().fold(Vec2::ZERO, |sum, stroke| {
+            sum + (stroke.to - stroke.from).normalized()
+        }) / strokes.len() as f32;
+        assert!(mean.x > 0.95 && mean.y.abs() < 0.05, "{mean:?}");
+        // At 10 m/s, 23 points a second: a step of a thirtieth of a second is 0.8.
+        let view = flat(&basis, rect);
+        let metres_per_point = distance_m(
+            view.pick(rect.center()).unwrap(),
+            view.pick(rect.center() + Vec2::new(SCALE_PROBE_POINTS, 0.0))
+                .unwrap(),
+        ) / f64::from(SCALE_PROBE_POINTS);
+        let (lat, lon) = view.pick(rect.center()).unwrap();
+        let start = view.place(lat, lon);
+        let (_, at) = carry(&east, &view, start, metres_per_point / 30.0).unwrap();
+        let moved = at.unwrap() - view.on_screen(start).unwrap();
+        let expected = screen_speed(10.0) as f32 / 30.0;
+        assert!(
+            (moved.x / expected - 1.0).abs() < 0.05,
+            "{moved:?} {expected}"
+        );
+        // A calm still draws a line: a tenth of the speed, more than a third as fast.
+        assert!(screen_speed(1.0) > screen_speed(10.0) / 3.0);
         assert!(
             strokes
                 .iter()
@@ -414,7 +458,7 @@ mod tests {
         let strokes = particles.step(&field(10.0, 0.0), &flat(&basis, rect), 1.0 / 30.0);
         let wanted = ((rect.area() / POINTS_PER_PARTICLE) as usize).min(MAX_PARTICLES);
         assert!(
-            strokes.len() as f32 > 0.8 * (wanted * (TRAIL - 1)) as f32,
+            strokes.len() as f32 > 0.7 * (wanted * (TRAIL - 1)) as f32,
             "{} pieces of {wanted} particles",
             strokes.len()
         );
@@ -423,8 +467,9 @@ mod tests {
             .iter()
             .filter(|particle| particle.len == TRAIL)
             .count();
+        // Those born near the view's edge leave it before their trail is whole.
         assert!(
-            whole * 10 >= wanted * 9,
+            whole * 4 >= wanted * 3,
             "{whole} of {wanted} with whole trails"
         );
         // Most of them fully drawn already (not fading in from birth).
@@ -485,7 +530,7 @@ mod tests {
     #[test]
     fn a_slow_frame_does_not_fling_them_and_a_tiny_view_keeps_few() {
         let (basis, _) = view();
-        let small = Rect::from_min_size(Pos2::new(390.0, 290.0), Vec2::new(20.0, 21.0));
+        let small = Rect::from_min_size(Pos2::new(390.0, 290.0), Vec2::new(34.0, 34.0));
         let mut particles = WindParticles::default();
         particles.step(&field(10.0, 0.0), &flat(&basis, small), 5.0);
         assert_eq!(particles.particles.len(), 1);

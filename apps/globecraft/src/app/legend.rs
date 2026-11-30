@@ -40,6 +40,7 @@ pub(super) enum LegendKind {
     Aurora,
     Wind,
     Temperature,
+    Pressure,
     PlacesOfInterest,
 }
 
@@ -190,6 +191,7 @@ impl App {
             (LegendKind::Aurora, self.layer(MapLayer::Aurora)),
             (LegendKind::Wind, self.layer(MapLayer::Wind)),
             (LegendKind::Temperature, self.layer(MapLayer::Temperature)),
+            (LegendKind::Pressure, self.layer(MapLayer::Pressure)),
             (
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
@@ -336,6 +338,14 @@ impl App {
                         ui,
                         super::surface_weather::legend_colour,
                         &[(0.0, "−40"), (0.5, "0"), (0.75, "20"), (1.0, "40 °C")],
+                    );
+                }
+                LegendKind::Pressure => {
+                    ui.strong(lang.text("legend-pressure"));
+                    ramp(
+                        ui,
+                        super::surface_weather::pressure_legend_colour,
+                        &[(0.0, "960"), (0.59, "1013"), (1.0, "1050 hPa")],
                     );
                 }
                 LegendKind::PlacesOfInterest => {

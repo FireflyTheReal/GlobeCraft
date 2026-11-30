@@ -908,6 +908,7 @@ impl App {
         );
         let moving = self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY;
         self.paint_temperature(painter, &display_basis, rect, moving);
+        self.paint_pressure_colour(painter, &display_basis, rect, moving);
         self.user_layers
             .draw_rasters(painter, &display_basis, rect, &self.settings.user_layers);
         let live_geometry = if self.layer(MapLayer::Roads)
@@ -997,7 +998,7 @@ impl App {
                 .zip(self.frame.image.as_ref())
                 .map(|(texture, image)| super::buildings::ShownFrame {
                     texture: texture.id(),
-                    pixels: std::sync::Arc::as_ptr(&image.pixels) as usize,
+                    pixels: image.pixels.clone(),
                     size: [image.width as u32, image.height as u32],
                     screen_rows: image.screen,
                 });
