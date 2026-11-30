@@ -56,14 +56,8 @@ impl MapDataState {
             },
             wake(),
         );
-        self.poi.update(
-            runtime,
-            globecraft_data::poi::PoiQuery {
-                enabled: query.earth && query.poi,
-                view: query.view,
-            },
-            wake(),
-        );
+        self.poi
+            .update(runtime, query.earth && query.poi, query.view, wake());
         let roads = query.earth && query.roads;
         self.roads.tiles.update(runtime, roads, query.view, wake());
         self.roads.current = if roads {

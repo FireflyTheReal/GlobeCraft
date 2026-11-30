@@ -138,7 +138,7 @@ impl App {
 
     /// The loader's boundaries with the close-up place names on show.
     fn with_place_names(&mut self) -> Arc<BoundaryData> {
-        let places = self.borders.place_names.snapshot();
+        let places = self.borders.place_names.shared_snapshot();
         self.borders.place_names_shown = places.clone();
         match places {
             Some(places) => Arc::new(self.borders.source.with_place_names(Some(&places))),
@@ -148,7 +148,7 @@ impl App {
 
     /// Rebuilds the drawn boundaries when the close-up place names change.
     pub(super) fn refresh_place_names(&mut self) {
-        let current = self.borders.place_names.snapshot();
+        let current = self.borders.place_names.shared_snapshot();
         let unchanged = match (&current, &self.borders.place_names_shown) {
             (Some(current), Some(shown)) => Arc::ptr_eq(current, shown),
             (None, None) => true,

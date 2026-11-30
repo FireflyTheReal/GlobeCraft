@@ -4,8 +4,7 @@
 //! the transport layer.
 use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Spec, TileStream, View};
-use std::sync::Arc;
+use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 
 /// Above this the layers are hidden (sea and ocean names show up to here).
 pub const MAX_ALTITUDE_KM: f64 = 3_000.0;
@@ -16,6 +15,7 @@ static SPEC: Spec<PoiTile> = Spec {
     bands: &[],
     min_zoom: 4,
     max_zoom: 14,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     min_radius_km: 0.0,
@@ -109,54 +109,11 @@ fn size_bytes(tile: &PoiTile) -> usize {
 
 pub type PoiSnapshot = Snapshot<PoiTile>;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PoiQuery {
-    pub enabled: bool,
-    pub view: crate::ViewQuery,
-}
-
 /// The tile layer behind the places of interest, peaks, waters and parks layers.
-pub struct PoiTiles {
-    stream: TileStream<PoiTile>,
-}
+pub type PoiTiles = TiledLayer<PoiTile>;
 
-impl Default for PoiTiles {
-    fn default() -> Self {
-        Self {
-            stream: TileStream::new(&SPEC),
-        }
-    }
-}
-
-impl PoiTiles {
-    pub fn shared_snapshot(&self) -> Option<Arc<PoiSnapshot>> {
-        self.stream.shared_snapshot()
-    }
-
-    pub fn error(&self) -> Option<String> {
-        self.stream.error()
-    }
-
-    pub fn loading(&self) -> bool {
-        self.stream.loading()
-    }
-
-    pub fn update(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        query: PoiQuery,
-        repaint: impl Fn() + Send + Sync + Clone + 'static,
-    ) {
-        if !query.enabled || query.view.altitude_km > MAX_ALTITUDE_KM {
-            self.stream.hide();
-            return;
-        }
-        let view = View {
-            at: query.view,
-            floor: SPEC.min_zoom,
-        };
-        self.stream.update(runtime, view, repaint);
-    }
+impl LayerTile for PoiTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
 }
 
 pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<PoiTile> {

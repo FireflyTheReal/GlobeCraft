@@ -4,7 +4,7 @@
 //! their photos' places; a photo itself is fetched only when it is picked.
 use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Source, Spec, TileStream, View};
+use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
 /// Photos are shown only below this altitude: higher, their markers crowd the view.
@@ -111,6 +111,7 @@ static PANORAMAX: Spec<PhotoTile> = Spec {
     bands: &[],
     min_zoom: PANORAMAX_ZOOM,
     max_zoom: PANORAMAX_ZOOM,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     min_radius_km: 0.5,
@@ -130,6 +131,7 @@ static PANORAMAX_FINE: Spec<PhotoTile> = Spec {
     bands: &[],
     min_zoom: PANORAMAX_FINE_ZOOM,
     max_zoom: PANORAMAX_FINE_ZOOM,
+    max_altitude_km: PANORAMAX_FINE_MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     min_radius_km: 0.3,
@@ -149,6 +151,7 @@ static MAPILLARY: Spec<PhotoTile> = Spec {
     bands: &[],
     min_zoom: MAPILLARY_ZOOM,
     max_zoom: MAPILLARY_ZOOM,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     min_radius_km: 0.5,
@@ -165,11 +168,20 @@ pub type PhotoSnapshot = Snapshot<PhotoTile>;
 
 /// The street-level photo layer: Panoramax always (its finest level near the view
 /// where it is dense), Mapillary while a key is set.
-#[derive(Default)]
 pub struct PhotoTiles {
-    panoramax: Option<TileStream<PhotoTile>>,
-    panoramax_fine: Option<TileStream<PhotoTile>>,
-    mapillary: Option<TileStream<PhotoTile>>,
+    panoramax: TiledLayer<PhotoTile>,
+    panoramax_fine: TiledLayer<PhotoTile>,
+    mapillary: TiledLayer<PhotoTile>,
+}
+
+impl Default for PhotoTiles {
+    fn default() -> Self {
+        Self {
+            panoramax: TiledLayer::with_spec(&PANORAMAX),
+            panoramax_fine: TiledLayer::with_spec(&PANORAMAX_FINE),
+            mapillary: TiledLayer::with_spec(&MAPILLARY),
+        }
+    }
 }
 
 impl PhotoTiles {
@@ -180,64 +192,51 @@ impl PhotoTiles {
         view: crate::ViewQuery,
         repaint: impl Fn() + Send + Sync + Clone + 'static,
     ) {
-        let shown = enabled && view.altitude_km <= MAX_ALTITUDE_KM;
         let keyed = crate::keys::get(crate::keys::MAPILLARY).is_some();
         // A level-15 tile with lines and no photos: the photos are a level finer.
-        let dense = self
-            .panoramax
-            .as_ref()
-            .and_then(TileStream::shared_snapshot)
-            .is_some_and(|snapshot| {
-                snapshot
-                    .tiles
-                    .iter()
-                    .any(|tile| tile.photos.is_empty() && !tile.paths.is_empty())
-            });
-        let fine = shown && dense && view.altitude_km <= PANORAMAX_FINE_MAX_ALTITUDE_KM;
-        for (stream, spec, on) in [
-            (&mut self.panoramax, &PANORAMAX, shown),
-            (&mut self.panoramax_fine, &PANORAMAX_FINE, fine),
-            (&mut self.mapillary, &MAPILLARY, shown && keyed),
-        ] {
-            if !on {
-                if let Some(stream) = stream {
-                    stream.hide();
-                }
-                continue;
-            }
-            stream.get_or_insert_with(|| TileStream::new(spec)).update(
-                runtime,
-                View {
-                    at: view,
-                    floor: spec.min_zoom,
-                },
-                repaint.clone(),
-            );
-        }
+        let dense = self.panoramax.shared_snapshot().is_some_and(|snapshot| {
+            snapshot
+                .tiles
+                .iter()
+                .any(|tile| tile.photos.is_empty() && !tile.paths.is_empty())
+        });
+        self.panoramax
+            .update(runtime, enabled, view, repaint.clone());
+        self.panoramax_fine
+            .update(runtime, enabled && dense, view, repaint.clone());
+        self.mapillary
+            .update(runtime, enabled && keyed, view, repaint);
+    }
+
+    fn layers(&self) -> [&TiledLayer<PhotoTile>; 3] {
+        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
     }
 
     /// The tiles to draw, per service; the same snapshots while they do not change.
     pub fn shared_snapshots(&self) -> Vec<Arc<PhotoSnapshot>> {
-        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
+        self.layers()
             .into_iter()
-            .flatten()
-            .filter_map(TileStream::shared_snapshot)
+            .filter_map(TiledLayer::shared_snapshot)
             .collect()
     }
 
     pub fn loading(&self) -> bool {
-        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
-            .into_iter()
-            .flatten()
-            .any(TileStream::loading)
+        self.layers().into_iter().any(TiledLayer::loading)
     }
 
     /// The last error of either service.
     pub fn error(&self) -> Option<String> {
-        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
-            .into_iter()
-            .flatten()
-            .find_map(TileStream::error)
+        self.layers().into_iter().find_map(TiledLayer::error)
+    }
+
+    /// What they have of a view from `altitude_km`.
+    pub fn status(&self, altitude_km: f64) -> crate::vector_tiles::LayerStatus {
+        crate::vector_tiles::LayerStatus::of(
+            MAX_ALTITUDE_KM,
+            altitude_km,
+            self.error(),
+            self.loading(),
+        )
     }
 }
 
@@ -458,7 +457,8 @@ pub struct PhotoDetails {
     pub licence: String,
 }
 
-/// A picked photo's details, fetched in the background.
+/// A picked photo's details, fetched in the background (by default: none coming).
+#[derive(Default)]
 pub struct PhotoPick {
     arrived: Arc<std::sync::Mutex<Arrived>>,
 }
@@ -723,8 +723,10 @@ mod tests {
                 tilt_deg,
                 heading_deg: 0.0,
             };
-            let (zoom, tiles) =
-                crate::vector_tiles::wanted(&PANORAMAX_FINE, View { at, floor: 17 });
+            let (zoom, tiles) = crate::vector_tiles::wanted(
+                &PANORAMAX_FINE,
+                crate::vector_tiles::View { at, floor: 17 },
+            );
             assert_eq!(zoom, 17);
             assert!((9..=25 + 12).contains(&tiles.len()), "{}", tiles.len());
         }

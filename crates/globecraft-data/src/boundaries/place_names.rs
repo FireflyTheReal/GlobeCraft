@@ -5,7 +5,7 @@
 //! names, which hold the same places and fewer.
 use super::MapLabel;
 use super::osm_tiles::content::{TileBounds, TileKey};
-use crate::vector_tiles::{Snapshot, Spec, TileStream, View};
+use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 use std::sync::Arc;
 
 /// The close-up place names loaded for the view at one moment.
@@ -24,6 +24,7 @@ static SPEC: Spec<PlaceTile> = Spec {
     bands: &[],
     min_zoom: 13,
     max_zoom: 14,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: TILES_ACROSS_VIEW,
     min_radius_km: 0.0,
@@ -60,38 +61,10 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<PlaceTile> {
 }
 
 /// The zoom 13–14 place names around the view.
-#[derive(Default)]
-pub struct PlaceNameTiles {
-    stream: Option<TileStream<PlaceTile>>,
-}
+pub type PlaceNameTiles = TiledLayer<PlaceTile>;
 
-impl PlaceNameTiles {
-    pub fn update(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        enabled: bool,
-        view: crate::ViewQuery,
-        repaint: impl Fn() + Send + Sync + Clone + 'static,
-    ) {
-        let stream = self.stream.get_or_insert_with(|| TileStream::new(&SPEC));
-        if !enabled || view.altitude_km > MAX_ALTITUDE_KM {
-            stream.hide();
-            return;
-        }
-        stream.update(
-            runtime,
-            View {
-                at: view,
-                floor: SPEC.min_zoom,
-            },
-            repaint,
-        );
-    }
-
-    /// The names on show: the same snapshot while the tiles do not change.
-    pub fn snapshot(&self) -> Option<PlaceNameSnapshot> {
-        self.stream.as_ref().and_then(TileStream::shared_snapshot)
-    }
+impl LayerTile for PlaceTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
 }
 
 impl super::BoundaryData {

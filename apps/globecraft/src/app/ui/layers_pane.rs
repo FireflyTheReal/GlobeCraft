@@ -292,6 +292,32 @@ fn credit(ui: &mut Ui, text: &str, url: &str) {
 }
 
 impl App {
+    /// A tiled vector layer's line (D5): too high (`zoom_key`, with the altitude it
+    /// shows from), its error, loading, or once ready `ready_key`'s text, if any.
+    fn tiled_status(
+        &self,
+        status: globecraft_data::vector_tiles::LayerStatus,
+        zoom_key: &str,
+        ready_key: Option<&str>,
+    ) -> Option<String> {
+        use globecraft_data::vector_tiles::LayerStatus;
+        let lang = self.lang;
+        match status {
+            LayerStatus::TooHigh { max_altitude_km } => Some(lang.format(
+                zoom_key,
+                &[(
+                    "altitude",
+                    self.distance_units().altitude(max_altitude_km).into(),
+                )],
+            )),
+            LayerStatus::Failed(error) => {
+                Some(lang.format("transport-error-status", &[("error", error.into())]))
+            }
+            LayerStatus::Loading => Some(lang.text("transport-loading-status").into()),
+            LayerStatus::Ready => ready_key.map(|key| lang.text(key).into()),
+        }
+    }
+
     /// The search field and active-state filter above the Layers list.
     pub(in crate::app) fn layers_search(&mut self, ui: &mut Ui) {
         let lang = self.lang;
@@ -773,26 +799,8 @@ impl App {
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {
-                let status = if self.cam.alt > globecraft_data::poi::MAX_ALTITUDE_KM {
-                    Some(
-                        lang.format(
-                            "transport-zoom-help",
-                            &[(
-                                "altitude",
-                                self.distance_units()
-                                    .altitude(globecraft_data::poi::MAX_ALTITUDE_KM)
-                                    .into(),
-                            )],
-                        ),
-                    )
-                } else if let Some(error) = self.map_data.poi.error() {
-                    Some(lang.format("transport-error-status", &[("error", error.into())]))
-                } else if self.map_data.poi.loading() {
-                    Some(lang.text("transport-loading-status").into())
-                } else {
-                    None
-                };
-                if let Some(status) = status {
+                let status = self.map_data.poi.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(status, "transport-zoom-help", None) {
                     note(ui, t, &status);
                 }
                 credit(
@@ -802,26 +810,8 @@ impl App {
                 );
             }
             MapLayer::Railways | MapLayer::Ferries | MapLayer::Airports => {
-                let status = if self.cam.alt > globecraft_data::transport::MAX_ALTITUDE_KM {
-                    Some(
-                        lang.format(
-                            "transport-zoom-help",
-                            &[(
-                                "altitude",
-                                self.distance_units()
-                                    .altitude(globecraft_data::transport::MAX_ALTITUDE_KM)
-                                    .into(),
-                            )],
-                        ),
-                    )
-                } else if let Some(error) = self.map_data.transport.error() {
-                    Some(lang.format("transport-error-status", &[("error", error.into())]))
-                } else if self.map_data.transport.loading() {
-                    Some(lang.text("transport-loading-status").into())
-                } else {
-                    None
-                };
-                if let Some(status) = status {
+                let status = self.map_data.transport.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(status, "transport-zoom-help", None) {
                     note(ui, t, &status);
                 }
                 credit(
@@ -831,24 +821,10 @@ impl App {
                 );
             }
             MapLayer::Roads => {
-                let status = if self.cam.alt > globecraft_data::roads::MAX_ALTITUDE_KM {
-                    lang.format(
-                        "roads-zoom-help",
-                        &[(
-                            "altitude",
-                            self.distance_units()
-                                .altitude(globecraft_data::roads::MAX_ALTITUDE_KM)
-                                .into(),
-                        )],
-                    )
-                } else if let Some(error) = self.map_data.roads.tiles.error() {
-                    lang.format("transport-error-status", &[("error", error.into())])
-                } else if self.map_data.roads.tiles.loading() {
-                    lang.text("transport-loading-status").into()
-                } else {
-                    lang.text("roads-legend").into()
-                };
-                if !status.is_empty() {
+                let status = self.map_data.roads.tiles.status(self.cam.alt);
+                if let Some(status) =
+                    self.tiled_status(status, "roads-zoom-help", Some("roads-legend"))
+                {
                     note(ui, t, &status);
                 }
                 credit(
@@ -858,21 +834,10 @@ impl App {
                 );
             }
             MapLayer::Buildings => {
-                let max_km = globecraft_data::buildings::MAX_ALTITUDE_KM;
-                let tiles = &self.map_data.buildings.tiles;
-                let status = if self.cam.alt > max_km {
-                    lang.format(
-                        "buildings-zoom-help",
-                        &[("altitude", self.distance_units().altitude(max_km).into())],
-                    )
-                } else if let Some(error) = tiles.error() {
-                    lang.format("transport-error-status", &[("error", error.into())])
-                } else if tiles.loading() {
-                    lang.text("transport-loading-status").into()
-                } else {
-                    lang.text("buildings-legend").into()
-                };
-                if !status.is_empty() {
+                let status = self.map_data.buildings.tiles.status(self.cam.alt);
+                if let Some(status) =
+                    self.tiled_status(status, "buildings-zoom-help", Some("buildings-legend"))
+                {
                     note(ui, t, &status);
                 }
                 credit(
@@ -882,21 +847,14 @@ impl App {
                 );
             }
             MapLayer::StreetPhotos => {
-                let max_km = globecraft_data::street_photos::MAX_ALTITUDE_KM;
-                let tiles = &self.map_data.photos.tiles;
-                let status = if self.cam.alt > max_km {
-                    lang.format(
-                        "street-photos-zoom-help",
-                        &[("altitude", self.distance_units().altitude(max_km).into())],
-                    )
-                } else if let Some(error) = tiles.error() {
-                    lang.format("transport-error-status", &[("error", error.into())])
-                } else if tiles.loading() {
-                    lang.text("transport-loading-status").into()
-                } else {
-                    lang.text("street-photos-help").into()
-                };
-                note(ui, t, &status);
+                let status = self.map_data.photos.tiles.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(
+                    status,
+                    "street-photos-zoom-help",
+                    Some("street-photos-help"),
+                ) {
+                    note(ui, t, &status);
+                }
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT + 46.0);
                     if ui

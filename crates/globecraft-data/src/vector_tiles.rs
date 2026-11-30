@@ -18,6 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod layer;
+pub use layer::{LayerStatus, LayerTile, TiledLayer};
+
 /// What the disk rows hold: a vector tile, gzip-compressed (rows of another format are
 /// ignored, so a change of storage starts the files afresh).
 const DISK_FORMAT: u8 = 1;
@@ -105,7 +108,7 @@ fn web_template(address: &str, unix_seconds: u64) -> String {
 }
 
 /// How one set is streamed.
-pub(crate) struct Spec<T> {
+pub struct Spec<T> {
     /// The manifest entry, and the name of the set's disk cache.
     pub(crate) set: &'static str,
     pub(crate) source: Source,
@@ -115,6 +118,8 @@ pub(crate) struct Spec<T> {
     /// The coarsest and finest levels fetched.
     pub(crate) min_zoom: u8,
     pub(crate) max_zoom: u8,
+    /// Above this camera altitude the layer shows nothing and fetches nothing.
+    pub(crate) max_altitude_km: f64,
     /// A level never fetched (the next finer one is used): one with nothing the
     /// finer one lacks, or whose data is too thinned out to show.
     pub(crate) skip_zoom: Option<u8>,
@@ -891,6 +896,7 @@ mod tests {
         bands: &[],
         min_zoom: 4,
         max_zoom: 10,
+        max_altitude_km: f64::INFINITY,
         skip_zoom: None,
         tiles_across_view: 3.0,
         min_radius_km: 0.0,

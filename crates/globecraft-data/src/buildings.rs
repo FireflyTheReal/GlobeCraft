@@ -9,8 +9,7 @@
 //! outlines), so only zoom 14 is read, and only close to the ground.
 use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Source, Spec, TileStream, View};
-use std::sync::Arc;
+use crate::vector_tiles::{LayerTile, Snapshot, Source, Spec, TiledLayer};
 
 mod cover;
 mod roof;
@@ -210,6 +209,7 @@ static SPEC: Spec<BuildingTile> = Spec {
     bands: &[],
     min_zoom: ZOOM,
     max_zoom: ZOOM,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     // Low down the view's own area holds a tile or two; the blocks around stay
@@ -254,47 +254,10 @@ fn size_bytes(tile: &BuildingTile) -> usize {
 pub type BuildingSnapshot = Snapshot<BuildingTile>;
 
 /// The building layer.
-#[derive(Default)]
-pub struct BuildingTiles {
-    stream: Option<TileStream<BuildingTile>>,
-}
+pub type BuildingTiles = TiledLayer<BuildingTile>;
 
-impl BuildingTiles {
-    pub fn update(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        enabled: bool,
-        view: crate::ViewQuery,
-        repaint: impl Fn() + Send + Sync + Clone + 'static,
-    ) {
-        let stream = self.stream.get_or_insert_with(|| TileStream::new(&SPEC));
-        if !enabled || view.altitude_km > MAX_ALTITUDE_KM {
-            stream.hide();
-            return;
-        }
-        stream.update(
-            runtime,
-            View {
-                at: view,
-                floor: ZOOM,
-            },
-            repaint,
-        );
-    }
-
-    pub fn error(&self) -> Option<String> {
-        self.stream.as_ref()?.error()
-    }
-
-    pub fn loading(&self) -> bool {
-        self.stream.as_ref().is_some_and(TileStream::loading)
-    }
-
-    /// The tiles to draw. The same snapshot is returned while the tiles do not
-    /// change, so its projection is reused.
-    pub fn shared_snapshot(&self) -> Option<Arc<BuildingSnapshot>> {
-        self.stream.as_ref().and_then(TileStream::shared_snapshot)
-    }
+impl LayerTile for BuildingTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
 }
 
 /// The `pmtiles:` template of Overture's newest published `theme` archive.

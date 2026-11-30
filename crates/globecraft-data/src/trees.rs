@@ -5,8 +5,7 @@
 //! (`height`, `diameter_crown`) taking over.
 use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Source, Spec, TileStream, View};
-use std::sync::Arc;
+use crate::vector_tiles::{LayerTile, Snapshot, Source, Spec, TiledLayer};
 
 /// Trees are drawn only below this altitude: higher, they are smaller than a pixel.
 pub const MAX_ALTITUDE_KM: f64 = 3.0;
@@ -48,6 +47,7 @@ static SPEC: Spec<TreeTile> = Spec {
     bands: &[],
     min_zoom: ZOOM,
     max_zoom: ZOOM,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: None,
     tiles_across_view: 3.0,
     min_radius_km: 1.5,
@@ -66,40 +66,12 @@ fn size_bytes(tile: &TreeTile) -> usize {
 /// The tree tiles around the view, as the projection reads them.
 pub type TreeSnapshot = Snapshot<TreeTile>;
 
+impl LayerTile for TreeTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
+}
+
 /// The tree layer (shown with the buildings).
-#[derive(Default)]
-pub struct TreeTiles {
-    stream: Option<TileStream<TreeTile>>,
-}
-
-impl TreeTiles {
-    pub fn update(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        enabled: bool,
-        view: crate::ViewQuery,
-        repaint: impl Fn() + Send + Sync + Clone + 'static,
-    ) {
-        let stream = self.stream.get_or_insert_with(|| TileStream::new(&SPEC));
-        if !enabled || view.altitude_km > MAX_ALTITUDE_KM {
-            stream.hide();
-            return;
-        }
-        stream.update(
-            runtime,
-            View {
-                at: view,
-                floor: ZOOM,
-            },
-            repaint,
-        );
-    }
-
-    /// The tiles to draw; the same snapshot while they do not change.
-    pub fn shared_snapshot(&self) -> Option<Arc<TreeSnapshot>> {
-        self.stream.as_ref().and_then(TileStream::shared_snapshot)
-    }
-}
+pub type TreeTiles = TiledLayer<TreeTile>;
 
 /// A base tile's trees: its mapped trees, and trees along its mapped tree rows.
 pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<TreeTile> {
