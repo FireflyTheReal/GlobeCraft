@@ -2,7 +2,9 @@
 //! globe in view, each leaving a fading trail. They move at a speed on screen that
 //! follows the wind's and not the zoom, so a breeze crawls and a storm races at any
 //! height. The app draws their trails.
+use crate::overlays::{Ground, TerrainVisibility, pick_on_ground};
 use emath::{Pos2, Rect, Vec2};
+use glam::DVec3;
 use globecraft_core::camera::Basis;
 use globecraft_data::wind::WindField;
 
@@ -10,6 +12,9 @@ const METRES_PER_DEGREE: f64 = 111_320.0;
 /// One particle for this many square points of the view, at most `MAX_PARTICLES`.
 const POINTS_PER_PARTICLE: f32 = 420.0;
 pub const MAX_PARTICLES: usize = 6_000;
+/// Particles born in one step at most: picking a place on the relief walks a ray, so a
+/// view that jumps fills again over a few steps instead of in one slow one.
+const MAX_BIRTHS_PER_STEP: usize = MAX_PARTICLES / 16;
 /// Points a second a particle moves on screen per metre a second of wind.
 const POINTS_PER_SECOND_PER_MPS: f64 = 3.0;
 /// The positions a trail keeps (one per step).
@@ -23,10 +28,20 @@ const SCALE_PROBE_POINTS: f32 = 24.0;
 /// Seeds tried per particle before it waits a step (the view may show sky).
 const SEED_TRIES: usize = 4;
 
+/// Where a particle was: on the ground (`height` raised by the relief, world units),
+/// and whether the relief hid it from the view it was tested in.
+#[derive(Clone, Copy, Debug, Default)]
+struct Place {
+    lat: f64,
+    lon: f64,
+    height: f64,
+    hidden: bool,
+}
+
 /// One particle: where it has been (newest last), its age and its life.
 #[derive(Clone, Debug)]
 struct Particle {
-    trail: [(f64, f64); TRAIL],
+    trail: [Place; TRAIL],
     /// Where each of `trail` was on screen in the view last stepped.
     seen: [Option<Pos2>; TRAIL],
     len: usize,
@@ -42,6 +57,58 @@ pub struct WindStroke {
     pub to: Pos2,
     pub speed_mps: f32,
     pub fade: f32,
+}
+
+/// The view the particles move in: with relief drawn, its ground and the test of
+/// what the relief hides.
+#[derive(Clone, Copy)]
+pub struct WindView<'a> {
+    pub basis: &'a Basis,
+    pub rect: Rect,
+    pub ground: Option<&'a dyn Ground>,
+    pub visibility: Option<&'a TerrainVisibility<'a>>,
+}
+
+impl WindView<'_> {
+    /// The ground under screen point `at`: on the relief when it is drawn.
+    fn pick(&self, at: Pos2) -> Option<(f64, f64)> {
+        match self.ground {
+            Some(ground) => pick_on_ground(self.basis, self.rect, at, ground, ground.max_height()),
+            None => self.basis.pick(self.rect, at),
+        }
+    }
+    /// `(lat, lon)` on the ground, tested against the relief.
+    fn place(&self, lat: f64, lon: f64) -> Place {
+        let height = self.ground.map_or(0.0, |ground| ground.height(lat, lon));
+        let mut place = Place {
+            lat,
+            lon,
+            height,
+            hidden: false,
+        };
+        place.hidden = self
+            .visibility
+            .is_some_and(|visibility| !visibility.visible_point(self.point(place)));
+        place
+    }
+    fn point(&self, place: Place) -> DVec3 {
+        self.basis.surface_position(place.lat, place.lon)
+            + globecraft_core::math::ll_to_v3(place.lat, place.lon) * place.height
+    }
+    /// Where `place` shows in the view, if it is on the near side, unhidden and inside.
+    fn on_screen(&self, place: Place) -> Option<Pos2> {
+        if place.hidden {
+            return None;
+        }
+        let point = self.point(place);
+        // The far side of the globe is hidden.
+        if (point - self.basis.c).dot(point) >= 0.0 {
+            return None;
+        }
+        let at = self.basis.project_precise(point, self.rect)?;
+        let at = Pos2::new(at.x as f32, at.y as f32);
+        self.rect.contains(at).then_some(at)
+    }
 }
 
 /// The particles over the view, carried from frame to frame.
@@ -72,26 +139,28 @@ impl WindParticles {
         (self.state >> 40) as f32 / (1u64 << 24) as f32
     }
 
-    /// A place on the globe under a random point of the view, if it shows ground.
-    fn seed(&mut self, basis: &Basis, rect: Rect) -> Option<(f64, f64)> {
+    /// Whether any particle is on its way (seen or hidden by the relief).
+    pub fn any_alive(&self) -> bool {
+        self.particles.iter().any(|particle| particle.len > 0)
+    }
+
+    /// A place on the ground under a random point of the view, if it shows ground.
+    fn seed(&mut self, view: &WindView<'_>) -> Option<(f64, f64)> {
+        let rect = view.rect;
         (0..SEED_TRIES).find_map(|_| {
             let at = Pos2::new(
                 rect.left() + self.random() * rect.width(),
                 rect.top() + self.random() * rect.height(),
             );
-            basis.pick(rect, at)
+            view.pick(at)
         })
     }
 
     /// Moves the particles `dt_s` seconds on, born again where they died or left the
-    /// view, and returns their trails on screen.
-    pub fn step(
-        &mut self,
-        field: &WindField,
-        basis: &Basis,
-        rect: Rect,
-        dt_s: f32,
-    ) -> Vec<WindStroke> {
+    /// view, and returns their trails on screen. A particle the relief hides moves on
+    /// unseen.
+    pub fn step(&mut self, field: &WindField, view: &WindView<'_>, dt_s: f32) -> Vec<WindStroke> {
+        let (basis, rect) = (view.basis, view.rect);
         let wanted = ((rect.area() / POINTS_PER_PARTICLE) as usize).min(MAX_PARTICLES);
         self.particles.truncate(wanted);
         while self.particles.len() < wanted {
@@ -99,7 +168,7 @@ impl WindParticles {
             // Born at random ages, so they do not all die together.
             let age_s = self.random() * life_s;
             self.particles.push(Particle {
-                trail: [(0.0, 0.0); TRAIL],
+                trail: [Place::default(); TRAIL],
                 seen: [None; TRAIL],
                 len: 0,
                 age_s,
@@ -108,9 +177,9 @@ impl WindParticles {
         }
         // Metres on the ground per point on screen, at the view's middle.
         let centre = rect.center();
-        let metres_per_point = basis
-            .pick(rect, centre)
-            .zip(basis.pick(rect, centre + Vec2::new(SCALE_PROBE_POINTS, 0.0)))
+        let metres_per_point = view
+            .pick(centre)
+            .zip(view.pick(centre + Vec2::new(SCALE_PROBE_POINTS, 0.0)))
             .map(|(a, b)| distance_m(a, b) / f64::from(SCALE_PROBE_POINTS));
         let Some(metres_per_point) = metres_per_point.filter(|m| *m > 0.0) else {
             return Vec::new();
@@ -118,20 +187,11 @@ impl WindParticles {
         let seconds = f64::from(dt_s.clamp(0.0, MAX_STEP_SECS));
         // Metres a particle moves per metre a second of wind this step.
         let carried = seconds * POINTS_PER_SECOND_PER_MPS * metres_per_point;
-        let camera = basis.c;
-        let on_screen = |(lat, lon): (f64, f64)| {
-            let point = basis.surface_position(lat, lon);
-            // The far side of the globe is hidden.
-            if (point - camera).dot(point) >= 0.0 {
-                return None;
-            }
-            let at = basis.project_precise(point, rect)?;
-            let at = Pos2::new(at.x as f32, at.y as f32);
-            rect.contains(at).then_some(at)
-        };
-        // A view moved: every trail is projected again; else only each new place.
+        // A view moved: every trail is projected again; else only each new place. What
+        // the relief hid stays hidden until the place leaves the trail.
         let same_view = self.view == Some((*basis, rect));
         self.view = Some((*basis, rect));
+        let mut births = MAX_BIRTHS_PER_STEP;
         let mut strokes = Vec::with_capacity(self.particles.len() * (TRAIL - 1));
         for index in 0..self.particles.len() {
             let mut particle = self.particles[index].clone();
@@ -139,17 +199,18 @@ impl WindParticles {
             let head = (particle.len > 0).then(|| particle.trail[particle.len - 1]);
             if !same_view {
                 for piece in 0..particle.len {
-                    particle.seen[piece] = on_screen(particle.trail[piece]);
+                    particle.seen[piece] = view.on_screen(particle.trail[piece]);
                 }
             }
-            let moved = head.and_then(|(lat, lon)| {
-                let (east, north) = field.at(lat, lon);
-                let lat2 = lat + f64::from(north) * carried / METRES_PER_DEGREE;
-                let lon2 = lon
+            let moved = head.and_then(|head| {
+                let (east, north) = field.at(head.lat, head.lon);
+                let lat = head.lat + f64::from(north) * carried / METRES_PER_DEGREE;
+                let lon = head.lon
                     + f64::from(east) * carried
-                        / (METRES_PER_DEGREE * lat.to_radians().cos().max(1e-3));
-                let lat2 = lat2.clamp(-89.9, 89.9);
-                on_screen((lat2, lon2)).map(|at| ((lat2, lon2), at))
+                        / (METRES_PER_DEGREE * head.lat.to_radians().cos().max(1e-3));
+                let place = view.place(lat.clamp(-89.9, 89.9), lon);
+                let at = view.on_screen(place);
+                (place.hidden || at.is_some()).then_some((place, at))
             });
             match moved {
                 Some((place, at)) if particle.age_s < particle.life_s => {
@@ -157,10 +218,10 @@ impl WindParticles {
                         particle.trail.rotate_left(1);
                         particle.seen.rotate_left(1);
                         particle.trail[TRAIL - 1] = place;
-                        particle.seen[TRAIL - 1] = Some(at);
+                        particle.seen[TRAIL - 1] = at;
                     } else {
                         particle.trail[particle.len] = place;
-                        particle.seen[particle.len] = Some(at);
+                        particle.seen[particle.len] = at;
                         particle.len += 1;
                     }
                 }
@@ -169,10 +230,14 @@ impl WindParticles {
                     particle.len = 0;
                     particle.age_s = 0.0;
                     particle.life_s = LIFE_SECS.0 + self.random() * (LIFE_SECS.1 - LIFE_SECS.0);
-                    if let Some(place) = self.seed(basis, rect) {
-                        particle.trail[0] = place;
-                        particle.seen[0] = on_screen(place);
-                        particle.len = 1;
+                    if births > 0 {
+                        births -= 1;
+                        if let Some((lat, lon)) = self.seed(view) {
+                            let place = view.place(lat, lon);
+                            particle.trail[0] = place;
+                            particle.seen[0] = view.on_screen(place);
+                            particle.len = 1;
+                        }
                     }
                 }
             }
@@ -181,8 +246,8 @@ impl WindParticles {
             let alive = (life * 4.0).min((1.0 - life) * 4.0).min(1.0);
             for piece in 1..particle.len {
                 if let (Some(from), Some(to)) = (particle.seen[piece - 1], particle.seen[piece]) {
-                    let (lat, lon) = particle.trail[piece];
-                    let (east, north) = field.at(lat, lon);
+                    let place = particle.trail[piece];
+                    let (east, north) = field.at(place.lat, place.lon);
                     strokes.push(WindStroke {
                         from,
                         to,
@@ -217,6 +282,15 @@ mod tests {
         WindField::new(0.0, vec![east; nodes], vec![north; nodes]).unwrap()
     }
 
+    fn flat(basis: &Basis, rect: Rect) -> WindView<'_> {
+        WindView {
+            basis,
+            rect,
+            ground: None,
+            visibility: None,
+        }
+    }
+
     fn view() -> (Basis, Rect) {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
         let camera = Cam {
@@ -240,7 +314,7 @@ mod tests {
         let east = field(10.0, 0.0);
         let mut strokes = Vec::new();
         for _ in 0..30 {
-            strokes = particles.step(&east, &basis, rect, 1.0 / 30.0);
+            strokes = particles.step(&east, &flat(&basis, rect), 1.0 / 30.0);
         }
         assert_eq!(
             particles.particles.len(),
@@ -270,7 +344,7 @@ mod tests {
         let north = field(0.0, 10.0);
         let mut particles = WindParticles::default();
         for _ in 0..30 {
-            strokes = particles.step(&north, &basis, rect, 1.0 / 30.0);
+            strokes = particles.step(&north, &flat(&basis, rect), 1.0 / 30.0);
         }
         let mean = strokes
             .iter()
@@ -279,12 +353,77 @@ mod tests {
         assert!(mean.y < -0.8 && mean.x.abs() < 0.1, "{mean:?}");
     }
 
+    /// A ridge 3 km high across the view, north of the equator.
+    struct Ridge;
+    impl Ground for Ridge {
+        fn height(&self, lat: f64, _lon: f64) -> f64 {
+            if (0.2..0.3).contains(&lat) {
+                3.0 / globecraft_core::EARTH_RADIUS_KM
+            } else {
+                0.0
+            }
+        }
+        fn max_height(&self) -> f64 {
+            3.0 / globecraft_core::EARTH_RADIUS_KM
+        }
+    }
+
+    #[test]
+    fn particles_ride_the_relief_and_hide_behind_it() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 600.0));
+        let basis = Cam {
+            lat: 0.0,
+            lon: 0.0,
+            heading: 0.0,
+            alt: 20.0,
+            tilt: 60.0,
+            look_up: 0.0,
+        }
+        .basis(1.0);
+        let visibility = TerrainVisibility::new(&basis, Some(&Ridge)).unwrap();
+        let view = WindView {
+            basis: &basis,
+            rect,
+            ground: Some(&Ridge),
+            visibility: Some(&visibility),
+        };
+        let mut particles = WindParticles::default();
+        for _ in 0..60 {
+            particles.step(&field(0.0, 10.0), &view, 1.0 / 30.0);
+        }
+        let places: Vec<(Place, Option<Pos2>)> = particles
+            .particles
+            .iter()
+            .flat_map(|particle| (0..particle.len).map(|i| (particle.trail[i], particle.seen[i])))
+            .collect();
+        let on_ridge = places
+            .iter()
+            .filter(|(place, seen)| place.height > 0.0 && seen.is_some())
+            .count();
+        let hidden = places.iter().filter(|(place, _)| place.hidden).count();
+        assert!(
+            on_ridge > 20 && hidden > 20,
+            "{on_ridge} on the ridge, {hidden} hidden"
+        );
+        for (place, seen) in places {
+            assert_eq!(place.height, Ridge.height(place.lat, place.lon));
+            if place.hidden {
+                assert!(seen.is_none());
+                assert!(place.lat > 0.25, "only behind the ridge: {place:?}");
+            } else if let Some(seen) = seen {
+                // Drawn where the raised ground is.
+                let at = basis.project_precise(view.point(place), rect).unwrap();
+                assert!(seen.distance(Pos2::new(at.x as f32, at.y as f32)) < 1e-3);
+            }
+        }
+    }
+
     #[test]
     fn a_slow_frame_does_not_fling_them_and_a_tiny_view_keeps_few() {
         let (basis, _) = view();
         let small = Rect::from_min_size(Pos2::new(390.0, 290.0), Vec2::new(20.0, 21.0));
         let mut particles = WindParticles::default();
-        particles.step(&field(10.0, 0.0), &basis, small, 5.0);
+        particles.step(&field(10.0, 0.0), &flat(&basis, small), 5.0);
         assert_eq!(particles.particles.len(), 1);
         // The distance on the sphere: a degree of latitude.
         assert!((distance_m((48.0, 11.0), (49.0, 11.0)) - 111_195.0).abs() < 50.0);

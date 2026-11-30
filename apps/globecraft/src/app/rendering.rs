@@ -292,6 +292,17 @@ impl Renderer {
     pub(super) fn displayed_view(&self) -> Option<(Cam, Basis)> {
         self.displayed
     }
+    /// The displayed frame's drawn ground, when it is the frame of this view.
+    pub(super) fn depth_for(
+        &self,
+        basis: &Basis,
+        rect: egui::Rect,
+    ) -> Option<Arc<globecraft_render::overlays::DepthMap>> {
+        self.displayed_depth.clone().filter(|_| {
+            self.displayed_rect == Some(rect)
+                && self.displayed.is_some_and(|(_, shown)| shown == *basis)
+        })
+    }
 }
 
 /// Raster size and the displayed-density scale that chose it, passed together

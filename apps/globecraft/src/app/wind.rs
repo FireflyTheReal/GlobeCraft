@@ -3,7 +3,7 @@
 use super::App;
 use eframe::egui::{self, Color32, Rect};
 use globecraft_core::layers::MapLayer;
-use globecraft_render::wind::{WindParticles, WindStroke};
+use globecraft_render::wind::{WindParticles, WindStroke, WindView};
 use std::time::{Duration, Instant};
 
 /// How often the particles move while the wind shows: thirty times a second.
@@ -73,7 +73,8 @@ fn trails(strokes: &[WindStroke], width: f32) -> egui::Mesh {
 }
 
 impl App {
-    /// The wind's particles over the globe, moved on and drawn, while the layer shows.
+    /// The wind's particles over the globe, moved on and drawn, while the layer shows:
+    /// on the relief when it is drawn, and hidden where it stands in front of them.
     pub(super) fn paint_wind(
         &mut self,
         painter: &egui::Painter,
@@ -81,18 +82,42 @@ impl App {
         rect: Rect,
     ) {
         let shown = self.layer(MapLayer::Wind) && self.explorer.on_earth() && !self.flat_earth.open;
-        let field = self.live.wind.field().filter(|_| shown);
-        let overlay = &mut self.live.wind_overlay;
+        let unix = self.scene_unix();
+        let field = if shown {
+            self.live.wind.field(unix)
+        } else {
+            None
+        };
         let Some(field) = field else {
-            overlay.stepped = None;
+            self.live.wind_overlay.stepped = None;
             return;
         };
+        let source = self.ground_source();
+        let heights = source.heights();
+        let ground = heights
+            .as_ref()
+            .map(|heights| heights as &dyn globecraft_render::overlays::Ground);
+        let depth = self.frame.renderer.depth_for(basis, rect);
+        let visibility = globecraft_render::overlays::TerrainVisibility::new(basis, ground)
+            .map(|visibility| visibility.with_depth(depth.as_deref(), rect));
+        let view = WindView {
+            basis,
+            rect,
+            ground,
+            visibility: visibility.as_ref(),
+        };
+        let overlay = &mut self.live.wind_overlay;
         let now = Instant::now();
         let elapsed = overlay
             .stepped
             .map_or(0.0, |then| now.duration_since(then).as_secs_f32());
         overlay.stepped = Some(now);
-        let strokes = overlay.particles.step(&field, basis, rect, elapsed);
+        let strokes = overlay.particles.step(&field, &view, elapsed);
+        // Nothing of the wind in view (only sky): no steps until the view changes.
+        if strokes.is_empty() && !overlay.particles.any_alive() {
+            overlay.stepped = None;
+            return;
+        }
         let mesh = trails(&strokes, TRAIL_WIDTH_POINTS * self.settings.map_scale);
         painter.add(egui::Shape::mesh(mesh));
         painter.ctx().request_repaint_after(STEP_INTERVAL);

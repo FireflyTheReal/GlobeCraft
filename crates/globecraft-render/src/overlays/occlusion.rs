@@ -139,7 +139,15 @@ impl<'a> TerrainVisibility<'a> {
 
     /// Whether `(lat, lon)` raised onto the relief is visible from the camera.
     pub fn visible(&self, lat: f64, lon: f64) -> bool {
-        let target = super::ground_position(self.basis, Some(self.ground), lat, lon);
+        self.visible_point(super::ground_position(
+            self.basis,
+            Some(self.ground),
+            lat,
+            lon,
+        ))
+    }
+    /// Whether `target` (a point on the relief, world units) is visible from the camera.
+    pub fn visible_point(&self, target: glam::DVec3) -> bool {
         let eye = self.basis.c;
         if let Some(visible) = self.visible_in_depth(target) {
             count(&BY_DEPTH);
