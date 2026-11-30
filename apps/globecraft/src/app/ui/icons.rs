@@ -76,6 +76,20 @@ impl P<'_> {
         }
         self.p.add(Shape::mesh(mesh));
     }
+    /// A fill of a shape every edge of which `centre` sees (a flame's tongues),
+    /// fanned out from it.
+    fn fan(&self, centre: (f32, f32), pts: &[(f32, f32)], c: Color32) {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(self.pt(centre.0, centre.1), self.c(c));
+        for &(x, y) in pts {
+            mesh.colored_vertex(self.pt(x, y), self.c(c));
+        }
+        let corners = pts.len() as u32;
+        for i in 0..corners {
+            mesh.add_triangle(0, 1 + i, 1 + (i + 1) % corners);
+        }
+        self.p.add(Shape::mesh(mesh));
+    }
     /// Convex fill.
     fn fill(&self, pts: &[(f32, f32)], c: Color32) {
         let v: Vec<Pos2> = pts.iter().map(|(x, y)| self.pt(*x, *y)).collect();
@@ -1685,43 +1699,63 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.line(&[(10.8, 9.8), (10.8, 14.2), (13.8, 14.2)], 1.7, red);
         }
         "earthquake" => {
-            // A seismograph's trace, quiet, then a jolt, over the ground's crack.
+            // A seismograph's trace: quiet, then a jolt.
             p.line(
                 &[
-                    (2.0, 10.0),
-                    (6.0, 10.0),
-                    (7.5, 7.0),
-                    (9.0, 13.0),
-                    (10.5, 2.5),
-                    (12.5, 17.5),
-                    (14.0, 5.5),
-                    (15.5, 12.5),
-                    (17.0, 8.5),
-                    (18.0, 10.0),
-                    (22.0, 10.0),
+                    (2.0, 12.0),
+                    (6.0, 12.0),
+                    (7.5, 9.0),
+                    (9.0, 15.0),
+                    (10.5, 4.5),
+                    (12.5, 19.5),
+                    (14.0, 7.5),
+                    (15.5, 14.5),
+                    (17.0, 10.5),
+                    (18.0, 12.0),
+                    (22.0, 12.0),
                 ],
                 1.6,
                 red,
             );
-            p.line(&[(2.0, 21.0), (22.0, 21.0)], 1.4, ink);
-            p.line(&[(10.0, 21.0), (11.5, 18.5), (13.0, 21.0)], 1.2, ink);
         }
         "fire" => {
-            // A flame: an outer tongue and a brighter inner one.
-            let tongue = |scale: f32, top: f32| -> Vec<(f32, f32)> {
-                (0..=24)
-                    .map(|i| {
-                        let t = i as f32 / 24.0 * std::f32::consts::TAU;
-                        let (sin, cos) = t.sin_cos();
-                        // Round below, drawn to a point above.
-                        let y = 15.0 - cos * (if cos > 0.0 { top } else { 6.0 }) * scale;
-                        let x = 12.0 + sin * 6.5 * scale * (1.0 - 0.45 * cos.max(0.0));
-                        (x, y)
-                    })
-                    .collect()
-            };
-            p.fill(&tongue(1.0, 12.0), red);
-            p.fill(&tongue(0.55, 12.0), amber);
+            // A flame with a tall middle tongue and a lower one each side, round
+            // below, and a bright core.
+            let outer = [
+                (12.0, 22.5),
+                (8.2, 21.6),
+                (5.6, 18.8),
+                (5.2, 15.0),
+                (6.4, 11.2),
+                (8.4, 8.6),
+                (9.0, 12.0),
+                (10.6, 8.6),
+                (11.6, 5.4),
+                (12.6, 1.8),
+                (15.0, 5.2),
+                (16.6, 9.4),
+                (17.4, 11.6),
+                (18.6, 9.6),
+                (19.2, 13.4),
+                (18.8, 17.6),
+                (16.8, 20.8),
+            ];
+            let core = [
+                (12.0, 21.6),
+                (9.8, 20.8),
+                (8.6, 18.6),
+                (8.8, 15.8),
+                (10.2, 13.2),
+                (11.0, 15.0),
+                (12.4, 11.0),
+                (13.4, 8.4),
+                (15.0, 12.2),
+                (15.8, 15.8),
+                (15.2, 19.0),
+                (13.8, 21.0),
+            ];
+            p.fan((12.0, 16.5), &outer, red);
+            p.fan((12.0, 17.5), &core, amber);
         }
         "alert" => {
             // A warning triangle with an exclamation mark.
