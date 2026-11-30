@@ -249,6 +249,7 @@ impl App {
                     app.layer_big(ui, MapLayer::Radar);
                     app.clouds_big(ui);
                     app.layer_big(ui, MapLayer::Aurora);
+                    app.layer_big(ui, MapLayer::Wind);
                 },
             );
             group(
@@ -465,5 +466,6 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::SeaNames => "ribbon-layer-sea-names",
         MapLayer::Parks => "ribbon-layer-parks",
         MapLayer::StreetPhotos => "ribbon-layer-street-photos",
+        MapLayer::Wind => "ribbon-layer-wind",
     })
 }

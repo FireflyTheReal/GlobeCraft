@@ -1130,6 +1130,7 @@ pub mod panorama;
 pub mod still;
 pub mod street_photos;
 pub mod view;
+pub mod wind;
 
 pub mod live_layers;
 pub mod motion;

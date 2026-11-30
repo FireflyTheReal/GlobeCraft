@@ -43,6 +43,7 @@ const BUILT_IN: &[(MapLayer, &str, Option<&str>)] = &[
     (MapLayer::Radar, "RainViewer", None),
     (MapLayer::Clouds, "Matt Eason, EUMETSAT", None),
     (MapLayer::Aurora, "NOAA SWPC", None),
+    (MapLayer::Wind, "NOAA GFS", None),
 ];
 
 /// A switch: a pill with a knob, on to the right.

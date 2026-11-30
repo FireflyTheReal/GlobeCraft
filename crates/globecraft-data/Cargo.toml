@@ -25,6 +25,7 @@ globecraft-core.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
+grib.workspace = true
 image.workspace = true
 png.workspace = true
 bytemuck.workspace = true

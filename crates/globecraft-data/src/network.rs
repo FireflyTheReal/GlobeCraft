@@ -51,6 +51,7 @@ pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
+pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const STREET_PHOTOS_USER_AGENT: &str =
     user_agent!("street-level photos; Panoramax / Mapillary");
 pub const USER_DATA_USER_AGENT: &str =
@@ -247,6 +248,15 @@ pub static SERVICES: &[Service] = &[
         hosts: &["services.swpc.noaa.gov"],
         user_agent: Some(AURORA_USER_AGENT),
         limit: RequestLimit::Every(10 * 60),
+    },
+    Service {
+        id: "noaa-gfs",
+        name: "NOAA GFS",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["noaa-gfs-bdp-pds.s3.amazonaws.com"],
+        user_agent: Some(WIND_USER_AGENT),
+        limit: RequestLimit::OnDemand,
     },
     Service {
         id: "celestrak",

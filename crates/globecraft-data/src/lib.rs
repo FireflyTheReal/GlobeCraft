@@ -54,6 +54,7 @@ pub mod vector_tiles;
 pub mod vessels;
 pub mod view_query;
 pub mod wayback;
+pub mod wind;
 pub use error::Error;
 pub use paths::{
     gpu_start_marker, migrate_cache, migrate_config, migrate_legacy_data, remove_retired_caches,

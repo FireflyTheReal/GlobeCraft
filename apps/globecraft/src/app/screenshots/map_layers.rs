@@ -162,6 +162,46 @@ fn poi_zoom_stability() {
     );
 }
 
+/// The wind (D6) over a made-up storm: a low west of Ireland, the wind turning
+/// around it and strongest on its southern side. Manual.
+#[test]
+#[ignore = "manual: renders wind particles around a storm"]
+fn wind_screenshot() {
+    use globecraft_data::wind::{LATITUDES, LONGITUDES, WindField};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let (mut east, mut north) = (Vec::new(), Vec::new());
+    for row in 0..LATITUDES {
+        let lat = 90.0 - row as f64;
+        for column in 0..LONGITUDES {
+            let lon = column as f64;
+            // Degrees from the low (55° N, 20° W), east and north.
+            let dx = ((lon + 20.0 + 180.0).rem_euclid(360.0) - 180.0) * lat.to_radians().cos();
+            let dy = lat - 55.0;
+            let distance = dx.hypot(dy).max(0.5);
+            // Around it counter-clockwise, strongest 8° out, a westerly elsewhere.
+            let strength = 28.0 * (distance / 8.0) * (-(distance / 8.0 - 1.0)).exp();
+            east.push((-dy / distance * strength + 6.0) as f32);
+            north.push((dx / distance * strength) as f32);
+        }
+    }
+    let field = WindField::new(0.0, east, north).expect("wind sample");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.live.wind.set_field(field);
+    app.run("layer.show", json!({"layer": "wind", "visible": true}))
+        .expect("wind");
+    app.run(
+        "camera.set",
+        json!({"lat": 52.0, "lon": -18.0, "altitude_km": 5000.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "60-wind-storm");
+}
+
 /// The aurora layer (roadmap 5, `HAZ-01`) with a forecast of the usual shape: a ring
 /// about 20° around each geomagnetic pole, strongest on its night side. Manual.
 #[test]

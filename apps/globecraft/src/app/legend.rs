@@ -38,6 +38,7 @@ pub(super) enum LegendKind {
     FlightAltitude,
     Radar,
     Aurora,
+    Wind,
     PlacesOfInterest,
 }
 
@@ -186,6 +187,7 @@ impl App {
             ),
             (LegendKind::Radar, self.layer(MapLayer::Radar)),
             (LegendKind::Aurora, self.layer(MapLayer::Aurora)),
+            (LegendKind::Wind, self.layer(MapLayer::Wind)),
             (
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
@@ -316,6 +318,14 @@ impl App {
                         ui,
                         |t| aurora_colour((low + t * (high - low)).round() as u8),
                         &[(0.0, "4 %"), (0.5, "30 %"), (1.0, "60 %+")],
+                    );
+                }
+                LegendKind::Wind => {
+                    ui.strong(lang.text("legend-wind"));
+                    ramp(
+                        ui,
+                        super::wind::legend_colour,
+                        &[(0.0, "0"), (0.4, "10"), (1.0, "25+ m/s")],
                     );
                 }
                 LegendKind::PlacesOfInterest => {

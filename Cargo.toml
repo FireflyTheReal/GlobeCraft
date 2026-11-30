@@ -26,6 +26,9 @@ globecraft-assistant = { path = "crates/globecraft-assistant" }
 eframe = "0.36.2"
 # Building roofs with courtyards (roadmap 8.6): Mapbox's earcut, ported by georust.
 earcut = "0.4.12"
+# GRIB2 for the wind layer (D6); its default features pull C libraries (OpenJPEG, libaec)
+# GFS does not need: its winds are complex-packed (template 5.3).
+grib = { version = "0.21", default-features = false }
 # Native desktop menu adapters; keep GUI/platform dependencies out of the libraries.
 muda = { version = "0.21.2", default-features = false }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSColor", "NSColorSpace", "objc2-core-foundation"] }

@@ -52,6 +52,8 @@ pub enum MapLayer {
     SeaNames,
     /// Where street-level photos were taken (Panoramax; Mapillary with a key), close up.
     StreetPhotos,
+    /// The wind near the ground as moving particles (NOAA GFS).
+    Wind,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -88,7 +90,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -120,6 +122,7 @@ impl MapLayer {
         Self::SeaNames,
         Self::Parks,
         Self::StreetPhotos,
+        Self::Wind,
     ];
 
     /// Stable identifier used in settings files and assistant commands.
@@ -156,6 +159,7 @@ impl MapLayer {
             Self::Waters => "waters",
             Self::Parks => "parks",
             Self::StreetPhotos => "street_photos",
+            Self::Wind => "wind",
         }
     }
 
@@ -197,6 +201,7 @@ impl MapLayer {
             Self::Waters => "layers-waters-toggle",
             Self::Parks => "layers-parks-toggle",
             Self::StreetPhotos => "layers-street-photos-toggle",
+            Self::Wind => "layers-wind-toggle",
         }
     }
 
@@ -233,6 +238,7 @@ impl MapLayer {
             Self::SeaNames => "river",
             Self::Parks => "park",
             Self::StreetPhotos => "camera",
+            Self::Wind => "cloud",
         }
     }
 
@@ -254,7 +260,7 @@ impl MapLayer {
             | Self::NightLights
             | Self::Stars
             | Self::MilkyWay => LayerGroup::Sky,
-            Self::Radar | Self::Clouds | Self::Aurora => LayerGroup::Weather,
+            Self::Radar | Self::Clouds | Self::Aurora | Self::Wind => LayerGroup::Weather,
             Self::Flights | Self::Vessels | Self::Satellites => LayerGroup::LiveObjects,
             Self::Roads
             | Self::Buildings
@@ -288,6 +294,7 @@ impl MapLayer {
                 | Self::Traffic
                 | Self::Terrain
                 | Self::StreetPhotos
+                | Self::Wind
         )
     }
 
@@ -300,6 +307,7 @@ impl MapLayer {
             Self::Radar
                 | Self::Clouds
                 | Self::Aurora
+                | Self::Wind
                 | Self::Flights
                 | Self::Vessels
                 | Self::Satellites
@@ -445,7 +453,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 7);
+        assert_eq!(feeds.len(), 8);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");

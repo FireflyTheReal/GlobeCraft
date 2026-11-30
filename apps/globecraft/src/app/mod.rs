@@ -84,6 +84,7 @@ mod update_restart;
 mod user_layers;
 mod view_links;
 mod wayback;
+mod wind;
 mod windows;
 pub(crate) use update_restart::RestartRequest;
 
@@ -539,6 +540,8 @@ impl eframe::App for App {
                 vessels: self.layer(MapLayer::Vessels),
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
+                wind: self.layer(MapLayer::Wind),
+                scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()

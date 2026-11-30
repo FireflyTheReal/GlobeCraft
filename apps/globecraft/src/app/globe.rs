@@ -1020,6 +1020,7 @@ impl App {
         }
         self.user_layers.paint_features(painter);
         self.user_layers.hover(painter, rect, self.lang);
+        self.paint_wind(painter, &display_basis, rect);
         self.paint_street_photos(painter, &display_basis, rect);
         self.draw_live_layers(
             painter,

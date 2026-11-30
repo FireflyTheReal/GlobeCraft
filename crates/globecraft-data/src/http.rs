@@ -2,7 +2,7 @@ use crate::network::{
     AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT, CLOUD_USER_AGENT,
     RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
     SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
-    VESSELS_USER_AGENT, WAYBACK_USER_AGENT,
+    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WIND_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -35,6 +35,8 @@ pub(crate) enum Policy {
     UserData,
     /// Street-level photos: where they were taken, and the photos.
     StreetPhotos,
+    /// The wind (NOAA GFS).
+    Wind,
 }
 pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     if crate::network::offline() {
@@ -68,6 +70,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Satellites => SATELLITES_USER_AGENT,
         Policy::UserData => USER_DATA_USER_AGENT,
         Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
+        Policy::Wind => WIND_USER_AGENT,
     };
     builder = builder.user_agent(agent);
     match policy {
@@ -86,7 +89,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Suggest => builder = builder.timeout(Duration::from_secs(8)),
         Policy::Cloud => builder = builder.timeout(Duration::from_secs(65)),
         Policy::Radar | Policy::Traffic => builder = builder.timeout(Duration::from_secs(12)),
-        Policy::Aircraft | Policy::Vessels | Policy::Aurora | Policy::Satellites => {
+        Policy::Aircraft | Policy::Vessels | Policy::Aurora | Policy::Satellites | Policy::Wind => {
             builder = builder.timeout(Duration::from_secs(25))
         }
         Policy::UserData | Policy::StreetPhotos => {
