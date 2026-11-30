@@ -75,6 +75,8 @@ struct Picture {
     depth: wgpu::TextureView,
     shown: wgpu::TextureView,
     id: egui::TextureId,
+    /// Bound in the frame picture's place while it is not on the GPU.
+    blank: wgpu::TextureView,
 }
 
 impl BuildingOverlay {
@@ -106,18 +108,30 @@ impl BuildingOverlay {
             match (&self.gpu, frame) {
                 (Some(gpu), Some(frame)) => match render(gpu, &mut self.picture, mesh, view, frame)
                 {
-                    Some((pass, id)) => {
+                    Some((pass, id, photographed)) => {
                         // The pass runs when egui paints, after it has uploaded this
                         // frame's pictures, so the roofs show the frame on screen.
                         painter.add(egui_wgpu::Callback::new_paint_callback(view.rect, pass));
                         let whole =
                             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
                         let shape = egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE);
-                        self.drawn = Some((wanted, shape));
+                        // Without the frame's picture (not on the GPU yet: a new or
+                        // resized frame is uploaded when egui paints) the roofs are in
+                        // their colours for this step and drawn again with it next.
+                        // The picture before stayed instead, and after a zoom the
+                        // blocks of the view before stood over the new one (Julien,
+                        // 2026-11-30).
+                        let drawn = if photographed {
+                            wanted
+                        } else {
+                            painter.ctx().request_repaint();
+                            Shown {
+                                frame: None,
+                                ..wanted
+                            }
+                        };
+                        self.drawn = Some((drawn, shape));
                     }
-                    // The frame's picture is not on the GPU yet (a new or resized frame
-                    // is uploaded when egui paints): the picture before stays a moment
-                    // longer.
                     None => painter.ctx().request_repaint(),
                 },
                 // Without wgpu, or before the first frame: the faces in their colours.
@@ -150,25 +164,25 @@ fn premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
 }
 
 /// Readies `mesh` for drawing into the picture (made, or made again at a new size):
-/// the pass to run when egui paints and the texture showing the picture. None
-/// while the frame's picture is not on the GPU at its size yet.
+/// the pass to run when egui paints, the texture showing the picture, and whether
+/// its roofs show the frame's picture (not while it is not on the GPU at its size).
 fn render(
     gpu: &egui_wgpu::RenderState,
     picture: &mut Option<Picture>,
     mesh: &BuildingMesh,
     view: &LiveView,
     frame: ShownFrame,
-) -> Option<(BuildingPass, egui::TextureId)> {
+) -> Option<(BuildingPass, egui::TextureId, bool)> {
     let device = &gpu.device;
     // The frame's texture as the GPU holds it, at the frame's size: one replaced
     // this frame is still the old one until egui paints.
     let photo = {
         let renderer = gpu.renderer.read();
-        let texture = renderer.texture(&frame.texture)?.texture.clone()?;
-        if [texture.width(), texture.height()] != frame.size {
-            return None;
-        }
-        texture.create_view(&Default::default())
+        renderer
+            .texture(&frame.texture)
+            .and_then(|texture| texture.texture.clone())
+            .filter(|texture| [texture.width(), texture.height()] == frame.size)
+            .map(|texture| texture.create_view(&Default::default()))
     };
     let limit = device.limits().max_texture_dimension_2d;
     let size = [view.rect.width(), view.rect.height()]
@@ -195,15 +209,15 @@ fn render(
     else {
         return None;
     };
+    // Without the frame's picture: a blank one, and no rows (`frame_rows`).
+    let photographed = photo.is_some();
+    let (photo, rows) = match &photo {
+        Some(photo) => (photo, frame.screen_rows),
+        None => (&picture.blank, 0.0),
+    };
     let pass = BuildingPass {
         pipeline: picture.pipeline.clone(),
-        photograph: photograph(
-            device,
-            &picture.pipeline,
-            &photo,
-            &picture.sampler,
-            frame.screen_rows,
-        ),
+        photograph: photograph(device, &picture.pipeline, photo, &picture.sampler, rows),
         corners: (corners.clone(), vertices.len() as u64),
         triangles: (triangles.clone(), mesh.index_bytes().len() as u64),
         count: mesh.indices.len() as u32,
@@ -211,7 +225,7 @@ fn render(
         depth: picture.depth.clone(),
         shown: picture.shown.clone(),
     };
-    Some((pass, picture.id))
+    Some((pass, picture.id, photographed))
 }
 
 /// The frame's photograph bound for the pass.
@@ -422,6 +436,22 @@ impl Picture {
             depth: texture("building depth", DEPTH_FORMAT, SAMPLES),
             shown,
             id,
+            blank: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("no frame for the roofs"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: COLOUR_FORMAT,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default()),
         }
     }
 }
@@ -1007,5 +1037,20 @@ mod tests {
             .count();
         let drawn = picture.iter().filter(|pixel| pixel[3] > 0).count();
         assert!(reddish * 10 >= drawn * 9, "{reddish} reddish of {drawn}");
+
+        // Without the frame's picture on the GPU (no rows), the roof's own colour.
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 0.0)));
+        assert!(
+            picture
+                .iter()
+                .filter(|pixel| pixel[3] > 0)
+                .all(|pixel| pixel[0] == 0 && pixel[2] == 0 && pixel[1] == pixel[3]),
+            "plain green: {:?}",
+            picture
+                .iter()
+                .filter(|pixel| pixel[3] > 0)
+                .take(4)
+                .collect::<Vec<_>>()
+        );
     }
 }

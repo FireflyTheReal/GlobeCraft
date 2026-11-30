@@ -41,6 +41,7 @@ const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 @group(0) @binding(1) var photograph_sampler: sampler;
 // The share of the frame's rows the screen covers (`x`): a frame reaching below the
 // screen (`Basis::extended_below`) shows the ground under near roofs in the rest.
+// Zero while the frame's picture is not on the GPU: roofs in their colours.
 @group(0) @binding(2) var<uniform> frame_rows: vec4<f32>;
 
 struct Corner {
@@ -117,7 +118,7 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let depth = corner.roof_at.z;
     let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH) * vec2<f32>(1.0, frame_rows.x);
     let past = max(max(-at.x, at.x - 1.0), max(-at.y, at.y - 1.0));
-    let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0);
+    let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0 && frame_rows.x > 0.0);
     let frame = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0));
     let photo = textureSampleLevel(photograph, photograph_sampler, frame, 0.0).rgb;
     return vec4<f32>(mix(corner.colour.rgb, photo * corner.tint.rgb, shown), corner.colour.a);
