@@ -780,6 +780,38 @@ fn block(
                     continue;
                 }
                 let on_slope = light.on(normal, up, roof_seen);
+                // A slope this steep is a wall to the eye: the photograph straight down
+                // has almost nothing of it and smeared over it; it takes the walls'
+                // colour and windows instead (Julien, 2026-11-30).
+                if normal.dot(up) < WALL_LIKE_SLOPE_COS {
+                    let horizontal = (normal - up * normal.dot(up)).normalize_or(normal);
+                    let along = up.cross(horizontal).normalize_or(horizontal);
+                    let on_wall = [0, 1, 2].map(|corner| {
+                        [
+                            (world[corner] - world[0]).dot(along) * METRES_PER_RADIUS,
+                            f64::from(shaped.points[at(corner)][2]) * storey_stretch,
+                        ]
+                    });
+                    let lit = colour(wall, light.on(normal, up, roof_seen), alpha);
+                    face(
+                        out,
+                        basis,
+                        rect,
+                        ((world[0] + world[1] + world[2]) / 3.0 - camera).length_squared(),
+                        &world,
+                        &[0, 1, 2].map(|corner| scratch.roof_on_screen[at(corner)]),
+                        Paint {
+                            colour: lit,
+                            photo: windowed.then_some(Photo {
+                                at: PhotoAt::Wall(&on_wall),
+                                // No storey limit: the windows go on up the slope.
+                                roof: wall_seed & !(MAX_WALL_STOREYS << WALL_STOREYS_SHIFT),
+                                tint: lit,
+                            }),
+                        },
+                    );
+                    continue;
+                }
                 // Imagery is lit already: a slope takes only its light against a flat
                 // roof's.
                 let lighting: [f32; 3] = match photo {
@@ -843,6 +875,10 @@ fn block(
         }
     }
 }
+
+/// Roof slopes steeper than 70° from level (cosine of the angle between their normal
+/// and up) are drawn as walls.
+const WALL_LIKE_SLOPE_COS: f64 = 0.342;
 
 /// A wall's height is taken as at least this (metres) when splitting it into shade
 /// and sun.
@@ -1604,6 +1640,39 @@ mod tests {
         // A gable 10 m under the flat block's 30 m top at the eaves still reaches it.
         assert!((highest(&gabled) - highest(&flat)).abs() < 1.0);
         assert!(gabled.indices.len() > flat.indices.len());
+    }
+
+    /// A spire's slopes (85°) take windows up the slope like walls, not the frame's
+    /// photograph; an ordinary gable's (42°) stay roofs.
+    #[test]
+    fn a_slope_steep_as_a_wall_gets_windows() {
+        let slope_windows = |ridge_m: f32| {
+            let mut block = gabled_at(48.0, 11.0);
+            if let Some(shaped) = block.shaped.as_mut() {
+                for point in &mut shaped.points {
+                    if point[2] > 20.0 {
+                        point[2] = ridge_m;
+                    }
+                }
+                for bend in &mut shaped.bends {
+                    bend.height_m = ridge_m;
+                }
+            }
+            let mut input = view(60.0, 0.0);
+            input.buildings = tiles(vec![block]);
+            let mesh = project(&input, None, None);
+            // Walls under the eaves carry their storeys; the slope's corners none.
+            mesh.gpu
+                .iter()
+                .filter(|corner| {
+                    corner.roof != NO_ROOF
+                        && corner.roof >= WALL_FACE
+                        && (corner.roof >> WALL_STOREYS_SHIFT) & MAX_WALL_STOREYS == 0
+                })
+                .count()
+        };
+        assert_eq!(slope_windows(40.0), 0);
+        assert!(slope_windows(300.0) > 0);
     }
 
     #[test]
