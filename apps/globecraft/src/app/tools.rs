@@ -187,7 +187,13 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
 /// Whether a tool is on the ribbon by default.
 pub(in crate::app) fn pinned_by_default(group: &str, key: &str) -> bool {
     let listed = |list: &[(&str, &str)]| list.iter().any(|&(g, k)| g == group && k == key);
-    !listed(MENU_ONLY) && !listed(EXTRAS)
+    // A topic's library sources beside its buttons (`topics::Topic::menu`).
+    let menu_source = crate::app::ui::topics::of_group(group).is_some_and(|topic| {
+        topic.menu.iter().any(|code| {
+            tool_key("data.source", &crate::app::ui::topics::source_params(code)) == key
+        })
+    });
+    !listed(MENU_ONLY) && !listed(EXTRAS) && !menu_source
 }
 
 /// The settings entry of a tool in a group.

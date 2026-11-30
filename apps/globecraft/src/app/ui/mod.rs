@@ -25,6 +25,7 @@ mod places_pane;
 mod ribbon;
 mod ribbon_side;
 mod ribbon_tabs;
+pub(in crate::app) mod topics;
 #[cfg(test)]
 pub(in crate::app) use navigation::tilt_arc_point;
 pub(in crate::app) use ribbon_tabs::short_layer_label;

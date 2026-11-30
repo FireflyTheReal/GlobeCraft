@@ -7,7 +7,6 @@ use super::widgets::{Look, menu_item_with};
 use crate::app::App;
 use eframe::egui::{self, Align2, Rect, Ui, pos2, vec2};
 use globecraft_core::layers::MapLayer;
-use globecraft_data::user_data::presets::Category;
 use serde_json::json;
 
 /// The terrain's exaggerations offered with one click.
@@ -107,21 +106,44 @@ impl App {
                     lang.text("data-pane-recent-title"),
                     |ui, app| app.recent_menu(ui),
                 );
-                for (category, icon) in [
-                    (Category::Ocean, "river"),
-                    (Category::Earth, "earth"),
-                    (Category::Hazards, "radar"),
-                ] {
-                    side_menu(
-                        ui,
-                        self,
-                        icon,
-                        lang.text(category.label_key()),
-                        |ui, app| app.library_menu(ui, category),
-                    );
-                }
+                side_menu(
+                    ui,
+                    self,
+                    "raster_layer",
+                    lang.text("ribbon-my-layers"),
+                    |ui, app| app.my_layers_menu(ui),
+                );
             }
             _ => {}
+        }
+    }
+
+    /// My layers ▸: the layers the user added from elsewhere than the library (whose
+    /// sources are in their topics' groups), each its switch.
+    fn my_layers_menu(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let mine: Vec<(u64, String)> = self
+            .settings
+            .user_layers
+            .iter()
+            .filter(|layer| layer.preset.is_none())
+            .map(|layer| (layer.id, layer.name.clone()))
+            .collect();
+        if mine.is_empty() {
+            ui.weak(lang.text("ribbon-my-layers-empty"));
+        }
+        for (id, name) in mine {
+            menu_item_with(
+                ui,
+                self,
+                "data.show",
+                json!({"id": id}),
+                Look {
+                    icon: Some("raster_layer"),
+                    label: Some(&name),
+                    ..Look::default()
+                },
+            );
         }
     }
 

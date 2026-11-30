@@ -279,6 +279,12 @@ params! {
         pub query: Option<String>,
     }
 
+    /// `data.source`
+    pub struct ShowSource {
+        pub preset: String,
+        pub visible: Option<bool>,
+    }
+
     /// `data.show`
     pub struct ShowData {
         pub id: u64,

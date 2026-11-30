@@ -574,7 +574,9 @@ pub(in crate::app) fn group(
         start.y + CONTENT_H + LABEL_H / 2.0 - 1.0 - label.size().y / 2.0,
     );
     // A group of one tool has nothing more to show, unless it has side menus.
-    if rows.len() < 2 && !super::ribbon_side::has_side_menus(id) {
+    // A group whose topic has more sources lists them in its menu (`topics`).
+    let has_sources = super::topics::of_group(id).is_some_and(|topic| !topic.menu.is_empty());
+    if rows.len() < 2 && !super::ribbon_side::has_side_menus(id) && !has_sources {
         ui.painter().galley(label_pos, label, t.group_label);
     } else {
         // The title is a button: hovered, it is filled like the tools above it.
@@ -637,7 +639,8 @@ fn compact_group(
         app.group_extras(ui, id);
     });
     let rows = app.chrome.ribbon_tools.end();
-    if rows.len() >= 2 || super::ribbon_side::has_side_menus(id) {
+    let has_sources = super::topics::of_group(id).is_some_and(|topic| !topic.menu.is_empty());
+    if rows.len() >= 2 || super::ribbon_side::has_side_menus(id) || has_sources {
         let more = app
             .lang
             .format("ribbon-group-more", &[("group", title.into())]);

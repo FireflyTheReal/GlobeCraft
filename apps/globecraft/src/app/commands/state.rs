@@ -85,6 +85,19 @@ impl App {
                     checked: layer.is_some_and(|l| self.layer(l)),
                 }
             }
+            "data.show" => on(params
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|id| {
+                    self.settings
+                        .user_layers
+                        .iter()
+                        .find(|layer| layer.id == id)
+                })
+                .is_some_and(|layer| layer.visible)),
+            "data.source" => on(str_param(params, "preset")
+                .and_then(|code| self.preset_layer(code))
+                .is_some_and(|index| self.settings.user_layers[index].visible)),
             "layer.solo" => CommandState {
                 enabled: earth,
                 checked: self.solo.is_some(),

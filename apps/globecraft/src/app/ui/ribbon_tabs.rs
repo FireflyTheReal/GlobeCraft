@@ -17,6 +17,13 @@ const BASEMAPS: [(&str, &str, &str); 4] = [
     ("wayback", "history", "ribbon-basemap-wayback"),
 ];
 
+/// The Hazards group's library sources: code, icon, short label.
+const HAZARDS: [(&str, &str, &str); 3] = [
+    ("earthquakes", "earthquake", "ribbon-source-earthquakes"),
+    ("active_fires", "fire", "ribbon-source-fires"),
+    ("gdacs_alerts", "alert", "ribbon-source-gdacs"),
+];
+
 const WORLDS: [(&str, &str, &str); 3] = [
     ("earth", "earth", "top-earth"),
     ("moon", "moon", "top-moon"),
@@ -38,6 +45,26 @@ impl App {
                 icon: Some(layer.icon()),
                 label: Some(label),
                 help: Some(self.lang.text(layer.label_key())),
+                ..Look::default()
+            },
+        );
+    }
+
+    /// A library source's large button (`data.source`).
+    fn source_big(&mut self, ui: &mut Ui, code: &str, icon: &str, label: &str) {
+        let Some(preset) = globecraft_data::user_data::presets::find(code) else {
+            return;
+        };
+        let lang = self.lang;
+        big_with(
+            ui,
+            self,
+            "data.source",
+            super::topics::source_params(code),
+            Look {
+                icon: Some(icon),
+                label: Some(lang.text(label)),
+                help: Some(lang.text(preset.help_key)),
                 ..Look::default()
             },
         );
@@ -171,16 +198,16 @@ impl App {
                 });
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::PlaceLabels);
-                    app.layer_small(ui, MapLayer::SeaNames);
                     app.layer_small(ui, MapLayer::PointsOfInterest);
                 });
             },
         );
+        // Its id stays "map.nature", which the user's pinned tools name.
         group(
             ui,
             self,
             "map.nature",
-            lang.text("ribbon-group-nature"),
+            lang.text("ribbon-group-earth"),
             |ui, app| {
                 app.layer_big(ui, MapLayer::Terrain);
                 col(ui, |ui| {
@@ -193,8 +220,15 @@ impl App {
         group(
             ui,
             self,
+            "map.ocean",
+            lang.text("ribbon-group-ocean"),
+            |ui, app| app.layer_big(ui, MapLayer::SeaNames),
+        );
+        group(
+            ui,
+            self,
             "map.transport",
-            lang.text("sidebar-transport-title"),
+            lang.text("ribbon-group-transport-cities"),
             |ui, app| {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Roads);
@@ -265,6 +299,17 @@ impl App {
                 },
             );
         }
+        group(
+            ui,
+            self,
+            "live.hazards",
+            lang.text("ribbon-group-hazards"),
+            |ui, app| {
+                for (code, icon, label) in HAZARDS {
+                    app.source_big(ui, code, icon, label);
+                }
+            },
+        );
         group(
             ui,
             self,

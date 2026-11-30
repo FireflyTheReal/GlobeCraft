@@ -5,10 +5,7 @@ use super::icons;
 use super::theme::Tokens;
 use crate::app::App;
 use eframe::egui::{self, CornerRadius, Sense, Ui, vec2};
-use globecraft_data::user_data::{
-    UserLayer, UserSource,
-    presets::{self, Category},
-};
+use globecraft_data::user_data::{UserLayer, UserSource};
 
 /// Width of the source lists' side menus.
 const SIDE_MENU_WIDTH_POINTS: f32 = 340.0;
@@ -224,31 +221,6 @@ impl App {
         if rows.is_empty() {
             self.empty_note(ui, "data-pane-recent-empty");
         }
-        self.source_rows(ui, &rows);
-    }
-
-    /// A library category ▸: its sources.
-    pub(in crate::app) fn library_menu(&mut self, ui: &mut Ui, category: Category) {
-        let lang = self.lang;
-        let rows: Vec<_> = presets::PRESETS
-            .iter()
-            .filter(|p| p.category == category)
-            .map(|preset| {
-                (
-                    UserLayer {
-                        id: 0,
-                        name: lang.text(preset.name_key).to_owned(),
-                        source: preset.source(),
-                        visible: true,
-                        opacity: preset.opacity,
-                        attribution: preset.attribution.to_owned(),
-                        color: preset.color.to_owned(),
-                        preset: Some(preset.code.to_owned()),
-                    },
-                    preset.licence.to_owned(),
-                )
-            })
-            .collect();
         self.source_rows(ui, &rows);
     }
 }

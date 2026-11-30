@@ -649,6 +649,14 @@ impl super::App {
             .ok_or_else(|| format!("there is no user layer {id}"))
     }
 
+    /// Where the user layer added from library source `code` is, if it was.
+    pub(in crate::app) fn preset_layer(&self, code: &str) -> Option<usize> {
+        self.settings
+            .user_layers
+            .iter()
+            .position(|layer| layer.preset.as_deref() == Some(code))
+    }
+
     /// The `data.*` commands and `ui.addData`.
     pub(super) fn run_user_data(
         &mut self,
@@ -777,6 +785,23 @@ impl super::App {
                 let index = self.user_layer_index(p.id)?;
                 let layer = self.settings.user_layers.remove(index);
                 json!({"removed": layer.id, "name": layer.name})
+            }
+            DataCommand::Source(p) => {
+                let preset = presets::find(&p.preset).ok_or_else(|| {
+                    let codes: Vec<&str> = presets::PRESETS.iter().map(|p| p.code).collect();
+                    format!("unknown preset; one of {}", codes.join(", "))
+                })?;
+                match self.preset_layer(preset.code) {
+                    Some(index) => {
+                        let layer = &mut self.settings.user_layers[index];
+                        layer.visible = p.visible.unwrap_or(!layer.visible);
+                        json!({"id": layer.id, "visible": layer.visible})
+                    }
+                    None if p.visible == Some(false) => {
+                        json!({"preset": preset.code, "visible": false})
+                    }
+                    None => self.run("data.add", json!({"preset": preset.code}))?,
+                }
             }
             DataCommand::Show(p) => {
                 let index = self.user_layer_index(p.id)?;

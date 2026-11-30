@@ -1657,6 +1657,56 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.circle(18.0, 5.0, 1.0, Some(ink), None);
             p.circle(5.0, 19.0, 1.0, Some(ink), None);
         }
+        "earthquake" => {
+            // A seismograph's trace, quiet, then a jolt, over the ground's crack.
+            p.line(
+                &[
+                    (2.0, 10.0),
+                    (6.0, 10.0),
+                    (7.5, 7.0),
+                    (9.0, 13.0),
+                    (10.5, 2.5),
+                    (12.5, 17.5),
+                    (14.0, 5.5),
+                    (15.5, 12.5),
+                    (17.0, 8.5),
+                    (18.0, 10.0),
+                    (22.0, 10.0),
+                ],
+                1.6,
+                red,
+            );
+            p.line(&[(2.0, 21.0), (22.0, 21.0)], 1.4, ink);
+            p.line(&[(10.0, 21.0), (11.5, 18.5), (13.0, 21.0)], 1.2, ink);
+        }
+        "fire" => {
+            // A flame: an outer tongue and a brighter inner one.
+            let tongue = |scale: f32, top: f32| -> Vec<(f32, f32)> {
+                (0..=24)
+                    .map(|i| {
+                        let t = i as f32 / 24.0 * std::f32::consts::TAU;
+                        let (sin, cos) = t.sin_cos();
+                        // Round below, drawn to a point above.
+                        let y = 15.0 - cos * (if cos > 0.0 { top } else { 6.0 }) * scale;
+                        let x = 12.0 + sin * 6.5 * scale * (1.0 - 0.45 * cos.max(0.0));
+                        (x, y)
+                    })
+                    .collect()
+            };
+            p.fill(&tongue(1.0, 12.0), red);
+            p.fill(&tongue(0.55, 12.0), amber);
+        }
+        "alert" => {
+            // A warning triangle with an exclamation mark.
+            p.fill(&[(12.0, 3.0), (22.0, 20.5), (2.0, 20.5)], amber);
+            p.line(
+                &[(12.0, 3.0), (22.0, 20.5), (2.0, 20.5), (12.0, 3.0)],
+                1.2,
+                ink,
+            );
+            p.line(&[(12.0, 8.5), (12.0, 14.5)], 2.0, ink);
+            p.circle(12.0, 17.5, 1.2, Some(ink), None);
+        }
         "radar" => {
             p.circle(
                 12.0,
