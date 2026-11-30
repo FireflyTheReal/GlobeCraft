@@ -1,11 +1,13 @@
 // Blocks with a depth buffer: positions arrive in clip space, colours as egui's
 // premultiplied gamma bytes, which egui reads back unchanged from the picture.
 // A roof's corner on an imagery basemap also carries where the frame's picture
-// shows the ground under it; the roof then shows that photograph, its colour the
-// light on it (`BuildingVertex::roof` `FRAME_PHOTO`, `roof_at`, `tint`).
+// shows the ground under it, as shares of the frame times the ground's depth, and
+// that depth (`BuildingVertex::roof` `FRAME_PHOTO`, `roof_at`): divided per pixel it
+// is exact across the roof. The roof shows that photograph times its light (`tint`),
+// and its plain colour where its ground lies outside the frame or behind the camera.
 
 // A wall's corner carries `WALL_FACE` and its block's seed, and its place on the
-// wall in centimetres (along its edge, up from the ground): windows are drawn on it.
+// wall in metres (along its edge, up from the ground): windows are drawn on it.
 //
 // `NO_ROOF` and `WALL_FACE` in `live_layers::buildings`.
 const NO_ROOF: u32 = 0xffffffffu;
@@ -15,8 +17,11 @@ const WALL_FACE: u32 = 0x80000000u;
 const WALL_STOREYS_SHIFT: u32 = 24u;
 const WALL_STOREYS: u32 = 0x7fu;
 const WALL_SEEDS: u32 = 0x00ffffffu;
-// `roof_at` on a wall reads 0 to 1 for 0 to this many metres.
-const WALL_SPAN_M: f32 = 655.35;
+// A roof's photograph gives way to its plain colour over this much of the frame
+// past the frame's edge (shares of the frame).
+const PHOTO_EDGE: f32 = 0.01;
+// The least depth divided by (Earth radii; ground a metre away is 1.6e-7).
+const MIN_GROUND_DEPTH: f32 = 1e-12;
 // Storeys and window bays (metres), and the window within each (shares).
 const STOREY_M: f32 = 3.2;
 const BAY_M: f32 = 3.0;
@@ -38,9 +43,10 @@ const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) colour: vec4<f32>,
-    // A roof's place in the frame (0 to 1), or a wall's (`WALL_SPAN_M`).
-    @location(1) roof_at: vec2<f32>,
-    @location(2) @interpolate(flat) roof: u32,
+    @location(1) tint: vec4<f32>,
+    // A roof's place in the frame (shares times depth, depth), or a wall's (metres).
+    @location(2) roof_at: vec3<f32>,
+    @location(3) @interpolate(flat) roof: u32,
 }
 
 @vertex
@@ -48,15 +54,16 @@ fn vertex(
     @location(0) at: vec2<f32>,
     @location(1) nearness: f32,
     @location(2) colour: vec4<f32>,
-    @location(3) roof_at: vec2<f32>,
-    @location(4) roof: u32,
+    @location(3) tint: vec4<f32>,
+    @location(4) roof_at: vec3<f32>,
+    @location(5) roof: u32,
 ) -> Corner {
     // `nearness` is the inverse of the corner's depth along the view (times one
     // number for the whole mesh): as `w`, its depth makes the tiles and windows follow
     // the faces in perspective (with `w` one they slid along long faces, straight on
     // screen), and its depth stays `nearness`.
     let w = 1.0 / max(nearness, MIN_NEARNESS);
-    return Corner(vec4<f32>(at * w, nearness * w, w), colour, roof_at, roof);
+    return Corner(vec4<f32>(at * w, nearness * w, w), colour, tint, roof_at, roof);
 }
 
 // The least nearness taken for a corner's depth (all are above zero).
@@ -93,7 +100,7 @@ fn windowed(corner: Corner, metres: vec2<f32>, detail: f32) -> vec4<f32> {
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     // Derivatives only in uniform control flow: taken before any branch.
-    let metres = corner.roof_at * WALL_SPAN_M;
+    let metres = corner.roof_at.xy;
     let bays = fwidth(metres / vec2<f32>(BAY_M, STOREY_M));
     let detail = 1.0 - smoothstep(WINDOW_FADE.x, WINDOW_FADE.y, max(bays.x, bays.y));
     if (corner.roof == NO_ROOF) {
@@ -102,8 +109,13 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     if (corner.roof >= WALL_FACE) {
         return windowed(corner, metres, detail);
     }
-    // A photographed roof: the frame where it shows the ground under it. The tint is
-    // premultiplied: its alpha already scales its light.
-    let photo = textureSampleLevel(photograph, photograph_sampler, corner.roof_at, 0.0).rgb;
-    return vec4<f32>(photo * corner.colour.rgb, corner.colour.a);
+    // A photographed roof: the frame where it shows the ground under it, its plain
+    // colour where the frame does not. Colour and tint are premultiplied.
+    let depth = corner.roof_at.z;
+    let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH);
+    let past = max(max(-at.x, at.x - 1.0), max(-at.y, at.y - 1.0));
+    let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0);
+    let frame = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0));
+    let photo = textureSampleLevel(photograph, photograph_sampler, frame, 0.0).rgb;
+    return vec4<f32>(mix(corner.colour.rgb, photo * corner.tint.rgb, shown), corner.colour.a);
 }

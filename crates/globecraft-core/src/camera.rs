@@ -178,6 +178,15 @@ impl Basis {
         let ground = self.surface_position(lat, lon);
         ground + ground.normalize() * (km / crate::EARTH_RADIUS_KM)
     }
+    /// Where `p` lies in the view as shares of its width and height (0 to 1 from its
+    /// left and top) times its depth, and that depth (negative behind the camera).
+    /// Linear in `p`: interpolated across a face and then divided, it gives the exact
+    /// place of each point between, also past the view's edges and behind it.
+    pub fn view_share_homogeneous(&self, p: DVec3) -> DVec3 {
+        let local = self.view_from_world * (p - self.c);
+        let clip = self.projection * local.extend(1.0);
+        DVec3::new(0.5 * (clip.w + clip.x), 0.5 * (clip.w - clip.y), clip.w)
+    }
     /// Any point in front of the camera, in f64 screen points, hidden or not.
     /// How far `p` lies in front of the camera along its view axis (mean Earth
     /// radii): the depth a depth buffer orders by.
@@ -677,6 +686,32 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
     use emath::Vec2;
+
+    #[test]
+    fn homogeneous_view_shares_divide_to_the_projection_and_mark_points_behind() {
+        let cam = Cam {
+            lat: 46.5,
+            lon: 10.7,
+            heading: 30.0,
+            alt: 0.3,
+            tilt: 70.0,
+            look_up: 0.0,
+        };
+        let basis = cam.basis(1.6);
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(1600.0, 1000.0));
+        let ahead = basis.surface_position(46.505, 10.705);
+        let at = basis
+            .project_precise(ahead, rect)
+            .expect("ahead is in view");
+        let share = basis.view_share_homogeneous(ahead);
+        assert!((share.z - basis.view_depth(ahead)).abs() < 1e-15);
+        let (x, y) = (share.x / share.z, share.y / share.z);
+        assert!((10.0 + x * 1600.0 - at.x).abs() < 1e-6, "{x} {at:?}");
+        assert!((20.0 + y * 1000.0 - at.y).abs() < 1e-6, "{y} {at:?}");
+        // Behind the camera its depth is negative.
+        let behind = basis.surface_position(46.49, 10.69);
+        assert!(basis.view_share_homogeneous(behind).z < 0.0);
+    }
 
     #[test]
     fn zooming_far_out_levels_the_view() {

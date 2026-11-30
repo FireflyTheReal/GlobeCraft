@@ -14,18 +14,20 @@
 
 /// A wall's corner (`BuildingVertex::roof` at or above it): then the block's storeys
 /// (`WALL_STOREYS_SHIFT`) and seed (`WALL_SEEDS`), and `roof_at` the corner's place on
-/// the wall in centimetres, along its edge and up from the ground, stretched so the
-/// wall holds whole window bays and storeys, for the windows the depth pass draws
+/// the wall in metres, along its edge and up from the ground, stretched so the wall
+/// holds whole window bays and storeys, for the windows the depth pass draws
 /// (`buildings_depth.wgsl`).
 pub const WALL_FACE: u32 = 0x8000_0000;
 /// A corner (`BuildingVertex::roof`) that takes its colour alone: plain faces,
 /// shadows, roofs without a photograph.
 pub const NO_ROOF: u32 = u32::MAX;
 /// A roof's corner drawn as the frame's photograph: `roof_at` is where the frame shows
-/// the ground under it, 0 to `PHOTO_SCALE` from its left and top.
+/// the ground under it, as shares of its width and height (0 to 1 from its left and
+/// top) times the ground's depth, and that depth (`Basis::view_share_homogeneous`).
+/// Interpolated across the roof and divided, it is exact wherever the roof is, also
+/// where its ground lies past the frame's edge or behind the camera: there the roof
+/// shows its plain colour.
 pub const FRAME_PHOTO: u32 = 0;
-/// `roof_at` of a photographed roof at the frame's right or bottom edge.
-pub const PHOTO_SCALE: f32 = u16::MAX as f32;
 /// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
 const WALL_SEEDS: u32 = 0x00FF_FFFE;
 /// Where the block's storey count sits (0: no limit): no windows above it, in a gable.
@@ -39,8 +41,6 @@ const MIN_WINDOWED_EDGE_M: f64 = 2.0;
 /// Blocks lower than this, or with walls shorter than this (metres), have no windows.
 const MIN_WINDOWED_TOP_M: f32 = 5.0;
 const MIN_WINDOWED_WALL_M: f32 = 2.5;
-/// `roof_at` on a wall: centimetres, up to 655 m.
-const WALL_UNITS_PER_M: f64 = 100.0;
 use super::{LiveInput, altitude_fade};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
@@ -61,21 +61,22 @@ pub struct BuildingMesh {
     gpu: Vec<GpuCorner>,
 }
 
-/// A corner for a GPU: clip position (x and y, -1 to 1, y up), nearness, colour
-/// premultiplied, and for a photographed roof where it lies in its block of tiles
-/// and which block (`BuildingVertex::roof_at`, `roof`). Twenty-four bytes.
+/// A corner for a GPU: clip position (x and y, -1 to 1, y up), nearness, colour and
+/// tint premultiplied, and its place for a photographed roof or a wall with windows
+/// (`BuildingVertex::roof_at`, `roof`). Thirty-six bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct GpuCorner {
     clip: [f32; 3],
     colour: [u8; 4],
-    roof_at: [u16; 2],
+    tint: [u8; 4],
+    roof_at: [f32; 3],
     roof: u32,
 }
 
 impl BuildingMesh {
     /// The corners' bytes for a vertex buffer (`GpuCorner`: three `f32`, four colour
-    /// bytes, two `u16` of the place in the roof's block, the block as a `u32`).
+    /// bytes, four tint bytes, three `f32` of the place, the kind as a `u32`).
     pub fn gpu_vertex_bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.gpu)
     }
@@ -100,14 +101,13 @@ pub struct BuildingVertex {
     /// compares, so a renderer with one need not trust the order of the faces.
     pub nearness: f32,
     pub colour: [u8; 4],
-    /// A roof's corner on an imagery basemap: its block of tiles
-    /// (`BuildingMesh::roof_imagery`'s `blocks`), or `NO_ROOF`; where in the block it
-    /// lies, 0 to `ROOF_AT_SCALE` across its two tiles east and south. A renderer that
-    /// can sample the tiles draws the roof as them, times `tint`, in place of
-    /// `colour`. A wall's corner is `WALL_FACE` and its block's seed, at its place on the
-    /// wall (centimetres), for windows.
+    /// A roof's corner on an imagery basemap: `FRAME_PHOTO`, where the frame shows the
+    /// ground under it (see there); a renderer that samples the frame draws the roof as
+    /// it, times `tint`, and as `colour` where its ground is not in the frame. A wall's
+    /// corner is `WALL_FACE` with its block's storeys and seed, at its place on the
+    /// wall (metres along, metres up, 0), for windows. Others: `NO_ROOF`.
     pub roof: u32,
-    pub roof_at: [u16; 2],
+    pub roof_at: [f32; 3],
     /// The light on a photographed roof, with the block's opacity.
     pub tint: [u8; 4],
 }
@@ -306,11 +306,8 @@ pub(super) fn project(
                 1.0 - (vertex.at.y - min.y) / span.y * 2.0,
                 vertex.nearness,
             ],
-            colour: premultiplied(if vertex.roof == NO_ROOF {
-                vertex.colour
-            } else {
-                vertex.tint
-            }),
+            colour: premultiplied(vertex.colour),
+            tint: premultiplied(vertex.tint),
             roof_at: vertex.roof_at,
             roof: vertex.roof,
         })
@@ -324,7 +321,7 @@ pub(super) struct Faces {
     faces: Vec<Face>,
     points: Vec<Corner>,
     /// Each point's `BuildingVertex::roof_at` and `roof`.
-    roof: Vec<([u16; 2], u32)>,
+    roof: Vec<([f32; 3], u32)>,
     triangles: Vec<u32>,
 }
 
@@ -1099,36 +1096,21 @@ pub(super) fn face(
     if corners.len() < 3 {
         return;
     }
-    // Where the frame shows each roof corner's ground; a corner whose ground is
-    // behind the camera leaves the face to its colour.
-    let places: Option<Vec<[u16; 2]>> = match photo.map(|photo| photo.at) {
+    // Where the frame shows each roof corner's ground (shares times depth), or its
+    // place on its wall (metres).
+    let places: Option<Vec<[f32; 3]>> = match photo.map(|photo| photo.at) {
         Some(PhotoAt::Wall(_)) => Some(
             on_wall
                 .iter()
-                .map(|at| {
-                    at.map(|metres| {
-                        (metres * WALL_UNITS_PER_M)
-                            .round()
-                            .clamp(0.0, f64::from(u16::MAX)) as u16
-                    })
-                })
+                .map(|&[along, up]| [along as f32, up as f32, 0.0])
                 .collect(),
         ),
-        Some(PhotoAt::Ground(_)) => ground
-            .iter()
-            .map(|&point| {
-                let at = basis.project_precise(point, rect)?;
-                let share = |at: f64, min: f32, size: f32| {
-                    (((at - f64::from(min)) / f64::from(size).max(1.0)).clamp(0.0, 1.0) as f32
-                        * PHOTO_SCALE)
-                        .round() as u16
-                };
-                Some([
-                    share(at.x, rect.min.x, rect.width()),
-                    share(at.y, rect.min.y, rect.height()),
-                ])
-            })
-            .collect(),
+        Some(PhotoAt::Ground(_)) => Some(
+            ground
+                .iter()
+                .map(|&point| basis.view_share_homogeneous(point).as_vec3().to_array())
+                .collect(),
+        ),
         None => None,
     };
     let (tint, roof) = match (photo, &places) {
@@ -1139,7 +1121,7 @@ pub(super) fn face(
         Some(places) => out.roof.extend(places.into_iter().map(|at| (at, roof))),
         None => out
             .roof
-            .extend(std::iter::repeat_n(([0, 0], NO_ROOF), corners.len())),
+            .extend(std::iter::repeat_n(([0.0; 3], NO_ROOF), corners.len())),
     }
     push(out, depth, &corners, colour, tint);
 }
@@ -1521,7 +1503,7 @@ mod tests {
         let input = view(60.0, 0.0);
         let mesh = project(&input, None, None);
         assert_eq!(mesh.gpu.len(), mesh.vertices.len());
-        assert_eq!(mesh.gpu_vertex_bytes().len(), 24 * mesh.vertices.len());
+        assert_eq!(mesh.gpu_vertex_bytes().len(), 36 * mesh.vertices.len());
         assert_eq!(mesh.index_bytes().len(), 4 * mesh.indices.len());
         let rect = input.view.rect;
         for (corner, vertex) in mesh.gpu.iter().zip(&mesh.vertices) {
@@ -1533,23 +1515,24 @@ mod tests {
             // their place on the wall for windows (the blocks stand 0 to 30 m).
             assert!(corner.roof == NO_ROOF || corner.roof >= WALL_FACE);
             if corner.roof != NO_ROOF {
-                assert!(corner.roof_at[1] <= 3000, "{:?}", corner.roof_at);
+                assert!(corner.roof_at[1] <= 30.0, "{:?}", corner.roof_at);
             }
         }
         let walls: Vec<&GpuCorner> = mesh.gpu.iter().filter(|c| c.roof != NO_ROOF).collect();
         assert!(!walls.is_empty());
         // Their feet on the ground, their tops at the roof: 30 m stretched to nine whole
         // storeys of 3.2 m, which the walls carry, so no row of windows is cut.
-        assert!(walls.iter().any(|c| c.roof_at[1] == 0));
-        assert!(walls.iter().any(|c| c.roof_at[1] == 2880));
+        assert!(walls.iter().any(|c| c.roof_at[1] == 0.0));
+        assert!(walls.iter().any(|c| (c.roof_at[1] - 28.8).abs() < 1e-4));
         assert!(
             walls
                 .iter()
                 .all(|c| (c.roof >> WALL_STOREYS_SHIFT) & MAX_WALL_STOREYS == 9)
         );
         // Along each wall, whole bays of 3 m.
-        let along = walls.iter().map(|c| c.roof_at[0]).max().unwrap();
-        assert_eq!(f64::from(along) % (WINDOW_BAY_M * WALL_UNITS_PER_M), 0.0);
+        let along = walls.iter().map(|c| c.roof_at[0]).fold(0.0, f32::max);
+        let bays = f64::from(along) / WINDOW_BAY_M;
+        assert!((bays - bays.round()).abs() < 1e-4, "{along} m");
         assert_eq!(premultiplied([200, 100, 50, 128]), [100, 50, 25, 128]);
         assert_eq!(premultiplied([200, 100, 50, 255]), [200, 100, 50, 255]);
     }
@@ -1671,7 +1654,7 @@ mod tests {
                 (at.y - f64::from(rect.min.y)) / f64::from(rect.height()),
             ];
             for axis in 0..2 {
-                let share = f64::from(place[axis]) / f64::from(PHOTO_SCALE);
+                let share = f64::from(place[axis]) / f64::from(place[2]);
                 assert!(
                     (share - expected[axis]).abs() < 1e-4,
                     "{place:?} {expected:?}"

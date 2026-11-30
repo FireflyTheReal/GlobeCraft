@@ -18,9 +18,9 @@ const SAMPLES: u32 = 4;
 /// the frame's photograph is read as the bytes it shows.
 const COLOUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// A vertex in the buffer: clip position (two `f32`), nearness (`f32`), colour, the
-/// place in the frame or on the wall (two `u16`), what the corner is (`u32`).
-const VERTEX_BYTES: u64 = 24;
+/// A vertex in the buffer: clip position (two `f32`), nearness (`f32`), colour, tint,
+/// the place in the frame or on the wall (three `f32`), what the corner is (`u32`).
+const VERTEX_BYTES: u64 = 36;
 
 #[derive(Default)]
 pub(super) struct BuildingOverlay {
@@ -427,7 +427,12 @@ fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
                 array_stride: VERTEX_BYTES,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x2, 1 => Float32, 2 => Unorm8x4, 3 => Unorm16x2, 4 => Uint32
+                    0 => Float32x2,
+                    1 => Float32,
+                    2 => Unorm8x4,
+                    3 => Unorm8x4,
+                    4 => Float32x3,
+                    5 => Uint32
                 ],
             })],
         },
@@ -459,7 +464,7 @@ fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use globecraft_render::live_layers::{FRAME_PHOTO, NO_ROOF, PHOTO_SCALE};
+    use globecraft_render::live_layers::{FRAME_PHOTO, NO_ROOF};
 
     /// A GPU to draw on (a software one will do), or none on a machine without.
     fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -471,28 +476,50 @@ mod tests {
         pollster::block_on(adapter.request_device(&Default::default())).ok()
     }
 
-    /// A corner as `GpuCorner` lays it out.
-    fn corner(at: [f32; 2], colour: [u8; 4], roof_at: [u16; 2], roof: u32) -> Vec<u8> {
-        corner_at(at, 0.5, colour, roof_at, roof)
-    }
-
-    fn corner_at(
+    /// A corner as `GpuCorner` lays it out: its colour and tint, its place (a roof's
+    /// in the frame times its ground's depth, and that depth; a wall's in metres).
+    struct Laid {
         at: [f32; 2],
         nearness: f32,
         colour: [u8; 4],
-        roof_at: [u16; 2],
+        tint: [u8; 4],
+        place: [f32; 3],
+        roof: u32,
+    }
+
+    impl Laid {
+        fn bytes(&self) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            for value in [self.at[0], self.at[1], self.nearness] {
+                bytes.extend(value.to_le_bytes());
+            }
+            bytes.extend(self.colour);
+            bytes.extend(self.tint);
+            for value in self.place {
+                bytes.extend(value.to_le_bytes());
+            }
+            bytes.extend(self.roof.to_le_bytes());
+            bytes
+        }
+    }
+
+    /// A wall's corner (colour and tint alike) at its place in metres.
+    fn wall_corner(
+        at: [f32; 2],
+        nearness: f32,
+        colour: [u8; 4],
+        metres: [f32; 2],
         roof: u32,
     ) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for value in [at[0], at[1], nearness] {
-            bytes.extend(value.to_le_bytes());
+        Laid {
+            at,
+            nearness,
+            colour,
+            tint: colour,
+            place: [metres[0], metres[1], 0.0],
+            roof,
         }
-        bytes.extend(colour);
-        for value in roof_at {
-            bytes.extend(value.to_le_bytes());
-        }
-        bytes.extend(roof.to_le_bytes());
-        bytes
+        .bytes()
     }
 
     /// A picture of one colour, as the frame's texture is held.
@@ -553,25 +580,42 @@ mod tests {
                 view_formats: &[],
             })
         };
-        // The left half of the picture is a roof showing the frame (one colour), the
-        // right half green.
+        // A third of the picture is a roof showing the frame (one colour) at half light,
+        // a third a roof whose ground lies past the frame (its plain blue), a third green.
         let frame = one_colour(&device, &queue, 4, [200, 100, 50, 255]);
-        let quarter = (PHOTO_SCALE / 4.0) as u16;
-        let (half, green) = ([128, 128, 128, 255], [0, 255, 0, 255]);
+        let (half, blue, green) = ([128, 128, 128, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+        let third = 1.0 / 3.0;
         let mut corners = Vec::new();
-        for (at, colour, place, roof) in [
-            ([-1.0, -1.0], half, [0, 0], FRAME_PHOTO),
-            ([0.0, -1.0], half, [quarter, 0], FRAME_PHOTO),
-            ([0.0, 1.0], half, [quarter, quarter], FRAME_PHOTO),
-            ([-1.0, 1.0], half, [0, quarter], FRAME_PHOTO),
-            ([0.0, -1.0], green, [0, 0], NO_ROOF),
-            ([1.0, -1.0], green, [0, 0], NO_ROOF),
-            ([1.0, 1.0], green, [0, 0], NO_ROOF),
-            ([0.0, 1.0], green, [0, 0], NO_ROOF),
+        for (left, right, colour, inside, roof) in [
+            (-1.0, -third, blue, true, FRAME_PHOTO),
+            (-third, third, blue, false, FRAME_PHOTO),
+            (third, 1.0, green, true, NO_ROOF),
         ] {
-            corners.extend(corner(at, colour, place, roof));
+            // Inside: a quarter of the frame; past it: a frame and more to the right.
+            let place = |x: f32, y: f32| match inside {
+                true => [x * 0.25, y * 0.25, 1.0],
+                false => [1.5 + x, y, 1.0],
+            };
+            for (at, place) in [
+                ([left, -1.0], place(0.0, 0.0)),
+                ([right, -1.0], place(1.0, 0.0)),
+                ([right, 1.0], place(1.0, 1.0)),
+                ([left, 1.0], place(0.0, 1.0)),
+            ] {
+                corners.extend(
+                    Laid {
+                        at,
+                        nearness: 0.5,
+                        colour,
+                        tint: half,
+                        place,
+                        roof,
+                    }
+                    .bytes(),
+                );
+            }
         }
-        let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11]
             .iter()
             .flat_map(|index| index.to_le_bytes())
             .collect();
@@ -609,7 +653,7 @@ mod tests {
             Drawn {
                 corners: (&corner_buffer, corners.len() as u64),
                 triangles: (&triangle_buffer, triangles.len() as u64),
-                count: 12,
+                count: 18,
             },
         );
         // Rows are copied in whole multiples of 256 bytes.
@@ -640,13 +684,14 @@ mod tests {
             let at = (y * row + 4 * x) as usize;
             [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
         };
-        // The frame at half light.
+        // The frame at half light; past the frame the roof's blue; then green.
         let left = pixel(1, 4);
         for (channel, expected) in [100, 50, 25].into_iter().enumerate() {
             assert!(left[channel].abs_diff(expected) <= 2, "{left:?}");
         }
         assert_eq!(left[3], 255);
-        assert_eq!(pixel(6, 4), green);
+        assert_eq!(pixel(4, 4), blue);
+        assert_eq!(pixel(7, 4), green);
     }
 
     /// `corners` (a quad: two triangles) drawn alone into a `size`-pixel square
@@ -656,6 +701,17 @@ mod tests {
         queue: &wgpu::Queue,
         corners: &[u8],
         size: u32,
+    ) -> Vec<[u8; 4]> {
+        drawn_alone_on(device, queue, corners, size, None)
+    }
+
+    /// As `drawn_alone`, over `frame` when given.
+    fn drawn_alone_on(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        corners: &[u8],
+        size: u32,
+        frame: Option<&wgpu::TextureView>,
     ) -> Vec<[u8; 4]> {
         let texture = |format, samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -684,8 +740,13 @@ mod tests {
             buffer
         };
         let pipeline = pipeline(device);
-        let frame = one_colour(device, queue, 1, [0, 0, 0, 255]);
-        let roofs = photograph(device, &pipeline, &frame, &photo_sampler(device));
+        let black = one_colour(device, queue, 1, [0, 0, 0, 255]);
+        let roofs = photograph(
+            device,
+            &pipeline,
+            frame.unwrap_or(&black),
+            &photo_sampler(device),
+        );
         let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
             .iter()
             .flat_map(|index| index.to_le_bytes())
@@ -755,7 +816,6 @@ mod tests {
         };
         // A wall 12 m along and 12 m up filling the picture: four bays, four storeys.
         let wall = |colour: [u8; 4]| {
-            let metres = |value: f32| (value * 100.0) as u16;
             let seed = globecraft_render::live_layers::WALL_FACE | 12345;
             let mut corners = Vec::new();
             for (at, place) in [
@@ -764,7 +824,7 @@ mod tests {
                 ([1.0, 1.0], [12.0, 12.0]),
                 ([-1.0, 1.0], [0.0, 12.0]),
             ] {
-                corners.extend(corner(at, colour, place.map(metres), seed));
+                corners.extend(wall_corner(at, 0.5, colour, place, seed));
             }
             corners
         };
@@ -794,7 +854,6 @@ mod tests {
         // as far as its left (so a quarter as tall): the near bay takes more of the
         // picture than the three far ones. Drawn straight on screen (affine), each half
         // would hold two bays.
-        let metres = |value: f32| (value * 100.0) as u16;
         let seed = globecraft_render::live_layers::WALL_FACE | 12345;
         let up_m = 3.52;
         let mut corners = Vec::new();
@@ -804,13 +863,7 @@ mod tests {
             ([1.0, 0.25], 0.25, [12.0, up_m]),
             ([-1.0, 1.0], 1.0, [0.0, up_m]),
         ] {
-            corners.extend(corner_at(
-                at,
-                nearness,
-                [200, 200, 200, 255],
-                place.map(metres),
-                seed,
-            ));
+            corners.extend(wall_corner(at, nearness, [200, 200, 200, 255], place, seed));
         }
         let size = 128;
         let picture = drawn_alone(&device, &queue, &corners, size);
@@ -825,5 +878,75 @@ mod tests {
         };
         let (left, right) = panes.split_at(size as usize / 2);
         assert_eq!((windows(left), windows(right)), (1, 3), "{panes:?}");
+    }
+
+    #[test]
+    fn a_roof_takes_the_frame_in_perspective() {
+        let Some((device, queue)) = device() else {
+            eprintln!("No GPU adapter: skipped");
+            return;
+        };
+        // A roof on the ground whose right end is four times as far as its left: the
+        // frame's left half red, its right half blue. Its corners' ground runs across
+        // the whole frame; divided per pixel, the colours part where the frame's middle
+        // is, the picture's middle here. Divided per corner (as before), they parted at
+        // 0.6 to the right: the photograph slid along the roof.
+        let frame = {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOUR_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                texture.as_image_copy(),
+                &[255, 0, 0, 255, 0, 0, 255, 255],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(8),
+                    rows_per_image: None,
+                },
+                texture.size(),
+            );
+            texture.create_view(&Default::default())
+        };
+        let white = [255, 255, 255, 255];
+        let mut corners = Vec::new();
+        for (at, nearness, share) in [
+            ([-1.0, -1.0], 1.0, [0.0, 0.0]),
+            ([1.0, -0.25], 0.25, [1.0, 0.0]),
+            ([1.0, 0.25], 0.25, [1.0, 1.0]),
+            ([-1.0, 1.0], 1.0, [0.0, 1.0]),
+        ] {
+            let depth: f32 = 1.0 / nearness;
+            corners.extend(
+                Laid {
+                    at,
+                    nearness,
+                    colour: [0, 255, 0, 255],
+                    tint: white,
+                    place: [share[0] * depth, share[1] * depth, depth],
+                    roof: FRAME_PHOTO,
+                }
+                .bytes(),
+            );
+        }
+        let size = 64;
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some(&frame));
+        let row = &picture[(size / 2 * size) as usize..((size / 2 + 1) * size) as usize];
+        let reds = row.iter().take_while(|pixel| pixel[0] > 128).count();
+        assert!(
+            row.iter().all(|pixel| pixel[1] < 64),
+            "no plain colour: {row:?}"
+        );
+        assert!((30..=34).contains(&reds), "{reds} red of {size}");
     }
 }
