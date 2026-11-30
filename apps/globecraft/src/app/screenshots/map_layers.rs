@@ -271,6 +271,26 @@ fn surface_weather_screenshot() {
     .expect("camera");
     settle(&mut h, 6.0);
     save(&mut h, &dir, "62-wind-pacific");
+    // The model's precipitation over the North Atlantic's storms.
+    let (precipitation, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<
+            globecraft_data::surface_weather::Precipitation,
+        >(now, None))
+        .expect("precipitation");
+    let app = h.state_mut();
+    app.live.precipitation.set_field((*precipitation).clone());
+    for (layer, visible) in [("wind", false), ("precipitation", true)] {
+        app.run("layer.show", json!({"layer": layer, "visible": visible}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 45.0, "lon": -30.0, "altitude_km": 9000.0, "tilt_deg": 0.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "62-precipitation");
 }
 
 /// A 360° street-level photo in the large view (D4): a made-up panorama, sky over

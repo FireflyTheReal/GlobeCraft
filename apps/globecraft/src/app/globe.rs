@@ -188,6 +188,7 @@ impl App {
             relief,
             motion_scale,
         );
+        self.frame.raster_scale = (w as f32 / (render_rect.width() * ppp).max(1.0)).min(1.0);
         let keys = globecraft_render::view::RasterView {
             camera: self.cam,
             model: self.active_earth_model(),
@@ -904,13 +905,19 @@ impl App {
             self.layer(MapLayer::Radar)
                 .then(|| opacity.get(MapLayer::Radar) * radar_dim),
             self.cloud_light(),
-            self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY,
+            self.frame.raster_scale,
         );
-        let moving = self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY;
-        self.paint_temperature(painter, &display_basis, rect, moving);
-        self.paint_pressure_colour(painter, &display_basis, rect, moving);
-        self.user_layers
-            .draw_rasters(painter, &display_basis, rect, &self.settings.user_layers);
+        let scale = self.frame.raster_scale;
+        self.paint_temperature(painter, &display_basis, rect, scale);
+        self.paint_pressure_colour(painter, &display_basis, rect, scale);
+        self.paint_precipitation(painter, &display_basis, rect, scale);
+        self.user_layers.draw_rasters(
+            painter,
+            &display_basis,
+            rect,
+            &self.settings.user_layers,
+            scale,
+        );
         let live_geometry = if self.layer(MapLayer::Roads)
             || self.layer(MapLayer::Buildings)
             || self.layer(MapLayer::Traffic)

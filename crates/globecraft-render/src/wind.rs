@@ -129,6 +129,9 @@ pub struct WindParticles {
     particles: Vec<Particle>,
     /// The view last stepped: while it holds, trails are not projected again.
     view: Option<(Basis, Rect)>,
+    /// The scale of the view last stepped (metres a point) and the ground at its
+    /// middle: how far the view moved since.
+    scale: Option<(f64, (f64, f64))>,
     /// The random sequence (xorshift): where and how long each particle lives.
     state: u64,
 }
@@ -138,6 +141,7 @@ impl Default for WindParticles {
         Self {
             particles: Vec::new(),
             view: None,
+            scale: None,
             state: 0x9E37_79B9_7F4A_7C15,
         }
     }
@@ -204,6 +208,26 @@ impl WindParticles {
         // the relief hid stays hidden until the place leaves the trail.
         let same_view = self.view == Some((*basis, rect));
         self.view = Some((*basis, rect));
+        // A view that zoomed out or moved has room the particles in it do not
+        // reach: as large a share of them is born again over the whole view, at once
+        // with whole trails. Zooming in, those that leave it did so already, but
+        // zooming out or along, the new room stayed empty for their lives (Julien,
+        // 2026-11-30).
+        let centre_ground = view.pick(centre);
+        let moved = match (self.scale, centre_ground) {
+            (Some((was_m, was_centre)), Some(_)) if !same_view => {
+                let zoomed_out = (metres_per_point / was_m).ln().max(0.0);
+                let along = view
+                    .on_screen(view.place(was_centre.0, was_centre.1))
+                    .map_or(1.0, |at| {
+                        f64::from((at - centre).length() / rect.width().min(rect.height()))
+                    });
+                (zoomed_out + along).min(1.0)
+            }
+            _ => 0.0,
+        };
+        self.scale = centre_ground.map(|ground| (metres_per_point, ground));
+        let mut renewed = (moved * self.particles.len() as f64).ceil() as usize;
         let mut births = match view.ground {
             Some(_) => MAX_RELIEF_BIRTHS_PER_STEP,
             None => usize::MAX,
@@ -221,8 +245,15 @@ impl WindParticles {
                     particle.seen[piece] = view.on_screen(particle.trail[piece]);
                 }
             }
-            let moved = head.and_then(|head| carry(field, view, head, carried));
-            match moved {
+            // Spread over the particles by the random sequence.
+            let renew = renewed > 0 && f64::from(self.random()) < moved.max(1e-9) && {
+                renewed -= 1;
+                true
+            };
+            let carried_to = (!renew)
+                .then(|| head.and_then(|head| carry(field, view, head, carried)))
+                .flatten();
+            match carried_to {
                 Some((place, at)) if particle.age_s < particle.life_s => {
                     if particle.since > 0 && particle.len > 1 {
                         // The head moves on to the next kept position.
@@ -448,6 +479,37 @@ mod tests {
         fn max_height(&self) -> f64 {
             3.0 / globecraft_core::EARTH_RADIUS_KM
         }
+    }
+
+    /// Zooming out, the new room around the view before fills at once.
+    #[test]
+    fn zooming_out_fills_the_new_room() {
+        let (basis, rect) = view();
+        let mut particles = WindParticles::default();
+        for _ in 0..30 {
+            particles.step(&field(3.0, 0.0), &flat(&basis, rect), 1.0 / 30.0);
+        }
+        let out = Cam {
+            lat: 48.0,
+            lon: 11.0,
+            heading: 0.0,
+            alt: 4_000.0,
+            tilt: 0.0,
+            look_up: 0.0,
+        }
+        .basis_for_model(800.0 / 600.0, Default::default());
+        let strokes = particles.step(&field(3.0, 0.0), &flat(&out, rect), 1.0 / 30.0);
+        // The view before is about the middle half of the new one.
+        let middle = Rect::from_center_size(rect.center(), rect.size() * 0.55);
+        let outside = strokes
+            .iter()
+            .filter(|stroke| !middle.contains(stroke.to))
+            .count();
+        assert!(
+            outside * 3 > strokes.len(),
+            "{outside} of {} outside the middle",
+            strokes.len()
+        );
     }
 
     #[test]

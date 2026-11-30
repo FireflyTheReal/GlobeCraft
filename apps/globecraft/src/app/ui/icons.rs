@@ -1682,6 +1682,19 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 p.line(&[(15.5, y), (18.0, y)], 1.1, ink);
             }
         }
+        "rain" => {
+            // A cloud with rain falling from it.
+            p.cloud_shape(
+                12.0,
+                8.5,
+                0.95,
+                Some(Color32::from_gray(225)),
+                Some((1.2, ink)),
+            );
+            for (x, y) in [(7.0, 16.0), (11.5, 17.5), (16.0, 16.0)] {
+                p.line(&[(x + 1.0, y), (x - 0.8, y + 4.0)], 1.8, SKY);
+            }
+        }
         "barometer" => {
             // A barometer: its dial with a scale over the top and the needle.
             p.circle(12.0, 12.5, 9.5, None, Some((1.5, ink)));

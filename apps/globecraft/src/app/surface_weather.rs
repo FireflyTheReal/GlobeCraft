@@ -8,21 +8,23 @@ use super::App;
 use eframe::egui::{self, Color32, ColorImage, FontId, Pos2, Rect, Stroke, TextureOptions};
 use globecraft_core::layers::MapLayer;
 use globecraft_data::surface_weather::ScalarField;
-use globecraft_data::surface_weather::{Pressure, Temperature};
+use globecraft_data::surface_weather::{Precipitation, Pressure, Temperature};
 use globecraft_render::surface_weather::{
-    IsobarSegment, PA_PER_HPA, PressureCentre, ZERO_CELSIUS_K, isobars, pressure_centres,
-    pressure_colour, project_field, smoothed, temperature_colour,
+    IsobarSegment, PA_PER_HPA, PressureCentre, ZERO_CELSIUS_K, isobars, opaque,
+    precipitation_colour, pressure_centres, pressure_colour, project_field, smoothed,
+    temperature_colour,
 };
 use std::sync::Arc;
 
 /// How much of the imagery shows through the temperature's and the pressure's colour.
 const TEMPERATURE_ALPHA: f32 = 0.5;
 const PRESSURE_ALPHA: f32 = 0.45;
-/// The temperature's picture is at most this wide (pixels), and coarser while the
-/// view moves: it changes over hundreds of kilometres.
-const TEMPERATURE_MAX_WIDTH_PX: usize = 720;
-const MOVING_TEMPERATURE_MAX_WIDTH_PX: usize = 360;
-const TEMPERATURE_MIN_WIDTH_PX: usize = 120;
+/// The precipitation's own scale holds its opacity.
+const PRECIPITATION_ALPHA: f32 = 1.0;
+/// The temperature's and pressure's pictures are as fine as the globe's frame (its
+/// pixels per screen pixel, the resolution settings), between these widths (pixels).
+const COLOUR_MAX_WIDTH_PX: usize = 4096;
+const COLOUR_MIN_WIDTH_PX: usize = 120;
 /// Isobars every 4 hPa seen from far, every 2 hPa below `CLOSER_ISOBARS_KM` and every
 /// hectopascal below `CLOSEST_ISOBARS_KM`; every 20 hPa drawn bolder.
 const ISOBAR_STEP_PA: f32 = 4.0 * PA_PER_HPA;
@@ -50,6 +52,7 @@ const CENTRE_VALUE_POINTS: f32 = 11.0;
 pub(super) struct SurfaceWeatherOverlay {
     temperature: ColourPicture,
     pressure: ColourPicture,
+    precipitation: ColourPicture,
     /// The pressure field the lines and centres were found in, and them.
     pressure_for: Option<PressureLines>,
 }
@@ -59,6 +62,7 @@ impl Default for SurfaceWeatherOverlay {
         Self {
             temperature: ColourPicture::new("surface-temperature", TEMPERATURE_ALPHA),
             pressure: ColourPicture::new("surface-pressure", PRESSURE_ALPHA),
+            precipitation: ColourPicture::new("surface-precipitation", PRECIPITATION_ALPHA),
             pressure_for: None,
         }
     }
@@ -131,17 +135,12 @@ impl ColourPicture {
     fn draw(
         &mut self,
         painter: &egui::Painter,
-        (basis, rect, moving): (&globecraft_core::camera::Basis, Rect, bool),
+        (basis, rect, scale): (&globecraft_core::camera::Basis, Rect, f32),
         field: (&ScalarField, usize),
-        colour: impl Fn(f32) -> [u8; 3] + Sync,
+        colour: impl Fn(f32) -> [u8; 4] + Sync,
     ) {
-        let max_width = if moving {
-            MOVING_TEMPERATURE_MAX_WIDTH_PX
-        } else {
-            TEMPERATURE_MAX_WIDTH_PX
-        };
-        let width = ((rect.width() * painter.ctx().pixels_per_point()) as usize)
-            .clamp(TEMPERATURE_MIN_WIDTH_PX, max_width);
+        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
+            .clamp(COLOUR_MIN_WIDTH_PX, COLOUR_MAX_WIDTH_PX);
         let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize).max(1);
         let key = (*basis, rect, width, height, field.1);
         if self.kept != Some(key) {
@@ -180,6 +179,14 @@ pub(super) fn pressure_legend_colour(share: f32) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// A point on the precipitation's scale, for the legend's bar (0.2 to 50 mm an
+/// hour, spaced by the logarithm as rain is), over the legend's dark ground.
+pub(super) fn precipitation_legend_colour(share: f32) -> Color32 {
+    let mm_per_hour = 0.2 * 250f32.powf(share);
+    let [r, g, b, a] = precipitation_colour(mm_per_hour / 3600.0);
+    Color32::from_rgba_unmultiplied(r, g, b, a.max(120))
+}
+
 /// A point on the temperature scale, for the legend's bar (−40 to 40 °C).
 pub(super) fn legend_colour(share: f32) -> Color32 {
     let [r, g, b] = temperature_colour(-40.0 + share * 80.0);
@@ -193,7 +200,7 @@ impl App {
         painter: &egui::Painter,
         basis: &globecraft_core::camera::Basis,
         rect: Rect,
-        moving: bool,
+        scale: f32,
     ) {
         let shown =
             self.layer(MapLayer::Temperature) && self.explorer.on_earth() && !self.flat_earth.open;
@@ -207,9 +214,37 @@ impl App {
         let Temperature(values) = field.as_ref();
         overlay.temperature.draw(
             painter,
-            (basis, rect, moving),
+            (basis, rect, scale),
             (values, Arc::as_ptr(&field) as usize),
-            |kelvin| temperature_colour(kelvin - ZERO_CELSIUS_K),
+            |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
+        );
+    }
+
+    /// The precipitation's colour over the globe, while its layer shows (dry ground
+    /// clear).
+    pub(super) fn paint_precipitation(
+        &mut self,
+        painter: &egui::Painter,
+        basis: &globecraft_core::camera::Basis,
+        rect: Rect,
+        scale: f32,
+    ) {
+        let shown = self.layer(MapLayer::Precipitation)
+            && self.explorer.on_earth()
+            && !self.flat_earth.open;
+        let unix = self.scene_unix();
+        let field = shown.then(|| self.live.precipitation.field(unix)).flatten();
+        let overlay = &mut self.live.surface_weather;
+        let Some(field) = field else {
+            overlay.precipitation.clear();
+            return;
+        };
+        let Precipitation(values) = field.as_ref();
+        overlay.precipitation.draw(
+            painter,
+            (basis, rect, scale),
+            (values, Arc::as_ptr(&field) as usize),
+            precipitation_colour,
         );
     }
 
@@ -219,7 +254,7 @@ impl App {
         painter: &egui::Painter,
         basis: &globecraft_core::camera::Basis,
         rect: Rect,
-        moving: bool,
+        scale: f32,
     ) {
         let Some(lines) = self.pressure_lines() else {
             self.live.surface_weather.pressure.clear();
@@ -227,9 +262,9 @@ impl App {
         };
         self.live.surface_weather.pressure.draw(
             painter,
-            (basis, rect, moving),
+            (basis, rect, scale),
             (&lines.smooth, Arc::as_ptr(&lines.smooth) as usize),
-            pressure_colour,
+            |pa| opaque(pressure_colour(pa)),
         );
     }
 

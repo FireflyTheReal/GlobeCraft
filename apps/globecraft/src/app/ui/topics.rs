@@ -34,14 +34,21 @@ const fn downloaded(
     Downloaded { layer, source, key }
 }
 
+/// NASA's estimate of the rain from satellites (IMERG), offered with the radar.
+pub(in crate::app) const RAIN_FROM_SPACE: &str = "gibs_imerg";
+
+/// Earth yesterday from space (NASA GIBS), offered as a basemap.
+pub(in crate::app) const YESTERDAY: &str = "gibs_true_colour";
+
 /// The topics, in the order of the Data Sources window.
 pub(in crate::app) const TOPICS: &[Topic] = &[
     Topic {
         group: "map.imagery",
         title: "ribbon-group-imagery",
         layers: &[],
-        buttons: &[],
-        menu: &["gibs_true_colour"],
+        // Offered beside the basemaps in their choice (Julien, 2026-11-30).
+        buttons: &[YESTERDAY],
+        menu: &[],
     },
     Topic {
         group: "map.nature",
@@ -96,9 +103,11 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Wind, "NOAA GFS", None),
             downloaded(MapLayer::Temperature, "NOAA GFS", None),
             downloaded(MapLayer::Pressure, "NOAA GFS", None),
+            downloaded(MapLayer::Precipitation, "NOAA GFS", None),
             downloaded(MapLayer::Aurora, "NOAA SWPC", None),
         ],
-        buttons: &[],
+        // In the Rain Radar's menu (Julien, 2026-11-30).
+        buttons: &[RAIN_FROM_SPACE],
         menu: &["ozone"],
     },
     Topic {

@@ -544,6 +544,7 @@ impl eframe::App for App {
                 wind: self.layer(MapLayer::Wind),
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),
+                precipitation: self.layer(MapLayer::Precipitation),
                 scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
                 // Airports by code: for the search box and a selected flight's route.

@@ -13,6 +13,11 @@ impl App {
                 let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap)
                     .ok_or("unknown basemap; use satellite, wayback, streets or topo")?;
                 self.settings.layers.basemap = basemap;
+                // Earth yesterday (NASA GIBS) is offered beside the basemaps and covers
+                // them: choosing one hides it.
+                if let Some(index) = self.preset_layer(crate::app::ui::topics::YESTERDAY) {
+                    self.settings.user_layers[index].visible = false;
+                }
                 json!({"basemap": basemap.code()})
             }
             LayerCommand::WaybackRelease(p) => {

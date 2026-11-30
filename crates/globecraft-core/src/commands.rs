@@ -503,7 +503,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "eye",
         Map,
         View,
-        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
         "layer.cloudResolution",

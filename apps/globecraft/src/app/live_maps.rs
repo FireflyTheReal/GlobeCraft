@@ -9,16 +9,15 @@ use std::time::Duration;
 /// What the radar was projected for: view, size, its opacity bits and the imagery's
 /// generation.
 type ProjectionKey = (Basis, usize, usize, u32, u64);
-/// The radar is laid over the screen at most this many pixels wide, at rest and while
-/// the view moves.
-const RADAR_MAX_WIDTH_PX: usize = 960;
-const MOVING_RADAR_MAX_WIDTH_PX: usize = 320;
-/// A corner of the clouds' mesh every this many points: the map is laid straight
-/// across each cell, which stays within a pixel at this size…
+/// The radar is laid over the screen as finely as the globe's frame (its pixels per
+/// screen pixel, the resolution settings), at most this many pixels wide.
+const RADAR_MAX_WIDTH_PX: usize = 4096;
+/// A corner of the clouds' mesh every this many points at the frame's full
+/// resolution: the map is laid straight across each cell, which stays within a pixel
+/// at this size; coarser as the frame is (a mesh is made for every frame of a moving
+/// view, on the interface's thread), up to `MAX_CLOUD_MESH_STEP_POINTS`.
 const CLOUD_MESH_STEP_POINTS: f32 = 8.0;
-/// …and while the view moves, every this many: a mesh is made for every frame then,
-/// on the interface's thread (a quarter of the corners, about 2 ms).
-const MOVING_CLOUD_MESH_STEP_POINTS: f32 = 16.0;
+const MAX_CLOUD_MESH_STEP_POINTS: f32 = 24.0;
 #[derive(Default)]
 pub(super) struct LiveMaps {
     service: globecraft_data::live_maps::LiveMaps,
@@ -153,7 +152,8 @@ impl LiveMaps {
         }
     }
     /// Draws the clouds and the radar at their opacities (roadmap 6.1), `None` while
-    /// hidden; the clouds lit as `light` says, more coarsely while the view `moving`.
+    /// hidden; the clouds lit as `light` says; both as finely as the globe's frame
+    /// (`scale`, its pixels per screen pixel).
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -163,13 +163,10 @@ impl LiveMaps {
         clouds: Option<f32>,
         radar: Option<f32>,
         light: CloudLight,
-        moving: bool,
+        scale: f32,
     ) {
-        let step = if moving {
-            MOVING_CLOUD_MESH_STEP_POINTS
-        } else {
-            CLOUD_MESH_STEP_POINTS
-        };
+        let step = (CLOUD_MESH_STEP_POINTS / scale.max(0.01))
+            .clamp(CLOUD_MESH_STEP_POINTS, MAX_CLOUD_MESH_STEP_POINTS);
         match clouds {
             Some(opacity) => self.draw_clouds(painter, basis, rect, opacity, light, step),
             // Hidden, the cloud textures (up to 170 MB on the graphics card) go.
@@ -178,17 +175,11 @@ impl LiveMaps {
         let Some((image, opacity)) = self.service.radar().zip(radar) else {
             return;
         };
-        // Projection is cached and updated only when camera or imagery changes; a
-        // moving view's is coarser (the radar's own pixels are kilometres wide).
-        let max_width = if moving {
-            MOVING_RADAR_MAX_WIDTH_PX
-        } else {
-            RADAR_MAX_WIDTH_PX
-        };
-        let width =
-            ((rect.width() * painter.ctx().pixels_per_point()) as usize).clamp(160, max_width);
-        let height =
-            ((width as f32 * rect.height() / rect.width().max(1.0)) as usize).clamp(1, 960);
+        // Projection is cached and updated only when camera or imagery changes.
+        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
+            .clamp(160, RADAR_MAX_WIDTH_PX);
+        let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize)
+            .clamp(1, RADAR_MAX_WIDTH_PX);
         let key = (
             *basis,
             width,

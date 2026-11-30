@@ -11,6 +11,11 @@ pub(super) struct FrameState {
     /// The share of `texture`'s rows the screen shows: below one where its view
     /// reaches below the screen (`Basis::extended_below`).
     pub(super) texture_screen: f32,
+    /// The globe's frame's pixels per screen pixel as last asked for (the
+    /// resolution settings, at rest or moving): the data layers drawn over it are
+    /// projected as finely (Julien, 2026-11-30: "everything should be tied
+    /// together").
+    pub(super) raster_scale: f32,
     /// The picture shown before the current one, while the current one fades in over
     /// it (a new frame of the same view: tiles arrived, or the view came to rest).
     pub(super) fade_from: Option<egui::TextureHandle>,
@@ -89,6 +94,7 @@ impl FrameState {
             texture_screen: 1.0,
             fade_from: None,
             fade_from_screen: 1.0,
+            raster_scale: 1.0,
             fade_started: None,
             fade_length: super::globe::FRAME_FADE,
             playback_frames: None,

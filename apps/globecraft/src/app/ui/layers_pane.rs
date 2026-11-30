@@ -980,6 +980,14 @@ impl App {
                     "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
                 );
             }
+            MapLayer::Precipitation => {
+                note(ui, t, &self.live.precipitation.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
             MapLayer::Pressure => {
                 note(ui, t, &self.live.pressure.status(lang));
                 credit(

@@ -496,8 +496,10 @@ impl Picture {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                // As egui keeps the frame's own picture: premultiplied sRGB.
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                // As egui keeps the frame's own picture (`Rgba8Unorm`). An sRGB copy
+                // was read darker: the roofs flashed at each new size (Julien,
+                // 2026-11-30).
+                format: COLOUR_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             }));

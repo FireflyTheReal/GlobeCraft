@@ -129,7 +129,8 @@ impl App {
         if earth
             && ((self.layer(MapLayer::Wind) && self.live.wind.has_field())
                 || (self.layer(MapLayer::Temperature) && self.live.temperature.has_field())
-                || (self.layer(MapLayer::Pressure) && self.live.pressure.has_field()))
+                || (self.layer(MapLayer::Pressure) && self.live.pressure.has_field())
+                || (self.layer(MapLayer::Precipitation) && self.live.precipitation.has_field()))
         {
             credits.push(lg.text("gfs-credit").to_owned());
         }

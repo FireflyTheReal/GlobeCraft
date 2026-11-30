@@ -61,10 +61,17 @@ pub struct Temperature(pub ScalarField);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pressure(pub ScalarField);
 
+/// The rain, snow and hail falling at the ground as the model has it (kg/m²/s, a
+/// millimetre of water per second).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Precipitation(pub ScalarField);
+
 /// The temperature for the app's time, kept while its layer is on.
 pub type LiveTemperature = LiveGfs<Temperature>;
 /// The pressure for the app's time, kept while its layer is on.
 pub type LivePressure = LiveGfs<Pressure>;
+/// The precipitation for the app's time, kept while its layer is on.
+pub type LivePrecipitation = LiveGfs<Precipitation>;
 
 macro_rules! scalar_quantity {
     ($quantity:ident, $message:literal, $name:literal, $loading:literal, $loaded:literal) => {
@@ -99,6 +106,13 @@ scalar_quantity!(
     "temperature",
     "temperature-loading-status",
     "temperature-loaded-status"
+);
+scalar_quantity!(
+    Precipitation,
+    ":PRATE:surface:",
+    "precipitation",
+    "precipitation-loading-status",
+    "precipitation-loaded-status"
 );
 scalar_quantity!(
     Pressure,

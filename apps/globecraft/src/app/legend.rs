@@ -41,6 +41,7 @@ pub(super) enum LegendKind {
     Wind,
     Temperature,
     Pressure,
+    Precipitation,
     PlacesOfInterest,
 }
 
@@ -192,6 +193,10 @@ impl App {
             (LegendKind::Wind, self.layer(MapLayer::Wind)),
             (LegendKind::Temperature, self.layer(MapLayer::Temperature)),
             (LegendKind::Pressure, self.layer(MapLayer::Pressure)),
+            (
+                LegendKind::Precipitation,
+                self.layer(MapLayer::Precipitation),
+            ),
             (
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
@@ -346,6 +351,14 @@ impl App {
                         ui,
                         super::surface_weather::pressure_legend_colour,
                         &[(0.0, "960"), (0.59, "1013"), (1.0, "1050 hPa")],
+                    );
+                }
+                LegendKind::Precipitation => {
+                    ui.strong(lang.text("legend-precipitation"));
+                    ramp(
+                        ui,
+                        super::surface_weather::precipitation_legend_colour,
+                        &[(0.0, "0.2"), (0.42, "2"), (0.71, "10"), (1.0, "50 mm/h")],
                     );
                 }
                 LegendKind::PlacesOfInterest => {

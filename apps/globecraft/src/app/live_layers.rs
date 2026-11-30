@@ -541,13 +541,24 @@ impl App {
         if !live && (self.scene_unix() - grid.forecast).abs() > aurora::SHOWN_WITHIN_SECS {
             return None;
         }
+        // Without Sunlight the globe is lit everywhere and the glow, screened over the
+        // day's imagery, hardly showed (Julien, 2026-11-30): it shines stronger.
+        let daylit = if self.layer(MapLayer::Sunlight) {
+            1.0
+        } else {
+            AURORA_OVER_DAYLIGHT
+        };
         Some(globecraft_render::aurora::AuroraCfg {
             grid,
             opacity: self.settings.layers.opacity.get(MapLayer::Aurora)
-                * self.time_dim(MapLayer::Aurora),
+                * self.time_dim(MapLayer::Aurora)
+                * daylit,
         })
     }
 }
+
+/// How much stronger the aurora glows over a globe lit everywhere (Sunlight off).
+const AURORA_OVER_DAYLIGHT: f32 = 3.0;
 
 /// An airport as the hover card names it: its code, name and town.
 pub(super) fn airport_label(airport: &Airport) -> String {

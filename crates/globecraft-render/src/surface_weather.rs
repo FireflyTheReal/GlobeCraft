@@ -48,6 +48,46 @@ pub fn temperature_colour(celsius: f32) -> [u8; 3] {
     on_scale(&TEMPERATURE_SCALE, celsius)
 }
 
+/// The precipitation's colour scale (mm of water an hour and colour with its
+/// opacity, as radar maps show rain): none clear, drizzle a faint blue, downpours red.
+pub const PRECIPITATION_SCALE: [(f32, [u8; 4]); 7] = [
+    (0.05, [90, 170, 255, 0]),
+    (0.2, [90, 170, 255, 120]),
+    (1.0, [40, 120, 240, 190]),
+    (3.0, [40, 200, 90, 215]),
+    (8.0, [250, 220, 50, 230]),
+    (20.0, [245, 110, 40, 240]),
+    (50.0, [200, 30, 60, 250]),
+];
+/// Seconds in an hour: the model gives the rate per second.
+const SECS_PER_HOUR: f32 = 3600.0;
+
+/// The colour and opacity of precipitation falling at `kg_m2_s` (a millimetre of
+/// water per second), between the scale's steps.
+pub fn precipitation_colour(kg_m2_s: f32) -> [u8; 4] {
+    let mm_per_hour = kg_m2_s * SECS_PER_HOUR;
+    let scale = &PRECIPITATION_SCALE;
+    if mm_per_hour <= scale[0].0 {
+        return [0; 4];
+    }
+    let upper = scale
+        .iter()
+        .position(|&(at, _)| at > mm_per_hour)
+        .unwrap_or(scale.len() - 1)
+        .max(1);
+    let ((from, low), (to, high)) = (scale[upper - 1], scale[upper]);
+    let share = ((mm_per_hour - from) / (to - from)).clamp(0.0, 1.0);
+    std::array::from_fn(|channel| {
+        (f32::from(low[channel]) + (f32::from(high[channel]) - f32::from(low[channel])) * share)
+            .round() as u8
+    })
+}
+
+/// `colour` drawn fully (for `project_field`).
+pub fn opaque([r, g, b]: [u8; 3]) -> [u8; 4] {
+    [r, g, b, 255]
+}
+
 /// The colour of a pressure of `pa` at sea level, between the scale's steps.
 pub fn pressure_colour(pa: f32) -> [u8; 3] {
     on_scale(&PRESSURE_SCALE, pa / PA_PER_HPA)
@@ -76,13 +116,13 @@ pub fn project_field(
     width: usize,
     height: usize,
     field: &ScalarField,
-    colour: impl Fn(f32) -> [u8; 3] + Sync,
+    colour: impl Fn(f32) -> [u8; 4] + Sync,
     alpha: f32,
 ) -> Vec<u8> {
     use rayon::prelude::*;
     let mut rgba = vec![0u8; width * height * 4];
     let size = rect.size();
-    let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let alpha = alpha.clamp(0.0, 1.0);
     // On the interface's own pool: it waits for this.
     crate::on_interface_pool(|| {
         rgba.par_chunks_mut(width * 4)
@@ -94,8 +134,8 @@ pub fn project_field(
                     let Some((lat, lon)) = basis.pick(rect, Pos2::new(sx, sy)) else {
                         continue;
                     };
-                    let [r, g, b] = colour(field.at(lat, lon));
-                    pixel.copy_from_slice(&[r, g, b, alpha]);
+                    let [r, g, b, a] = colour(field.at(lat, lon));
+                    pixel.copy_from_slice(&[r, g, b, (f32::from(a) * alpha).round() as u8]);
                 }
             });
     });
@@ -288,6 +328,10 @@ mod tests {
         assert_eq!(temperature_colour(5.0), [160, 220, 183]);
         assert_eq!(pressure_colour(101_300.0), PRESSURE_SCALE[3].1);
         assert_eq!(pressure_colour(90_000.0), PRESSURE_SCALE[0].1);
+        // No rain is clear; a downpour beyond the scale its last colour.
+        assert_eq!(precipitation_colour(0.0), [0; 4]);
+        assert_eq!(precipitation_colour(1.0 / 3600.0), PRECIPITATION_SCALE[2].1);
+        assert_eq!(precipitation_colour(1.0), PRECIPITATION_SCALE[6].1);
     }
 
     /// A low in the middle of rising pressure: its isobars are rings around it, and it
@@ -365,7 +409,7 @@ mod tests {
             9,
             9,
             &warm,
-            |kelvin| temperature_colour(kelvin - ZERO_CELSIUS_K),
+            |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
             0.5,
         );
         let [r, g, b] = TEMPERATURE_SCALE[5].1;

@@ -274,9 +274,11 @@ pub(in crate::app) struct Choice<'a> {
 
 /// The option of `choices` in effect, or the first.
 fn current_choice<'c, 'a>(app: &App, choices: &'c [Choice<'a>]) -> Option<&'c Choice<'a>> {
+    // The last one in effect: a choice offered after the others covers them (Earth
+    // yesterday over the basemaps).
     choices
         .iter()
-        .find(|c| app.command_state(c.id, &c.params).checked)
+        .rfind(|c| app.command_state(c.id, &c.params).checked)
         .or_else(|| choices.first())
 }
 

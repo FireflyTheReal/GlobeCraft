@@ -24,9 +24,9 @@ const NAME_SEPARATION_POINTS: f32 = 70.0;
 /// Free room kept around each marker and name, map points. Less than half the gap
 /// between a marker and its name (4 points), so a name never touches its own marker.
 const LABEL_PADDING_POINTS: f32 = 1.5;
-/// Width of the projected web maps (pixels) at rest and while the view moves.
-const RASTER_WIDTH_PX: usize = 1280;
-const RASTER_MOVING_WIDTH_PX: usize = 360;
+/// The projected web maps are as fine as the globe's frame (its pixels per screen
+/// pixel, the resolution settings), at most this many pixels wide.
+const RASTER_MAX_WIDTH_PX: usize = 4096;
 
 enum Stream {
     Raster {
@@ -188,13 +188,15 @@ impl UserLayers {
         }
     }
 
-    /// The visible web maps, as one image over the globe.
+    /// The visible web maps, as one image over the globe as fine as its frame
+    /// (`scale`, the frame's pixels per screen pixel).
     pub(super) fn draw_rasters(
         &mut self,
         painter: &egui::Painter,
         basis: &Basis,
         rect: Rect,
         layers: &[UserLayer],
+        scale: f32,
     ) {
         let shown: Vec<(&UserLayer, Arc<RasterSnapshot>)> = layers
             .iter()
@@ -223,15 +225,10 @@ impl UserLayers {
             // A frame more, which draws the maps sharp once the view holds still.
             painter.ctx().request_repaint();
         }
-        let max_width = if moving {
-            RASTER_MOVING_WIDTH_PX
-        } else {
-            RASTER_WIDTH_PX
-        };
-        let width =
-            ((rect.width() * painter.ctx().pixels_per_point()) as usize).clamp(160, max_width);
-        let height =
-            ((width as f32 * rect.height() / rect.width().max(1.0)) as usize).clamp(1, 1280);
+        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
+            .clamp(160, RASTER_MAX_WIDTH_PX);
+        let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize)
+            .clamp(1, RASTER_MAX_WIDTH_PX);
         let parts: Vec<(u64, usize, u32)> = shown
             .iter()
             .map(|(layer, snapshot)| {

@@ -2,8 +2,8 @@
 //! Each group shows at most one large button and two columns of small ones; its other
 //! tools are in the group's menu (`tools::EXTRAS`). A set of choices is one button.
 use super::widgets::{
-    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, small, small_menu,
-    small_with,
+    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_item_with, small,
+    small_menu, small_with,
 };
 use crate::app::App;
 use eframe::egui::{self, Ui};
@@ -170,7 +170,7 @@ impl App {
             "map.imagery",
             lang.text("ribbon-group-imagery"),
             |ui, app| {
-                let choices: Vec<Choice> = BASEMAPS
+                let mut choices: Vec<Choice> = BASEMAPS
                     .iter()
                     .map(|&(code, icon, key)| Choice {
                         id: "layer.basemap",
@@ -179,6 +179,13 @@ impl App {
                         label: lang.text(key),
                     })
                     .collect();
+                // Earth yesterday, over whichever basemap (`layer.basemap` hides it).
+                choices.push(Choice {
+                    id: "data.source",
+                    params: json!({"preset": super::topics::YESTERDAY, "visible": true}),
+                    icon: "basemap",
+                    label: lang.text("ribbon-basemap-yesterday"),
+                });
                 choice_big(ui, app, lang.text("cmd-layer-basemap-help"), &choices);
                 if app.settings.layers.basemap == globecraft_data::tiles::Provider::Wayback {
                     col(ui, |ui| app.wayback_stepper(ui));
@@ -280,7 +287,7 @@ impl App {
                 "live.weather",
                 lang.text("sidebar-weather-title"),
                 |ui, app| {
-                    app.layer_big(ui, MapLayer::Radar);
+                    app.rain_big(ui);
                     app.clouds_big(ui);
                     app.layer_big(ui, MapLayer::Aurora);
                     app.layer_big(ui, MapLayer::Wind);
@@ -409,6 +416,56 @@ impl App {
         );
     }
 
+    /// The Rain Radar's button: a click shows or hides the radar, its label opens the
+    /// other sources of rain (Julien, 2026-11-30): the forecast model's, worldwide,
+    /// and NASA's satellite estimate.
+    fn rain_big(&mut self, ui: &mut Ui) {
+        let layer = MapLayer::Radar;
+        if !Self::offers(layer) {
+            return;
+        }
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "layer.show",
+            json!({"layer": layer.code()}),
+            Look {
+                icon: Some(layer.icon()),
+                label: Some(short_layer_label(lang, layer)),
+                help: Some(lang.text(layer.label_key())),
+                ..Look::default()
+            },
+            |ui, app| {
+                ui.set_min_width(220.0);
+                for layer in [MapLayer::Radar, MapLayer::Precipitation] {
+                    menu_item_with(
+                        ui,
+                        app,
+                        "layer.show",
+                        json!({"layer": layer.code()}),
+                        Look {
+                            icon: Some(layer.icon()),
+                            label: Some(lang.text(layer.label_key())),
+                            ..Look::default()
+                        },
+                    );
+                }
+                menu_item_with(
+                    ui,
+                    app,
+                    "data.source",
+                    super::topics::source_params(super::topics::RAIN_FROM_SPACE),
+                    Look {
+                        icon: Some("satellite"),
+                        label: Some(lang.text("preset-imerg")),
+                        ..Look::default()
+                    },
+                );
+            },
+        );
+    }
+
     /// The Clouds layer's button: a click shows or hides them, its label opens the
     /// cloud map's detail (user, 2026-11-19).
     fn clouds_big(&mut self, ui: &mut Ui) {
@@ -516,5 +573,6 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Wind => "ribbon-layer-wind",
         MapLayer::Temperature => "ribbon-layer-temperature",
         MapLayer::Pressure => "ribbon-layer-pressure",
+        MapLayer::Precipitation => "ribbon-layer-precipitation",
     })
 }

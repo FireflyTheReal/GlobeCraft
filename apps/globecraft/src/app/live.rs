@@ -26,6 +26,7 @@ pub(super) struct LiveQuery<'a> {
     pub(super) wind: bool,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
+    pub(super) precipitation: bool,
     /// The app's time (seconds since 1970): the wind, the temperature and the
     /// pressure follow it.
     pub(super) scene_unix: f64,
@@ -50,6 +51,7 @@ pub(super) struct LiveState {
     pub(super) wind_overlay: wind::WindOverlay,
     pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
     pub(super) pressure: globecraft_data::surface_weather::LivePressure,
+    pub(super) precipitation: globecraft_data::surface_weather::LivePrecipitation,
     pub(super) surface_weather: surface_weather::SurfaceWeatherOverlay,
     pub(super) airports: globecraft_data::airports::LiveAirports,
     pub(super) time_zones: globecraft_data::timezones::LiveTimeZones,
@@ -118,6 +120,12 @@ impl LiveState {
             query.scene_unix,
             wake(),
         );
+        self.precipitation.update(
+            runtime,
+            query.earth && query.precipitation,
+            query.scene_unix,
+            wake(),
+        );
         self.airports.update(runtime, query.airports, wake());
         self.traffic.service.update(
             runtime,
@@ -149,6 +157,7 @@ impl LiveState {
             wind_overlay: Default::default(),
             temperature: Default::default(),
             pressure: Default::default(),
+            precipitation: Default::default(),
             surface_weather: Default::default(),
             airports: Default::default(),
             time_zones: Default::default(),
