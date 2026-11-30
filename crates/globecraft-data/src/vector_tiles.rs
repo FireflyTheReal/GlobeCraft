@@ -32,7 +32,7 @@ pub fn set_disk_cache_limit(bytes: u64) {
 }
 
 /// The vector sets cached on disk.
-const DISK_SETS: [&str; 8] = [
+const DISK_SETS: [&str; 9] = [
     "transport",
     "roads",
     "poi",
@@ -40,6 +40,7 @@ const DISK_SETS: [&str; 8] = [
     "buildings",
     "trees",
     "photos-panoramax",
+    "photos-panoramax-fine",
     "photos-mapillary",
 ];
 

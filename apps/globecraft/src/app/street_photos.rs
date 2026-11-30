@@ -9,7 +9,7 @@ use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::street_photos::{Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles};
 use globecraft_render::panorama::{self, Look};
-use globecraft_render::street_photos::{PhotoMarker, marker_at, markers};
+use globecraft_render::street_photos::{PhotoMarker, marker_at, markers, paths};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -24,6 +24,10 @@ const PICKED_RING_POINTS: f32 = 8.0;
 const PANORAMAX_COLOUR: Color32 = Color32::from_rgb(255, 170, 40);
 const MAPILLARY_COLOUR: Color32 = Color32::from_rgb(5, 203, 99);
 const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
+/// The lines photos were taken along, where a tile is too dense to hold them: width
+/// (points) and how much of the service's colour shows.
+const PATH_WIDTH_POINTS: f32 = 2.0;
+const PATH_OPACITY: f32 = 0.6;
 /// The large view: its size at first and at least, the line under the picture, and how
 /// far a scroll zooms (per point scrolled) and how far in a flat photo zooms.
 const LARGE_HEIGHT_POINTS: f32 = 560.0;
@@ -38,6 +42,8 @@ pub(super) struct StreetPhotoState {
     pub(super) tiles: PhotoTiles,
     pub(super) current: Vec<Arc<PhotoSnapshot>>,
     markers: Vec<PhotoMarker>,
+    /// Lines of dense tiles on screen, each with its opacity.
+    paths: Vec<(Vec<Pos2>, f32)>,
     /// What the markers were placed for: they are placed again only when it changes.
     placed_for: Option<Placed>,
     /// The markers were placed while tiles faded: their opacity is not final.
@@ -53,6 +59,8 @@ struct Placed {
     /// The snapshots, by address: a new snapshot is a new set of tiles.
     snapshots: Vec<usize>,
     ground: Option<globecraft_render::overlays::OverlayGround>,
+    /// The frame's drawn ground they were hidden by, by address.
+    depth: Option<usize>,
 }
 
 /// The photo shown in the side pane.
@@ -147,10 +155,12 @@ impl App {
     ) {
         if !self.street_photos_shown() {
             self.map_data.photos.markers.clear();
+            self.map_data.photos.paths.clear();
             self.map_data.photos.placed_for = None;
             return;
         }
         let source = self.ground_source();
+        let depth = self.frame.renderer.depth_for(basis, rect);
         let now = std::time::Instant::now();
         let photos = &mut self.map_data.photos;
         let placed = Placed {
@@ -162,6 +172,7 @@ impl App {
                 .map(|snapshot| Arc::as_ptr(snapshot) as usize)
                 .collect(),
             ground: source.ground(),
+            depth: depth.as_ref().map(|depth| Arc::as_ptr(depth) as usize),
         };
         let fading = photos.current.iter().any(|snapshot| snapshot.fading(now));
         if fading || photos.placed_fading || photos.placed_for.as_ref() != Some(&placed) {
@@ -169,11 +180,29 @@ impl App {
             let ground = heights
                 .as_ref()
                 .map(|heights| heights as &dyn globecraft_render::overlays::Ground);
-            photos.markers = markers(basis, rect, ground, &photos.current, now);
+            let visibility = globecraft_render::overlays::TerrainVisibility::new(basis, ground)
+                .map(|visibility| visibility.with_depth(depth.as_deref(), rect));
+            photos.markers = markers(
+                basis,
+                rect,
+                ground,
+                visibility.as_ref(),
+                &photos.current,
+                now,
+            );
+            photos.paths = paths(basis, rect, ground, &photos.current, now);
             photos.placed_for = Some(placed);
             photos.placed_fading = fading;
         }
         let scale = self.settings.map_scale;
+        // Dense Panoramax tiles: where its photos are, until the finest tiles show them.
+        for (path, opacity) in &photos.paths {
+            let colour = PANORAMAX_COLOUR.gamma_multiply(PATH_OPACITY * opacity);
+            painter.add(egui::Shape::line(
+                path.clone(),
+                Stroke::new(PATH_WIDTH_POINTS * scale, colour),
+            ));
+        }
         let picked = photos.selected.as_ref().map(|selected| &selected.photo);
         for marker in &photos.markers {
             let fill = colour(marker.photo.source).gamma_multiply(marker.opacity);

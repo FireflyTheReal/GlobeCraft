@@ -9,8 +9,14 @@ use std::sync::Arc;
 
 /// Photos are shown only below this altitude: higher, their markers crowd the view.
 pub const MAX_ALTITUDE_KM: f64 = 2.0;
-/// Panoramax's tiles carry each photo from this level (coarser ones a grid of counts).
+/// Panoramax's tiles carry each photo from this level (coarser ones a grid of counts)
+/// where photos are sparse; where they are dense (Paris, Lyon) only from its finest,
+/// [`PANORAMAX_FINE_ZOOM`], and the coarser ones hold the sequences' lines alone.
 const PANORAMAX_ZOOM: u8 = 15;
+const PANORAMAX_FINE_ZOOM: u8 = 17;
+/// Below this altitude the finest level is read where level 15 is too dense.
+const PANORAMAX_FINE_MAX_ALTITUDE_KM: f64 = 1.0;
+const PANORAMAX_TILES: &str = "https://api.panoramax.xyz/api/map/2/{z}/{x}/{y}.mvt";
 /// Mapillary's tiles carry each photo only at this level.
 const MAPILLARY_ZOOM: u8 = 14;
 /// A picture is scaled down to at most this many pixels on its longer side.
@@ -26,6 +32,9 @@ const MAX_READ_PER_TILE: usize = 60_000;
 const THIN_CELL_M: f64 = 8.0;
 /// The photos a tile keeps after thinning; a busier tile keeps the first.
 const MAX_PHOTOS_PER_TILE: usize = 8_000;
+/// The sequence lines a tile without photos keeps, and their points each.
+const MAX_PATHS_PER_TILE: usize = 2_000;
+const MAX_PATH_POINTS: usize = 2_000;
 const METRES_PER_DEGREE: f64 = 111_320.0;
 /// Mapillary's photos are all under this licence (its terms).
 const MAPILLARY_LICENCE: &str = "CC BY-SA 4.0";
@@ -73,10 +82,13 @@ impl Photo {
     }
 }
 
-/// One tile's photos.
+/// One tile's photos; where a coarse tile holds none (too dense for its level), the
+/// lines its photos were taken along, to show where to come closer.
 #[derive(Debug, Default)]
 pub struct PhotoTile {
     pub photos: Vec<Photo>,
+    /// Each line as places `(lat, lon)`.
+    pub paths: Vec<Vec<(f64, f64)>>,
 }
 
 fn size_bytes(tile: &PhotoTile) -> usize {
@@ -86,11 +98,16 @@ fn size_bytes(tile: &PhotoTile) -> usize {
             .iter()
             .map(|photo| std::mem::size_of::<Photo>() + photo.id.len())
             .sum::<usize>()
+        + tile
+            .paths
+            .iter()
+            .map(|path| std::mem::size_of_val(path.as_slice()))
+            .sum::<usize>()
 }
 
 static PANORAMAX: Spec<PhotoTile> = Spec {
     set: "photos-panoramax",
-    source: Source::Web("https://api.panoramax.xyz/api/map/2/{z}/{x}/{y}.mvt"),
+    source: Source::Web(PANORAMAX_TILES),
     bands: &[],
     min_zoom: PANORAMAX_ZOOM,
     max_zoom: PANORAMAX_ZOOM,
@@ -100,6 +117,25 @@ static PANORAMAX: Spec<PhotoTile> = Spec {
     max_tiles: 16,
     max_floor_tiles: 16,
     max_cached_tiles: 48,
+    max_cached_bytes: crate::vector_tiles::MAX_VECTOR_CACHE_BYTES,
+    size_bytes,
+    decode: decode_panoramax,
+};
+
+/// Panoramax's finest level, where its level-15 tiles are too dense to hold photos:
+/// the tiles nearest the view only (a whole low view takes 36 to 400).
+static PANORAMAX_FINE: Spec<PhotoTile> = Spec {
+    set: "photos-panoramax-fine",
+    source: Source::Web(PANORAMAX_TILES),
+    bands: &[],
+    min_zoom: PANORAMAX_FINE_ZOOM,
+    max_zoom: PANORAMAX_FINE_ZOOM,
+    skip_zoom: None,
+    tiles_across_view: 3.0,
+    min_radius_km: 0.3,
+    max_tiles: 25,
+    max_floor_tiles: 25,
+    max_cached_tiles: 75,
     max_cached_bytes: crate::vector_tiles::MAX_VECTOR_CACHE_BYTES,
     size_bytes,
     decode: decode_panoramax,
@@ -127,10 +163,12 @@ static MAPILLARY: Spec<PhotoTile> = Spec {
 /// The photo tiles around the view, as the markers read them.
 pub type PhotoSnapshot = Snapshot<PhotoTile>;
 
-/// The street-level photo layer: Panoramax always, Mapillary while a key is set.
+/// The street-level photo layer: Panoramax always (its finest level near the view
+/// where it is dense), Mapillary while a key is set.
 #[derive(Default)]
 pub struct PhotoTiles {
     panoramax: Option<TileStream<PhotoTile>>,
+    panoramax_fine: Option<TileStream<PhotoTile>>,
     mapillary: Option<TileStream<PhotoTile>>,
 }
 
@@ -144,8 +182,21 @@ impl PhotoTiles {
     ) {
         let shown = enabled && view.altitude_km <= MAX_ALTITUDE_KM;
         let keyed = crate::keys::get(crate::keys::MAPILLARY).is_some();
+        // A level-15 tile with lines and no photos: the photos are a level finer.
+        let dense = self
+            .panoramax
+            .as_ref()
+            .and_then(TileStream::shared_snapshot)
+            .is_some_and(|snapshot| {
+                snapshot
+                    .tiles
+                    .iter()
+                    .any(|tile| tile.photos.is_empty() && !tile.paths.is_empty())
+            });
+        let fine = shown && dense && view.altitude_km <= PANORAMAX_FINE_MAX_ALTITUDE_KM;
         for (stream, spec, on) in [
             (&mut self.panoramax, &PANORAMAX, shown),
+            (&mut self.panoramax_fine, &PANORAMAX_FINE, fine),
             (&mut self.mapillary, &MAPILLARY, shown && keyed),
         ] {
             if !on {
@@ -167,7 +218,7 @@ impl PhotoTiles {
 
     /// The tiles to draw, per service; the same snapshots while they do not change.
     pub fn shared_snapshots(&self) -> Vec<Arc<PhotoSnapshot>> {
-        [&self.panoramax, &self.mapillary]
+        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
             .into_iter()
             .flatten()
             .filter_map(TileStream::shared_snapshot)
@@ -175,7 +226,7 @@ impl PhotoTiles {
     }
 
     pub fn loading(&self) -> bool {
-        [&self.panoramax, &self.mapillary]
+        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
             .into_iter()
             .flatten()
             .any(TileStream::loading)
@@ -183,7 +234,7 @@ impl PhotoTiles {
 
     /// The last error of either service.
     pub fn error(&self) -> Option<String> {
-        [&self.panoramax, &self.mapillary]
+        [&self.panoramax, &self.panoramax_fine, &self.mapillary]
             .into_iter()
             .flatten()
             .find_map(TileStream::error)
@@ -278,9 +329,10 @@ fn heading(value: Option<f64>) -> Option<f32> {
 /// A Panoramax tile (`/api/map/2`, layer `pictures`): id, `ts` (`2023-09-15
 /// 11:13:51+00`), `heading`, `type` (`flat` or `equirectangular`).
 pub(crate) fn decode_panoramax(key: TileKey, bytes: &[u8]) -> Option<PhotoTile> {
-    let layers = mvt::decode(bytes, |name| name == "pictures")?;
-    let photos = layers
+    let layers = mvt::decode(bytes, |name| name == "pictures" || name == "sequences")?;
+    let photos: Vec<Photo> = layers
         .iter()
+        .filter(|layer| layer.name == "pictures")
         .flat_map(|layer| {
             points(key, layer, |feature, lat, lon| {
                 Some(Photo {
@@ -303,7 +355,47 @@ pub(crate) fn decode_panoramax(key: TileKey, bytes: &[u8]) -> Option<PhotoTile> 
             })
         })
         .collect();
-    Some(PhotoTile { photos })
+    let paths = if photos.is_empty() {
+        layers
+            .iter()
+            .filter(|layer| layer.name == "sequences")
+            .flat_map(|layer| lines(key, layer))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Some(PhotoTile { photos, paths })
+}
+
+/// The lines of `layer` as places, each at most [`MAX_PATH_POINTS`] long; at most
+/// [`MAX_PATHS_PER_TILE`].
+fn lines(key: TileKey, layer: &mvt::Layer) -> Vec<Vec<(f64, f64)>> {
+    let extent = f64::from(layer.extent.max(1));
+    layer
+        .features
+        .iter()
+        .filter(|feature| feature.kind == GeomType::Line)
+        .flat_map(|feature| &feature.parts)
+        .filter(|part| part.len() >= 2)
+        .take(MAX_PATHS_PER_TILE)
+        .map(|part| {
+            // A point every few metres at most: the line is a hint, not a survey.
+            let mut path: Vec<(f64, f64)> = Vec::new();
+            for (index, &(x, y)) in part.iter().enumerate() {
+                let (lat, lon) = key.point(x / extent, y / extent);
+                let last = index + 1 == part.len();
+                let apart = path.last().is_none_or(|&(held_lat, held_lon)| {
+                    let east = (lon - held_lon) * held_lat.to_radians().cos();
+                    (lat - held_lat).hypot(east) * METRES_PER_DEGREE >= THIN_CELL_M
+                });
+                if (apart || last) && path.len() < MAX_PATH_POINTS {
+                    path.push((lat, lon));
+                }
+            }
+            path
+        })
+        .filter(|path| path.len() >= 2)
+        .collect()
 }
 
 /// `2023-09-15 11:13:51+00` (or with `T`, minutes in the offset, fractions) in Unix ms.
@@ -338,7 +430,10 @@ pub(crate) fn decode_mapillary(key: TileKey, bytes: &[u8]) -> Option<PhotoTile> 
             })
         })
         .collect();
-    Some(PhotoTile { photos })
+    Some(PhotoTile {
+        photos,
+        paths: Vec::new(),
+    })
 }
 
 /// A picture as RGBA pixels, row by row.
@@ -575,6 +670,64 @@ mod tests {
         );
         // An empty answer is an empty tile.
         assert!(decode_panoramax(KEY, &[]).unwrap().photos.is_empty());
+    }
+
+    #[test]
+    fn a_dense_panoramax_tile_shows_its_lines_and_a_low_view_takes_the_finest() {
+        let line = [TestFeature {
+            tags: vec![("id", TestValue::Text("73e58c8c"))],
+            kind: 2,
+            parts: vec![vec![(0, 0), (4096, 2048)]],
+        }];
+        let point = [TestFeature {
+            tags: vec![("id", TestValue::Text("abc"))],
+            kind: 1,
+            parts: vec![vec![(10, 10)]],
+        }];
+        // Paris at level 15: lines alone.
+        let dense = decode_panoramax(KEY, &tile(&[layer("sequences", 4096, &line)])).unwrap();
+        assert!(dense.photos.is_empty());
+        assert_eq!(
+            dense.paths,
+            vec![vec![KEY.point(0.0, 0.0), KEY.point(1.0, 0.5)]]
+        );
+        // Points a metre apart are thinned to one every 8 m.
+        let close = [TestFeature {
+            tags: Vec::new(),
+            kind: 2,
+            parts: vec![(0..400).map(|step| (step, 0)).collect()],
+        }];
+        let thinned = decode_panoramax(KEY, &tile(&[layer("sequences", 4096, &close)])).unwrap();
+        // 400 units of a 770 m tile's 4096 are about 75 m.
+        assert!(
+            (9..=12).contains(&thinned.paths[0].len()),
+            "{}",
+            thinned.paths[0].len()
+        );
+        // With photos, their lines are not kept.
+        let sparse = decode_panoramax(
+            KEY,
+            &tile(&[
+                layer("sequences", 4096, &line),
+                layer("pictures", 4096, &point),
+            ]),
+        )
+        .unwrap();
+        assert_eq!((sparse.photos.len(), sparse.paths.len()), (1, 0));
+        // Its finest tiles: the 25 nearest the view at most, however low and tilted.
+        for (altitude_km, tilt_deg) in [(0.1, 0.0), (0.3, 60.0), (1.0, 75.0)] {
+            let at = crate::ViewQuery {
+                latitude: 48.857,
+                longitude: 2.352,
+                altitude_km,
+                tilt_deg,
+                heading_deg: 0.0,
+            };
+            let (zoom, tiles) =
+                crate::vector_tiles::wanted(&PANORAMAX_FINE, View { at, floor: 17 });
+            assert_eq!(zoom, 17);
+            assert!((9..=25 + 12).contains(&tiles.len()), "{}", tiles.len());
+        }
     }
 
     #[test]
