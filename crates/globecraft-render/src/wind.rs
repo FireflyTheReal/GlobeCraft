@@ -12,9 +12,12 @@ const METRES_PER_DEGREE: f64 = 111_320.0;
 /// One particle for this many square points of the view, at most `MAX_PARTICLES`.
 const POINTS_PER_PARTICLE: f32 = 420.0;
 pub const MAX_PARTICLES: usize = 6_000;
-/// Particles born in one step at most: picking a place on the relief walks a ray, so a
-/// view that jumps fills again over a few steps instead of in one slow one.
-const MAX_BIRTHS_PER_STEP: usize = MAX_PARTICLES / 16;
+/// Particles born in one step at most over the relief: picking a place on it walks a
+/// ray, so a view that jumps fills again over a few steps instead of in one slow one.
+/// Without the relief all are born at once.
+const MAX_RELIEF_BIRTHS_PER_STEP: usize = MAX_PARTICLES / 4;
+/// A trail's oldest piece is drawn this bright against its newest.
+const TRAIL_TAIL_SHARE: f32 = 0.35;
 /// Points a second a particle moves on screen per metre a second of wind.
 const POINTS_PER_SECOND_PER_MPS: f64 = 3.0;
 /// The positions a trail keeps (one per step).
@@ -191,7 +194,12 @@ impl WindParticles {
         // the relief hid stays hidden until the place leaves the trail.
         let same_view = self.view == Some((*basis, rect));
         self.view = Some((*basis, rect));
-        let mut births = MAX_BIRTHS_PER_STEP;
+        let mut births = match view.ground {
+            Some(_) => MAX_RELIEF_BIRTHS_PER_STEP,
+            None => usize::MAX,
+        };
+        // A trail made at once takes steps of a usual frame (30 a second).
+        let step_m = TRAIL_STEP_SECS * POINTS_PER_SECOND_PER_MPS * metres_per_point;
         let mut strokes = Vec::with_capacity(self.particles.len() * (TRAIL - 1));
         for index in 0..self.particles.len() {
             let mut particle = self.particles[index].clone();
@@ -202,16 +210,7 @@ impl WindParticles {
                     particle.seen[piece] = view.on_screen(particle.trail[piece]);
                 }
             }
-            let moved = head.and_then(|head| {
-                let (east, north) = field.at(head.lat, head.lon);
-                let lat = head.lat + f64::from(north) * carried / METRES_PER_DEGREE;
-                let lon = head.lon
-                    + f64::from(east) * carried
-                        / (METRES_PER_DEGREE * head.lat.to_radians().cos().max(1e-3));
-                let place = view.place(lat.clamp(-89.9, 89.9), lon);
-                let at = view.on_screen(place);
-                (place.hidden || at.is_some()).then_some((place, at))
-            });
+            let moved = head.and_then(|head| carry(field, view, head, carried));
             match moved {
                 Some((place, at)) if particle.age_s < particle.life_s => {
                     if particle.len == TRAIL {
@@ -225,11 +224,19 @@ impl WindParticles {
                         particle.len += 1;
                     }
                 }
-                // Dead, gone from the view, or not yet born: born again.
+                // Dead, gone from the view, or not yet born: born again. One that died
+                // of age fades in from its birth; one that left the view or the view
+                // left it (a new view) comes as the view's others are, at a random age
+                // with its whole trail, so a new view shows the wind at once.
                 _ => {
+                    let aged = particle.len > 0 && particle.age_s >= particle.life_s;
                     particle.len = 0;
-                    particle.age_s = 0.0;
                     particle.life_s = LIFE_SECS.0 + self.random() * (LIFE_SECS.1 - LIFE_SECS.0);
+                    particle.age_s = if aged {
+                        0.0
+                    } else {
+                        self.random() * particle.life_s
+                    };
                     if births > 0 {
                         births -= 1;
                         if let Some((lat, lon)) = self.seed(view) {
@@ -237,6 +244,15 @@ impl WindParticles {
                             particle.trail[0] = place;
                             particle.seen[0] = view.on_screen(place);
                             particle.len = 1;
+                            while !aged && particle.len < TRAIL {
+                                let head = particle.trail[particle.len - 1];
+                                let Some((place, at)) = carry(field, view, head, step_m) else {
+                                    break;
+                                };
+                                particle.trail[particle.len] = place;
+                                particle.seen[particle.len] = at;
+                                particle.len += 1;
+                            }
                         }
                     }
                 }
@@ -252,7 +268,9 @@ impl WindParticles {
                         from,
                         to,
                         speed_mps: east.hypot(north),
-                        fade: alive * piece as f32 / (TRAIL - 1) as f32,
+                        fade: alive
+                            * (TRAIL_TAIL_SHARE
+                                + (1.0 - TRAIL_TAIL_SHARE) * piece as f32 / (TRAIL - 1) as f32),
                     });
                 }
             }
@@ -260,6 +278,26 @@ impl WindParticles {
         }
         strokes
     }
+}
+
+/// A trail made at birth takes steps this long (seconds): a frame at 30 a second.
+const TRAIL_STEP_SECS: f64 = 1.0 / 30.0;
+
+/// `head` carried `carried` metres per metre a second of the wind there: its new place
+/// and where it shows, unless it left the view (a place the relief hides stays).
+fn carry(
+    field: &WindField,
+    view: &WindView<'_>,
+    head: Place,
+    carried: f64,
+) -> Option<(Place, Option<Pos2>)> {
+    let (east, north) = field.at(head.lat, head.lon);
+    let lat = head.lat + f64::from(north) * carried / METRES_PER_DEGREE;
+    let lon = head.lon
+        + f64::from(east) * carried / (METRES_PER_DEGREE * head.lat.to_radians().cos().max(1e-3));
+    let place = view.place(lat.clamp(-89.9, 89.9), lon);
+    let at = view.on_screen(place);
+    (place.hidden || at.is_some()).then_some((place, at))
 }
 
 /// The distance between two places (metres), along the sphere.
@@ -369,6 +407,32 @@ mod tests {
     }
 
     #[test]
+    fn a_new_view_shows_the_wind_at_once() {
+        let (basis, rect) = view();
+        let mut particles = WindParticles::default();
+        // The first step: every particle with its whole trail, at random ages.
+        let strokes = particles.step(&field(10.0, 0.0), &flat(&basis, rect), 1.0 / 30.0);
+        let wanted = ((rect.area() / POINTS_PER_PARTICLE) as usize).min(MAX_PARTICLES);
+        assert!(
+            strokes.len() as f32 > 0.8 * (wanted * (TRAIL - 1)) as f32,
+            "{} pieces of {wanted} particles",
+            strokes.len()
+        );
+        let whole = particles
+            .particles
+            .iter()
+            .filter(|particle| particle.len == TRAIL)
+            .count();
+        assert!(
+            whole * 10 >= wanted * 9,
+            "{whole} of {wanted} with whole trails"
+        );
+        // Most of them fully drawn already (not fading in from birth).
+        let full = strokes.iter().filter(|stroke| stroke.fade > 0.9).count();
+        assert!(full > wanted / 3, "{full} bright");
+    }
+
+    #[test]
     fn particles_ride_the_relief_and_hide_behind_it() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(600.0, 600.0));
         let basis = Cam {
@@ -388,14 +452,14 @@ mod tests {
             visibility: Some(&visibility),
         };
         let mut particles = WindParticles::default();
+        // Every place of every step (the particles drift north behind the ridge).
+        let mut places: Vec<(Place, Option<Pos2>)> = Vec::new();
         for _ in 0..60 {
             particles.step(&field(0.0, 10.0), &view, 1.0 / 30.0);
+            places.extend(particles.particles.iter().flat_map(|particle| {
+                (0..particle.len).map(|i| (particle.trail[i], particle.seen[i]))
+            }));
         }
-        let places: Vec<(Place, Option<Pos2>)> = particles
-            .particles
-            .iter()
-            .flat_map(|particle| (0..particle.len).map(|i| (particle.trail[i], particle.seen[i])))
-            .collect();
         let on_ridge = places
             .iter()
             .filter(|(place, seen)| place.height > 0.0 && seen.is_some())

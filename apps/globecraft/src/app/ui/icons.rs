@@ -694,6 +694,28 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 Some((1.2, ink)),
             );
         }
+        "wind" => {
+            // Three gusts, each a stroke ending in a curl (up, up, down).
+            let gust = |from: f32, y: f32, curl: (f32, f32), up: bool| {
+                let (cx, radius) = curl;
+                let mut points = vec![(from, y), (cx, y)];
+                let centre = if up { y - radius } else { y + radius };
+                // From under (or over) the curl's centre, three quarters round.
+                for step in 1..=12 {
+                    let turn = step as f32 / 12.0 * 1.5 * std::f32::consts::PI;
+                    let (sin, cos) = turn.sin_cos();
+                    points.push(if up {
+                        (cx + radius * sin, centre + radius * cos)
+                    } else {
+                        (cx + radius * sin, centre - radius * cos)
+                    });
+                }
+                points
+            };
+            p.line(&gust(2.0, 9.0, (14.0, 3.0), true), 1.8, ink);
+            p.line(&gust(2.0, 13.5, (18.0, 3.0), true), 2.0, SKY);
+            p.line(&gust(4.0, 18.0, (13.0, 2.5), false), 1.8, ink);
+        }
         "sun" => {
             for i in 0..8 {
                 let a = (i as f32 * 45.0).to_radians();

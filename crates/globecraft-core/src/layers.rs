@@ -238,7 +238,7 @@ impl MapLayer {
             Self::SeaNames => "river",
             Self::Parks => "park",
             Self::StreetPhotos => "camera",
-            Self::Wind => "cloud",
+            Self::Wind => "wind",
         }
     }
 

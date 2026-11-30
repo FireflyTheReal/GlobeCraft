@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 /// How often the particles move while the wind shows: thirty times a second.
 const STEP_INTERVAL: Duration = Duration::from_millis(33);
 /// A trail's width (points) and its most opacity.
-const TRAIL_WIDTH_POINTS: f32 = 1.4;
-const TRAIL_ALPHA: f32 = 0.85;
+const TRAIL_WIDTH_POINTS: f32 = 2.4;
+const TRAIL_ALPHA: f32 = 0.95;
 /// The colour scale: calm to storm (m/s and colour), as the legend shows it.
 pub(super) const WIND_SCALE: [(f32, [u8; 3]); 5] = [
     (0.0, [120, 175, 255]),
