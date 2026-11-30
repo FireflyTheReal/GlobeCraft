@@ -74,6 +74,7 @@ mod selected_satellite;
 mod sky_layer;
 mod still_shot;
 mod street_photos;
+mod surface_weather;
 mod system_access;
 mod time;
 mod timezones;
@@ -541,6 +542,8 @@ impl eframe::App for App {
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
                 wind: self.layer(MapLayer::Wind),
+                temperature: self.layer(MapLayer::Temperature),
+                pressure: self.layer(MapLayer::Pressure),
                 scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
                 // Airports by code: for the search box and a selected flight's route.

@@ -1,5 +1,5 @@
 //! The live layers (roadmap 10.2: one of the feature states split out of `App`).
-use super::{live_geometry, live_layers, live_maps, timezones, traffic, wind};
+use super::{live_geometry, live_layers, live_maps, surface_weather, timezones, traffic, wind};
 use eframe::egui;
 use globecraft_core::camera::Cam;
 use globecraft_data::{runtime::ServiceRuntime, tiles::TileCache};
@@ -24,7 +24,10 @@ pub(super) struct LiveQuery<'a> {
     pub(super) satellites: bool,
     pub(super) aurora: bool,
     pub(super) wind: bool,
-    /// The app's time (seconds since 1970): the wind follows it.
+    pub(super) temperature: bool,
+    pub(super) pressure: bool,
+    /// The app's time (seconds since 1970): the wind, the temperature and the
+    /// pressure follow it.
     pub(super) scene_unix: f64,
     pub(super) traffic: bool,
     /// Something looks airports up by code.
@@ -45,6 +48,9 @@ pub(super) struct LiveState {
     pub(super) aurora: globecraft_data::aurora::LiveAurora,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
+    pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
+    pub(super) pressure: globecraft_data::surface_weather::LivePressure,
+    pub(super) surface_weather: surface_weather::SurfaceWeatherOverlay,
     pub(super) airports: globecraft_data::airports::LiveAirports,
     pub(super) time_zones: globecraft_data::timezones::LiveTimeZones,
     pub(super) time_zone_shapes: timezones::TimeZoneShapes,
@@ -100,6 +106,18 @@ impl LiveState {
             .update(runtime, query.earth && query.aurora, wake());
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
+        self.temperature.update(
+            runtime,
+            query.earth && query.temperature,
+            query.scene_unix,
+            wake(),
+        );
+        self.pressure.update(
+            runtime,
+            query.earth && query.pressure,
+            query.scene_unix,
+            wake(),
+        );
         self.airports.update(runtime, query.airports, wake());
         self.traffic.service.update(
             runtime,
@@ -129,6 +147,9 @@ impl LiveState {
             aurora: Default::default(),
             wind: Default::default(),
             wind_overlay: Default::default(),
+            temperature: Default::default(),
+            pressure: Default::default(),
+            surface_weather: Default::default(),
             airports: Default::default(),
             time_zones: Default::default(),
             time_zone_shapes: Default::default(),

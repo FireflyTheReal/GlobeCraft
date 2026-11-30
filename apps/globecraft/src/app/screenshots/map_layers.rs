@@ -202,6 +202,57 @@ fn wind_screenshot() {
     save(&mut h, &dir, "60-wind-storm");
 }
 
+/// The temperature and the pressure (`WTH-11`) of the newest GFS run over the North
+/// Atlantic and Europe, then the pressure alone tilted over the Alps. Manual: downloads
+/// from NOAA.
+#[test]
+#[ignore = "manual: needs network; downloads NOAA GFS"]
+fn surface_weather_screenshot() {
+    use globecraft_data::surface_weather::{Pressure, Temperature};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let now = globecraft_core::math::now_unix();
+    let runtime = globecraft_data::runtime::ServiceRuntime::new().expect("runtime");
+    let (temperature, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<Temperature>(now, None))
+        .expect("temperature");
+    let (pressure, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<Pressure>(now, None))
+        .expect("pressure");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.live.temperature.set_field((*temperature).clone());
+    app.live.pressure.set_field((*pressure).clone());
+    for layer in ["temperature", "pressure"] {
+        app.run("layer.show", json!({"layer": layer, "visible": true}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 50.0, "lon": -15.0, "altitude_km": 7000.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "62-temperature-pressure");
+    let app = h.state_mut();
+    app.run(
+        "layer.show",
+        json!({"layer": "temperature", "visible": false}),
+    )
+    .expect("temperature");
+    app.run(
+        "camera.set",
+        json!({"lat": 46.5, "lon": 9.0, "altitude_km": 400.0, "tilt_deg": 60.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 6.0);
+    save(&mut h, &dir, "62-pressure-tilted");
+}
+
 /// A 360° street-level photo in the large view (D4): a made-up panorama, sky over
 /// ground with a line every 30° and a red post straight ahead, looked at level and
 /// then turned and tilted. Manual.

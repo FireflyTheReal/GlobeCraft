@@ -1657,6 +1657,33 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.circle(18.0, 5.0, 1.0, Some(ink), None);
             p.circle(5.0, 19.0, 1.0, Some(ink), None);
         }
+        "thermometer" => {
+            // A thermometer: its tube and bulb, red up to the middle, with a scale.
+            let tube = [(10.0, 15.0), (10.0, 4.5), (14.0, 4.5), (14.0, 15.0)];
+            p.line(&tube, 1.4, ink);
+            p.line(&[(10.0, 4.5), (12.0, 2.5), (14.0, 4.5)], 1.4, ink);
+            p.circle(12.0, 18.0, 4.0, Some(red), Some((1.4, ink)));
+            p.line(&[(12.0, 9.0), (12.0, 16.0)], 2.2, red);
+            for y in [6.0, 9.0, 12.0] {
+                p.line(&[(15.5, y), (18.0, y)], 1.1, ink);
+            }
+        }
+        "isobars" => {
+            // Curved isobars around a low, its L at the middle.
+            for radius in [6.5f32, 10.0] {
+                let ring: Vec<(f32, f32)> = (0..=28)
+                    .map(|i| {
+                        let t = i as f32 / 28.0 * std::f32::consts::TAU;
+                        (
+                            12.0 + radius * 1.05 * t.cos(),
+                            12.0 + radius * 0.8 * t.sin(),
+                        )
+                    })
+                    .collect();
+                p.line(&ring, 1.3, ink);
+            }
+            p.line(&[(10.8, 9.8), (10.8, 14.2), (13.8, 14.2)], 1.7, red);
+        }
         "earthquake" => {
             // A seismograph's trace, quiet, then a jolt, over the ground's crack.
             p.line(

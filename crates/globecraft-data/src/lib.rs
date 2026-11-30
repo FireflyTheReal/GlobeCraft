@@ -14,6 +14,7 @@ mod features;
 pub mod files;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
+pub mod gfs;
 mod http;
 mod json_fields;
 pub mod keys;
@@ -41,6 +42,7 @@ pub mod secret_store;
 pub mod settings;
 pub mod sky;
 pub mod street_photos;
+pub mod surface_weather;
 #[cfg(test)]
 mod test_inputs;
 pub mod tiles;

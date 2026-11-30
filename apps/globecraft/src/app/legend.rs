@@ -39,6 +39,7 @@ pub(super) enum LegendKind {
     Radar,
     Aurora,
     Wind,
+    Temperature,
     PlacesOfInterest,
 }
 
@@ -188,6 +189,7 @@ impl App {
             (LegendKind::Radar, self.layer(MapLayer::Radar)),
             (LegendKind::Aurora, self.layer(MapLayer::Aurora)),
             (LegendKind::Wind, self.layer(MapLayer::Wind)),
+            (LegendKind::Temperature, self.layer(MapLayer::Temperature)),
             (
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
@@ -326,6 +328,14 @@ impl App {
                         ui,
                         super::wind::legend_colour,
                         &[(0.0, "0"), (0.4, "10"), (1.0, "25+ m/s")],
+                    );
+                }
+                LegendKind::Temperature => {
+                    ui.strong(lang.text("legend-temperature"));
+                    ramp(
+                        ui,
+                        super::surface_weather::legend_colour,
+                        &[(0.0, "−40"), (0.5, "0"), (0.75, "20"), (1.0, "40 °C")],
                     );
                 }
                 LegendKind::PlacesOfInterest => {

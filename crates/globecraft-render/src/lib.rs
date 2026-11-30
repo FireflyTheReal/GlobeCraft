@@ -1129,6 +1129,7 @@ pub mod weather;
 pub mod panorama;
 pub mod still;
 pub mod street_photos;
+pub mod surface_weather;
 pub mod view;
 pub mod wind;
 

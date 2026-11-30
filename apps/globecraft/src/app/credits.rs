@@ -126,8 +126,12 @@ impl App {
         if self.layer(MapLayer::Aurora) && self.live.aurora.grid().is_some() {
             credits.push(lg.text("aurora-credit").to_owned());
         }
-        if earth && self.layer(MapLayer::Wind) && self.live.wind.has_field() {
-            credits.push(lg.text("wind-credit").to_owned());
+        if earth
+            && ((self.layer(MapLayer::Wind) && self.live.wind.has_field())
+                || (self.layer(MapLayer::Temperature) && self.live.temperature.has_field())
+                || (self.layer(MapLayer::Pressure) && self.live.pressure.has_field()))
+        {
+            credits.push(lg.text("gfs-credit").to_owned());
         }
         // The live objects, while there are some to show.
         if earth

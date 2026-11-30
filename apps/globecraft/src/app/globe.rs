@@ -906,6 +906,8 @@ impl App {
             self.cloud_light(),
             self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY,
         );
+        let moving = self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY;
+        self.paint_temperature(painter, &display_basis, rect, moving);
         self.user_layers
             .draw_rasters(painter, &display_basis, rect, &self.settings.user_layers);
         let live_geometry = if self.layer(MapLayer::Roads)
@@ -1028,6 +1030,7 @@ impl App {
         }
         self.user_layers.paint_features(painter);
         self.user_layers.hover(painter, rect, self.lang);
+        self.paint_pressure(painter, &display_basis, rect);
         self.paint_wind(painter, &display_basis, rect);
         self.paint_street_photos(painter, &display_basis, rect);
         self.draw_live_layers(

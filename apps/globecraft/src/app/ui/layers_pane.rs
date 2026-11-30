@@ -972,6 +972,22 @@ impl App {
                     "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
                 );
             }
+            MapLayer::Temperature => {
+                note(ui, t, &self.live.temperature.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
+            MapLayer::Pressure => {
+                note(ui, t, &self.live.pressure.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
             MapLayer::Satellites => {
                 self.flat_live_objects_control(ui);
                 note(ui, t, &self.live.satellites.status(lang));

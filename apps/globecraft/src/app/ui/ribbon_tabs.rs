@@ -284,6 +284,8 @@ impl App {
                     app.clouds_big(ui);
                     app.layer_big(ui, MapLayer::Aurora);
                     app.layer_big(ui, MapLayer::Wind);
+                    app.layer_big(ui, MapLayer::Temperature);
+                    app.layer_big(ui, MapLayer::Pressure);
                 },
             );
             group(
@@ -512,5 +514,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Parks => "ribbon-layer-parks",
         MapLayer::StreetPhotos => "ribbon-layer-street-photos",
         MapLayer::Wind => "ribbon-layer-wind",
+        MapLayer::Temperature => "ribbon-layer-temperature",
+        MapLayer::Pressure => "ribbon-layer-pressure",
     })
 }

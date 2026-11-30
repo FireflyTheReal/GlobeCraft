@@ -94,6 +94,8 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Radar, "RainViewer", None),
             downloaded(MapLayer::Clouds, "Matt Eason, EUMETSAT", None),
             downloaded(MapLayer::Wind, "NOAA GFS", None),
+            downloaded(MapLayer::Temperature, "NOAA GFS", None),
+            downloaded(MapLayer::Pressure, "NOAA GFS", None),
             downloaded(MapLayer::Aurora, "NOAA SWPC", None),
         ],
         buttons: &[],

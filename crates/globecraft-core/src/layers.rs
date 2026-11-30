@@ -54,6 +54,10 @@ pub enum MapLayer {
     StreetPhotos,
     /// The wind near the ground as moving particles (NOAA GFS).
     Wind,
+    /// The air's temperature 2 m above the ground in colour (NOAA GFS).
+    Temperature,
+    /// The pressure at sea level as isobars, highs and lows marked (NOAA GFS).
+    Pressure,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -90,7 +94,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -123,6 +127,8 @@ impl MapLayer {
         Self::Parks,
         Self::StreetPhotos,
         Self::Wind,
+        Self::Temperature,
+        Self::Pressure,
     ];
 
     /// Stable identifier used in settings files and assistant commands.
@@ -160,6 +166,8 @@ impl MapLayer {
             Self::Parks => "parks",
             Self::StreetPhotos => "street_photos",
             Self::Wind => "wind",
+            Self::Temperature => "temperature",
+            Self::Pressure => "pressure",
         }
     }
 
@@ -202,6 +210,8 @@ impl MapLayer {
             Self::Parks => "layers-parks-toggle",
             Self::StreetPhotos => "layers-street-photos-toggle",
             Self::Wind => "layers-wind-toggle",
+            Self::Temperature => "layers-temperature-toggle",
+            Self::Pressure => "layers-pressure-toggle",
         }
     }
 
@@ -239,6 +249,8 @@ impl MapLayer {
             Self::Parks => "park",
             Self::StreetPhotos => "camera",
             Self::Wind => "wind",
+            Self::Temperature => "thermometer",
+            Self::Pressure => "isobars",
         }
     }
 
@@ -260,7 +272,12 @@ impl MapLayer {
             | Self::NightLights
             | Self::Stars
             | Self::MilkyWay => LayerGroup::Sky,
-            Self::Radar | Self::Clouds | Self::Aurora | Self::Wind => LayerGroup::Weather,
+            Self::Radar
+            | Self::Clouds
+            | Self::Aurora
+            | Self::Wind
+            | Self::Temperature
+            | Self::Pressure => LayerGroup::Weather,
             Self::Flights | Self::Vessels | Self::Satellites => LayerGroup::LiveObjects,
             Self::Roads
             | Self::Buildings
@@ -295,6 +312,8 @@ impl MapLayer {
                 | Self::Terrain
                 | Self::StreetPhotos
                 | Self::Wind
+                | Self::Temperature
+                | Self::Pressure
         )
     }
 
@@ -308,6 +327,8 @@ impl MapLayer {
                 | Self::Clouds
                 | Self::Aurora
                 | Self::Wind
+                | Self::Temperature
+                | Self::Pressure
                 | Self::Flights
                 | Self::Vessels
                 | Self::Satellites
@@ -375,14 +396,14 @@ impl MapLayer {
         )
     }
 
-    fn bit(self) -> u32 {
-        1 << (self as u32)
+    fn bit(self) -> u64 {
+        1 << (self as u64)
     }
 }
 
 /// The visible set of [`MapLayer`]s, copied by value into frame inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct LayerSet(u32);
+pub struct LayerSet(u64);
 
 impl Default for LayerSet {
     fn default() -> Self {
@@ -453,7 +474,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 8);
+        assert_eq!(feeds.len(), 10);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");
@@ -472,7 +493,7 @@ mod tests {
         codes.dedup();
         assert_eq!(codes.len(), MapLayer::ALL.len());
         assert!(
-            MapLayer::ALL.len() <= 32,
+            MapLayer::ALL.len() <= 64,
             "LayerSet stores one bit per layer"
         );
     }
