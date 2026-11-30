@@ -715,8 +715,22 @@ impl App {
         }
         let above_ground_m = (self.eye_height_km() - self.motion.ground_km).max(0.0)
             * globecraft_core::METERS_PER_KM;
-        (ROOF_GROUND_REACH_M / above_ground_m.max(1.0)).min(MAX_ROOF_GROUND_BELOW)
+        roof_ground_below(above_ground_m)
     }
+}
+
+/// How far below the screen the frame reaches for a camera `above_ground_m` over the
+/// ground, in steps (`ROOF_GROUND_STEPS`): a frame of a new height on every step of a
+/// zoom left the blocks behind the ground, as their pass waits for the frame's picture
+/// at its new size (Julien, 2026-11-30).
+fn roof_ground_below(above_ground_m: f64) -> f64 {
+    let steps = (ROOF_GROUND_REACH_M / above_ground_m.max(1.0)).min(MAX_ROOF_GROUND_BELOW)
+        * ROOF_GROUND_STEPS;
+    // Less than half a step (higher than about 280 m) is not worth a taller frame.
+    if steps < 0.5 {
+        return 0.0;
+    }
+    steps.ceil() / ROOF_GROUND_STEPS
 }
 
 /// How far below the screen the ground under near roofs reaches, times the camera's
@@ -727,6 +741,8 @@ const ROOF_GROUND_REACH_M: f64 = 8.7;
 /// height): its cost grows with it, and blocks the camera is that close to fill
 /// the view.
 const MAX_ROOF_GROUND_BELOW: f64 = 0.5;
+/// The steps of a frame's reach below the screen (a sixteenth of the screen's height).
+const ROOF_GROUND_STEPS: f64 = 16.0;
 
 /// The least the sun moves between two frames of a view for the newer one to replace
 /// the older unfaded (degrees): a dragged timeline lands on whole minutes (0.25°); the
@@ -796,6 +812,25 @@ fn log_prepare(request: &RenderRequest, overlays: std::time::Duration, whole: st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zoom changes the frame's height only at a few altitudes, and never below
+    /// what the roofs need.
+    #[test]
+    fn the_reach_below_the_screen_changes_in_steps() {
+        let sixteenths: std::collections::BTreeSet<u64> = (10..=2000)
+            .map(|metres| (roof_ground_below(f64::from(metres)) * 16.0) as u64)
+            .collect();
+        assert_eq!(
+            sixteenths.into_iter().collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        );
+        assert_eq!(roof_ground_below(300.0), 0.0);
+        for metres in [10.0, 40.0, 131.0, 270.0] {
+            let reach = roof_ground_below(metres);
+            assert!(reach >= (ROOF_GROUND_REACH_M / metres).min(MAX_ROOF_GROUND_BELOW));
+            assert!(reach <= MAX_ROOF_GROUND_BELOW);
+        }
+    }
     #[test]
     fn picking_tracks_displayed_camera_while_new_view_is_pending() {
         let shown = Cam {
