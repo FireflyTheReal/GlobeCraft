@@ -11,7 +11,6 @@
 //! slope, and walls under them rise to the roof, cut where it creases.
 //! shortcut: roofs triangulate into long slivers on big buildings, and a sliver's
 //! middle can still sort wrongly; a depth buffer (the GPU path) is the real fix.
-use super::roof_imagery::{NO_ROOF, ROOF_AT_SCALE, RoofImagery, RoofRun};
 
 /// A wall's corner (`BuildingVertex::roof` at or above it): then the block's storeys
 /// (`WALL_STOREYS_SHIFT`) and seed (`WALL_SEEDS`), and `roof_at` the corner's place on
@@ -19,6 +18,14 @@ use super::roof_imagery::{NO_ROOF, ROOF_AT_SCALE, RoofImagery, RoofRun};
 /// wall holds whole window bays and storeys, for the windows the depth pass draws
 /// (`buildings_depth.wgsl`).
 pub const WALL_FACE: u32 = 0x8000_0000;
+/// A corner (`BuildingVertex::roof`) that takes its colour alone: plain faces,
+/// shadows, roofs without a photograph.
+pub const NO_ROOF: u32 = u32::MAX;
+/// A roof's corner drawn as the frame's photograph: `roof_at` is where the frame shows
+/// the ground under it, 0 to `PHOTO_SCALE` from its left and top.
+pub const FRAME_PHOTO: u32 = 0;
+/// `roof_at` of a photographed roof at the frame's right or bottom edge.
+pub const PHOTO_SCALE: f32 = u16::MAX as f32;
 /// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
 const WALL_SEEDS: u32 = 0x00FF_FFFE;
 /// Where the block's storey count sits (0: no limit): no windows above it, in a gable.
@@ -52,8 +59,6 @@ pub struct BuildingMesh {
     /// The corners as a GPU draws them, laid out with the mesh off the interface's
     /// thread (500,000 corners of a dense city took it milliseconds a frame).
     gpu: Vec<GpuCorner>,
-    /// The imagery tiles the photographed roofs are drawn from.
-    pub roof_imagery: RoofImagery,
 }
 
 /// A corner for a GPU: clip position (x and y, -1 to 1, y up), nearness, colour
@@ -244,17 +249,6 @@ pub(super) fn project(
         faces.truncate(MAX_FACES);
     }
     faces.par_sort_unstable_by(|a, b| b.1.depth.total_cmp(&a.1.depth));
-    // Each run's roof blocks follow the runs before.
-    let mut first_blocks = Vec::with_capacity(runs.len());
-    let mut blocks = 0u32;
-    for run in &runs {
-        first_blocks.push(blocks);
-        blocks += run.roofs.block_count();
-    }
-    let roof_imagery = super::roof_imagery::joined(
-        &runs.iter().map(|run| &run.roofs).collect::<Vec<_>>(),
-        imagery.map(|(cache, _)| cache),
-    );
     // Where each face's corners start in the mesh.
     let mut firsts = Vec::with_capacity(faces.len());
     let mut corners = 0u32;
@@ -266,19 +260,13 @@ pub(super) fn project(
         .par_iter()
         .flat_map_iter(|&(run, face)| {
             let range = face.points.start as usize..face.points.end as usize;
-            let first_block = first_blocks[run as usize];
             let run = &runs[run as usize];
             run.points[range.clone()].iter().zip(&run.roof[range]).map(
                 move |(&(at, nearness), &(roof_at, roof))| BuildingVertex {
                     at,
                     nearness,
                     colour: face.colour,
-                    // Walls and plain faces are no block.
-                    roof: if roof >= WALL_FACE {
-                        roof
-                    } else {
-                        first_block + roof
-                    },
+                    roof,
                     roof_at,
                     tint: face.tint,
                 },
@@ -299,7 +287,6 @@ pub(super) fn project(
         vertices,
         indices,
         gpu: Vec::new(),
-        roof_imagery,
     };
     let nearest = mesh
         .vertices
@@ -336,11 +323,9 @@ pub(super) fn project(
 pub(super) struct Faces {
     faces: Vec<Face>,
     points: Vec<Corner>,
-    /// Each point's place in its roof's block, and the block (`BuildingVertex::roof`,
-    /// counted in this run).
+    /// Each point's `BuildingVertex::roof_at` and `roof`.
     roof: Vec<([u16; 2], u32)>,
     triangles: Vec<u32>,
-    roofs: RoofRun,
 }
 
 /// Per-block buffers, kept between blocks.
@@ -353,9 +338,10 @@ struct Scratch {
     /// A shaped roof's points and where they are on screen.
     roof: Vec<DVec3>,
     roof_on_screen: Vec<Option<Corner>>,
-    /// Each point of the rings, then of a shaped roof, in its roof's block of tiles.
-    ring_at: Vec<[f64; 2]>,
-    roof_at: Vec<[f64; 2]>,
+    /// The ground under each point of the rings, then of a shaped roof: where a
+    /// photographed roof's corner takes its picture from.
+    ground: Vec<DVec3>,
+    roof_ground: Vec<DVec3>,
     shadow: ShadowScratch,
 }
 
@@ -445,6 +431,7 @@ fn block(
         }
     }
     scratch.base.clear();
+    scratch.ground.clear();
     scratch.top.clear();
     scratch.base_on_screen.clear();
     scratch.top_on_screen.clear();
@@ -493,6 +480,7 @@ fn block(
             floor + f64::from(roof.tops_m[index]) / METRES_PER_RADIUS
         });
         let (base, top) = (surface + up * base_lift, surface + up * top_lift);
+        scratch.ground.push(surface + up * floor);
         let (base_at, top_at) = (on_screen(base), on_screen(top));
         for (at, _) in [base_at, top_at].into_iter().flatten() {
             box_min = box_min.min(at);
@@ -545,27 +533,12 @@ fn block(
         Some(sunlit) if !sunlit.roof => 0.0,
         _ => 1.0,
     };
-    // On imagery the roof is drawn as the tiles under it: placed in a block of them.
-    let place = photo.and(imagery).and_then(|(cache, imagery)| {
-        let source = super::roof_imagery::RoofSource {
-            ready: &|key| cache.ready_tile(key),
-            provider: imagery.provider,
-            release: imagery.release,
-            pixel_per_m: 2.0 * VERTICAL_FOV_HALF_TAN
-                / (f64::from(rect.height()) * f64::from(input.view.pixels_per_point)).max(1.0),
-        };
-        out.roofs.place(source, outline, distance_m)
-    });
-    scratch.ring_at.clear();
-    if let Some(place) = place {
-        scratch.ring_at.extend(
-            building
-                .rings
-                .iter()
-                .flatten()
-                .map(|&(lat, lon)| place.at(lat, lon)),
-        );
-    }
+    // A photographed roof shows the frame, lit as the ground is: only the shade of
+    // other blocks is its own.
+    let shaded: [f32; 3] = {
+        let (shade, sun) = (light.on_imagery(roof_seen), light.on_imagery(1.0));
+        std::array::from_fn(|channel| shade[channel] / sun[channel].max(MIN_LIGHT))
+    };
     // The imagery is already lit by the sun of its day; only dusk dims it.
     // A roof under a taller block (`Building::open_roof`) is not what the imagery
     // shows: its own colour.
@@ -746,8 +719,8 @@ fn block(
                             Paint {
                                 colour,
                                 photo: edge_windowed.then_some(Photo {
-                                    at: &on_wall,
-                                    block: wall_seed,
+                                    at: PhotoAt::Wall(&on_wall),
+                                    roof: wall_seed,
                                     tint: colour,
                                 }),
                             },
@@ -784,12 +757,15 @@ fn block(
             scratch
                 .roof_on_screen
                 .extend(scratch.roof.iter().map(|&point| on_screen(point)));
-            scratch.roof_at.clear();
-            if let Some(place) = place {
+            scratch.roof_ground.clear();
+            if photo.is_some() {
                 scratch
-                    .roof_at
+                    .roof_ground
                     .extend(shaped.points.iter().map(|&[lat, lon, _]| {
-                        place.at(first_lat + f64::from(lat), first_lon + f64::from(lon))
+                        basis.surface_position(
+                            first_lat + f64::from(lat),
+                            first_lon + f64::from(lon),
+                        ) + up * floor
                     }));
             }
             for (index, triangle) in shaped.triangles.chunks_exact(3).enumerate() {
@@ -816,7 +792,10 @@ fn block(
                     }),
                     None => on_slope,
                 };
-                let tiles_at = place.map(|_| [0, 1, 2].map(|corner| scratch.roof_at[at(corner)]));
+                let ground = photo.map(|_| [0, 1, 2].map(|corner| scratch.roof_ground[at(corner)]));
+                let tint: [f32; 3] = std::array::from_fn(|channel| {
+                    shaded[channel] * on_slope[channel] / flat[channel].max(MIN_LIGHT)
+                });
                 let open = index < open_roof;
                 face(
                     out,
@@ -831,14 +810,11 @@ fn block(
                         } else {
                             colour(plain_roof, on_slope, alpha)
                         },
-                        photo: place
-                            .zip(tiles_at.as_ref())
-                            .filter(|_| open)
-                            .map(|(place, at)| Photo {
-                                at,
-                                block: place.block,
-                                tint: colour([1.0; 3], lighting, alpha),
-                            }),
+                        photo: ground.as_ref().filter(|_| open).map(|ground| Photo {
+                            at: PhotoAt::Ground(ground),
+                            roof: FRAME_PHOTO,
+                            tint: colour([1.0; 3], tint, alpha),
+                        }),
                     },
                 );
             }
@@ -848,14 +824,13 @@ fn block(
             let roof_middle = scratch.top.iter().sum::<DVec3>() / scratch.top.len() as f64;
             if (camera - roof_middle).dot(up) > 0.0 {
                 let shade = colour(roof, roof_light, alpha);
-                let tint = colour([1.0; 3], roof_light, alpha);
+                let tint = colour([1.0; 3], shaded, alpha);
                 let covered = colour(plain_roof, light.on(up, up, roof_seen), alpha);
                 for (index, triangle) in building.roof.chunks_exact(3).enumerate() {
                     let at = |corner: usize| triangle[corner] as usize;
                     let world = [scratch.top[at(0)], scratch.top[at(1)], scratch.top[at(2)]];
                     let open = index < open_roof;
-                    let tiles_at =
-                        place.map(|_| [0, 1, 2].map(|corner| scratch.ring_at[at(corner)]));
+                    let ground = photo.map(|_| [0, 1, 2].map(|corner| scratch.ground[at(corner)]));
                     face(
                         out,
                         basis,
@@ -865,13 +840,11 @@ fn block(
                         &[0, 1, 2].map(|corner| scratch.top_on_screen[at(corner)]),
                         Paint {
                             colour: if open { shade } else { covered },
-                            photo: place.zip(tiles_at.as_ref()).filter(|_| open).map(
-                                |(place, at)| Photo {
-                                    at,
-                                    block: place.block,
-                                    tint,
-                                },
-                            ),
+                            photo: ground.as_ref().filter(|_| open).map(|ground| Photo {
+                                at: PhotoAt::Ground(ground),
+                                roof: FRAME_PHOTO,
+                                tint,
+                            }),
                         },
                     );
                 }
@@ -1077,12 +1050,21 @@ pub(super) fn face(
     /// Two metres in front of the camera.
     const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
     let mut corners: Vec<Corner> = Vec::with_capacity(world.len() + 1);
-    // Where each corner kept lies in its roof's block of tiles.
-    let mut tiles_at: Vec<[f64; 2]> = Vec::new();
+    // Each corner kept: its place on its wall, or the ground under it on a roof.
+    let mut on_wall: Vec<[f64; 2]> = Vec::new();
+    let mut ground: Vec<DVec3> = Vec::new();
+    let mut keep = |index: usize, next: usize, share: f64| match photo.map(|photo| photo.at) {
+        Some(PhotoAt::Wall(at)) => {
+            let (a, b) = (at[index], at[next]);
+            on_wall.push([a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]);
+        }
+        Some(PhotoAt::Ground(at)) => ground.push(at[index].lerp(at[next], share)),
+        None => {}
+    };
     if seen.iter().all(Option::is_some) {
         corners.extend(seen.iter().flatten());
-        if let Some(photo) = &photo {
-            tiles_at.extend_from_slice(photo.at);
+        for index in 0..world.len() {
+            keep(index, index, 0.0);
         }
     } else {
         let project = |point: DVec3| -> Option<Corner> {
@@ -1103,18 +1085,13 @@ pub(super) fn face(
                 && let Some(corner) = project(from)
             {
                 corners.push(corner);
-                if let Some(photo) = &photo {
-                    tiles_at.push(photo.at[index]);
-                }
+                keep(index, index, 0.0);
             }
             if (ahead_from >= 0.0) != (ahead_to >= 0.0) {
                 let share = ahead_from / (ahead_from - ahead_to);
                 if let Some(corner) = project(from.lerp(to, share)) {
                     corners.push(corner);
-                    if let Some(photo) = &photo {
-                        let (a, b) = (photo.at[index], photo.at[next]);
-                        tiles_at.push([a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]);
-                    }
+                    keep(index, next, share);
                 }
             }
         }
@@ -1122,20 +1099,44 @@ pub(super) fn face(
     if corners.len() < 3 {
         return;
     }
-    let tint = photo.map_or(colour, |photo| photo.tint);
-    match photo {
-        Some(photo) => out.roof.extend(tiles_at.iter().map(|at| {
-            let place = |value: f64| {
-                if photo.block >= WALL_FACE {
-                    (value * WALL_UNITS_PER_M)
-                        .round()
-                        .clamp(0.0, f64::from(u16::MAX)) as u16
-                } else {
-                    ((value / 2.0).clamp(0.0, 1.0) as f32 * ROOF_AT_SCALE).round() as u16
-                }
-            };
-            ([place(at[0]), place(at[1])], photo.block)
-        })),
+    // Where the frame shows each roof corner's ground; a corner whose ground is
+    // behind the camera leaves the face to its colour.
+    let places: Option<Vec<[u16; 2]>> = match photo.map(|photo| photo.at) {
+        Some(PhotoAt::Wall(_)) => Some(
+            on_wall
+                .iter()
+                .map(|at| {
+                    at.map(|metres| {
+                        (metres * WALL_UNITS_PER_M)
+                            .round()
+                            .clamp(0.0, f64::from(u16::MAX)) as u16
+                    })
+                })
+                .collect(),
+        ),
+        Some(PhotoAt::Ground(_)) => ground
+            .iter()
+            .map(|&point| {
+                let at = basis.project_precise(point, rect)?;
+                let share = |at: f64, min: f32, size: f32| {
+                    (((at - f64::from(min)) / f64::from(size).max(1.0)).clamp(0.0, 1.0) as f32
+                        * PHOTO_SCALE)
+                        .round() as u16
+                };
+                Some([
+                    share(at.x, rect.min.x, rect.width()),
+                    share(at.y, rect.min.y, rect.height()),
+                ])
+            })
+            .collect(),
+        None => None,
+    };
+    let (tint, roof) = match (photo, &places) {
+        (Some(photo), Some(_)) => (photo.tint, photo.roof),
+        _ => (colour, NO_ROOF),
+    };
+    match places {
+        Some(places) => out.roof.extend(places.into_iter().map(|at| (at, roof))),
         None => out
             .roof
             .extend(std::iter::repeat_n(([0, 0], NO_ROOF), corners.len())),
@@ -1143,7 +1144,8 @@ pub(super) fn face(
     push(out, depth, &corners, colour, tint);
 }
 
-/// A face's colour, and for a roof drawn as imagery tiles, its place in them.
+/// A face's colour, and for a roof drawn as the frame's photograph or a wall with
+/// windows, its corners' places.
 #[derive(Clone, Copy)]
 pub(super) struct Paint<'a> {
     colour: [u8; 4],
@@ -1159,15 +1161,22 @@ impl From<[u8; 4]> for Paint<'_> {
     }
 }
 
-/// A roof face drawn as imagery tiles: where each of its corners (`face`'s `world`,
-/// in order) lies in its block of tiles (`RoofPlace::at`), the block, and its light.
-/// A wall's: its corners' places on the wall in metres (along its edge, up from the
-/// ground), `WALL_FACE` with its seed, and its colour.
+/// A roof face drawn as the frame's photograph: the ground under each of its corners
+/// (`face`'s `world`, in order), `FRAME_PHOTO`, and its light. A wall's: its corners'
+/// places on the wall in metres (along its edge, up from the ground), `WALL_FACE`
+/// with its seed, and its colour.
 #[derive(Clone, Copy)]
 struct Photo<'a> {
-    at: &'a [[f64; 2]],
-    block: u32,
+    at: PhotoAt<'a>,
+    roof: u32,
     tint: [u8; 4],
+}
+
+/// Where a photographed face's corners are: on their wall, or above their ground.
+#[derive(Clone, Copy)]
+enum PhotoAt<'a> {
+    Wall(&'a [[f64; 2]]),
+    Ground(&'a [DVec3]),
 }
 
 /// Adds a convex face, as a fan of triangles from its first corner; its points'
@@ -1621,13 +1630,17 @@ mod tests {
     }
 
     #[test]
-    fn a_photographed_face_keeps_its_place_in_the_tiles() {
+    fn a_photographed_roof_takes_the_frame_where_its_ground_is_shown() {
         let input = view(0.0, 0.0);
         let (basis, rect) = (&input.view.basis, input.view.rect);
-        let up = basis.surface_position(48.0, 11.0).normalize();
-        let roof: Vec<DVec3> = [(47.9998, 10.9998), (47.9998, 11.0002), (48.0002, 11.0002)]
+        let ground: Vec<DVec3> = [(47.9998, 10.9998), (47.9998, 11.0002), (48.0002, 11.0002)]
             .iter()
-            .map(|&(lat, lon)| basis.surface_position(lat, lon) + up * (30.0 / METRES_PER_RADIUS))
+            .map(|&(lat, lon)| basis.surface_position(lat, lon))
+            .collect();
+        let up = basis.surface_position(48.0, 11.0).normalize();
+        let roof: Vec<DVec3> = ground
+            .iter()
+            .map(|&point| point + up * (30.0 / METRES_PER_RADIUS))
             .collect();
         let seen: Vec<Option<Corner>> = roof
             .iter()
@@ -1637,23 +1650,34 @@ mod tests {
                     .map(|at| (Pos2::new(at.x as f32, at.y as f32), 1.0))
             })
             .collect();
-        let at = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0]];
+        let mut out = Faces::default();
         let tint = [200, 200, 200, 255];
         let paint = Paint {
             colour: [10, 20, 30, 255],
             photo: Some(Photo {
-                at: &at,
-                block: 7,
+                at: PhotoAt::Ground(&ground),
+                roof: FRAME_PHOTO,
                 tint,
             }),
         };
-        let mut out = Faces::default();
         face(&mut out, basis, rect, 1.0, &roof, &seen, paint);
-        let scale = ROOF_AT_SCALE as u16;
-        assert_eq!(
-            out.roof,
-            [([0, 0], 7), ([scale, 0], 7), ([scale, scale / 2 + 1], 7)]
-        );
+        // Each corner takes the frame's pixel where its ground is drawn, not where
+        // the roof above it is.
+        for (&(place, roof), &point) in out.roof.iter().zip(&ground) {
+            assert_eq!(roof, FRAME_PHOTO);
+            let at = basis.project_precise(point, rect).unwrap();
+            let expected = [
+                (at.x - f64::from(rect.min.x)) / f64::from(rect.width()),
+                (at.y - f64::from(rect.min.y)) / f64::from(rect.height()),
+            ];
+            for axis in 0..2 {
+                let share = f64::from(place[axis]) / f64::from(PHOTO_SCALE);
+                assert!(
+                    (share - expected[axis]).abs() < 1e-4,
+                    "{place:?} {expected:?}"
+                );
+            }
+        }
         assert_eq!(out.faces[0].tint, tint);
         // Walls and shadows keep their colour alone.
         let mut out = Faces::default();
@@ -1666,7 +1690,7 @@ mod tests {
             &seen,
             [1, 2, 3, 255].into(),
         );
-        assert!(out.roof.iter().all(|&(_, block)| block == NO_ROOF));
+        assert!(out.roof.iter().all(|&(_, roof)| roof == NO_ROOF));
     }
 
     #[test]

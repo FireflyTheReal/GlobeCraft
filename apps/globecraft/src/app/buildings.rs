@@ -2,32 +2,25 @@
 //! live-layer worker (`globecraft_render::live_layers::BuildingMesh`). Where the
 //! interface is presented by wgpu the blocks are drawn into their own picture with a
 //! depth buffer, so a block behind never shows through one in front, and roofs on an
-//! imagery basemap are drawn as the imagery tiles under them (D3), kept in an atlas
-//! on the GPU; the OpenGL fallback draws the faces far to near in their colours,
+//! imagery basemap show the frame's photograph of the ground under them (D3; the
+//! finest imagery tiles were tried 2026-11-27 and taken back 2026-11-30: Julien, "was
+//! better before"); the OpenGL fallback draws the faces far to near in their colours,
 //! which big roofs can get wrong.
 use eframe::egui;
 use globecraft_data::buildings::BuildingSnapshot;
-use globecraft_data::tiles::TileKey;
-use globecraft_render::live_layers::{BuildingMesh, LiveView, ROOF_TILE_PX, RoofImagery};
-use std::collections::HashMap;
+use globecraft_render::live_layers::{BuildingMesh, LiveView};
 use std::sync::Arc;
 
 /// Samples per pixel of the blocks' picture: smooth edges.
 const SAMPLES: u32 = 4;
 /// Not sRGB: egui takes a texture's values as the gamma bytes it draws with (an
-/// sRGB picture came out dark, 2026-11-16). The roofs' tiles are read as the bytes
-/// they hold, as the globe's are.
+/// sRGB picture came out dark, 2026-11-16). egui's own textures are the same, so
+/// the frame's photograph is read as the bytes it shows.
 const COLOUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// A vertex in the buffer: clip position (two `f32`), nearness (`f32`), colour, the
-/// place in the roof's block (two `u16`), the block (`u32`).
+/// place in the frame or on the wall (two `u16`), what the corner is (`u32`).
 const VERTEX_BYTES: u64 = 24;
-/// Roof tiles held on the GPU at once: 64 MiB of 256-pixel tiles.
-const ROOF_TILES: u32 = 256;
-/// A block's cell with no tile in the atlas (`buildings_depth.wgsl`).
-const NO_TILE: u32 = u32::MAX;
-/// A block in the records the shader reads: its first tile and its four cells.
-const BLOCK_BYTES: usize = 24;
 
 #[derive(Default)]
 pub(super) struct BuildingOverlay {
@@ -41,17 +34,38 @@ pub(super) struct BuildingOverlay {
     /// The interface's GPU, when wgpu presents it.
     pub(super) gpu: Option<egui_wgpu::RenderState>,
     picture: Option<Picture>,
-    /// The mesh last drawn, and the shape made from it.
-    drawn: Option<(Arc<BuildingMesh>, egui::Shape)>,
+    /// What the shape last drawn shows, and the shape.
+    drawn: Option<(Shown, egui::Shape)>,
+}
+
+/// What the blocks' picture was drawn from: the mesh, and the frame whose
+/// photograph its roofs show (its texture and its pixels, which change in place).
+#[derive(Clone)]
+struct Shown {
+    mesh: Arc<BuildingMesh>,
+    frame: Option<ShownFrame>,
+}
+
+impl Shown {
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.mesh, &other.mesh) && self.frame == other.frame
+    }
+}
+
+/// The globe's frame on screen: its texture, its pixels (whose address changes with
+/// each new frame) and its size.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct ShownFrame {
+    pub(super) texture: egui::TextureId,
+    pub(super) pixels: usize,
+    pub(super) size: [u32; 2],
 }
 
 /// The blocks' own picture on the GPU, shown as an egui texture.
 struct Picture {
     corners: KeptBuffer,
     triangles: KeptBuffer,
-    blocks: KeptBuffer,
     pipeline: wgpu::RenderPipeline,
-    atlas: RoofAtlas,
     sampler: wgpu::Sampler,
     size: [u32; 2],
     samples: wgpu::TextureView,
@@ -60,25 +74,13 @@ struct Picture {
     id: egui::TextureId,
 }
 
-/// Imagery tiles the roofs are drawn from, one per layer, kept from mesh to mesh:
-/// each tile is uploaded once while meshes keep drawing it.
-struct RoofAtlas {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    layers: HashMap<TileKey, u32>,
-    /// The mesh that last drew each layer (`stamp`): the layer drawn longest ago
-    /// takes the next new tile.
-    used: Vec<u64>,
-    keys: Vec<Option<TileKey>>,
-    stamp: u64,
-}
-
 impl BuildingOverlay {
     pub(super) fn draw(
         &mut self,
         painter: &egui::Painter,
         mesh: &Arc<BuildingMesh>,
         view: &LiveView,
+        frame: Option<ShownFrame>,
     ) {
         if mesh.indices.is_empty() {
             // The picture is as large as the window, several times over: not kept
@@ -89,32 +91,50 @@ impl BuildingOverlay {
             }
             return;
         }
+        let wanted = Shown {
+            mesh: mesh.clone(),
+            frame,
+        };
         if self
             .drawn
             .as_ref()
-            .is_none_or(|(old, _)| !Arc::ptr_eq(old, mesh))
+            .is_none_or(|(drawn, _)| !drawn.same(&wanted))
         {
-            let shape = match &self.gpu {
-                Some(gpu) => {
-                    let id = render(gpu, &mut self.picture, mesh, view);
-                    let whole = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-                    egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE)
+            match (&self.gpu, frame) {
+                (Some(gpu), Some(frame)) => match render(gpu, &mut self.picture, mesh, view, frame)
+                {
+                    Some((pass, id)) => {
+                        // The pass runs when egui paints, after it has uploaded this
+                        // frame's pictures, so the roofs show the frame on screen.
+                        painter.add(egui_wgpu::Callback::new_paint_callback(view.rect, pass));
+                        let whole =
+                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                        let shape = egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE);
+                        self.drawn = Some((wanted, shape));
+                    }
+                    // The frame's picture is not on the GPU yet (a new or resized frame
+                    // is uploaded when egui paints): the picture before stays a moment
+                    // longer.
+                    None => painter.ctx().request_repaint(),
+                },
+                // Without wgpu, or before the first frame: the faces in their colours.
+                _ => {
+                    let shape = egui::Shape::mesh(egui::Mesh {
+                        vertices: mesh
+                            .vertices
+                            .iter()
+                            .map(|vertex| egui::epaint::Vertex {
+                                pos: vertex.at,
+                                uv: egui::epaint::WHITE_UV,
+                                color: premultiplied(vertex.colour),
+                            })
+                            .collect(),
+                        indices: mesh.indices.clone(),
+                        ..Default::default()
+                    });
+                    self.drawn = Some((wanted, shape));
                 }
-                None => egui::Shape::mesh(egui::Mesh {
-                    vertices: mesh
-                        .vertices
-                        .iter()
-                        .map(|vertex| egui::epaint::Vertex {
-                            pos: vertex.at,
-                            uv: egui::epaint::WHITE_UV,
-                            color: premultiplied(vertex.colour),
-                        })
-                        .collect(),
-                    indices: mesh.indices.clone(),
-                    ..Default::default()
-                }),
-            };
-            self.drawn = Some((mesh.clone(), shape));
+            }
         }
         if let Some((_, shape)) = &self.drawn {
             painter.add(shape.clone());
@@ -126,15 +146,27 @@ fn premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
-/// Draws `mesh` into the picture (made, or made again at a new size) and returns
-/// the texture showing it.
+/// Readies `mesh` for drawing into the picture (made, or made again at a new size):
+/// the pass to run when egui paints and the texture showing the picture. None
+/// while the frame's picture is not on the GPU at its size yet.
 fn render(
     gpu: &egui_wgpu::RenderState,
     picture: &mut Option<Picture>,
     mesh: &BuildingMesh,
     view: &LiveView,
-) -> egui::TextureId {
+    frame: ShownFrame,
+) -> Option<(BuildingPass, egui::TextureId)> {
     let device = &gpu.device;
+    // The frame's texture as the GPU holds it, at the frame's size: one replaced
+    // this frame is still the old one until egui paints.
+    let photo = {
+        let renderer = gpu.renderer.read();
+        let texture = renderer.texture(&frame.texture)?.texture.clone()?;
+        if [texture.width(), texture.height()] != frame.size {
+            return None;
+        }
+        texture.create_view(&Default::default())
+    };
     let limit = device.limits().max_texture_dimension_2d;
     let size = [view.rect.width(), view.rect.height()]
         .map(|points| ((points * view.pixels_per_point).round() as u32).clamp(1, limit));
@@ -156,53 +188,29 @@ fn render(
     picture
         .triangles
         .write(gpu, mesh.index_bytes(), wgpu::BufferUsages::INDEX);
-    let blocks = picture.atlas.blocks(&gpu.queue, &mesh.roof_imagery);
-    picture
-        .blocks
-        .write(gpu, &blocks, wgpu::BufferUsages::STORAGE);
-    let (Some(corners), Some(triangles), Some(records)) = (
-        &picture.corners.buffer,
-        &picture.triangles.buffer,
-        &picture.blocks.buffer,
-    ) else {
-        return picture.id;
+    let (Some(corners), Some(triangles)) = (&picture.corners.buffer, &picture.triangles.buffer)
+    else {
+        return None;
     };
-    let roofs = roof_bindings(
-        device,
-        &picture.pipeline,
-        &picture.atlas.view,
-        &picture.sampler,
-        records,
-    );
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("buildings"),
-    });
-    draw_pass(
-        &mut encoder,
-        &picture.pipeline,
-        &roofs,
-        Targets {
-            samples: &picture.samples,
-            depth: &picture.depth,
-            shown: &picture.shown,
-        },
-        Drawn {
-            corners: (corners, vertices.len() as u64),
-            triangles: (triangles, mesh.index_bytes().len() as u64),
-            count: mesh.indices.len() as u32,
-        },
-    );
-    gpu.queue.submit([encoder.finish()]);
-    picture.id
+    let pass = BuildingPass {
+        pipeline: picture.pipeline.clone(),
+        photograph: photograph(device, &picture.pipeline, &photo, &picture.sampler),
+        corners: (corners.clone(), vertices.len() as u64),
+        triangles: (triangles.clone(), mesh.index_bytes().len() as u64),
+        count: mesh.indices.len() as u32,
+        samples: picture.samples.clone(),
+        depth: picture.depth.clone(),
+        shown: picture.shown.clone(),
+    };
+    Some((pass, picture.id))
 }
 
-/// The roofs' tiles and blocks bound for the pass.
-fn roof_bindings(
+/// The frame's photograph bound for the pass.
+fn photograph(
     device: &wgpu::Device,
     pipeline: &wgpu::RenderPipeline,
-    tiles: &wgpu::TextureView,
+    photo: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
-    blocks: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("building roofs"),
@@ -210,18 +218,64 @@ fn roof_bindings(
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(tiles),
+                resource: wgpu::BindingResource::TextureView(photo),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: blocks.as_entire_binding(),
-            },
         ],
     })
+}
+
+/// The blocks drawn into their picture, run by egui as it paints.
+struct BuildingPass {
+    pipeline: wgpu::RenderPipeline,
+    photograph: wgpu::BindGroup,
+    /// The buffers and the bytes of them in use.
+    corners: (wgpu::Buffer, u64),
+    triangles: (wgpu::Buffer, u64),
+    count: u32,
+    samples: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    shown: wgpu::TextureView,
+}
+
+impl egui_wgpu::CallbackTrait for BuildingPass {
+    fn prepare(
+        &self,
+        _device: &wgpu::Device,
+        _queue: &wgpu::Queue,
+        _screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        _resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        draw_pass(
+            encoder,
+            &self.pipeline,
+            &self.photograph,
+            Targets {
+                samples: &self.samples,
+                depth: &self.depth,
+                shown: &self.shown,
+            },
+            Drawn {
+                corners: (&self.corners.0, self.corners.1),
+                triangles: (&self.triangles.0, self.triangles.1),
+                count: self.count,
+            },
+        );
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: egui::PaintCallbackInfo,
+        _pass: &mut wgpu::RenderPass<'static>,
+        _resources: &egui_wgpu::CallbackResources,
+    ) {
+        // Drawn in `prepare`, into the picture egui shows as an image.
+    }
 }
 
 /// Where the blocks are drawn: the samples, their depth, the picture shown.
@@ -243,7 +297,7 @@ struct Drawn<'a> {
 fn draw_pass(
     encoder: &mut wgpu::CommandEncoder,
     pipeline: &wgpu::RenderPipeline,
-    roofs: &wgpu::BindGroup,
+    photograph: &wgpu::BindGroup,
     targets: Targets<'_>,
     drawn: Drawn<'_>,
 ) {
@@ -270,118 +324,13 @@ fn draw_pass(
         ..Default::default()
     });
     pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, roofs, &[]);
+    pass.set_bind_group(0, photograph, &[]);
     pass.set_vertex_buffer(0, drawn.corners.0.slice(..drawn.corners.1));
     pass.set_index_buffer(
         drawn.triangles.0.slice(..drawn.triangles.1),
         wgpu::IndexFormat::Uint32,
     );
     pass.draw_indexed(0..drawn.count, 0, 0..1);
-}
-
-impl RoofAtlas {
-    fn new(device: &wgpu::Device) -> Self {
-        let size = ROOF_TILE_PX as u32;
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("roof tiles"),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: ROOF_TILES,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: COLOUR_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        Self {
-            texture,
-            view,
-            layers: HashMap::new(),
-            used: vec![0; ROOF_TILES as usize],
-            keys: vec![None; ROOF_TILES as usize],
-            stamp: 0,
-        }
-    }
-
-    /// The mesh's blocks as the shader reads them (`BLOCK_BYTES` each), with its
-    /// tiles in the atlas: those it holds kept, new ones uploaded into the layers
-    /// drawn longest ago. A tile there is no room for (more than `ROOF_TILES` in one
-    /// mesh) leaves its cells to the roofs' colours.
-    fn blocks(&mut self, queue: &wgpu::Queue, roofs: &RoofImagery) -> Vec<u8> {
-        self.stamp += 1;
-        let stamp = self.stamp;
-        for (key, _) in &roofs.tiles {
-            if let Some(&layer) = self.layers.get(key) {
-                self.used[layer as usize] = stamp;
-            }
-        }
-        for (key, tile) in &roofs.tiles {
-            let (width, height, rgba) = tile.rgba();
-            if self.layers.contains_key(key) || width != ROOF_TILE_PX || height != ROOF_TILE_PX {
-                continue;
-            }
-            let Some(layer) = (0..ROOF_TILES)
-                .filter(|&layer| self.used[layer as usize] < stamp)
-                .min_by_key(|&layer| self.used[layer as usize])
-            else {
-                break;
-            };
-            if let Some(old) = self.keys[layer as usize].replace(*key) {
-                self.layers.remove(&old);
-            }
-            self.layers.insert(*key, layer);
-            self.used[layer as usize] = stamp;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * ROOF_TILE_PX as u32),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: ROOF_TILE_PX as u32,
-                    height: ROOF_TILE_PX as u32,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-        let mut bytes = Vec::with_capacity(BLOCK_BYTES * roofs.blocks.len().max(1));
-        for block in &roofs.blocks {
-            bytes.extend(block.x.to_le_bytes());
-            bytes.extend(block.y.to_le_bytes());
-            for cell in block.cells {
-                let entry = cell
-                    .and_then(|cell| {
-                        let layer = *self.layers.get(&cell.tile)?;
-                        Some(layer | (u32::from(cell.coarser) << 16))
-                    })
-                    .unwrap_or(NO_TILE);
-                bytes.extend(entry.to_le_bytes());
-            }
-        }
-        // A binding is never empty: one block of nothing.
-        if bytes.is_empty() {
-            bytes.resize(BLOCK_BYTES, 0xFF);
-        }
-        bytes
-    }
 }
 
 /// A GPU buffer written again for each mesh, made larger only when a mesh needs it.
@@ -443,10 +392,8 @@ impl Picture {
         Self {
             corners: KeptBuffer::default(),
             triangles: KeptBuffer::default(),
-            blocks: KeptBuffer::default(),
             pipeline: pipeline(device),
-            atlas: RoofAtlas::new(device),
-            sampler: roof_sampler(device),
+            sampler: photo_sampler(device),
             size,
             samples: texture("building samples", COLOUR_FORMAT, SAMPLES),
             depth: texture("building depth", DEPTH_FORMAT, SAMPLES),
@@ -456,11 +403,10 @@ impl Picture {
     }
 }
 
-/// Roof tiles filtered between texels; at a tile's edge the texels are held (the
-/// next cell's tile is another layer).
-fn roof_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+/// The frame's photograph, filtered between its pixels.
+fn photo_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("roof tiles"),
+        label: Some("building roofs"),
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
@@ -513,7 +459,7 @@ fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use globecraft_render::live_layers::{NO_ROOF, ROOF_AT_SCALE, RoofBlock, RoofCell};
+    use globecraft_render::live_layers::{FRAME_PHOTO, NO_ROOF, PHOTO_SCALE};
 
     /// A GPU to draw on (a software one will do), or none on a machine without.
     fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -549,19 +495,43 @@ mod tests {
         bytes
     }
 
-    /// A tile of one colour.
-    fn tile(rgba: [u8; 4]) -> Arc<globecraft_data::tiles::Tile> {
-        let size = ROOF_TILE_PX as u32;
-        let picture = image::RgbaImage::from_pixel(size, size, image::Rgba(rgba));
-        let mut png = Vec::new();
-        picture
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        Arc::new(globecraft_data::tiles::Tile::decode(&png).unwrap())
+    /// A picture of one colour, as the frame's texture is held.
+    fn one_colour(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: u32,
+        rgba: [u8; 4],
+    ) -> wgpu::TextureView {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COLOUR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let pixels: Vec<u8> = (0..size * size).flat_map(|_| rgba).collect();
+        queue.write_texture(
+            texture.as_image_copy(),
+            &pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * size),
+                rows_per_image: None,
+            },
+            texture.size(),
+        );
+        texture.create_view(&Default::default())
     }
 
     #[test]
-    fn roofs_show_their_tiles_and_other_faces_their_colour() {
+    fn photographed_roofs_show_the_frame_and_other_faces_their_colour() {
         let Some((device, queue)) = device() else {
             eprintln!("No GPU adapter: skipped");
             return;
@@ -583,41 +553,17 @@ mod tests {
                 view_formats: &[],
             })
         };
-        // The roof's block: one tile in its first cell, three cells without. The
-        // left half of the picture is the roof (in that cell), the right half green.
-        let mut atlas = RoofAtlas::new(&device);
-        let key = globecraft_data::tiles::make_key(
-            globecraft_data::tiles::Provider::Satellite,
-            20,
-            10,
-            10,
-            0,
-        );
-        let roofs = RoofImagery {
-            blocks: vec![RoofBlock {
-                x: 10,
-                y: 10,
-                cells: [
-                    Some(RoofCell {
-                        tile: key,
-                        coarser: 0,
-                    }),
-                    None,
-                    None,
-                    None,
-                ],
-            }],
-            tiles: vec![(key, tile([200, 100, 50, 255]))],
-        };
-        let blocks = atlas.blocks(&queue, &roofs);
-        let quarter = (ROOF_AT_SCALE / 4.0) as u16;
+        // The left half of the picture is a roof showing the frame (one colour), the
+        // right half green.
+        let frame = one_colour(&device, &queue, 4, [200, 100, 50, 255]);
+        let quarter = (PHOTO_SCALE / 4.0) as u16;
         let (half, green) = ([128, 128, 128, 255], [0, 255, 0, 255]);
         let mut corners = Vec::new();
         for (at, colour, place, roof) in [
-            ([-1.0, -1.0], half, [0, 0], 0),
-            ([0.0, -1.0], half, [quarter, 0], 0),
-            ([0.0, 1.0], half, [quarter, quarter], 0),
-            ([-1.0, 1.0], half, [0, quarter], 0),
+            ([-1.0, -1.0], half, [0, 0], FRAME_PHOTO),
+            ([0.0, -1.0], half, [quarter, 0], FRAME_PHOTO),
+            ([0.0, 1.0], half, [quarter, quarter], FRAME_PHOTO),
+            ([-1.0, 1.0], half, [0, quarter], FRAME_PHOTO),
             ([0.0, -1.0], green, [0, 0], NO_ROOF),
             ([1.0, -1.0], green, [0, 0], NO_ROOF),
             ([1.0, 1.0], green, [0, 0], NO_ROOF),
@@ -640,14 +586,7 @@ mod tests {
             buffer
         };
         let pipeline = pipeline(&device);
-        let records = buffer(&blocks, wgpu::BufferUsages::STORAGE);
-        let roofs = roof_bindings(
-            &device,
-            &pipeline,
-            &atlas.view,
-            &roof_sampler(&device),
-            &records,
-        );
+        let roofs = photograph(&device, &pipeline, &frame, &photo_sampler(&device));
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
         let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
@@ -701,7 +640,7 @@ mod tests {
             let at = (y * row + 4 * x) as usize;
             [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
         };
-        // The tile at half light.
+        // The frame at half light.
         let left = pixel(1, 4);
         for (channel, expected) in [100, 50, 25].into_iter().enumerate() {
             assert!(left[channel].abs_diff(expected) <= 2, "{left:?}");
@@ -711,7 +650,7 @@ mod tests {
     }
 
     /// `corners` (a quad: two triangles) drawn alone into a `size`-pixel square
-    /// picture with an empty atlas; its pixels, row by row.
+    /// picture with a black frame; its pixels, row by row.
     fn drawn_alone(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -744,16 +683,9 @@ mod tests {
             queue.write_buffer(&buffer, 0, bytes);
             buffer
         };
-        let atlas = RoofAtlas::new(device);
         let pipeline = pipeline(device);
-        let records = buffer(&[0xFF; BLOCK_BYTES], wgpu::BufferUsages::STORAGE);
-        let roofs = roof_bindings(
-            device,
-            &pipeline,
-            &atlas.view,
-            &roof_sampler(device),
-            &records,
-        );
+        let frame = one_colour(device, queue, 1, [0, 0, 0, 255]);
+        let roofs = photograph(device, &pipeline, &frame, &photo_sampler(device));
         let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
             .iter()
             .flat_map(|index| index.to_le_bytes())
@@ -893,42 +825,5 @@ mod tests {
         };
         let (left, right) = panes.split_at(size as usize / 2);
         assert_eq!((windows(left), windows(right)), (1, 3), "{panes:?}");
-    }
-
-    #[test]
-    fn the_atlas_keeps_tiles_in_use_and_replaces_the_oldest() {
-        let Some((device, queue)) = device() else {
-            eprintln!("No GPU adapter: skipped");
-            return;
-        };
-        let mut atlas = RoofAtlas::new(&device);
-        let key = |x| {
-            globecraft_data::tiles::make_key(
-                globecraft_data::tiles::Provider::Satellite,
-                20,
-                x,
-                0,
-                0,
-            )
-        };
-        let one = tile([1, 2, 3, 255]);
-        let meshes = |range: std::ops::Range<u32>| RoofImagery {
-            blocks: Vec::new(),
-            tiles: range.map(|x| (key(x), one.clone())).collect(),
-        };
-        // A full atlas, then a mesh of its first tile and a new one: the new tile
-        // takes the layer drawn longest ago, never one this mesh draws.
-        atlas.blocks(&queue, &meshes(0..ROOF_TILES));
-        let mut next = meshes(0..1);
-        next.tiles.push((key(ROOF_TILES), one.clone()));
-        atlas.blocks(&queue, &next);
-        assert_eq!(atlas.layers.get(&key(0)), Some(&0));
-        assert_eq!(atlas.layers.len(), ROOF_TILES as usize);
-        assert!(atlas.layers.contains_key(&key(ROOF_TILES)));
-        // More tiles than layers: those beyond keep no layer, and an empty mesh
-        // still binds one block.
-        let crowded = atlas.blocks(&queue, &meshes(1000..1000 + ROOF_TILES + 5));
-        assert_eq!(crowded.len(), BLOCK_BYTES);
-        assert_eq!(atlas.layers.len(), ROOF_TILES as usize);
     }
 }

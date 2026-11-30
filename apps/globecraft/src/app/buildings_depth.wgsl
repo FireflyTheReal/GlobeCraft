@@ -1,15 +1,13 @@
 // Blocks with a depth buffer: positions arrive in clip space, colours as egui's
 // premultiplied gamma bytes, which egui reads back unchanged from the picture.
-// A roof's corner on an imagery basemap also carries its block of 2×2 imagery tiles
-// and where in the block it lies; the roof is drawn as those tiles (each cell's own
-// or a coarser stand-in), its colour the light on it (`BuildingVertex::roof`,
-// `roof_at`, `tint`).
+// A roof's corner on an imagery basemap also carries where the frame's picture
+// shows the ground under it; the roof then shows that photograph, its colour the
+// light on it (`BuildingVertex::roof` `FRAME_PHOTO`, `roof_at`, `tint`).
 
 // A wall's corner carries `WALL_FACE` and its block's seed, and its place on the
 // wall in centimetres (along its edge, up from the ground): windows are drawn on it.
 //
-// `NO_ROOF` in `live_layers::roof_imagery`, `WALL_FACE` in `live_layers::buildings`,
-// `NO_TILE` in `app::buildings`.
+// `NO_ROOF` and `WALL_FACE` in `live_layers::buildings`.
 const NO_ROOF: u32 = 0xffffffffu;
 const WALL_FACE: u32 = 0x80000000u;
 // Below `WALL_FACE`: the block's storeys (0: no limit) and its seed
@@ -33,27 +31,14 @@ const WINDOW_FADE: vec2<f32> = vec2<f32>(0.12, 0.3);
 const LIT_WINDOWS: f32 = 0.42;
 const LAMPLIGHT: vec3<f32> = vec3<f32>(1.0, 0.80, 0.52);
 const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
-const NO_TILE: u32 = 0xffffffffu;
-// A cell without a tile (none loaded, or no room in the atlas): a plain roof grey,
-// `ROOF` in `live_layers::buildings`.
-const ROOF_GREY: vec3<f32> = vec3<f32>(0.74, 0.72, 0.70);
 
-// A block: its first tile at its zoom, and its cells (x, y), (x + 1, y),
-// (x, y + 1), (x + 1, y + 1), each an atlas layer and the levels its tile is coarser.
-struct Block {
-    x: u32,
-    y: u32,
-    cells: array<u32, 4>,
-}
-
-@group(0) @binding(0) var roof_tiles: texture_2d_array<f32>;
-@group(0) @binding(1) var roof_sampler: sampler;
-@group(0) @binding(2) var<storage, read> blocks: array<Block>;
+@group(0) @binding(0) var photograph: texture_2d<f32>;
+@group(0) @binding(1) var photograph_sampler: sampler;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) colour: vec4<f32>,
-    // 0 to 1 across the block's two tiles.
+    // A roof's place in the frame (0 to 1), or a wall's (`WALL_SPAN_M`).
     @location(1) roof_at: vec2<f32>,
     @location(2) @interpolate(flat) roof: u32,
 }
@@ -117,19 +102,8 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     if (corner.roof >= WALL_FACE) {
         return windowed(corner, metres, detail);
     }
-    let block = blocks[corner.roof];
-    let place = clamp(corner.roof_at * 2.0, vec2<f32>(0.0), vec2<f32>(1.999999));
-    let cell = vec2<u32>(floor(place));
-    let entry = block.cells[cell.y * 2u + cell.x];
-    // The tint is premultiplied: its alpha already scales its light.
-    if (entry == NO_TILE) {
-        return vec4<f32>(ROOF_GREY * corner.colour.rgb, corner.colour.a);
-    }
-    // The cell's part of its tile, which is `coarser` levels up.
-    let coarser = entry >> 16u;
-    let span = 1u << coarser;
-    let tile = vec2<u32>(block.x, block.y) + cell;
-    let within = (vec2<f32>(tile & vec2<u32>(span - 1u)) + fract(place)) / f32(span);
-    let texel = textureSampleLevel(roof_tiles, roof_sampler, within, i32(entry & 0xffffu), 0.0);
-    return vec4<f32>(texel.rgb * corner.colour.rgb, corner.colour.a);
+    // A photographed roof: the frame where it shows the ground under it. The tint is
+    // premultiplied: its alpha already scales its light.
+    let photo = textureSampleLevel(photograph, photograph_sampler, corner.roof_at, 0.0).rgb;
+    return vec4<f32>(photo * corner.colour.rgb, corner.colour.a);
 }
