@@ -426,7 +426,7 @@ live-radar-credit = Radar de precipitação: RainViewer (rainviewer.com)
 # Native desktop menus
 menu-file-title = Arquivo
 menu-kml-open = Abrir KML/KMZ…
-menu-add-data = Adicionar dados…
+menu-add-data = Fontes de dados…
 menu-kml-save = Salvar KML/KMZ
 menu-kml-save-as = Salvar KML/KMZ como…
 menu-screenshot-save = Salvar captura de tela
@@ -998,7 +998,7 @@ cmd-ui-add-data-help = Todas as fontes que o GlobeCraft pode mostrar, cada uma c
 cmd-data-add = Adicionar camada de dados
 cmd-data-add-help = Adiciona como camada uma fonte da biblioteca, um mapa da web ou um feed GeoJSON, GPX ou CSV.
 cmd-data-search = Pesquisar biblioteca de dados
-cmd-data-search-help = Encontra fontes na biblioteca de Adicionar dados por nome, descrição ou categoria.
+cmd-data-search-help = Encontra fontes na biblioteca de Fontes de dados por nome, descrição ou categoria.
 cmd-data-show = Mostrar camada do usuário
 cmd-data-show-help = Mostra ou oculta uma camada que você adicionou.
 cmd-data-opacity = Opacidade da camada do usuário
@@ -1480,7 +1480,7 @@ layers-user-legend = { $points ->
     }
 layers-user-title = Meus dados
 layers-user-empty = Nada adicionado ainda.
-layers-user-add-action = Adicionar dados…
+layers-user-add-action = Fontes de dados…
 layers-user-loading = Carregando…
 layers-user-failed = Não está carregando: { $error }
 layers-user-opacity-label = Opacidade

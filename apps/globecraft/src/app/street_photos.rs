@@ -90,6 +90,31 @@ impl Default for FlatView {
     }
 }
 
+#[cfg(test)]
+impl StreetPhotoState {
+    /// `photo` shown large with `picture`, as if it had arrived (screenshots).
+    pub(super) fn show_large(
+        &mut self,
+        ctx: &egui::Context,
+        photo: Photo,
+        picture: egui::ColorImage,
+    ) {
+        let texture = ctx.load_texture("street-photo-sample", picture, Default::default());
+        self.selected = Some(SelectedPhoto {
+            photo,
+            pick: PhotoPick::default(),
+            shown: Some(Ok(Shown {
+                texture,
+                author: Some("Sample".into()),
+                licence: "CC0".into(),
+            })),
+            large: true,
+            look: Look::default(),
+            flat: FlatView::default(),
+        });
+    }
+}
+
 /// A photo that arrived: its picture on the GPU, and what its service says of it.
 struct Shown {
     texture: egui::TextureHandle,

@@ -202,6 +202,54 @@ fn wind_screenshot() {
     save(&mut h, &dir, "60-wind-storm");
 }
 
+/// A 360° street-level photo in the large view (D4): a made-up panorama, sky over
+/// ground with a line every 30° and a red post straight ahead, looked at level and
+/// then turned and tilted. Manual.
+#[test]
+#[ignore = "manual: renders the large view of a 360° photo"]
+fn street_photo_large_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let (width, height) = (2048, 1024);
+    let pixels = (0..width * height)
+        .map(|index| {
+            let (column, row) = (index % width, index / width);
+            let yaw = column as f32 / width as f32 * 360.0 - 180.0;
+            let pitch = 90.0 - row as f32 / height as f32 * 180.0;
+            let line = |degrees: f32| (degrees / 30.0 - (degrees / 30.0).round()).abs() < 0.006;
+            if yaw.abs() < 1.0 && pitch < 10.0 && pitch > -30.0 {
+                egui::Color32::RED
+            } else if line(yaw) || line(pitch) {
+                egui::Color32::WHITE
+            } else if pitch > 0.0 {
+                egui::Color32::from_rgb(90, 140, 200)
+            } else {
+                egui::Color32::from_rgb(70, 110, 60)
+            }
+        })
+        .collect();
+    let picture = egui::ColorImage::new([width, height], pixels);
+    let photo = globecraft_data::street_photos::Photo {
+        source: globecraft_data::street_photos::PhotoSource::Panoramax,
+        id: "sample".into(),
+        lat: 50.98,
+        lon: 11.03,
+        heading_deg: Some(0.0),
+        panorama: true,
+        taken_ms: None,
+    };
+    let mut h = harness(ThemePreference::Dark);
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .map_data
+        .photos
+        .show_large(&ctx, photo, picture);
+    settle(&mut h, 2.0);
+    save(&mut h, &dir, "61-street-photo-360");
+}
+
 /// The aurora layer (roadmap 5, `HAZ-01`) with a forecast of the usual shape: a ring
 /// about 20° around each geomagnetic pole, strongest on its night side. Manual.
 #[test]
