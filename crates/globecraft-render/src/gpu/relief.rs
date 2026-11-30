@@ -539,8 +539,8 @@ impl ReliefMarch {
         let view = View {
             camera: v4(request.basis.c, request.basis.aspect_ratio()),
             right: v4(rotation.x_axis, 0.0),
-            up: v4(rotation.y_axis, 0.0),
-            forward: v4(rotation.z_axis, 0.0),
+            up: v4(super::screen_axes(&request.basis).0, 0.0),
+            forward: v4(super::screen_axes(&request.basis).1, 0.0),
             q: v4(geometry.inverse_axes_squared(), 0.0),
             axes: v4(geometry.axes(), terrain::MAX_TERRAIN_M * to_world),
             march: [

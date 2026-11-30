@@ -538,10 +538,9 @@ fn block(
     };
     // The imagery is already lit by the sun of its day; only dusk dims it.
     // A roof under a taller block (`Building::open_roof`) is not what the imagery
-    // shows: its own colour.
-    let plain_roof = building
-        .roof_colour
-        .map_or(ROOF, |mapped| toned(ROOF, mapped));
+    // shows there (the taller block's roof): the imagery's colour of its roof,
+    // without the picture. Its pale mapped colour stood out as a patch among
+    // photographed roofs (Julien, 2026-11-30).
     let open_roof = building.open_roof as usize;
     let (roof, roof_light) = match photo {
         Some(photo) => (photo, light.on_imagery(roof_seen)),
@@ -802,11 +801,7 @@ fn block(
                     &world,
                     &[0, 1, 2].map(|corner| scratch.roof_on_screen[at(corner)]),
                     Paint {
-                        colour: if open {
-                            colour(roof, lighting, alpha)
-                        } else {
-                            colour(plain_roof, on_slope, alpha)
-                        },
+                        colour: colour(roof, lighting, alpha),
                         photo: ground.as_ref().filter(|_| open).map(|ground| Photo {
                             at: PhotoAt::Ground(ground),
                             roof: FRAME_PHOTO,
@@ -822,7 +817,6 @@ fn block(
             if (camera - roof_middle).dot(up) > 0.0 {
                 let shade = colour(roof, roof_light, alpha);
                 let tint = colour([1.0; 3], shaded, alpha);
-                let covered = colour(plain_roof, light.on(up, up, roof_seen), alpha);
                 for (index, triangle) in building.roof.chunks_exact(3).enumerate() {
                     let at = |corner: usize| triangle[corner] as usize;
                     let world = [scratch.top[at(0)], scratch.top[at(1)], scratch.top[at(2)]];
@@ -836,7 +830,7 @@ fn block(
                         &world,
                         &[0, 1, 2].map(|corner| scratch.top_on_screen[at(corner)]),
                         Paint {
-                            colour: if open { shade } else { covered },
+                            colour: shade,
                             photo: ground.as_ref().filter(|_| open).map(|ground| Photo {
                                 at: PhotoAt::Ground(ground),
                                 roof: FRAME_PHOTO,

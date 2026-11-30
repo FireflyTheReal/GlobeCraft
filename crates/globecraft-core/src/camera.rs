@@ -49,6 +49,9 @@ pub struct Basis {
     world_from_view: DMat3,
     projection: DMat4,
     aspect: f64,
+    /// How far below the screen's view this view reaches, as a share of the screen's
+    /// height (0: the screen's view; `extended_below`).
+    below: f64,
 }
 
 impl Cam {
@@ -102,11 +105,30 @@ impl Cam {
                 PROJECTION_NEAR_EARTH_RADII,
             ),
             aspect,
+            below: 0.0,
         }
     }
 }
 
 impl Basis {
+    /// The same camera seeing on below the screen's bottom edge by `share` of the
+    /// screen's height: drawn into the screen's rectangle grown that much downward, it
+    /// shows every point where the screen's view shows it (a frame whose roofs need
+    /// the ground under them, which a tilted close view shows below the screen).
+    pub fn extended_below(&self, share: f64) -> Basis {
+        Basis {
+            below: share.max(0.0),
+            ..*self
+        }
+    }
+    /// How far below the screen's view this view reaches (share of its height).
+    pub fn below(&self) -> f64 {
+        self.below
+    }
+    /// The screen's part of this view.
+    pub fn screen(&self) -> Basis {
+        self.extended_below(0.0)
+    }
     /// The ground point at the centre of the view.
     pub fn geographic_center(&self) -> (f64, f64) {
         self.center
@@ -123,7 +145,11 @@ impl Basis {
     pub fn aspect_ratio(&self) -> f64 {
         self.aspect
     }
+    /// The ray through `(nx, ny)`, -1 to 1 across this view's picture (`ny` up).
     pub fn dir(&self, nx: f64, ny: f64) -> DVec3 {
+        // The screen's `ny` of the point: its picture runs from the screen's top
+        // (1) to `below` past its bottom.
+        let ny = ny * (1.0 + self.below) - self.below;
         let view_ray = DVec3::new(
             nx * self.aspect * VERTICAL_FOV_HALF_TAN,
             ny * VERTICAL_FOV_HALF_TAN,
@@ -185,7 +211,9 @@ impl Basis {
     pub fn view_share_homogeneous(&self, p: DVec3) -> DVec3 {
         let local = self.view_from_world * (p - self.c);
         let clip = self.projection * local.extend(1.0);
-        DVec3::new(0.5 * (clip.w + clip.x), 0.5 * (clip.w - clip.y), clip.w)
+        // Down the picture, from the screen's top to `below` past its bottom.
+        let down = 0.5 * (clip.w - clip.y) / (1.0 + self.below);
+        DVec3::new(0.5 * (clip.w + clip.x), down, clip.w)
     }
     /// Any point in front of the camera, in f64 screen points, hidden or not.
     /// How far `p` lies in front of the camera along its view axis (mean Earth
@@ -202,9 +230,17 @@ impl Basis {
         }
         let ndc = self.projection.project_point3(local);
         let centre = rect.center();
+        if self.below == 0.0 {
+            return Some(DVec2::new(
+                f64::from(centre.x) + ndc.x * f64::from(rect.width()) * 0.5,
+                f64::from(centre.y) - ndc.y * f64::from(rect.height()) * 0.5,
+            ));
+        }
+        // Down the picture, from the screen's top to `below` past its bottom.
+        let down = 0.5 * (1.0 - ndc.y) / (1.0 + self.below);
         Some(DVec2::new(
             f64::from(centre.x) + ndc.x * f64::from(rect.width()) * 0.5,
-            f64::from(centre.y) - ndc.y * f64::from(rect.height()) * 0.5,
+            f64::from(rect.min.y) + down * f64::from(rect.height()),
         ))
     }
     /// The view ray through screen point `pos`: its unit direction from [`Self::c`].
@@ -686,6 +722,46 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
     use emath::Vec2;
+
+    /// A view reaching below the screen, drawn into the screen's rectangle grown down,
+    /// shows every point where the screen's view shows it; rays agree, and the rows
+    /// below see on down.
+    #[test]
+    fn a_view_extended_below_in_a_rectangle_grown_down_matches_the_screens() {
+        let cam = Cam {
+            lat: 46.5,
+            lon: 8.0,
+            heading: 30.0,
+            alt: 0.2,
+            tilt: 70.0,
+            look_up: 0.0,
+        };
+        let rect = Rect::from_min_size(emath::pos2(10.0, 20.0), Vec2::new(900.0, 600.0));
+        let basis = cam.basis_for_model(1.5, EarthModel::Wgs84);
+        let below = basis.extended_below(0.25);
+        let grown = Rect::from_min_max(rect.min, emath::pos2(rect.max.x, rect.max.y + 150.0));
+        assert_eq!(below.screen(), basis);
+        for at in [rect.center(), rect.min + Vec2::new(100.0, 400.0), rect.max] {
+            let (ray, below_ray) = (basis.ray(rect, at), below.ray(grown, at));
+            assert!((ray - below_ray).length() < 1e-6, "{ray} {below_ray}");
+            if let Some(ground) = basis.model.geometry().intersect(basis.c, ray) {
+                let (a, b) = (
+                    basis.project_precise(ground, rect).unwrap(),
+                    below.project_precise(ground, grown).unwrap(),
+                );
+                assert!((a - b).length() < 1e-3, "{a} {b}");
+                // Its share down the picture: the screen's, over the taller picture.
+                let share = below.view_share_homogeneous(ground);
+                let down = (a.y - f64::from(grown.min.y)) / f64::from(grown.height());
+                assert!((share.y / share.z - down).abs() < 1e-6);
+            }
+        }
+        // Past the screen's bottom the picture sees ground the screen does not.
+        let under = below.ray(grown, emath::pos2(rect.center().x, rect.max.y + 100.0));
+        let ground = basis.model.geometry().intersect(basis.c, under).unwrap();
+        let at = basis.project_precise(ground, rect).unwrap();
+        assert!(at.y > f64::from(rect.max.y) + 90.0, "{at}");
+    }
 
     #[test]
     fn homogeneous_view_shares_divide_to_the_projection_and_mark_points_behind() {

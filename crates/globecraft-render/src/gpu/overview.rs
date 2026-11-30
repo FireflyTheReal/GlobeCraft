@@ -383,8 +383,8 @@ impl Overview {
         let view = View {
             camera: v4(request.basis.c, request.basis.aspect_ratio() as f32),
             right: v4(rotation.x_axis, 0.0),
-            up: v4(rotation.y_axis, 0.0),
-            forward: v4(rotation.z_axis, 0.0),
+            up: v4(super::screen_axes(&request.basis).0, 0.0),
+            forward: v4(super::screen_axes(&request.basis).1, 0.0),
             sun: v4(
                 request.cfg.sun.unwrap_or_default(),
                 if water.is_some() { 1.0 } else { 0.0 },

@@ -39,6 +39,9 @@ const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 
 @group(0) @binding(0) var photograph: texture_2d<f32>;
 @group(0) @binding(1) var photograph_sampler: sampler;
+// The share of the frame's rows the screen covers (`x`): a frame reaching below the
+// screen (`Basis::extended_below`) shows the ground under near roofs in the rest.
+@group(0) @binding(2) var<uniform> frame_rows: vec4<f32>;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
@@ -112,7 +115,7 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     // A photographed roof: the frame where it shows the ground under it, its plain
     // colour where the frame does not. Colour and tint are premultiplied.
     let depth = corner.roof_at.z;
-    let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH);
+    let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH) * vec2<f32>(1.0, frame_rows.x);
     let past = max(max(-at.x, at.x - 1.0), max(-at.y, at.y - 1.0));
     let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0);
     let frame = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0));

@@ -33,9 +33,13 @@ const DEPTH_SLACK: f64 = 0.03;
 /// the relief. Its planes are the walk's, row by row: where each ray may start, where
 /// it met the ground (world units from the camera; below 0: it did not), the sun's
 /// share, and whether the CPU took that ground as it is (above one half).
+#[derive(Clone)]
 pub struct DepthMap {
     width: usize,
     height: usize,
+    /// The rows the screen's view covers: the frame's, less those its view reaches
+    /// below the screen (`Basis::extended_below`).
+    screen_rows: f64,
     planes: std::sync::Arc<Vec<f32>>,
 }
 
@@ -45,8 +49,17 @@ impl DepthMap {
         (width > 0 && height > 0 && planes.len() >= 4 * width * height).then_some(Self {
             width,
             height,
+            screen_rows: height as f64,
             planes,
         })
+    }
+    /// The planes of a frame whose view reaches `share` of the screen's height below
+    /// it: the screen's rectangle covers its upper rows.
+    pub fn reaching_below(self, share: f64) -> Self {
+        Self {
+            screen_rows: self.height as f64 / (1.0 + share.max(0.0)),
+            ..self
+        }
     }
     /// The farthest drawn ground among pixel `(x, y)` and its eight neighbours (a point
     /// at a ridge's edge falls between them), or `None` where any of them has no
@@ -182,7 +195,7 @@ impl<'a> TerrainVisibility<'a> {
         let (depth, rect) = self.depth?;
         let at = self.basis.project_precise(target, rect)?;
         let x = (at.x - f64::from(rect.min.x)) / f64::from(rect.width()) * depth.width as f64;
-        let y = (at.y - f64::from(rect.min.y)) / f64::from(rect.height()) * depth.height as f64;
+        let y = (at.y - f64::from(rect.min.y)) / f64::from(rect.height()) * depth.screen_rows;
         if !(0.0..depth.width as f64).contains(&x) || !(0.0..depth.height as f64).contains(&y) {
             count(&OFF_FRAME);
             return None;
@@ -364,6 +377,26 @@ mod tests {
             .unwrap()
             .with_depth(Some(&unsure), rect);
         assert!(fallback.visible(0.4, 0.0), "flat ground by the line test");
+        // A frame reaching half the screen's height below it: the screen covers its
+        // upper 60 of 90 rows, which alone hold ground the walk was sure of.
+        let mut planes = vec![0.0f32; 4 * width * 90];
+        let tall = width * 90;
+        planes[tall..2 * tall].fill(ground);
+        planes[3 * tall..3 * tall + count].fill(1.0);
+        let tall = DepthMap::new(width, 90, std::sync::Arc::new(planes)).unwrap();
+        // Ground near the screen's bottom edge, at the frame's row 85 of 90 when the
+        // screen were all of it.
+        let bottom = basis.ray(rect, emath::pos2(400.0, 570.0));
+        let target = basis.model.geometry().intersect(basis.c, bottom).unwrap();
+        let unaware = TerrainVisibility::new(&basis, Some(&Flat))
+            .unwrap()
+            .with_depth(Some(&tall), rect);
+        let below = tall.clone().reaching_below(0.5);
+        let aware = TerrainVisibility::new(&basis, Some(&Flat))
+            .unwrap()
+            .with_depth(Some(&below), rect);
+        assert!(aware.visible_in_depth(target).is_some());
+        assert_eq!(unaware.visible_in_depth(target), None);
     }
 
     #[test]

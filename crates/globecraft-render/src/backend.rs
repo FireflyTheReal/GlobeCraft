@@ -466,7 +466,10 @@ impl FrameRenderer {
             &mut frame.pixels,
             request.width,
             request.height,
-            request.cfg.lod_scale,
+            // A frame reaching below the screen samples its rows more finely than the
+            // screen's (`RenderCfg::lod_scale`); it is still a motion frame if its
+            // screen part is.
+            request.cfg.lod_scale / (1.0 + request.basis.below()) as f32,
         );
         frame
     }
@@ -529,6 +532,7 @@ impl FrameRenderer {
                     .and_then(|planes| {
                         crate::overlays::DepthMap::new(request.width, request.height, planes)
                     })
+                    .map(|map| map.reaching_below(request.basis.below()))
                     .map(std::sync::Arc::new)
             };
             // The GPU draws the frame from its walk where it can (roadmap D8, G4), the

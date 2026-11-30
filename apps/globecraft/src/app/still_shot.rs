@@ -87,7 +87,7 @@ impl App {
             return Ok(());
         }
         let scale = quality.render_scale();
-        let (width, height) = (frame.width * scale, frame.height * scale);
+        let (width, height) = (frame.width * scale, frame.screen_height() * scale);
         let aspect = width as f64 / height.max(1) as f64;
         let basis = self.view_basis(aspect);
         let cfg = globecraft_render::RenderCfg {

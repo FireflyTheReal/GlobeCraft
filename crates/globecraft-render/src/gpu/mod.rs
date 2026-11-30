@@ -691,3 +691,16 @@ fn binding(buffer: &wgpu::Buffer, size: u64) -> wgpu::BindingResource<'_> {
         size: std::num::NonZeroU64::new(size),
     })
 }
+
+/// The view's up and forward axes as the shaders' rays use them
+/// (`right * nx * aspect * tan + up * ny * tan - forward`, `ny` -1 to 1 down this
+/// raster): for a view reaching below the screen (`Basis::extended_below`) they
+/// stretch and tilt so each row's ray is the screen's ray through that row.
+fn screen_axes(basis: &globecraft_core::camera::Basis) -> (glam::DVec3, glam::DVec3) {
+    let rotation = basis.rotation_from_view();
+    let below = basis.below();
+    (
+        rotation.y_axis * (1.0 + below),
+        rotation.z_axis + rotation.y_axis * (globecraft_core::VERTICAL_FOV_HALF_TAN * below),
+    )
+}

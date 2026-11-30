@@ -59,6 +59,9 @@ pub(super) struct ShownFrame {
     pub(super) texture: egui::TextureId,
     pub(super) pixels: usize,
     pub(super) size: [u32; 2],
+    /// The share of its rows the screen covers (below one for a frame reaching
+    /// below the screen, `Basis::extended_below`).
+    pub(super) screen_rows: f32,
 }
 
 /// The blocks' own picture on the GPU, shown as an egui texture.
@@ -194,7 +197,13 @@ fn render(
     };
     let pass = BuildingPass {
         pipeline: picture.pipeline.clone(),
-        photograph: photograph(device, &picture.pipeline, &photo, &picture.sampler),
+        photograph: photograph(
+            device,
+            &picture.pipeline,
+            &photo,
+            &picture.sampler,
+            frame.screen_rows,
+        ),
         corners: (corners.clone(), vertices.len() as u64),
         triangles: (triangles.clone(), mesh.index_bytes().len() as u64),
         count: mesh.indices.len() as u32,
@@ -211,7 +220,17 @@ fn photograph(
     pipeline: &wgpu::RenderPipeline,
     photo: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
+    screen_rows: f32,
 ) -> wgpu::BindGroup {
+    use wgpu::util::DeviceExt as _;
+    let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("building roofs' frame rows"),
+        contents: &[screen_rows, 0.0, 0.0, 0.0]
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect::<Vec<u8>>(),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("building roofs"),
         layout: &pipeline.get_bind_group_layout(0),
@@ -223,6 +242,10 @@ fn photograph(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: rows.as_entire_binding(),
             },
         ],
     })
@@ -630,7 +653,7 @@ mod tests {
             buffer
         };
         let pipeline = pipeline(&device);
-        let roofs = photograph(&device, &pipeline, &frame, &photo_sampler(&device));
+        let roofs = photograph(&device, &pipeline, &frame, &photo_sampler(&device), 1.0);
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
         let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
@@ -705,13 +728,14 @@ mod tests {
         drawn_alone_on(device, queue, corners, size, None)
     }
 
-    /// As `drawn_alone`, over `frame` when given.
+    /// As `drawn_alone`, over `frame` when given, with the share of its rows the
+    /// screen covers.
     fn drawn_alone_on(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         corners: &[u8],
         size: u32,
-        frame: Option<&wgpu::TextureView>,
+        frame: Option<(&wgpu::TextureView, f32)>,
     ) -> Vec<[u8; 4]> {
         let texture = |format, samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -741,12 +765,8 @@ mod tests {
         };
         let pipeline = pipeline(device);
         let black = one_colour(device, queue, 1, [0, 0, 0, 255]);
-        let roofs = photograph(
-            device,
-            &pipeline,
-            frame.unwrap_or(&black),
-            &photo_sampler(device),
-        );
+        let (frame, rows) = frame.unwrap_or((&black, 1.0));
+        let roofs = photograph(device, &pipeline, frame, &photo_sampler(device), rows);
         let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
             .iter()
             .flat_map(|index| index.to_le_bytes())
@@ -940,7 +960,7 @@ mod tests {
             );
         }
         let size = 64;
-        let picture = drawn_alone_on(&device, &queue, &corners, size, Some(&frame));
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 1.0)));
         let row = &picture[(size / 2 * size) as usize..((size / 2 + 1) * size) as usize];
         let reds = row.iter().take_while(|pixel| pixel[0] > 128).count();
         assert!(
@@ -948,5 +968,44 @@ mod tests {
             "no plain colour: {row:?}"
         );
         assert!((30..=34).contains(&reds), "{reds} red of {size}");
+
+        // A frame reaching as far again below the screen (`Basis::extended_below`),
+        // red above, blue below: the screen is its upper half, so the roof, whose
+        // ground runs from the screen's top to its bottom, is red throughout.
+        let tall = {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 2,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOUR_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                texture.as_image_copy(),
+                &[255, 0, 0, 255, 0, 0, 255, 255],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4),
+                    rows_per_image: None,
+                },
+                texture.size(),
+            );
+            texture.create_view(&Default::default())
+        };
+        // Its sampler is linear: the screen's bottom, the frame's middle, blends.
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&tall, 0.5)));
+        let reddish = picture
+            .iter()
+            .filter(|pixel| pixel[3] > 0 && pixel[0] > pixel[2])
+            .count();
+        let drawn = picture.iter().filter(|pixel| pixel[3] > 0).count();
+        assert!(reddish * 10 >= drawn * 9, "{reddish} reddish of {drawn}");
     }
 }

@@ -8,9 +8,14 @@ use std::{sync::Arc, time::Instant};
 pub(super) struct FrameState {
     pub(super) renderer: rendering::Renderer,
     pub(super) texture: Option<egui::TextureHandle>,
+    /// The share of `texture`'s rows the screen shows: below one where its view
+    /// reaches below the screen (`Basis::extended_below`).
+    pub(super) texture_screen: f32,
     /// The picture shown before the current one, while the current one fades in over
     /// it (a new frame of the same view: tiles arrived, or the view came to rest).
     pub(super) fade_from: Option<egui::TextureHandle>,
+    /// The share of `fade_from`'s rows the screen shows.
+    pub(super) fade_from_screen: f32,
     pub(super) fade_started: Option<Instant>,
     /// How long the fade under way lasts: `globe::FRAME_FADE`, or while the time plays
     /// about the time between frames (`playback_fade`).
@@ -58,6 +63,16 @@ pub(super) struct Frame {
     pub(super) width: usize,
     pub(super) height: usize,
     pub(super) pixels: Arc<Vec<u8>>,
+    /// The share of its rows the screen shows (its upper ones): below one where its
+    /// view reaches below the screen (`Basis::extended_below`).
+    pub(super) screen: f32,
+}
+
+impl Frame {
+    /// The rows the screen shows.
+    pub(super) fn screen_height(&self) -> usize {
+        ((self.height as f32 * self.screen).round() as usize).clamp(1, self.height.max(1))
+    }
 }
 
 /// When the download totals were last written to the run log, and what they were.
@@ -71,7 +86,9 @@ impl FrameState {
         Self {
             renderer,
             texture: None,
+            texture_screen: 1.0,
             fade_from: None,
+            fade_from_screen: 1.0,
             fade_started: None,
             fade_length: super::globe::FRAME_FADE,
             playback_frames: None,

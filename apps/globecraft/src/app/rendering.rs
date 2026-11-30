@@ -398,7 +398,7 @@ impl App {
         pixels_per_point: f32,
     ) {
         let basis = self.view_basis(aspect);
-        let cfg = self.frame_config(size.width, size.height, size.lod_scale);
+        let mut cfg = self.frame_config(size.width, size.height, size.lod_scale);
         let grid_step = cfg.grid_step;
         // While the camera moves the compare side renders at a lower resolution, so it
         // costs a quarter of the main frame; at rest it is full size.
@@ -415,6 +415,15 @@ impl App {
         if compare.is_none() {
             self.wayback.compare_texture = None;
         }
+        // The frame reaches below the screen where the roofs need it, sampled as
+        // finely as the screen's part.
+        let below = if compare.is_none() {
+            self.roofs_below(&basis)
+        } else {
+            0.0
+        };
+        cfg.lod_scale *= (1.0 + below) as f32;
+        let frame_height = ((size.height as f64 * (1.0 + below)).round() as usize).max(1);
         // The first moving frame after a still one does not wait for it: a still frame
         // of a tilted relief view takes a few hundred milliseconds, and a gesture that
         // began meanwhile caught up only after it (Julien, 2026-11-26).
@@ -432,9 +441,9 @@ impl App {
             &self.frame.renderer.worker,
             RenderRequest {
                 width: size.width,
-                height: size.height,
+                height: frame_height,
                 cam: self.cam,
-                basis,
+                basis: basis.extended_below(below),
                 cfg,
                 compare,
                 presentation,
@@ -474,7 +483,10 @@ impl App {
             return;
         };
         // Moving relief frames follow their time (`view::next_motion_step`).
-        if frame.request.cfg.terrain.is_some() && frame.request.cfg.lod_scale < 1.0 {
+        let below = frame.request.basis.below();
+        if frame.request.cfg.terrain.is_some()
+            && f64::from(frame.request.cfg.lod_scale) / (1.0 + below) < 1.0
+        {
             let took = std::time::Duration::from_micros(
                 self.frame.renderer.render_us.load(Ordering::Relaxed),
             );
@@ -587,6 +599,10 @@ impl App {
             );
             self.frame.playback_frames = Some((now, interval));
             std::mem::swap(&mut self.frame.texture, &mut self.frame.fade_from);
+            std::mem::swap(
+                &mut self.frame.texture_screen,
+                &mut self.frame.fade_from_screen,
+            );
             self.frame.fade_started = Some(now);
             self.frame.fade_length = playback_fade(interval);
         } else if same_view && fading {
@@ -596,6 +612,10 @@ impl App {
             // second, each one popped in (user, 2026-11-16).
         } else if same_view {
             std::mem::swap(&mut self.frame.texture, &mut self.frame.fade_from);
+            std::mem::swap(
+                &mut self.frame.texture_screen,
+                &mut self.frame.fade_from_screen,
+            );
             self.frame.fade_started = Some(std::time::Instant::now());
             self.frame.fade_length = super::globe::FRAME_FADE;
         } else {
@@ -611,10 +631,13 @@ impl App {
                     Some(ctx.load_texture("globe", img, egui::TextureOptions::LINEAR))
             }
         }
+        let screen = (1.0 / (1.0 + below)) as f32;
+        self.frame.texture_screen = screen;
         if let Some(previous) = self.frame.image.replace(super::frame::Frame {
             width: w,
             height: h,
             pixels: Arc::new(buf),
+            screen,
         }) && let Ok(previous) = Arc::try_unwrap(previous.pixels)
         {
             self.frame.renderer.worker.recycle(previous);
@@ -641,7 +664,7 @@ impl App {
         let cfg = &frame.request.cfg;
         self.frame.renderer.displayed_sky_behind =
             cfg.sky_behind.then(|| super::sky_layer::SkyBehind {
-                basis: frame.request.basis,
+                basis: frame.request.basis.screen(),
                 backdrop: cfg.sky.clone(),
                 stars: cfg.stars,
             });
@@ -672,9 +695,38 @@ impl App {
                 .displayed_credits
                 .push_str("; https://svs.gsfc.nasa.gov/4851/; GlobeCraft SDR derivative");
         }
-        self.frame.renderer.displayed = Some((frame.request.cam, frame.request.basis));
+        self.frame.renderer.displayed = Some((frame.request.cam, frame.request.basis.screen()));
+    }
+
+    /// How far below the screen a frame of the view `basis` reaches (share of the
+    /// screen's height): with buildings shown close by in a view tilted past the
+    /// screen's lower edge, the ground under the roofs nearest that edge lies below
+    /// it, and a roof shows the frame's picture of that ground. The lower the camera,
+    /// the farther below it lies.
+    fn roofs_below(&self, basis: &Basis) -> f64 {
+        let shown = self.layer(MapLayer::Buildings)
+            && self.explorer.on_earth()
+            && self.cam.alt <= globecraft_data::buildings::MAX_ALTITUDE_KM
+            // Below this tilt the point under the camera is on screen, and every block
+            // leans away from it: toward the screen's edges, past its ground.
+            && basis.tilt_deg > globecraft_core::VERTICAL_FOV_HALF_TAN.atan().to_degrees();
+        if !shown {
+            return 0.0;
+        }
+        let above_ground_m = (self.eye_height_km() - self.motion.ground_km).max(0.0)
+            * globecraft_core::METERS_PER_KM;
+        (ROOF_GROUND_REACH_M / above_ground_m.max(1.0)).min(MAX_ROOF_GROUND_BELOW)
     }
 }
+
+/// How far below the screen the ground under near roofs reaches, times the camera's
+/// height above the ground (metres): a block about 20 m tall leans past its ground
+/// by about 0.43 of its height over the camera's, as a share of the screen's height.
+const ROOF_GROUND_REACH_M: f64 = 8.7;
+/// The most a frame reaches below the screen for the roofs (share of the screen's
+/// height): its cost grows with it, and blocks the camera is that close to fill
+/// the view.
+const MAX_ROOF_GROUND_BELOW: f64 = 0.5;
 
 /// The least the sun moves between two frames of a view for the newer one to replace
 /// the older unfaded (degrees): a dragged timeline lands on whole minutes (0.25°); the

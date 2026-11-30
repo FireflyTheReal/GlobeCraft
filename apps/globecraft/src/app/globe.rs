@@ -407,7 +407,7 @@ impl App {
             backdrop.image(
                 tex.id(),
                 Rect::from_center_size(viewport.center(), rect.size() * cover),
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, self.frame.texture_screen)),
                 Color32::WHITE,
             );
         }
@@ -428,6 +428,13 @@ impl App {
             self.frame.sky_layer.draw(ui.ctx(), &painter, rect, sky);
         }
         let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        // The screen's part of a frame: its upper rows, where it reaches below the
+        // screen (`roofs_below`).
+        let screen_of = |share: f32| Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, share));
+        let (shown, faded) = (
+            screen_of(self.frame.texture_screen),
+            screen_of(self.frame.fade_from_screen),
+        );
         if let (Some(progress), Some(from)) = (fade, &self.frame.fade_from) {
             ui.ctx().request_repaint();
             if let Some(tex) = &self.frame.texture {
@@ -441,21 +448,21 @@ impl App {
                 painter.image(
                     from.id(),
                     rect,
-                    whole,
+                    faded,
                     Color32::from_rgba_premultiplied(old, old, old, 255),
                 );
                 // Alpha 0: added on top, it hides nothing.
                 painter.image(
                     tex.id(),
                     rect,
-                    whole,
+                    shown,
                     Color32::from_rgba_premultiplied(new, new, new, 0),
                 );
             } else {
-                painter.image(from.id(), rect, whole, Color32::WHITE);
+                painter.image(from.id(), rect, faded, Color32::WHITE);
             }
         } else if let Some(tex) = &self.frame.texture {
-            painter.image(tex.id(), rect, whole, Color32::WHITE);
+            painter.image(tex.id(), rect, shown, Color32::WHITE);
         }
         // The swipe compare: the compare release's frame, right of the split.
         if let (Some(compare), Some((texture, _))) = (
@@ -990,6 +997,7 @@ impl App {
                     texture: texture.id(),
                     pixels: std::sync::Arc::as_ptr(&image.pixels) as usize,
                     size: [image.width as u32, image.height as u32],
+                    screen_rows: image.screen,
                 });
             self.map_data
                 .buildings
