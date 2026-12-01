@@ -1413,9 +1413,12 @@ fn close_flat_relief() {
     std::fs::create_dir_all(&dir).expect("screenshot folder");
     let mut h = harness(ThemePreference::Dark);
     settle(&mut h, 1.0);
-    let _ = h
-        .state_mut()
-        .run("layer.show", json!({"layer": "terrain", "on": true}));
+    // GLOBECRAFT_PROBE_TERRAIN=0: the same view without the relief.
+    let terrain = std::env::var("GLOBECRAFT_PROBE_TERRAIN").map_or(true, |v| v != "0");
+    let _ = h.state_mut().run(
+        "layer.show",
+        json!({"layer": "terrain", "visible": terrain}),
+    );
     // By day, as in the recording.
     let _ = h
         .state_mut()
@@ -1427,4 +1430,30 @@ fn close_flat_relief() {
     settle(&mut h, 25.0);
     let name = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "close-flat-relief".into());
     save(&mut h, &dir, &name);
+    // GLOBECRAFT_PROBE_DUMP_DEM=<dir>: the elevation tiles the app holds, as raw f32
+    // heights (`z-x-y.f32`), for the GPU test to walk the same set.
+    if let Ok(out) = std::env::var("GLOBECRAFT_PROBE_DUMP_DEM") {
+        std::fs::create_dir_all(&out).expect("dump folder");
+        let tiles = h
+            .state()
+            .tiles
+            .cache
+            .ready_tiles(globecraft_data::tiles::Provider::TerrainDem, 0);
+        for (key, tile) in &tiles {
+            let (_, z, x, y, _) = globecraft_data::tiles::unkey(*key);
+            if let Some(elevation) = tile.elevation() {
+                let bytes: Vec<u8> = elevation
+                    .heights()
+                    .iter()
+                    .flat_map(|h| h.to_le_bytes())
+                    .collect();
+                std::fs::write(
+                    std::path::Path::new(&out).join(format!("{z}-{x}-{y}.f32")),
+                    bytes,
+                )
+                .expect("dump");
+            }
+        }
+        println!("dumped {} elevation tiles", tiles.len());
+    }
 }

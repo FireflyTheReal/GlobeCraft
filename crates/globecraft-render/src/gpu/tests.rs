@@ -1562,8 +1562,9 @@ fn a_gpu_started_in_an_abandoned_frame_passes_its_check() {
 /// Julien's close view over flat land (Bremen at 35 m, tilted 65°, 1 Dec) on the real
 /// heights: the elevation tiles in `GLOBECRAFT_DEM_DIR` (`z-x-y.webp`, Mapterhorn's),
 /// 24.5 m where none is given; sharp test imagery, so ground a fraction of a texel off
-/// shows. Saves the GPU's and the CPU's pictures and their difference in
-/// `GLOBECRAFT_SHOTS` and prints the walk's planes.
+/// shows; the view orbits the ground raised to the relief, as the app's. Saves the
+/// GPU's and the CPU's pictures and their difference in `GLOBECRAFT_SHOTS`, prints the
+/// walk's planes and how far its grounds lie from the CPU's march.
 #[test]
 #[ignore = "needs a native GPU adapter and GLOBECRAFT_DEM_DIR"]
 fn gpu_close_flat_relief_matches_cpu() {
@@ -1580,9 +1581,9 @@ fn gpu_close_flat_relief_matches_cpu() {
     let patch = |from: &str, to: &str| (from.to_string(), to.to_string());
     *relief::SHADER_PATCH.lock().unwrap() = match variant.as_str() {
         "base" => vec![],
-        // Four times the refinements of the met ground.
+        // Twice the refinements of the met ground.
         "refine12" => vec![patch(
-            "const HIT_REFINEMENTS: i32 = 3;",
+            "const HIT_REFINEMENTS: i32 = 6;",
             "const HIT_REFINEMENTS: i32 = 12;",
         )],
         // Heights from the absolute position again.
@@ -1590,7 +1591,12 @@ fn gpu_close_flat_relief_matches_cpu() {
         other => panic!("unknown variant {other}"),
     };
     let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
-    println!("variant {variant}, adapter: {}", gpu.adapter());
+    // As the app: as many layers as the atlas has slots.
+    let layers = gpu.slots.len() as u32;
+    println!(
+        "variant {variant}, adapter: {}, {layers} layers",
+        gpu.adapter()
+    );
     let tiles: Mutex<HashMap<TileKey, Arc<Tile>>> = Mutex::new(HashMap::new());
     let asked: Mutex<std::collections::HashSet<TileKey>> = Mutex::new(Default::default());
     let lookup = |key: TileKey| {
@@ -1603,6 +1609,16 @@ fn gpu_close_flat_relief_matches_cpu() {
             if provider != Provider::TerrainDem {
                 return smooth_tile(provider, z, x, y);
             }
+            if let Ok(bytes) = std::fs::read(dir.join(format!("{z}-{x}-{y}.f32"))) {
+                let heights: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .collect();
+                let size = (heights.len() as f64).sqrt() as usize;
+                return Arc::new(Tile::from_elevation(
+                    globecraft_data::tiles::Elevation::from_heights(size, heights),
+                ));
+            }
             match std::fs::read(dir.join(format!("{z}-{x}-{y}.webp"))) {
                 Ok(bytes) => Arc::new(Tile::decode_elevation(&bytes).expect("elevation tile")),
                 Err(_) => Arc::new(Tile::from_elevation(
@@ -1611,7 +1627,15 @@ fn gpu_close_flat_relief_matches_cpu() {
             }
         })))
     };
-    let (width, height) = (480, 300);
+    // GLOBECRAFT_CLOSE_SIZE=<w>x<h>: the frame's size (the app's globe area).
+    let (width, height) = std::env::var("GLOBECRAFT_CLOSE_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (w, h) = size.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((480, 300));
+    println!("{width}×{height}");
     let cam = Cam {
         lat: 53.18555,
         lon: 8.62089,
@@ -1623,15 +1647,18 @@ fn gpu_close_flat_relief_matches_cpu() {
     let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
     cfg.grid = false;
     cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
-    cfg.sun = Some(globecraft_core::math::ll_to_v3(40.0, 20.0));
+    // The sun of 1 July 10:00 UTC, as the probe's.
+    cfg.sun = Some(globecraft_core::math::ll_to_v3(23.1, 29.0));
     cfg.sky_behind = true;
     let request = RenderRequest {
         width,
         height,
         cam,
-        basis: cam.basis_for_model(
+        // As the app: the view orbits the ground point raised to the relief there.
+        basis: cam.basis_over_ground(
             width as f64 / height as f64,
             globecraft_core::earth_model::EarthModel::Wgs84,
+            f64::from(FLAT_M) / 1000.0,
         ),
         cfg,
         overlays: None,
@@ -1658,7 +1685,7 @@ fn gpu_close_flat_relief_matches_cpu() {
     let mut held = plain.relief_tiles;
     let march = gpu
         .relief
-        .get_or_insert_with(|| Some(relief::ReliefMarch::new(&gpu.device, 128)))
+        .get_or_insert_with(|| Some(relief::ReliefMarch::new(&gpu.device, layers)))
         .as_mut()
         .unwrap();
     let mut planes = Vec::new();
@@ -1680,6 +1707,17 @@ fn gpu_close_flat_relief_matches_cpu() {
     println!(
         "walk: {hits} of {n} rays met the ground, {taken} taken as the CPU's, {unknown} without an answer, {sunless} without the sun's share"
     );
+    // The CPU from the walk's starts only (its grounds not taken): which part is off.
+    let mut starts_only = planes.clone();
+    starts_only[n..2 * n].fill(-1.0);
+    starts_only[3 * n..4 * n].fill(0.0);
+    let from_starts = render(Some(&starts_only)).pixels;
+    let off_starts = from_starts
+        .chunks(4)
+        .zip(plain.pixels.chunks(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+        .count();
+    println!("the CPU from the walk's starts only against the CPU alone: {off_starts}");
     asked.lock().unwrap().clear();
     let cpu = render(Some(&planes)).pixels;
     let used: Vec<_> = {
@@ -1725,6 +1763,36 @@ fn gpu_close_flat_relief_matches_cpu() {
         used.extend(more);
     }
     let frame = frame.expect("a frame");
+    // Where the two CPU pictures disagree: the walk's ground against the CPU's march.
+    {
+        let r = globecraft_core::EARTH_RADIUS_M;
+        let hits = crate::relief_hits(
+            width,
+            height,
+            &request.basis,
+            &request.cfg,
+            &lookup,
+            crate::HitMarch::Frame,
+        );
+        let mut deltas: Vec<f64> = Vec::new();
+        for (index, (a, b)) in cpu.chunks(4).zip(plain.pixels.chunks(4)).enumerate() {
+            if (0..3).any(|i| a[i].abs_diff(b[i]) > 8) && hits[index].0.is_finite() {
+                deltas.push((f64::from(planes[n + index]) - hits[index].0) * r);
+            }
+        }
+        deltas.sort_by(f64::total_cmp);
+        if !deltas.is_empty() {
+            let at = |q: f64| deltas[((deltas.len() - 1) as f64 * q) as usize];
+            println!(
+                "differing pixels: walk minus the CPU's march, m: min {:.2}, 10% {:.2}, median {:.2}, 90% {:.2}, max {:.2}",
+                at(0.0),
+                at(0.1),
+                at(0.5),
+                at(0.9),
+                at(1.0)
+            );
+        }
+    }
     let save = |name: &str, pixels: &[u8]| {
         image::RgbaImage::from_raw(width as u32, height as u32, pixels.to_vec())
             .expect("frame size")
@@ -1760,4 +1828,11 @@ fn gpu_close_flat_relief_matches_cpu() {
         parity(&frame.view.pixels, &cpu),
         frame.repaired
     );
+    // The walk's grounds as the CPU's own march finds them: 4,880 pixels of 144,000
+    // apart with three plain false-position steps, 351 with the Illinois method.
+    assert!(
+        plain_off * 100 < n,
+        "{plain_off} of {n} pixels off the CPU's own"
+    );
+    assert!(parity(&frame.view.pixels, &cpu).is_ok());
 }

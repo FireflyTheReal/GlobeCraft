@@ -95,7 +95,9 @@ const SHADOW_LIFT_M: f32 = __SHADOW_LIFT_M__;
 const SHADOW_LIFT_TEXELS: f32 = __SHADOW_LIFT_TEXELS__;
 const SHADOW_DETAIL_COARSER: f32 = __SHADOW_COARSER__;
 const SUN_RISE_START_COSINE: f32 = __SUN_RISE_START__;
-const HIT_REFINEMENTS: i32 = 3;
+const HIT_REFINEMENTS: i32 = 6;
+// The refinement stops once its bracket is this share of the distance (f32's own).
+const HIT_CLOSE_SHARE: f32 = 2e-7;
 const MAX_SLOPE: f32 = __MAX_SLOPE__;
 const NO_SLOPE: f32 = 3.4e38;
 // In the slope's plane: the ray surely meets no ground (it misses the relief's shell,
@@ -518,11 +520,16 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
     // Met the ground: refined between the last point above and this one. Here, after
     // the loop, a group of threads refines once; inside it, once for every step any of
     // its threads met the ground on. Toward the sun only meeting it counts.
+    // The Illinois method: an end kept twice in a row counts half, so the bracket
+    // closes from both sides. Plain false position kept one end and stopped metres
+    // short on grazing rays: the CPU took ground up to 7 m past the first it meets
+    // (Julien's close view over Bremen, 2026-12-01).
     var t0 = met.t0; var c0 = met.c0;
     var t1 = met.t1; var c1 = met.c1;
+    var kept = 0;
     if t0 >= 0.0 && lift <= 0.0 {
         for (var i = 0; i < HIT_REFINEMENTS; i++) {
-            if c0 - c1 <= 0.0 { break; }
+            if c0 - c1 <= 0.0 || t1 - t0 <= t1 * HIT_CLOSE_SHARE { break; }
             let tm = t0 + (t1 - t0) * c0 / (c0 - c1);
             let dm = rel + dir * tm;
             let pm = relief.camera.xyz + dm;
@@ -533,7 +540,15 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
                 gm = cm + (gm - cm) * met.weight;
             }
             let c = height_near(dm) - gm * to_world;
-            if c > 0.0 { t0 = tm; c0 = c; } else { t1 = tm; c1 = c; }
+            if c > 0.0 {
+                t0 = tm; c0 = c;
+                if kept == 1 { c1 *= 0.5; }
+                kept = 1;
+            } else {
+                t1 = tm; c1 = c;
+                if kept == -1 { c0 *= 0.5; }
+                kept = -1;
+            }
         }
     }
     result.hit = t1;
