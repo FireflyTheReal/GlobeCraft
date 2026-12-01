@@ -95,7 +95,7 @@ const SHADOW_LIFT_M: f32 = __SHADOW_LIFT_M__;
 const SHADOW_LIFT_TEXELS: f32 = __SHADOW_LIFT_TEXELS__;
 const SHADOW_DETAIL_COARSER: f32 = __SHADOW_COARSER__;
 const SUN_RISE_START_COSINE: f32 = __SUN_RISE_START__;
-const HIT_REFINEMENTS: i32 = 6;
+const HIT_REFINEMENTS: i32 = 2;
 // The refinement stops once its bracket is this share of the distance (f32's own).
 const HIT_CLOSE_SHARE: f32 = 2e-7;
 const MAX_SLOPE: f32 = __MAX_SLOPE__;
@@ -525,7 +525,8 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
     // The Illinois method: an end kept twice in a row counts half, so the bracket
     // closes from both sides. Plain false position kept one end and stopped metres
     // short on grazing rays: the CPU took ground up to 7 m past the first it meets
-    // (Julien's close view over Bremen, 2026-12-01).
+    // (Julien's close view over Bremen, 2026-12-01). Two steps and the last
+    // interpolation hold it as close as more steps do, at less cost per pixel.
     var t0 = met.t0; var c0 = met.c0;
     var t1 = met.t1; var c1 = met.c1;
     var kept = 0;
@@ -534,11 +535,15 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
             if c0 - c1 <= 0.0 || t1 - t0 <= t1 * HIT_CLOSE_SHARE { break; }
             let tm = t0 + (t1 - t0) * c0 / (c0 - c1);
             let dm = rel + dir * tm;
-            let pm = relief.camera.xyz + dm;
-            let sm = spot(pm, dir);
-            var gm = bilinear(locate(met.level, dm, sm.uv, &own_looked));
+            // The map position only where a level takes it (not from the near map):
+            // close in, the refinement needs no atan2 and log.
+            var uv = vec2<f32>(0.0);
+            if !is_near(met.level - select(0, 1, met.blends), dm) {
+                uv = spot(relief.camera.xyz + dm, dir).uv;
+            }
+            var gm = bilinear(locate(met.level, dm, uv, &own_looked));
             if met.blends {
-                let cm = bilinear(locate(met.level - 1, dm, sm.uv, &coarse_looked));
+                let cm = bilinear(locate(met.level - 1, dm, uv, &coarse_looked));
                 gm = cm + (gm - cm) * met.weight;
             }
             let c = height_near(dm) - gm * to_world;
@@ -553,7 +558,8 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
             }
         }
     }
-    result.hit = t1;
+    // The ground between the bracket's ends, as its last interpolation puts it.
+    result.hit = select(t1, t0 + (t1 - t0) * c0 / (c0 - c1), t0 >= 0.0 && c0 - c1 > 0.0);
     return result;
 }
 

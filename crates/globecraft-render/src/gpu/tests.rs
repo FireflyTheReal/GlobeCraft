@@ -1581,15 +1581,10 @@ fn gpu_close_flat_relief_matches_cpu() {
     let patch = |from: &str, to: &str| (from.to_string(), to.to_string());
     *relief::SHADER_PATCH.lock().unwrap() = match variant.as_str() {
         "base" => vec![],
-        // Twice the refinements of the met ground.
+        // Three times the refinements of the met ground.
         "refine12" => vec![patch(
-            "const HIT_REFINEMENTS: i32 = 6;",
+            "const HIT_REFINEMENTS: i32 = 2;",
             "const HIT_REFINEMENTS: i32 = 12;",
-        )],
-        // Fewer refinements of the met ground (timing against grounds).
-        "refine4" => vec![patch(
-            "const HIT_REFINEMENTS: i32 = 6;",
-            "const HIT_REFINEMENTS: i32 = 4;",
         )],
         // Heights from the absolute position again.
         "farheight" => vec![patch("if dot(d, d) >= relief.near_frac.z {", "if true {")],
@@ -1834,7 +1829,7 @@ fn gpu_close_flat_relief_matches_cpu() {
         frame.repaired
     );
     // The walk's grounds as the CPU's own march finds them: 4,880 pixels of 144,000
-    // apart with three plain false-position steps, 351 with the Illinois method.
+    // apart with three plain false-position steps, 341 with two Illinois steps.
     assert!(
         plain_off * 100 < n,
         "{plain_off} of {n} pixels off the CPU's own"
