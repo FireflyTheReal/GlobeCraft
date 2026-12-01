@@ -12,6 +12,7 @@ use globecraft_core::math::{now_unix, wrap_lon};
 use globecraft_data::tiles::Provider;
 use globecraft_render::overlays::LabelSpace;
 use std::time::{Duration, Instant};
+mod place_input;
 mod ruler_input;
 
 /// A new frame of the view on screen fades in over the old one for this long
@@ -76,7 +77,9 @@ impl App {
         let ppp = ui.pixels_per_point();
         let aspect = (rect.width() / rect.height()) as f64;
 
-        let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect);
+        // A ruler handle first, then a placemark: either holds the pointer.
+        let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect)
+            || self.drag_placemark(ui, &resp, rect, aspect);
 
         // ── input
         // Press and hold opens "What's here?"; once it has, the press neither pans nor

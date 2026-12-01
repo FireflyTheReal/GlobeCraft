@@ -331,6 +331,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"}}}"#
     ),
+    command!(
+        "places.move",
+        "places-move",
+        "pin",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"},"name":{"type":"string","description":"Placemark name (case-insensitive); omit for the selected placemark"}},"required":["lat","lon"]}"#
+    ),
     // Tours (E2).
     command!(
         "tour.record",

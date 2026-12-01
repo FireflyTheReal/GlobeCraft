@@ -23,6 +23,8 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The path place whose points the ruler is editing (E4).
     pub(super) editing: Option<u64>,
+    /// The placemark being dragged on the globe.
+    pub(super) dragging: Option<u64>,
     /// A tour being recorded, or played (E2).
     pub(super) recorder: Option<globecraft_core::tour::TourRecorder>,
     pub(super) playing: Option<super::tours::Playing>,
@@ -95,6 +97,7 @@ impl Default for PlacesState {
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,
             editing: None,
+            dragging: None,
             recorder: None,
             playing: None,
             undo: Vec::new(),

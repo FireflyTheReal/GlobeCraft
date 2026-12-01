@@ -223,6 +223,13 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `places.move`: a placemark to a new place; the selected one without a name.
+    pub struct MovePlace {
+        pub lat: f64,
+        pub lon: f64,
+        pub name: Option<String>,
+    }
+
     /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`.
     pub struct PlaceStyle {
         pub name: Option<String>,

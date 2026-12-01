@@ -113,6 +113,14 @@ impl Places {
                 _ => None,
             })
     }
+    /// The placemarks with their node ids, in tree order.
+    pub fn marker_nodes(&self, visible_only: bool) -> impl Iterator<Item = (u64, &Placemark)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Marker(marker) => Some((node.id, marker)),
+                _ => None,
+            })
+    }
     /// The paths and polygons (E4) with their node ids, in tree order.
     pub fn paths(&self, visible_only: bool) -> impl Iterator<Item = (u64, &PlacePath)> {
         self.leaves(visible_only)

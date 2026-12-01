@@ -1143,6 +1143,88 @@ fn paths_and_polygons_as_places() {
     assert_eq!(back.markers(false).count(), 0);
 }
 
+/// A placemark dragged on the globe moves over the ground (`places.move`) and the
+/// view stays put; a drag beside it still turns the globe.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn placemarks_drag_on_the_globe() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 48.0, "lon": 2.0, "altitude_km": 2000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("places.addAtCenter", json!({"name": "Dragged"}))
+        .unwrap();
+    settle(&mut h, 1.0);
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let start = rect.center();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |h: &mut Harness<'_, App>, from: egui::Pos2, by: egui::Vec2| {
+        h.event(egui::Event::PointerMoved(from));
+        h.step();
+        h.event(button(from, true));
+        h.step();
+        for step in 1..=6 {
+            h.event(egui::Event::PointerMoved(from + by * (step as f32 / 6.0)));
+            h.step();
+        }
+        h.event(button(from + by, false));
+        h.step();
+    };
+    drag(&mut h, start, egui::vec2(120.0, 0.0));
+    settle(&mut h, 0.5);
+    let marker = |h: &Harness<'_, App>| {
+        h.state()
+            .places
+            .items
+            .marker_nodes(false)
+            .find(|(_, pm)| pm.name == "Dragged")
+            .map(|(_, pm)| (pm.lat, pm.lon))
+            .expect("placemark kept")
+    };
+    let (lat, lon) = marker(&h);
+    let cam = h.state().cam;
+    println!(
+        "moved to {lat:.3}, {lon:.3}; camera {:.3}, {:.3}",
+        cam.lat, cam.lon
+    );
+    assert!(
+        (cam.lat - 48.0).abs() < 1e-6 && (cam.lon - 2.0).abs() < 1e-6,
+        "the view moved"
+    );
+    assert!(
+        lon > 4.0 && (lat - 48.0).abs() < 1.5,
+        "placemark at {lat}, {lon}"
+    );
+    assert!(h.state().places.dragging.is_none());
+    save(&mut h, &dir, "placemark-dragged");
+    // Beside the placemark the same gesture turns the globe.
+    drag(
+        &mut h,
+        start + egui::vec2(-150.0, 80.0),
+        egui::vec2(-80.0, 0.0),
+    );
+    settle(&mut h, 1.0);
+    assert!(
+        (h.state().cam.lon - 2.0).abs() > 0.1,
+        "the globe did not turn"
+    );
+    assert_eq!(marker(&h), (lat, lon));
+}
+
 /// E2: a tour recorded from two rested views and a time change, kept in Places,
 /// played back to its last stop with the time, and stopped by a move of the view.
 #[test]

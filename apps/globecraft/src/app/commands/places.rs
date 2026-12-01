@@ -123,6 +123,23 @@ impl App {
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,
+            PlacesCommand::Move(p) => {
+                let (lat, lon) = position(p.lat, p.lon)?;
+                let id = match p.name.as_deref().filter(|name| !name.is_empty()) {
+                    Some(name) => self.places.items.find_by_name(name).map(PlaceNode::id),
+                    None => self.places.selection,
+                }
+                .ok_or("select a placemark in Places first")?;
+                let Some(PlaceNode {
+                    item: PlaceItem::Marker(pm),
+                    ..
+                }) = self.places.items.find_mut(id)
+                else {
+                    return Err("only placemarks move this way; edit a path's points".into());
+                };
+                (pm.lat, pm.lon) = (lat, lon);
+                json!({"moved": pm.name, "lat": lat, "lon": lon})
+            }
             PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
             PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref())?,
             PlacesCommand::StopTour => json!({"stopped": self.stop_tour()}),
