@@ -384,6 +384,7 @@ impl FrameRenderer {
                             gpu.relief_frame_held(held);
                             self.relief_timing.note(
                                 true,
+                                false,
                                 gpu.relief_kept_view,
                                 started.elapsed().as_secs_f64() / megapixels.max(1e-6),
                                 pixels,
@@ -459,6 +460,7 @@ impl FrameRenderer {
                     let megapixels = pixels as f64 / 1e6;
                     self.relief_timing.note(
                         tried,
+                        tried && !walked,
                         walked && gpu.relief_kept_view,
                         started.elapsed().as_secs_f64() / megapixels.max(1e-6),
                         pixels,

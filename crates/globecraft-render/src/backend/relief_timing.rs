@@ -31,9 +31,10 @@ pub(super) struct ReliefTiming {
     frames: u32,
     /// Frames drawn with the walk.
     walked: u32,
-    /// The last frame with the walk at each recent size: its pixels, and seconds per
-    /// megapixel (at most `TIMED_SIZES`).
-    walk_costs: Vec<(usize, f64)>,
+    /// The last frame with the walk at each recent size: its pixels, seconds per
+    /// megapixel, and whether that walk failed (did not help: the CPU drew after it)
+    /// (at most `TIMED_SIZES`).
+    walk_costs: Vec<(usize, f64, bool)>,
     wins: u32,
     /// The walk won clearly often enough: no more frames without it.
     settled: bool,
@@ -109,10 +110,14 @@ pub(super) const RELIEF_DECISIVE_WIN: f64 = 3.0;
 #[cfg(feature = "gpu")]
 impl ReliefTiming {
     pub(super) fn walk_cost(&self, pixels: usize) -> Option<f64> {
+        self.walk_record(pixels).map(|(cost, _)| cost)
+    }
+    /// The walk's last cost at `pixels` and whether that walk failed.
+    fn walk_record(&self, pixels: usize) -> Option<(f64, bool)> {
         self.walk_costs
             .iter()
-            .find(|(size, _)| *size == pixels)
-            .map(|(_, cost)| *cost)
+            .find(|(size, ..)| *size == pixels)
+            .map(|&(_, cost, failed)| (cost, failed))
     }
     /// Whether the next relief frame, of `pixels`, takes the walk.
     pub(super) fn walks(&self, pixels: usize) -> bool {
@@ -120,14 +125,21 @@ impl ReliefTiming {
             return true;
         }
         if self.cpu_for_now {
-            let Some(walk) = self.walk_cost(pixels) else {
+            let Some((walk, failed)) = self.walk_record(pixels) else {
                 return true;
             };
+            // A failed walk is tried again at each check however slow it was: its time
+            // was the missing tiles' (and the CPU frame after it), not the walk's. Kept
+            // out, an M1 turning top-down over the Alps from a cold cache drew every
+            // frame on the CPU after two failed walks (35 against about 25 ms a frame,
+            // the sharp frame 754 against about 310 ms; 2026-12-01).
             let check = (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY);
             return self
                 .last_cpu
                 .filter(|(size, _)| *size == pixels)
-                .is_some_and(|(_, cpu)| cpu > walk || (check && walk < cpu * RELIEF_DECISIVE_WIN));
+                .is_some_and(|(_, cpu)| {
+                    cpu > walk || (check && (failed || walk < cpu * RELIEF_DECISIVE_WIN))
+                });
         }
         !(self.frames == 2 || (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY))
     }
@@ -137,9 +149,11 @@ impl ReliefTiming {
     /// nothing about the walk's cost: timed, it made a CPU check frame look three times
     /// as slow, settling the walk for good where the CPU was faster (a phone over flat
     /// land, 2026-11-26 audit).
+    /// `failed`: the walk ran but did not help, so the CPU drew the frame after it.
     pub(super) fn note(
         &mut self,
         walked: bool,
+        failed: bool,
         kept_view: bool,
         seconds_per_megapixel: f64,
         pixels: usize,
@@ -151,8 +165,9 @@ impl ReliefTiming {
         if walked {
             self.walked += 1;
             if self.walked > 1 {
-                self.walk_costs.retain(|(size, _)| *size != pixels);
-                self.walk_costs.insert(0, (pixels, seconds_per_megapixel));
+                self.walk_costs.retain(|(size, ..)| *size != pixels);
+                self.walk_costs
+                    .insert(0, (pixels, seconds_per_megapixel, failed));
                 self.walk_costs.truncate(TIMED_SIZES);
             }
             let beats_cpu = self
@@ -203,7 +218,13 @@ mod relief_timing_tests {
     fn drive(timing: &mut ReliefTiming, with: f64, without: f64, frames: u32, pixels: usize) {
         for _ in 0..frames {
             let walks = timing.walks(pixels);
-            timing.note(walks, false, if walks { with } else { without }, pixels);
+            timing.note(
+                walks,
+                false,
+                false,
+                if walks { with } else { without },
+                pixels,
+            );
         }
     }
 
@@ -276,14 +297,37 @@ mod relief_timing_tests {
         drive(&mut timing, 0.245, 0.075, 3, PIXELS);
         assert!(timing.cpu_for_now);
         let mut kept = ReliefTiming::default();
-        kept.note(true, false, 0.245, PIXELS);
-        kept.note(true, false, 0.245, PIXELS);
+        kept.note(true, false, false, 0.245, PIXELS);
+        kept.note(true, false, false, 0.245, PIXELS);
         for _ in 0..RELIEF_CHECK_EVERY {
-            kept.note(true, true, 0.025, PIXELS);
+            kept.note(true, false, true, 0.025, PIXELS);
         }
         assert_eq!(kept.walk_cost(PIXELS), Some(0.245));
-        kept.note(false, false, 0.075, PIXELS);
+        kept.note(false, false, false, 0.075, PIXELS);
         assert!(kept.cpu_for_now && !kept.settled);
+    }
+
+    /// A walk that failed for missing tiles (a cold cache) is tried again at each check
+    /// however slow its frame was, and walks once the tiles are there.
+    #[test]
+    fn a_failed_walk_is_tried_again_once_the_tiles_arrive() {
+        let small = 440 * 276;
+        let mut timing = ReliefTiming::default();
+        // M1, 2026-12-01: two failed walks of 200 ms (1,650 per megapixel), then CPU
+        // frames of 35 ms (290).
+        timing.note(true, true, false, 1.65, small);
+        timing.note(true, true, false, 1.65, small);
+        timing.note(false, false, false, 0.29, small);
+        assert!(timing.cpu_for_now);
+        let walked = timing.walked;
+        let mut tried = false;
+        for _ in 0..RELIEF_CHECK_EVERY {
+            let walks = timing.walks(small);
+            // The tiles arrived: a walk now takes 8 ms (66 per megapixel).
+            timing.note(walks, false, false, if walks { 0.066 } else { 0.29 }, small);
+            tried |= walks;
+        }
+        assert!(tried && timing.walked > walked && !timing.cpu_for_now);
     }
 
     /// The first walked frame (the walk's setup) is not timed, nor is a frame set
@@ -294,21 +338,21 @@ mod relief_timing_tests {
         // M1, 2026-11-24: the first walked frame 1238 ms per megapixel with the setup,
         // the frame without the walk 580; the walk itself 4–6 times faster after it.
         let mut fresh = ReliefTiming::default();
-        fresh.note(true, false, 1.238, PIXELS);
+        fresh.note(true, false, false, 1.238, PIXELS);
         assert!(fresh.walks(PIXELS) && fresh.walk_cost(PIXELS).is_none());
-        fresh.note(true, false, 0.12, PIXELS);
+        fresh.note(true, false, false, 0.12, PIXELS);
         assert!(!fresh.walks(PIXELS));
-        fresh.note(false, false, 0.58, PIXELS);
+        fresh.note(false, false, false, 0.58, PIXELS);
         assert!(!fresh.cpu_for_now && fresh.wins == 1);
         let small = 616 * 386;
         let mut sizes = ReliefTiming::default();
-        sizes.note(true, false, 0.2, PIXELS);
-        sizes.note(true, false, 0.2, PIXELS);
-        sizes.note(false, false, 0.05, small);
+        sizes.note(true, false, false, 0.2, PIXELS);
+        sizes.note(true, false, false, 0.2, PIXELS);
+        sizes.note(false, false, false, 0.05, small);
         assert!(!sizes.cpu_for_now && sizes.wins == 0);
-        sizes.note(false, false, 0.05, PIXELS);
+        sizes.note(false, false, false, 0.05, PIXELS);
         assert!(sizes.cpu_for_now && sizes.walks(small));
-        sizes.note(true, false, 0.3, small);
+        sizes.note(true, false, false, 0.3, small);
         assert!(sizes.cpu_for_now && !sizes.walks(PIXELS));
     }
 }
