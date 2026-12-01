@@ -1142,3 +1142,83 @@ fn paths_and_polygons_as_places() {
     assert_eq!(kinds, [false, true]);
     assert_eq!(back.markers(false).count(), 0);
 }
+
+/// E2: a tour recorded from two rested views and a time change, kept in Places,
+/// played back to its last stop with the time, and stopped by a move of the view.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tours_record_and_play() {
+    use globecraft_core::placemark::PlaceItem;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64, alt: f64| json!({"lat": lat, "lon": lon, "altitude_km": alt, "tilt_deg": 30.0, "heading_deg": 0.0});
+    h.state_mut()
+        .run("camera.set", view(48.0, 2.0, 800.0))
+        .unwrap();
+    h.state_mut().run("tour.record", Value::Null).unwrap();
+    for _ in 0..10 {
+        h.step();
+    }
+    h.state_mut()
+        .run("camera.set", view(50.0, 8.0, 600.0))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    for _ in 0..12 {
+        h.step();
+    }
+    assert_eq!(h.state().recorded_stops(), Some(2));
+    h.state_mut()
+        .run("camera.set", view(52.0, 13.0, 400.0))
+        .unwrap();
+    for _ in 0..12 {
+        h.step();
+    }
+    let done = h.state_mut().run("tour.record", Value::Null).unwrap();
+    assert_eq!(done["stops"], 3, "{done}");
+    settle(&mut h, 0.3);
+    save(&mut h, &dir, "e2-tour-recorded");
+    let tour = match &h
+        .state()
+        .places
+        .items
+        .find(h.state().places.selection.unwrap())
+        .unwrap()
+        .item
+    {
+        PlaceItem::Tour(tour) => tour.clone(),
+        _ => panic!("the tour is selected"),
+    };
+    assert!(tour.stops[1].time.is_some());
+
+    // Play from elsewhere: it ends at the last stop with its time.
+    h.state_mut()
+        .run("camera.set", view(0.0, 0.0, 9_000.0))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "now"}))
+        .unwrap();
+    h.state_mut().run("tour.play", Value::Null).unwrap();
+    let mut steps = 0;
+    while h.state().places.playing.is_some() && steps < 400 {
+        h.step();
+        steps += 1;
+    }
+    let app = h.state();
+    assert!(app.places.playing.is_none(), "the tour ended");
+    assert!((app.cam.lat - 52.0).abs() < 1e-6 && (app.cam.lon - 13.0).abs() < 1e-6);
+    assert!(!app.time.is_live(), "the time rode along");
+    // A move of the view stops a tour playing.
+    h.state_mut().run("tour.play", Value::Null).unwrap();
+    h.step();
+    h.state_mut()
+        .run("camera.set", view(10.0, 10.0, 5_000.0))
+        .unwrap();
+    h.step();
+    assert!(h.state().places.playing.is_none());
+}

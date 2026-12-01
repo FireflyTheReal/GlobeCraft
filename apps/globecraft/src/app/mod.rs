@@ -83,6 +83,7 @@ mod textures;
 mod time;
 mod timezones;
 mod tools;
+mod tours;
 mod traffic;
 mod ui;
 mod update_restart;
@@ -718,6 +719,7 @@ impl eframe::App for App {
         // The window's close button and ⌘Q: asked first while places are unsaved.
         self.guard_close(ui.ctx());
         self.step_fly(dt);
+        self.step_tour(dt);
         if self.motion.fly.is_some() {
             ui.request_repaint();
         }

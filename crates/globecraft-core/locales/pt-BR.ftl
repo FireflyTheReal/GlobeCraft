@@ -1594,3 +1594,14 @@ places-path-area-label = Área: { $area }
 places-path-line-label = Linha
 places-path-width-label = Largura
 places-path-fill-label = Preenchimento
+
+# Tours (E2)
+cmd-tour-record = Gravar tour
+cmd-tour-record-help = Grava um tour: cada vista em que você para por um instante vira uma parada, com o voo até ela, a pausa e o horário mostrado. Pressione de novo para guardá-lo em Lugares.
+cmd-tour-play = Reproduzir tour
+cmd-tour-play-help = Reproduz o tour selecionado: desliza de parada em parada com as suas pausas, levando junto o horário e o sol. Mover a vista o interrompe.
+cmd-tour-stop = Parar tour
+cmd-tour-stop-help = Para o tour em reprodução.
+tour-generated-name = Tour { $number }
+tour-stops-label = { $count } paradas, { $seconds } s
+tour-recording-label = Gravando: { $count } paradas até agora. Mova a vista e pare um instante para cada uma.

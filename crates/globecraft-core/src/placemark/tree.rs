@@ -15,6 +15,8 @@ pub enum PlaceItem {
     Marker(Placemark),
     /// A path or polygon (E4).
     Path(PlacePath),
+    /// A tour (E2).
+    Tour(crate::tour::Tour),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +31,9 @@ impl PlaceNode {
     }
     pub fn path(path: PlacePath) -> Self {
         Self::new(PlaceItem::Path(path))
+    }
+    pub fn tour(tour: crate::tour::Tour) -> Self {
+        Self::new(PlaceItem::Tour(tour))
     }
     pub fn folder(name: String, description: String, document: bool, children: Vec<Self>) -> Self {
         Self::new(PlaceItem::Folder {
@@ -53,6 +58,7 @@ impl PlaceNode {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &pm.name,
             PlaceItem::Path(path) => &path.name,
+            PlaceItem::Tour(tour) => &tour.name,
         }
     }
     pub fn name_mut(&mut self) -> &mut String {
@@ -60,6 +66,7 @@ impl PlaceNode {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &mut pm.name,
             PlaceItem::Path(path) => &mut path.name,
+            PlaceItem::Tour(tour) => &mut tour.name,
         }
     }
     pub fn description_mut(&mut self) -> &mut String {
@@ -67,13 +74,14 @@ impl PlaceNode {
             PlaceItem::Folder { description, .. } => description,
             PlaceItem::Marker(pm) => &mut pm.desc,
             PlaceItem::Path(path) => &mut path.desc,
+            PlaceItem::Tour(tour) => &mut tour.desc,
         }
     }
     fn contains(&self, id: u64) -> bool {
         self.id == id
             || match &self.item {
                 PlaceItem::Folder { children, .. } => children.iter().any(|node| node.contains(id)),
-                PlaceItem::Marker(_) | PlaceItem::Path(_) => false,
+                PlaceItem::Marker(_) | PlaceItem::Path(_) | PlaceItem::Tour(_) => false,
             }
     }
 }
@@ -127,7 +135,9 @@ impl Places {
                     Some(node) if visible_only && !node.visible => {}
                     Some(node) => match &node.item {
                         PlaceItem::Folder { children, .. } => stack.push(children.iter()),
-                        PlaceItem::Marker(_) | PlaceItem::Path(_) => return Some(node),
+                        PlaceItem::Marker(_) | PlaceItem::Path(_) | PlaceItem::Tour(_) => {
+                            return Some(node);
+                        }
                     },
                 }
             }

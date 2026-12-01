@@ -23,6 +23,7 @@ pub mod ruler;
 #[cfg(test)]
 mod test_inputs;
 pub mod time;
+pub mod tour;
 pub mod units;
 pub mod view_link;
 pub mod web_address;

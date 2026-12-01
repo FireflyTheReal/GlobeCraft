@@ -77,6 +77,11 @@ impl App {
                     PlaceItem::Marker(pm) => (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM),
                     PlaceItem::Path(path) => crate::app::place_paths::path_view(path)
                         .ok_or_else(|| format!("'{name}' has no points"))?,
+                    PlaceItem::Tour(tour) => tour
+                        .stops
+                        .first()
+                        .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt))
+                        .ok_or_else(|| format!("'{name}' has no stops"))?,
                     PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
                 };
                 self.fly_to(lat, lon, altitude);
@@ -118,6 +123,9 @@ impl App {
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,
+            PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
+            PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref())?,
+            PlacesCommand::StopTour => json!({"stopped": self.stop_tour()}),
         })
     }
 }

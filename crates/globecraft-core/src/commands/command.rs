@@ -62,6 +62,9 @@ pub enum PlacesCommand {
     AddPolygon(AddFolder),
     EditPoints(AddFolder),
     Style(PlaceStyle),
+    RecordTour(Switch),
+    PlayTour(AddFolder),
+    StopTour,
 }
 
 /// The ruler and its undo history: `ruler.*`, `edit.*`.
@@ -292,6 +295,9 @@ command_table! {
     "places.addPolygon" => Places(PlacesCommand::AddPolygon(AddFolder)),
     "places.editPoints" => Places(PlacesCommand::EditPoints(AddFolder)),
     "places.style" => Places(PlacesCommand::Style(PlaceStyle)),
+    "tour.record" => Places(PlacesCommand::RecordTour(Switch)),
+    "tour.play" => Places(PlacesCommand::PlayTour(AddFolder)),
+    "tour.stop" => Places(PlacesCommand::StopTour),
     "ruler.enable" => Ruler(RulerCommand::Enable(Switch)),
     "ruler.addPoint" => Ruler(RulerCommand::AddPoint(AddPoint)),
     "ruler.clear" => Ruler(RulerCommand::Clear),

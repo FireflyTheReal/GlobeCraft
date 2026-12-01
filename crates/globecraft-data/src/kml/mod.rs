@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 mod guard;
 mod kmz;
+mod tour;
 
 fn element(name: &str, content: &str) -> Kml<f64> {
     Kml::Element(Element {
@@ -59,6 +60,12 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
                 children: vec![visibility, style_element(&path.style)],
                 ..Default::default()
             })
+        }
+        PlaceItem::Tour(tour) => {
+            for stop in &tour.stops {
+                globecraft_core::coordinates::validate_coordinates(stop.cam.lat, stop.cam.lon)?;
+            }
+            Kml::Element(tour::encode(tour))
         }
         PlaceItem::Folder {
             name,
@@ -484,6 +491,9 @@ fn collect(
             );
             node.visible = visibility;
             out.push(node);
+        }
+        Kml::Element(element) if element.name == "Tour" => {
+            out.push(PlaceNode::tour(tour::decode(&element, lg)?));
         }
         Kml::Placemark(pm) if pm.geometry.as_ref().and_then(geometry_path).is_some() => {
             let (points, closed) = pm.geometry.as_ref().and_then(geometry_path).unwrap();

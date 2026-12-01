@@ -5,6 +5,11 @@ use eframe::egui;
 const PLACES_DETAILS_HEIGHT_POINTS: f32 = 135.0;
 /// A selected path's or polygon's rows more (E4): length, area, look, Edit Path Points.
 const PATH_DETAILS_HEIGHT_POINTS: f32 = 92.0;
+/// A selected tour's rows more (E2): its stops and length, Play and Stop.
+const TOUR_DETAILS_HEIGHT_POINTS: f32 = 52.0;
+/// The Record Tour row under the name field, and the recording's line while it runs.
+const TOUR_RECORD_ROW_POINTS: f32 = 24.0;
+const TOUR_RECORDING_LINE_POINTS: f32 = 20.0;
 const PLACES_ADD_HEIGHT_POINTS: f32 = 84.0;
 const MIN_TREE_HEIGHT_POINTS: f32 = 64.0;
 
@@ -19,13 +24,22 @@ impl App {
         self.search_results(ui);
         let details_height = if self.selected_path().is_some() {
             PLACES_DETAILS_HEIGHT_POINTS + PATH_DETAILS_HEIGHT_POINTS
+        } else if self.selected_tour().is_some() {
+            PLACES_DETAILS_HEIGHT_POINTS + TOUR_DETAILS_HEIGHT_POINTS
         } else if self.places.selection.is_some() {
             PLACES_DETAILS_HEIGHT_POINTS
         } else {
             0.0
         };
-        let tree_height = (ui.available_height() - PLACES_ADD_HEIGHT_POINTS - details_height)
-            .max(MIN_TREE_HEIGHT_POINTS);
+        let add_height = PLACES_ADD_HEIGHT_POINTS
+            + TOUR_RECORD_ROW_POINTS
+            + if self.places.recorder.is_some() {
+                TOUR_RECORDING_LINE_POINTS
+            } else {
+                0.0
+            };
+        let tree_height =
+            (ui.available_height() - add_height - details_height).max(MIN_TREE_HEIGHT_POINTS);
         let goto = egui::ScrollArea::vertical()
             .id_salt("places-viewer")
             .auto_shrink([false, false])

@@ -42,6 +42,23 @@ impl App {
                 enabled: self.places.editing.is_some() || self.selected_path().is_some(),
                 checked: self.places.editing.is_some(),
             },
+            "tour.record" => on(self.places.recorder.is_some()),
+            "tour.play" => CommandState {
+                enabled: earth
+                    && self
+                        .selected_tour()
+                        .is_some_and(|tour| !tour.stops.is_empty()),
+                // Checked while the selected tour is the one playing.
+                checked: self
+                    .places
+                    .playing
+                    .as_ref()
+                    .is_some_and(|playing| Some(playing.id) == self.places.selection),
+            },
+            "tour.stop" => CommandState {
+                enabled: self.places.playing.is_some(),
+                checked: false,
+            },
             "places.style" => CommandState {
                 enabled: self.selected_path().is_some(),
                 checked: false,

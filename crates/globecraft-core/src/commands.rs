@@ -331,6 +331,31 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"}}}"#
     ),
+    // Tours (E2).
+    command!(
+        "tour.record",
+        "tour-record",
+        "camera",
+        Explore,
+        View,
+        TOGGLE
+    ),
+    command!(
+        "tour.play",
+        "tour-play",
+        "run",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}}}"#
+    ),
+    command!(
+        "tour.stop",
+        "tour-stop",
+        "time_pause",
+        Explore,
+        View,
+        NO_PARAMS
+    ),
     // Measuring.
     command!(
         "ruler.enable",

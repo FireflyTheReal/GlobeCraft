@@ -39,6 +39,7 @@ enum Icon {
     Marker,
     Path,
     Polygon,
+    Tour,
 }
 
 impl Icon {
@@ -48,6 +49,7 @@ impl Icon {
             PlaceItem::Marker(_) => Self::Marker,
             PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
             PlaceItem::Path(_) => Self::Path,
+            PlaceItem::Tour(_) => Self::Tour,
         }
     }
 }
@@ -58,7 +60,13 @@ fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke)
     }
     let rect = rect.shrink(1.0);
     let at = |x, y| rect.min + rect.size() * egui::vec2(x, y);
-    if icon == Icon::Path {
+    if icon == Icon::Tour {
+        // A play triangle.
+        ui.painter().add(egui::Shape::closed_line(
+            vec![at(0.15, 0.05), at(0.95, 0.5), at(0.15, 0.95)],
+            stroke,
+        ));
+    } else if icon == Icon::Path {
         ui.painter().add(egui::Shape::line(
             vec![at(0.0, 0.9), at(0.35, 0.35), at(0.65, 0.65), at(1.0, 0.1)],
             stroke,
@@ -201,6 +209,10 @@ fn view_of(item: &PlaceItem) -> Option<(f64, f64, f64)> {
     match item {
         PlaceItem::Marker(pm) => Some((pm.lat, pm.lon, 3.0)),
         PlaceItem::Path(path) => crate::app::place_paths::path_view(path),
+        PlaceItem::Tour(tour) => tour
+            .stops
+            .first()
+            .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt)),
         PlaceItem::Folder { .. } => None,
     }
 }
@@ -293,7 +305,11 @@ impl App {
             if ui.button(lang.text("places-add-folder-action")).clicked() {
                 self.add_places_folder();
             }
+            super::widgets::small(ui, self, "tour.record", serde_json::Value::Null);
         });
+        if let Some(count) = self.recorded_stops() {
+            ui.label(lang.format("tour-recording-label", &[("count", count.into())]));
+        }
         egui::Frame::group(ui.style()).show(ui, |ui| {
             compact_tree_style(ui);
             ui.set_width(ui.available_width());
@@ -328,6 +344,7 @@ impl App {
         let model = self.active_earth_model();
         let units = self.distance_units();
         let mut path_selected = false;
+        let mut tour_selected = false;
         let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
@@ -338,6 +355,16 @@ impl App {
             if let PlaceItem::Path(path) = &node.item {
                 path_selected = true;
                 style = path_details(ui, path, model, units, lang);
+            }
+            if let PlaceItem::Tour(tour) = &node.item {
+                tour_selected = true;
+                ui.label(lang.format(
+                    "tour-stops-label",
+                    &[
+                        ("count", tour.stops.len().into()),
+                        ("seconds", format!("{:.0}", tour.duration_secs()).into()),
+                    ],
+                ));
             }
             ui.horizontal(|ui| {
                 if let Some(view) = view_of(&node.item)
@@ -352,6 +379,12 @@ impl App {
         }
         if path_selected {
             super::widgets::small(ui, self, "places.editPoints", serde_json::Value::Null);
+        }
+        if tour_selected {
+            ui.horizontal(|ui| {
+                super::widgets::small(ui, self, "tour.play", serde_json::Value::Null);
+                super::widgets::small(ui, self, "tour.stop", serde_json::Value::Null);
+            });
         }
         if let Some(params) = style {
             self.run_reporting("places.style", params);

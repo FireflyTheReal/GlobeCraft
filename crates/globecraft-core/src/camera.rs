@@ -21,7 +21,7 @@ const PROJECTION_NEAR_EARTH_RADII: f64 = MIN_CAMERA_ALTITUDE_KM / EARTH_RADIUS_K
 
 // ───────────────────────────── Camera ─────────────────────────────
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cam {
     /// The ground point at the centre of the view.
     pub lat: f64,

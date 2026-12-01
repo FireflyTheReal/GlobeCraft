@@ -132,6 +132,9 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
             "points": path.points.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
             "length_km": path.length_km(model), "area_km2": path.area_km2(model),
             "visible": node.visible, "depth": depth}),
+        PlaceItem::Tour(tour) => json!({"type": "tour", "name": tour.name,
+            "description": tour.desc, "stops": tour.stops.len(),
+            "seconds": tour.duration_secs(), "depth": depth}),
     }
 }
 

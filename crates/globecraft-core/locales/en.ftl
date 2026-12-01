@@ -1594,3 +1594,14 @@ places-path-area-label = Area: { $area }
 places-path-line-label = Line
 places-path-width-label = Width
 places-path-fill-label = Fill
+
+# Tours (E2)
+cmd-tour-record = Record Tour
+cmd-tour-record-help = Record a tour: each view you stop at for a moment becomes a stop, with the flight to it, the pause there and the time shown. Press again to keep it in Places.
+cmd-tour-play = Play Tour
+cmd-tour-play-help = Play the selected tour: glide from stop to stop with its pauses, the time and the sun riding along. Moving the view stops it.
+cmd-tour-stop = Stop Tour
+cmd-tour-stop-help = Stop the tour playing.
+tour-generated-name = Tour { $number }
+tour-stops-label = { $count } stops, { $seconds } s
+tour-recording-label = Recording: { $count } stops so far. Move, then stop a moment for each.
