@@ -68,6 +68,7 @@ mod roads;
 mod ruler_history;
 mod ruler_profile;
 mod saved;
+mod screen_rasters;
 mod search;
 mod selected_flight;
 mod selected_satellite;

@@ -86,6 +86,7 @@ fn request(longitude: f64, presentation: u64) -> RenderRequest {
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
     }
 }
 

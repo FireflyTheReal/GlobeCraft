@@ -5,26 +5,16 @@
 //! (`globecraft_render::surface_weather` computes them; this draws). Both follow the
 //! timeline, as the wind does.
 use super::App;
-use eframe::egui::{self, Color32, ColorImage, FontId, Pos2, Rect, Stroke};
+use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke};
 use globecraft_core::layers::MapLayer;
+use globecraft_data::surface_weather::Pressure;
 use globecraft_data::surface_weather::ScalarField;
-use globecraft_data::surface_weather::{Precipitation, Pressure, Temperature};
 use globecraft_render::surface_weather::{
-    IsobarSegment, PA_PER_HPA, PressureCentre, ZERO_CELSIUS_K, isobars, opaque,
-    precipitation_colour, pressure_centres, pressure_colour, project_field, smoothed,
-    temperature_colour,
+    IsobarSegment, PA_PER_HPA, PressureCentre, isobars, precipitation_colour, pressure_centres,
+    pressure_colour, smoothed, temperature_colour,
 };
 use std::sync::Arc;
 
-/// How much of the imagery shows through the temperature's and the pressure's colour.
-const TEMPERATURE_ALPHA: f32 = 0.5;
-const PRESSURE_ALPHA: f32 = 0.45;
-/// The precipitation's own scale holds its opacity.
-const PRECIPITATION_ALPHA: f32 = 1.0;
-/// The temperature's and pressure's pictures are as fine as the globe's frame (its
-/// pixels per screen pixel, the resolution settings), between these widths (pixels).
-const COLOUR_MAX_WIDTH_PX: usize = 4096;
-const COLOUR_MIN_WIDTH_PX: usize = 120;
 /// Isobars every 4 hPa seen from far, every 2 hPa below `CLOSER_ISOBARS_KM` and every
 /// hectopascal below `CLOSEST_ISOBARS_KM`; every 20 hPa drawn bolder.
 const ISOBAR_STEP_PA: f32 = 4.0 * PA_PER_HPA;
@@ -47,29 +37,12 @@ const LOW_COLOUR: Color32 = Color32::from_rgb(240, 70, 70);
 const CENTRE_LETTER_POINTS: f32 = 22.0;
 const CENTRE_VALUE_POINTS: f32 = 11.0;
 
-/// The temperature's and the pressure's pictures and the pressure's lines as last
-/// drawn.
+/// The pressure's lines as last found (the colour pictures are `screen_rasters`).
+#[derive(Default)]
 pub(super) struct SurfaceWeatherOverlay {
-    temperature: ColourPicture,
-    pressure: ColourPicture,
-    precipitation: ColourPicture,
     /// The pressure field the lines and centres were found in, and them.
     pressure_for: Option<PressureLines>,
 }
-
-impl Default for SurfaceWeatherOverlay {
-    fn default() -> Self {
-        Self {
-            temperature: ColourPicture::new("surface-temperature", TEMPERATURE_ALPHA),
-            pressure: ColourPicture::new("surface-pressure", PRESSURE_ALPHA),
-            precipitation: ColourPicture::new("surface-precipitation", PRECIPITATION_ALPHA),
-            pressure_for: None,
-        }
-    }
-}
-
-/// What a colour picture shows: the view, its size and the field's address.
-type PictureOf = (globecraft_core::camera::Basis, Rect, usize, usize, usize);
 
 /// A pressure field's isobars and highs and lows at a detail, with the field and the
 /// smoothed field they were found in. The field itself is kept, not its address: a
@@ -110,63 +83,6 @@ fn detail(altitude_km: f64) -> Detail {
     }
 }
 
-/// A field's colour over the globe: its picture of the view, and what that shows.
-pub(super) struct ColourPicture {
-    name: &'static str,
-    alpha: f32,
-    texture: Option<egui::TextureHandle>,
-    kept: Option<PictureOf>,
-    /// The field pictured, held so that its address in `kept` stays its own.
-    field: Option<Arc<dyn std::any::Any + Send + Sync>>,
-}
-
-impl ColourPicture {
-    const fn new(name: &'static str, alpha: f32) -> Self {
-        Self {
-            name,
-            alpha,
-            texture: None,
-            kept: None,
-            field: None,
-        }
-    }
-
-    fn clear(&mut self) {
-        (self.texture, self.kept, self.field) = (None, None, None);
-    }
-
-    /// `field` (its values, and what holds them) in `colour` over the view `rect` of
-    /// `basis`, its picture made again only when the view or the field changed.
-    fn draw(
-        &mut self,
-        painter: &egui::Painter,
-        (basis, rect, scale): (&globecraft_core::camera::Basis, Rect, f32),
-        (values, holder): (&ScalarField, Arc<dyn std::any::Any + Send + Sync>),
-        colour: impl Fn(f32) -> [u8; 4] + Sync,
-    ) {
-        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
-            .clamp(COLOUR_MIN_WIDTH_PX, COLOUR_MAX_WIDTH_PX);
-        let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize).max(1);
-        let key = (
-            *basis,
-            rect,
-            width,
-            height,
-            Arc::as_ptr(&holder).cast::<()>() as usize,
-        );
-        if self.kept != Some(key) {
-            let rgba = project_field(basis, rect, width, height, values, colour, self.alpha);
-            let image = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
-            super::textures::show(&mut self.texture, painter.ctx(), self.name, image);
-            (self.kept, self.field) = (Some(key), Some(holder));
-        }
-        if let Some(texture) = &self.texture {
-            let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            painter.image(texture.id(), rect, whole, Color32::WHITE);
-        }
-    }
-}
-
 /// What the pressure shows in a view.
 struct PressureView {
     smooth: Arc<ScalarField>,
@@ -196,78 +112,9 @@ pub(super) fn legend_colour(share: f32) -> Color32 {
 }
 
 impl App {
-    /// The temperature's colour over the globe, while its layer shows.
-    pub(super) fn paint_temperature(
-        &mut self,
-        painter: &egui::Painter,
-        basis: &globecraft_core::camera::Basis,
-        rect: Rect,
-        scale: f32,
-    ) {
-        let shown =
-            self.layer(MapLayer::Temperature) && self.explorer.on_earth() && !self.flat_earth.open;
-        let unix = self.scene_unix();
-        let field = shown.then(|| self.live.temperature.field(unix)).flatten();
-        let overlay = &mut self.live.surface_weather;
-        let Some(field) = field else {
-            overlay.temperature.clear();
-            return;
-        };
-        let Temperature(values) = field.as_ref();
-        overlay.temperature.draw(
-            painter,
-            (basis, rect, scale),
-            (values, field.clone()),
-            |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
-        );
-    }
-
-    /// The precipitation's colour over the globe, while its layer shows (dry ground
-    /// clear).
-    pub(super) fn paint_precipitation(
-        &mut self,
-        painter: &egui::Painter,
-        basis: &globecraft_core::camera::Basis,
-        rect: Rect,
-        scale: f32,
-    ) {
-        let shown = self.layer(MapLayer::Precipitation)
-            && self.explorer.on_earth()
-            && !self.flat_earth.open;
-        let unix = self.scene_unix();
-        let field = shown.then(|| self.live.precipitation.field(unix)).flatten();
-        let overlay = &mut self.live.surface_weather;
-        let Some(field) = field else {
-            overlay.precipitation.clear();
-            return;
-        };
-        let Precipitation(values) = field.as_ref();
-        overlay.precipitation.draw(
-            painter,
-            (basis, rect, scale),
-            (values, field.clone()),
-            precipitation_colour,
-        );
-    }
-
-    /// The pressure's colour over the globe, while its layer shows.
-    pub(super) fn paint_pressure_colour(
-        &mut self,
-        painter: &egui::Painter,
-        basis: &globecraft_core::camera::Basis,
-        rect: Rect,
-        scale: f32,
-    ) {
-        let Some(lines) = self.pressure_lines() else {
-            self.live.surface_weather.pressure.clear();
-            return;
-        };
-        self.live.surface_weather.pressure.draw(
-            painter,
-            (basis, rect, scale),
-            (&lines.smooth, lines.smooth.clone()),
-            |pa| opaque(pressure_colour(pa)),
-        );
+    /// The pressure's smoothed field, for its colour, while its layer shows.
+    pub(super) fn pressure_field(&mut self) -> Option<Arc<ScalarField>> {
+        self.pressure_lines().map(|view| view.smooth)
     }
 
     /// The pressure's smoothed field, isobars and highs and lows for this view's

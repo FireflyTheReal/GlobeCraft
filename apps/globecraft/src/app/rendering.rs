@@ -25,6 +25,8 @@ struct PreparedFrame {
     live_layers: Option<Arc<globecraft_render::live_layers::LiveGeometry>>,
     /// The frame's drawn ground (relief frames the GPU's walk went through).
     depth: Option<Arc<globecraft_render::overlays::DepthMap>>,
+    /// The pictures over the frame (`screen_rasters`), for its view.
+    rasters: Vec<globecraft_render::screen_raster::ScreenRaster>,
 }
 
 /// The compare release's raster, handed from the render step to the prepare step of
@@ -60,6 +62,8 @@ pub(super) struct Renderer {
     submitted_still: bool,
     /// Which of `view::MOTION_STEPS` moving relief frames are drawn at.
     pub(super) motion_step: usize,
+    /// The pictures over the frame on screen.
+    pub(super) rasters: super::screen_rasters::ScreenRasters,
 }
 
 impl Renderer {
@@ -98,6 +102,7 @@ impl Renderer {
         let depth_out = depth_slot.clone();
         let render_us = Arc::new(AtomicU64::new(0));
         let render_timing = render_us.clone();
+        let rasters = super::screen_rasters::ScreenRasters::new(ctx.clone());
         Self {
             worker: RenderWorker::with_prepare(
                 move |request, buffer| {
@@ -137,6 +142,7 @@ impl Renderer {
                             overlays: None,
                             aircraft: None,
                             live_layers: None,
+                            rasters: Vec::new(),
                             compare: None,
                             presentation: request.presentation,
                         };
@@ -224,6 +230,10 @@ impl Renderer {
                             aircraft_preparer.prepare(input)
                         }),
                         depth,
+                        rasters: globecraft_render::screen_raster::project_all(
+                            &request.rasters,
+                            &request.basis.screen(),
+                        ),
                     };
                     log_prepare(request, overlays_took, prepare_started.elapsed());
                     prepared
@@ -244,6 +254,7 @@ impl Renderer {
             render_us,
             submitted_still: false,
             motion_step: 0,
+            rasters,
         }
     }
     pub(super) fn tiles_changed(&self, cache: &globecraft_data::tiles::TileCache) -> bool {
@@ -437,6 +448,8 @@ impl App {
                 worker.submit(request);
             }
         };
+        let rasters = self.raster_jobs(rect, pixels_per_point);
+        let rasters = self.frame.renderer.rasters.needed(rasters, &basis);
         submit(
             &self.frame.renderer.worker,
             RenderRequest {
@@ -456,6 +469,7 @@ impl App {
                     || self.layer(MapLayer::Satellites)
                     || self.map_data_shown())
                 .then(|| self.live_layer_input(basis, rect, self.cam, pixels_per_point)),
+                rasters,
                 overlays: Some(globecraft_render::overlays::OverlayInput {
                     view: globecraft_render::overlays::OverlayView {
                         basis,
@@ -515,8 +529,10 @@ impl App {
             aircraft,
             live_layers,
             depth,
+            rasters,
         } = frame.prepared;
         self.frame.renderer.displayed_depth = depth;
+        self.frame.renderer.rasters.accept(ctx, rasters);
         if let Some(geometry) = live_layers {
             self.live.geometry.accept(geometry);
         }

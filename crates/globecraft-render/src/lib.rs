@@ -1122,8 +1122,10 @@ mod benchmarks;
 pub mod aircraft;
 pub mod aurora;
 pub mod clouds;
+mod latest_worker;
 pub mod planet;
 pub mod scale_bar;
+pub mod screen_raster;
 pub mod weather;
 
 pub mod panorama;

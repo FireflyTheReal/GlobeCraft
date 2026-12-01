@@ -6,12 +6,6 @@ use globecraft_data::live_maps::CloudMap;
 use globecraft_render::clouds::{CLOUD_OPACITY, CloudLight, cloud_level, cloud_shell};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
-/// What the radar was projected for: view, size, its opacity bits and the imagery's
-/// generation.
-type ProjectionKey = (Basis, usize, usize, u32, u64);
-/// The radar is laid over the screen as finely as the globe's frame (its pixels per
-/// screen pixel, the resolution settings), at most this many pixels wide.
-const RADAR_MAX_WIDTH_PX: usize = 4096;
 /// A corner of the clouds' mesh every this many points at the frame's full
 /// resolution: the map is laid straight across each cell, which stays within a pixel
 /// at this size; coarser as the frame is (a mesh is made for every frame of a moving
@@ -21,8 +15,6 @@ const MAX_CLOUD_MESH_STEP_POINTS: f32 = 24.0;
 #[derive(Default)]
 pub(super) struct LiveMaps {
     service: globecraft_data::live_maps::LiveMaps,
-    projected: Option<TextureHandle>,
-    projected_for: Option<ProjectionKey>,
     /// The cloud map's levels as textures, for the map they were made from.
     cloud_textures: Option<CloudTextures>,
     /// The map shown before, drawn until a level of the new one is on the graphics
@@ -151,17 +143,15 @@ impl LiveMaps {
             ctx.request_repaint_after(Duration::from_secs(60));
         }
     }
-    /// Draws the clouds and the radar at their opacities (roadmap 6.1), `None` while
-    /// hidden; the clouds lit as `light` says; both as finely as the globe's frame
-    /// (`scale`, its pixels per screen pixel).
-    #[allow(clippy::too_many_arguments)]
+    /// Draws the clouds at their opacity (roadmap 6.1), `None` while hidden, lit as
+    /// `light` says, as finely as the globe's frame (`scale`, its pixels per screen
+    /// pixel). The radar is a picture over the screen (`screen_rasters`).
     pub fn draw(
         &mut self,
         painter: &egui::Painter,
         basis: &Basis,
         rect: Rect,
         clouds: Option<f32>,
-        radar: Option<f32>,
         light: CloudLight,
         scale: f32,
     ) {
@@ -172,41 +162,11 @@ impl LiveMaps {
             // Hidden, the cloud textures (up to 170 MB on the graphics card) go.
             None => (self.cloud_textures, self.cloud_mesh) = (None, None),
         }
-        let Some((image, opacity)) = self.service.radar().zip(radar) else {
-            return;
-        };
-        // Projection is cached and updated only when camera or imagery changes.
-        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
-            .clamp(160, RADAR_MAX_WIDTH_PX);
-        let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize)
-            .clamp(1, RADAR_MAX_WIDTH_PX);
-        let key = (
-            *basis,
-            width,
-            height,
-            opacity.to_bits(),
-            self.service.generation(),
-        );
-        if self.projected_for != Some(key) {
-            let rgba = globecraft_render::weather::project_radar(
-                basis,
-                rect,
-                width,
-                height,
-                (image, opacity),
-            );
-            let im = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
-            super::textures::show(&mut self.projected, painter.ctx(), "live-weather-radar", im);
-            self.projected_for = Some(key);
-        }
-        if let Some(tex) = &self.projected {
-            painter.image(
-                tex.id(),
-                rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
+    }
+
+    /// The radar image shown; a new download is a new `Arc`.
+    pub fn radar(&self) -> Option<&Arc<image::RgbaImage>> {
+        self.service.radar()
     }
 
     /// The cloud layer 8 km up, from the level of the map that suits the view.

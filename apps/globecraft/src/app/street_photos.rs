@@ -6,6 +6,7 @@ use super::here::Card;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2, vec2};
 use globecraft_core::commands::PhotoCommand;
 use globecraft_core::commands::params::SelectPhoto;
+use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::street_photos::{Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles};
 use globecraft_render::panorama::{self, Look};
@@ -56,11 +57,11 @@ pub(super) struct StreetPhotoState {
 struct Placed {
     basis: globecraft_core::camera::Basis,
     rect: Rect,
-    /// The snapshots, by address: a new snapshot is a new set of tiles.
-    snapshots: Vec<usize>,
+    /// The snapshots: a new snapshot is a new set of tiles.
+    snapshots: Vec<Held<PhotoSnapshot>>,
     ground: Option<globecraft_render::overlays::OverlayGround>,
-    /// The frame's drawn ground they were hidden by, by address.
-    depth: Option<usize>,
+    /// The frame's drawn ground they were hidden by.
+    depth: Option<Held<globecraft_render::overlays::DepthMap>>,
 }
 
 /// The photo shown in the side pane.
@@ -191,13 +192,9 @@ impl App {
         let placed = Placed {
             basis: *basis,
             rect,
-            snapshots: photos
-                .current
-                .iter()
-                .map(|snapshot| Arc::as_ptr(snapshot) as usize)
-                .collect(),
+            snapshots: photos.current.iter().map(Held::of).collect(),
             ground: source.ground(),
-            depth: depth.as_ref().map(|depth| Arc::as_ptr(depth) as usize),
+            depth: depth.as_ref().map(Held::of),
         };
         let fading = photos.current.iter().any(|snapshot| snapshot.fading(now));
         if fading || photos.placed_fading || photos.placed_for.as_ref() != Some(&placed) {

@@ -6,6 +6,7 @@ use super::Road;
 use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
 use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
+use globecraft_core::held::Held;
 use std::sync::Arc;
 
 /// What the published tiles hold (read around Munich, 2026-10-28): motorways from
@@ -67,12 +68,15 @@ impl LayerTile for RoadTile {
     const SPEC: &'static Spec<Self> = &SPEC;
 }
 
+/// The road tiles the merged list was made from.
+type RoadsSnapshot = Held<Snapshot<RoadTile>>;
+
 /// The road tile layer.
 #[derive(Default)]
 pub struct RoadTiles {
     layer: TiledLayer<RoadTile>,
     /// The last list: from this snapshot, these roads.
-    merged: Option<(usize, Arc<[Road]>)>,
+    merged: Option<(Option<RoadsSnapshot>, Arc<[Road]>)>,
 }
 
 impl RoadTiles {
@@ -103,7 +107,7 @@ impl RoadTiles {
     /// so its projection is reused.
     pub fn roads(&mut self) -> Option<Arc<[Road]>> {
         let snapshot: Option<Arc<Snapshot<RoadTile>>> = self.layer.shared_snapshot();
-        let key = snapshot.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize);
+        let key = snapshot.as_ref().map(Held::of);
         if let Some((built, roads)) = &self.merged
             && *built == key
         {

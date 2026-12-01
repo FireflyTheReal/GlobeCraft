@@ -304,6 +304,7 @@ fn warm_gpu_frame_time() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -522,6 +523,7 @@ fn warm_gpu_frame_time() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };

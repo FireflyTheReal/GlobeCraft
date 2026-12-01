@@ -10,6 +10,7 @@ pub mod controller;
 pub mod coordinates;
 pub mod earth_model;
 pub mod flight;
+pub mod held;
 pub mod language;
 pub mod layers;
 mod localization;

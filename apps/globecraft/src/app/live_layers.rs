@@ -1,4 +1,5 @@
 //! Aircraft geometry is prepared in render; styled shapes and hover stay in egui.
+use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_core::units::{DistanceUnits, KMH_PER_KNOT, MS_PER_FOOT_PER_MINUTE};
 mod aurora;
@@ -55,7 +56,7 @@ pub(super) struct AircraftOverlay {
     requested: Option<ProjectionInput>,
     worker: AircraftWorker,
     shapes: Vec<egui::Shape>,
-    shape_key: Option<(usize, Lang)>,
+    shape_key: Option<(Held<globecraft_render::aircraft::AircraftGeometry>, Lang)>,
     /// The projection drawn this frame, for the hover card and the selected plane.
     drawn: Option<Arc<AircraftGeometry>>,
 }
@@ -133,8 +134,8 @@ impl AircraftOverlay {
         let Some(geometry) = current.cloned() else {
             return;
         };
-        let key = (Arc::as_ptr(&geometry) as usize, lang);
-        if self.shape_key != Some(key) {
+        let key = (Held::of(&geometry), lang);
+        if self.shape_key.as_ref() != Some(&key) {
             self.shapes = shapes::build(painter, &geometry);
             self.shape_key = Some(key);
         }

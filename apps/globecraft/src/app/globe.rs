@@ -882,10 +882,8 @@ impl App {
     ) {
         // Layers with an opacity (roadmap 6.1) draw through a faded painter.
         let opacity = self.settings.layers.opacity;
-        // Traffic has only the present, the radar its last two hours: dimmed while
-        // another time is shown that they do not have.
+        // Traffic has only the present: dimmed while another time is shown.
         let traffic_dim = self.time_dim(MapLayer::Traffic);
-        let radar_dim = self.time_dim(MapLayer::Radar);
         let faded = |layer: MapLayer| {
             let mut faded = painter.clone();
             let dim = if layer == MapLayer::Traffic {
@@ -902,22 +900,10 @@ impl App {
             rect,
             self.layer(MapLayer::Clouds)
                 .then(|| opacity.get(MapLayer::Clouds)),
-            self.layer(MapLayer::Radar)
-                .then(|| opacity.get(MapLayer::Radar) * radar_dim),
             self.cloud_light(),
             self.frame.raster_scale,
         );
-        let scale = self.frame.raster_scale;
-        self.paint_temperature(painter, &display_basis, rect, scale);
-        self.paint_pressure_colour(painter, &display_basis, rect, scale);
-        self.paint_precipitation(painter, &display_basis, rect, scale);
-        self.user_layers.draw_rasters(
-            painter,
-            &display_basis,
-            rect,
-            &self.settings.user_layers,
-            scale,
-        );
+        self.paint_screen_rasters(painter, &display_basis, rect);
         let live_geometry = if self.layer(MapLayer::Roads)
             || self.layer(MapLayer::Buildings)
             || self.layer(MapLayer::Traffic)

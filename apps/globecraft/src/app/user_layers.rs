@@ -2,7 +2,7 @@
 //! step with `settings.user_layers`, and drawn over the imagery: web maps as one
 //! projected image under the borders, features (points with names, lines and outlines)
 //! over them.
-use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, Shape, Stroke, TextureHandle, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 use globecraft_core::camera::Basis;
 use globecraft_core::commands::DataCommand;
 use globecraft_data::user_data::{
@@ -24,9 +24,6 @@ const NAME_SEPARATION_POINTS: f32 = 70.0;
 /// Free room kept around each marker and name, map points. Less than half the gap
 /// between a marker and its name (4 points), so a name never touches its own marker.
 const LABEL_PADDING_POINTS: f32 = 1.5;
-/// The projected web maps are as fine as the globe's frame (its pixels per screen
-/// pixel, the resolution settings), at most this many pixels wide.
-const RASTER_MAX_WIDTH_PX: usize = 4096;
 
 enum Stream {
     Raster {
@@ -55,35 +52,11 @@ struct FeatureKey {
     time: Option<(i64, Option<u64>)>,
 }
 
-/// The web maps over a view, `width` × `height` pixels of RGBA.
-fn project_rasters(
-    basis: &Basis,
-    rect: Rect,
-    width: usize,
-    height: usize,
-    inputs: &[(Arc<RasterSnapshot>, f32)],
-) -> Vec<u8> {
-    let inputs: Vec<(&RasterSnapshot, f32)> = inputs
-        .iter()
-        .map(|(snapshot, opacity)| (snapshot.as_ref(), *opacity))
-        .collect();
-    globecraft_render::weather::project_user_rasters(basis, rect, width, height, &inputs)
-}
-
-/// What the web-map image was projected for: the view, its size in pixels, and each
-/// layer's id, tile snapshot and opacity.
-type RasterKey = (Basis, usize, usize, Vec<(u64, usize, u32)>);
-
 #[derive(Default)]
 pub(super) struct UserLayers {
     loaded: HashMap<u64, Loaded>,
     /// WMS legend images, for the Layers pane.
     pub(super) legends: legend::Legends,
-    texture: Option<TextureHandle>,
-    texture_for: Option<RasterKey>,
-    /// The sharp projection of a view at rest, made off the interface's path: the
-    /// moving view's small one shows until it comes.
-    sharp: Option<(RasterKey, std::sync::mpsc::Receiver<Vec<u8>>)>,
     /// The visible feature layers' lines and markers for the view.
     features: Option<BuiltFeatures>,
     /// Counts feature rebuilds.
@@ -193,16 +166,15 @@ impl UserLayers {
         }
     }
 
-    /// The visible web maps, as one image over the globe as fine as its frame
-    /// (`scale`, the frame's pixels per screen pixel).
-    pub(super) fn draw_rasters(
-        &mut self,
-        painter: &egui::Painter,
-        basis: &Basis,
-        rect: Rect,
+    /// The visible web maps, bottom to top, as one picture's data and colouring
+    /// (`screen_rasters`), while any shows.
+    pub(super) fn raster_sample(
+        &self,
         layers: &[UserLayer],
-        scale: f32,
-    ) {
+    ) -> Option<(
+        globecraft_render::screen_raster::RasterData,
+        globecraft_render::screen_raster::Sample,
+    )> {
         let shown: Vec<(&UserLayer, Arc<RasterSnapshot>)> = layers
             .iter()
             .filter(|layer| layer.visible && layer.opacity > 0.0)
@@ -215,86 +187,23 @@ impl UserLayers {
             })
             .collect();
         if shown.is_empty() {
-            return;
+            return None;
         }
-        // Coarser while the view moves, as the weather maps: every frame of a moving
-        // view projects the maps again on the interface's path (a glide or the
-        // navigation controls move it with no button down too). The view counts as
-        // moving while it differs from the last projected one; the first frame it
-        // holds still is projected sharp.
-        let moving = self
-            .texture_for
-            .as_ref()
-            .is_some_and(|(projected, ..)| projected != basis);
-        if moving {
-            // A frame more, which draws the maps sharp once the view holds still.
-            painter.ctx().request_repaint();
-        }
-        let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
-            .clamp(160, RASTER_MAX_WIDTH_PX);
-        let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize)
-            .clamp(1, RASTER_MAX_WIDTH_PX);
-        let parts: Vec<(u64, usize, u32)> = shown
-            .iter()
-            .map(|(layer, snapshot)| {
-                (
-                    layer.id,
-                    Arc::as_ptr(snapshot) as usize,
-                    layer.opacity.to_bits(),
-                )
-            })
-            .collect();
-        let key = (*basis, width, height, parts);
-        // A sharp projection that came: shown, even if the view or its tiles have
-        // changed since (the next one is asked for below).
-        if let Some((done, rgba)) = self
-            .sharp
-            .as_ref()
-            .and_then(|(done, receiver)| receiver.try_recv().ok().map(|rgba| (done.clone(), rgba)))
-        {
-            self.sharp = None;
-            self.show_rasters(painter.ctx(), done, &rgba);
-        }
-        if self.texture_for.as_ref() != Some(&key) {
-            let inputs: Vec<(Arc<RasterSnapshot>, f32)> = shown
-                .iter()
-                .map(|(layer, snapshot)| (Arc::clone(snapshot), layer.opacity))
-                .collect();
-            if moving {
-                // Small: on the interface's path, as the view needs it now.
-                self.sharp = None;
-                let rgba = project_rasters(basis, rect, width, height, &inputs);
-                self.show_rasters(painter.ctx(), key, &rgba);
-            } else if self.sharp.is_none() {
-                // Sharp (up to 1280 pixels wide, tens of milliseconds): on a thread of
-                // its own, so a view coming to rest or a resized window does not wait
-                // for it (2026-11-24: hitches of 100–170 ms while the window grew
-                // with the ozone layer on).
-                let (sender, receiver) = std::sync::mpsc::channel();
-                let (basis, ctx) = (*basis, painter.ctx().clone());
-                std::thread::spawn(move || {
-                    let rgba = project_rasters(&basis, rect, width, height, &inputs);
-                    if sender.send(rgba).is_ok() {
-                        ctx.request_repaint();
-                    }
-                });
-                self.sharp = Some((key, receiver));
-            }
-        }
-        if let Some(texture) = &self.texture {
-            painter.image(
-                texture.id(),
-                rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-    }
-
-    fn show_rasters(&mut self, ctx: &egui::Context, key: RasterKey, rgba: &[u8]) {
-        let image = ColorImage::from_rgba_unmultiplied([key.1, key.2], rgba);
-        super::textures::show(&mut self.texture, ctx, "user-web-maps", image);
-        self.texture_for = Some(key);
+        let data = shown.iter().fold(
+            globecraft_render::screen_raster::RasterData::default(),
+            |data, (layer, snapshot)| {
+                data.hold(snapshot.clone())
+                    .setting(layer.id)
+                    .setting(layer.opacity.to_bits().into())
+            },
+        );
+        let sample = globecraft_render::weather::user_raster_sample(
+            shown
+                .into_iter()
+                .map(|(layer, snapshot)| (snapshot, layer.opacity))
+                .collect(),
+        );
+        Some((data, sample))
     }
 
     /// The visible feature layers: lines, then points and their names.

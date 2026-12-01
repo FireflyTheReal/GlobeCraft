@@ -1,10 +1,10 @@
 //! The weather at the ground (`WTH-11`): NOAA GFS's 2 m temperature as colour over the
 //! globe, and its sea-level pressure as isobars with the highs and lows marked
 //! (`globecraft_data::surface_weather`). Without GUI types: the app draws them.
-use emath::{Pos2, Rect};
-use globecraft_core::camera::Basis;
+use crate::screen_raster::Sample;
 use globecraft_data::gfs::{LATITUDES, LONGITUDES};
 use globecraft_data::surface_weather::ScalarField;
+use std::sync::Arc;
 
 /// Kelvin at 0 °C.
 pub const ZERO_CELSIUS_K: f32 = 273.15;
@@ -112,38 +112,19 @@ fn on_scale(scale: &[(f32, [u8; 3])], value: f32) -> [u8; 3] {
     })
 }
 
-/// `field` seen from `basis` in the colours `colour` gives its values, at `alpha`, as
-/// a `width` × `height` straight-alpha RGBA image of `rect`.
-pub fn project_field(
-    basis: &Basis,
-    rect: Rect,
-    width: usize,
-    height: usize,
-    field: &ScalarField,
-    colour: impl Fn(f32) -> [u8; 4] + Sync,
+/// The field `values` finds in `holder`, over the ground in the colours `colour`
+/// gives its values, at `alpha` (`screen_raster`).
+pub fn field_sample<T: Send + Sync + 'static>(
+    holder: Arc<T>,
+    values: fn(&T) -> &ScalarField,
+    colour: fn(f32) -> [u8; 4],
     alpha: f32,
-) -> Vec<u8> {
-    use rayon::prelude::*;
-    let mut rgba = vec![0u8; width * height * 4];
-    let size = rect.size();
+) -> Sample {
     let alpha = alpha.clamp(0.0, 1.0);
-    // On the interface's own pool: it waits for this.
-    crate::on_interface_pool(|| {
-        rgba.par_chunks_mut(width * 4)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let sy = rect.top() + (y as f32 + 0.5) / height as f32 * size.y;
-                for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-                    let sx = rect.left() + (x as f32 + 0.5) / width as f32 * size.x;
-                    let Some((lat, lon)) = basis.pick(rect, Pos2::new(sx, sy)) else {
-                        continue;
-                    };
-                    let [r, g, b, a] = colour(field.at(lat, lon));
-                    pixel.copy_from_slice(&[r, g, b, (f32::from(a) * alpha).round() as u8]);
-                }
-            });
-    });
-    rgba
+    Arc::new(move |lat, lon, pixel| {
+        let [r, g, b, a] = colour(values(&holder).at(lat, lon));
+        pixel.copy_from_slice(&[r, g, b, (f32::from(a) * alpha).round() as u8]);
+    })
 }
 
 /// `field` smoothed by `passes` of a 3 × 3 mean (longitude wrapping, latitude kept at
@@ -414,6 +395,7 @@ mod tests {
 
     #[test]
     fn the_temperature_shows_where_the_globe_is() {
+        use emath::{Pos2, Rect};
         use globecraft_core::camera::Cam;
         let rect = Rect::from_min_size(Pos2::new(0.0, 0.0), emath::Vec2::splat(400.0));
         let basis = Cam {
@@ -425,16 +407,14 @@ mod tests {
             look_up: 0.0,
         }
         .basis(1.0);
-        let warm = field(|_, _| ZERO_CELSIUS_K + 20.0);
-        let pixels = project_field(
-            &basis,
-            rect,
-            9,
-            9,
-            &warm,
+        let warm = Arc::new(field(|_, _| ZERO_CELSIUS_K + 20.0));
+        let sample = field_sample(
+            warm,
+            |field| field,
             |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
             0.5,
         );
+        let pixels = crate::screen_raster::project_screen_raster(&basis, rect, 9, 9, &*sample);
         let [r, g, b] = TEMPERATURE_SCALE[5].1;
         assert_eq!(&pixels[(4 * 9 + 4) * 4..(4 * 9 + 5) * 4], &[r, g, b, 128]);
         assert_eq!(&pixels[..4], &[0, 0, 0, 0]);

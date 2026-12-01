@@ -3,6 +3,7 @@
 use super::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Shape};
 use globecraft_core::camera::Basis;
+use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::settings::map_style::{LabelType, LineStyle, LineType};
 use globecraft_data::timezones::TimeZones;
@@ -36,7 +37,7 @@ impl Look {
 }
 
 /// What the borders were drawn for: the view, the zones and their look.
-type BordersKey = (Basis, Rect, usize, Look);
+type BordersKey = (Basis, Rect, Held<TimeZones>, Look);
 
 /// The borders drawn for one view.
 #[derive(Default)]
@@ -53,7 +54,7 @@ impl TimeZoneShapes {
         zones: &Arc<TimeZones>,
         (look, view): (Look, (f64, f64, f64)),
     ) {
-        let key = (*basis, rect, Arc::as_ptr(zones) as usize, look);
+        let key = (*basis, rect, Held::of(zones), look);
         if self.built.as_ref().is_none_or(|(built, _)| *built != key) {
             self.built = Some((key, borders(painter, basis, rect, zones, &look, view)));
         }

@@ -131,6 +131,7 @@ fn gpu_overview_matches_cpu() {
                     overlays: None,
                     aircraft: None,
                     live_layers: None,
+                    rasters: Vec::new(),
                     compare: None,
                     presentation: 0,
                 };
@@ -301,6 +302,7 @@ fn unsupported_views_choose_precision_instead_of_truncating_gpu_work() {
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -373,6 +375,7 @@ fn motion_and_idle_frames_choose_the_same_level() {
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -473,6 +476,7 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -570,6 +574,7 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             compare: None,
             ..request
         };
@@ -856,6 +861,7 @@ fn gpu_close_overview_matches_cpu() {
                     overlays: None,
                     aircraft: None,
                     live_layers: None,
+                    rasters: Vec::new(),
                     compare: None,
                     presentation: 0,
                 };
@@ -1016,6 +1022,7 @@ fn gpu_relief_view_matches_cpu() {
                 overlays: None,
                 aircraft: None,
                 live_layers: None,
+                rasters: Vec::new(),
                 presentation: 0,
                 compare: None,
             };
@@ -1212,6 +1219,7 @@ fn gpu_relief_walk_timing() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -1330,6 +1338,7 @@ fn a_level_not_held_yet_is_stood_in_for_over_the_open_air() {
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -1513,6 +1522,7 @@ fn a_kept_view_walks_toward_the_sun_as_a_whole_walk_does() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         }

@@ -1021,6 +1021,7 @@ mod native_fallback_tests {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };

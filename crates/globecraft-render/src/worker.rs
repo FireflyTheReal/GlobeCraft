@@ -13,6 +13,9 @@ pub struct RenderRequest {
     pub overlays: Option<crate::overlays::OverlayInput>,
     pub aircraft: Option<crate::aircraft::ProjectionInput>,
     pub live_layers: Option<crate::live_layers::LiveInput>,
+    /// Pictures laid over the frame (radar, weather, web maps), projected for its view
+    /// by the frontend's prepare step so they arrive with it.
+    pub rasters: Vec<crate::screen_raster::RasterJob>,
     /// A second imagery release of the same view (Wayback swipe compare), rendered in
     /// the same job by the frontend's render step so both images arrive together.
     pub compare: Option<CompareRelease>,
