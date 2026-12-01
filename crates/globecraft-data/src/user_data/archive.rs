@@ -2,8 +2,8 @@
 //! web, read by ranges, or an MBTiles file on this computer. A layer's template names
 //! one as `pmtiles:<address>` or `mbtiles:<path>`; images in either are drawn like a
 //! web map's tiles.
-use crate::boundaries::osm_tiles::content::TileKey;
 use crate::pmtiles::{Archive, MAX_ZOOM};
+use crate::tile_grid::TileKey;
 use rusqlite::OptionalExtension;
 use std::path::PathBuf;
 use std::sync::Arc;

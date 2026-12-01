@@ -205,3 +205,32 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every command this file answers for is in the catalog: a renamed command left
+    /// its state behind, always available and never checked.
+    #[test]
+    fn every_command_with_a_state_is_in_the_catalog() {
+        let source = include_str!("state.rs");
+        let body = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+        let mut checked = 0;
+        for line in body.lines() {
+            let line = line.trim_start();
+            let Some(rest) = line.strip_prefix('"') else {
+                continue;
+            };
+            let Some((ids, _)) = rest.split_once("\" =>") else {
+                continue;
+            };
+            for id in ids.split(['|', '"', ' ']).filter(|part| !part.is_empty()) {
+                assert!(
+                    globecraft_core::commands::find(id).is_some(),
+                    "'{id}' has a state but no command"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 20, "found only {checked} commands");
+    }
+}

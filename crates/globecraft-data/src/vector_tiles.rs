@@ -8,11 +8,10 @@
 //! folder, as downloaded, under the limit `set_disk_cache_limit` sets (the border tile
 //! cache's, in Settings -> Cache). A tile on disk shows at once; one of an older
 //! build of the set shows too and is downloaded again.
-use crate::boundaries::osm_tiles::content::TileKey;
-use crate::boundaries::osm_tiles::pick::{
-    KM_PER_DEGREE, around, far_corners_disc, ideal_zoom, seen_disc,
-};
+use crate::boundaries::osm_tiles::pick::{around, far_corners_disc, ideal_zoom, seen_disc};
 use crate::boundaries::osm_tiles::store::DiskStore;
+use crate::tile_grid::TileKey;
+use globecraft_core::KM_PER_DEGREE;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

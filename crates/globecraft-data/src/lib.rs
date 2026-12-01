@@ -45,6 +45,7 @@ pub mod street_photos;
 pub mod surface_weather;
 #[cfg(test)]
 mod test_inputs;
+mod tile_grid;
 pub mod tiles;
 pub mod timezones;
 pub mod traffic;

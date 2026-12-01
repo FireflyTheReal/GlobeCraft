@@ -1,14 +1,14 @@
 //! Which tiles the view needs: a zoom level for the altitude, and the tiles of that
 //! level around the view, nearest first.
-use super::content::{MAX_MERCATOR_LAT, TileKey};
+use crate::tile_grid::{MAX_MERCATOR_LAT, TileKey};
+use globecraft_core::{EARTH_RADIUS_KM, KM_PER_DEGREE};
 
 /// The deepest level fetched. At zoom 12 OpenMapTiles' boundary layer already holds
 /// every `admin_level` up to 10; deeper tiles add only buildings and roads (hundreds of
 /// kilobytes the border layer throws away), so closer views draw zoom 12's lines.
 pub(super) const MAX_ZOOM: u8 = 12;
+/// The equator's length, for the size of a tile there.
 const EARTH_CIRCUMFERENCE_KM: f64 = 40_075.0;
-const EARTH_RADIUS_KM: f64 = 6_371.0;
-pub(crate) const KM_PER_DEGREE: f64 = 111.32;
 /// Ground width shown per kilometre of camera altitude, for the default field of view
 /// (as in `municipal::topology`).
 const VIEW_WIDTH_PER_ALTITUDE: f64 = 1.5;

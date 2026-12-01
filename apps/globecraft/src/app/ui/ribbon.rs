@@ -267,27 +267,7 @@ impl App {
         ui.add_space(14.0);
         ui.label(egui::RichText::new(lang.text("ribbon-imagery-date")).size(11.0));
         ui.horizontal(|ui| {
-            let loaded = !self.wayback.releases.is_empty();
-            if ui
-                .add_enabled(loaded, egui::Button::new("◀").small())
-                .on_hover_text(lang.text("wayback-older-tooltip"))
-                .clicked()
-            {
-                self.run_reporting("layer.waybackRelease", json!({"step": 1}));
-            }
-            if let Some(index) =
-                self.wayback_date_menu(ui, "ribbon_wayback_date", self.wayback.index)
-            {
-                let date = self.wayback.releases[index].date.clone();
-                self.run_reporting("layer.waybackRelease", json!({"date": date}));
-            }
-            if ui
-                .add_enabled(loaded, egui::Button::new("▶").small())
-                .on_hover_text(lang.text("wayback-newer-tooltip"))
-                .clicked()
-            {
-                self.run_reporting("layer.waybackRelease", json!({"step": -1}));
-            }
+            self.wayback_release_buttons(ui, "ribbon_wayback_date");
             let comparing = self.active_compare().is_some();
             if ui
                 .add_enabled(
@@ -300,6 +280,31 @@ impl App {
                 self.run_reporting("layer.waybackCompare", json!({"enabled": !comparing}));
             }
         });
+    }
+
+    /// ◀, the release date's drop-down and ▶, which step and pick the Wayback release
+    /// (the ribbon's and the Layers pane's, both by `layer.waybackRelease`).
+    pub(in crate::app) fn wayback_release_buttons(&mut self, ui: &mut Ui, id: &str) {
+        let lang = self.lang;
+        let loaded = !self.wayback.releases.is_empty();
+        if ui
+            .add_enabled(loaded, egui::Button::new("◀").small())
+            .on_hover_text(lang.text("wayback-older-tooltip"))
+            .clicked()
+        {
+            self.run_reporting("layer.waybackRelease", json!({"step": 1}));
+        }
+        if let Some(index) = self.wayback_date_menu(ui, id, self.wayback.index) {
+            let date = self.wayback.releases[index].date.clone();
+            self.run_reporting("layer.waybackRelease", json!({"date": date}));
+        }
+        if ui
+            .add_enabled(loaded, egui::Button::new("▶").small())
+            .on_hover_text(lang.text("wayback-newer-tooltip"))
+            .clicked()
+        {
+            self.run_reporting("layer.waybackRelease", json!({"step": -1}));
+        }
     }
 
     /// A drop-down of the Wayback release dates: a menu of years, each opening its own

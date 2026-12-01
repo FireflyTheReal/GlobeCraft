@@ -1,12 +1,21 @@
 //! Web addresses as policy checks see them: the host an address names, and whether that
 //! host is this computer or the local network. Parsing only; no network I/O.
 
-/// The lower-case host of an HTTP(S) address (no port, no user, no brackets), or `None`,
-/// read by the same URL parser the HTTP client uses: written by hand it read
-/// `127.0.0.%31` as a name where the client decodes it to 127.0.0.1 (audit 2026-12-01).
-/// Numeric hosts come out as plain addresses (`2130706433` → `127.0.0.1`). Template
-/// placeholders (`{s}`, `{z}`) are read as a letter.
-pub fn host(url: &str) -> Option<String> {
+/// An HTTP(S) address as the HTTP client reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebAddress {
+    pub https: bool,
+    /// Lower case, without port, user or brackets; numeric hosts as plain addresses.
+    pub host: String,
+    /// Whether it names a user or password (`http://localhost@evil.example`).
+    pub credentials: bool,
+}
+
+/// An HTTP(S) address, read by the same URL parser the HTTP client uses: written by
+/// hand it read `127.0.0.%31` as a name where the client decodes it to 127.0.0.1
+/// (audit 2026-12-01). Numeric hosts come out as plain addresses (`2130706433` →
+/// `127.0.0.1`). Template placeholders (`{s}`, `{z}`) are read as a letter.
+pub fn parse(url: &str) -> Option<WebAddress> {
     let mut plain = String::with_capacity(url.len());
     let mut rest = url.trim();
     while let Some(start) = rest.find('{') {
@@ -19,15 +28,26 @@ pub fn host(url: &str) -> Option<String> {
     }
     plain.push_str(rest);
     let parsed = url::Url::parse(&plain).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
+    let https = match parsed.scheme() {
+        "https" => true,
+        "http" => false,
+        _ => return None,
+    };
     let host = match parsed.host()? {
         url::Host::Domain(name) => name.trim_end_matches('.').to_owned(),
         url::Host::Ipv4(ip) => ip.to_string(),
         url::Host::Ipv6(ip) => ip.to_string(),
     };
-    (!host.is_empty()).then_some(host)
+    (!host.is_empty()).then(|| WebAddress {
+        https,
+        host,
+        credentials: !parsed.username().is_empty() || parsed.password().is_some(),
+    })
+}
+
+/// The lower-case host of an HTTP(S) address (`parse`), or `None`.
+pub fn host(url: &str) -> Option<String> {
+    parse(url).map(|address| address.host)
 }
 
 /// Whether a host is this computer or the local network: names such as `localhost` and

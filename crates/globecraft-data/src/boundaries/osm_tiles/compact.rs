@@ -363,7 +363,7 @@ fn without_tile_edges(points: Vec<(i32, i32)>) -> Vec<Vec<(i32, i32)>> {
 
 fn clip_to_tile(line: &[(f64, f64)]) -> Vec<Vec<(i32, i32)>> {
     let max = f64::from(EXTENT);
-    let bounds = super::content::TileBounds {
+    let bounds = crate::tile_grid::TileBounds {
         south: 0.0,
         north: max,
         west: 0.0,
@@ -371,7 +371,7 @@ fn clip_to_tile(line: &[(f64, f64)]) -> Vec<Vec<(i32, i32)>> {
     };
     // `clip` works on (lat, lon); tile units are (x, y), so swap in and out.
     let swapped: Vec<(f64, f64)> = line.iter().map(|&(x, y)| (y, x)).collect();
-    super::content::clip(&swapped, bounds)
+    crate::tile_grid::clip(&swapped, bounds)
         .into_iter()
         .map(|part| {
             let mut points: Vec<(i32, i32)> = part

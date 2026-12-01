@@ -7,8 +7,8 @@
 //!
 //! Only zoom 14 carries heights, floor counts and colours (coarser levels are bare
 //! outlines), so only zoom 14 is read, and only close to the ground.
-use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::TileKey;
 use crate::vector_tiles::{LayerTile, Snapshot, Source, Spec, TiledLayer};
 
 mod cover;
@@ -120,7 +120,7 @@ impl Heights {
         blocks: impl IntoIterator<Item = &'a Building>,
     ) -> Self {
         let middle = (0.5 * (north + south)).to_radians();
-        let degree_m = globecraft_core::EARTH_RADIUS_M * std::f64::consts::PI / 180.0;
+        let degree_m = globecraft_core::METERS_PER_DEGREE;
         let side = |span_m: f64| (span_m / HEIGHT_CELL_M).ceil().clamp(1.0, 1024.0) as usize;
         let (rows, cols) = (
             side((north - south) * degree_m),

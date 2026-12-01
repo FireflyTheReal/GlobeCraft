@@ -454,49 +454,32 @@ pub fn reply_limit(req: &HttpRequest) -> usize {
 }
 
 /// Whether the assistant may send a request (with an API key) to `url`: HTTPS anywhere, plain
-/// HTTP only to this computer or the local network (Ollama, LM Studio).
+/// HTTP only to this computer or the local network (Ollama, LM Studio). Read as the HTTP
+/// client reads it (`web_address`), like every other address check.
 pub fn allowed_url(url: &str) -> bool {
-    let url = url.trim();
-    let (https, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
-        (Some(r), _) => (true, r),
-        (None, Some(r)) => (false, r),
-        _ => return false,
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // No credentials in the address (they would be echoed in errors), and
-    // `http://localhost@evil.example` is not local.
-    if authority.is_empty() || authority.contains('@') {
-        return false;
-    }
-    if https {
-        return true;
-    }
-    let host = if let Some(v6) = authority.strip_prefix('[') {
-        v6.split(']').next().unwrap_or("")
-    } else {
-        authority.split(':').next().unwrap_or("")
-    }
-    .to_ascii_lowercase();
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host == "::1"
-    {
-        return true;
-    }
-    // `010.0.0.1` is octal to the system's resolver (8.0.0.1), not 10.0.0.1.
-    if host.split('.').any(|p| p.len() > 1 && p.starts_with('0')) {
-        return false;
-    }
-    let octets: Vec<u8> = host.split('.').filter_map(|p| p.parse().ok()).collect();
-    if octets.len() != 4 || host.split('.').count() != 4 {
-        return false;
-    }
-    match (octets.first(), octets.get(1)) {
-        (Some(127), _) | (Some(10), _) => true,
-        (Some(192), Some(168)) => true,
-        (Some(172), Some(b)) => (16..=31).contains(b),
-        _ => false,
+    use globecraft_core::web_address;
+    // No credentials in the address: they would be echoed in errors.
+    web_address::parse(url).is_some_and(|address| {
+        !address.credentials && (address.https || web_address::is_local_host(&address.host))
+    })
+}
+
+#[cfg(test)]
+mod allowed_url_tests {
+    use super::allowed_url;
+
+    #[test]
+    fn keys_go_over_https_or_to_this_computer_and_the_local_network() {
+        assert!(allowed_url("https://api.example.com/v1"));
+        assert!(allowed_url("http://localhost:11434"));
+        assert!(allowed_url("http://192.168.1.20:1234/v1"));
+        assert!(allowed_url("http://[::1]:8080"));
+        assert!(!allowed_url("http://api.example.com/v1"));
+        assert!(!allowed_url("http://localhost@evil.example/"));
+        assert!(!allowed_url("https://user:secret@api.example.com/"));
+        // Octal to the resolver: 8.0.0.1, not 10.0.0.1.
+        assert!(!allowed_url("http://010.0.0.1/"));
+        assert!(!allowed_url("ftp://localhost/"));
     }
 }
 

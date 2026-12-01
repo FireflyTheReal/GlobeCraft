@@ -2,8 +2,8 @@
 //! GlobeCraft's own `poi` tile set (OpenMapTiles `poi`, `mountain_peak`, `waterway`,
 //! `water_name` and `park`, zoom 0–14; `crate::map_data`), streamed for the view like
 //! the transport layer.
-use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::{TileBounds, TileKey, clip};
 use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 
 /// Above this the layers are hidden (sea and ocean names show up to here).
@@ -356,7 +356,7 @@ mod size_probe {
             let keys: Vec<_> = places
                 .iter()
                 .map(|&(_, lat, lon)| {
-                    let key = crate::boundaries::osm_tiles::content::TileKey::at(z, lat, lon);
+                    let key = crate::tile_grid::TileKey::at(z, lat, lon);
                     (key.z, key.x, key.y)
                 })
                 .collect();

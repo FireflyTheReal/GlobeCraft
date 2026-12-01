@@ -181,7 +181,7 @@ impl App {
             if ctx.input_mut(|input| input.consume_shortcut(&keys))
                 && let Some((id, params)) = crate::app::tools::parse_tool(&key)
             {
-                self.run_reporting(&id, params);
+                self.run_checked_reporting(&id, params);
             }
         }
     }

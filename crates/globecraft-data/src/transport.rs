@@ -3,8 +3,8 @@
 //! the OpenFreeMap planet to zoom 14; `crate::map_data`). Streamed like the border
 //! tiles: a zoom level for the altitude, the tiles around the view, nearest first, and
 //! coarser loaded tiles drawn while finer ones arrive.
-use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::{TileBounds, TileKey, clip};
 use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 use std::sync::Arc;
 

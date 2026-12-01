@@ -2,8 +2,8 @@
 //! Panoramax's federated catalogue (built in, no key; mostly CC BY-SA 4.0), and from
 //! Mapillary once the user sets a key (Settings -> Keys). Both serve vector tiles of
 //! their photos' places; a photo itself is fetched only when it is picked.
-use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::TileKey;
 use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ const MAX_PHOTOS_PER_TILE: usize = 8_000;
 /// The sequence lines a tile without photos keeps, and their points each.
 const MAX_PATHS_PER_TILE: usize = 2_000;
 const MAX_PATH_POINTS: usize = 2_000;
-const METRES_PER_DEGREE: f64 = 111_320.0;
+const METRES_PER_DEGREE: f64 = globecraft_core::METERS_PER_DEGREE;
 /// Mapillary's photos are all under this licence (its terms).
 const MAPILLARY_LICENCE: &str = "CC BY-SA 4.0";
 

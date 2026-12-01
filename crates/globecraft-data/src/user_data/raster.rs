@@ -2,8 +2,8 @@
 //! tiles around the view nearest first, a few downloads at a time, decoded off the
 //! interface thread and kept in memory. Coarser loaded tiles stand in while finer
 //! ones arrive.
-use crate::boundaries::osm_tiles::content::TileKey;
 use crate::boundaries::osm_tiles::pick::{around, ideal_zoom, view_radius_deg};
+use crate::tile_grid::TileKey;
 use image::RgbaImage;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

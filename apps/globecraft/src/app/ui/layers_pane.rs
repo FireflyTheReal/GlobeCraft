@@ -682,38 +682,9 @@ impl App {
                 loading_note(ui, t, lang.text("wayback-loading-status"));
             } else {
                 let n = self.wayback.releases.len();
-                let mut idx = self.wayback.index;
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT);
-                    if ui
-                        .small_button("◀")
-                        .on_hover_text(lang.text("wayback-older-tooltip"))
-                        .clicked()
-                        && idx + 1 < n
-                    {
-                        idx += 1;
-                    }
-                    let combo = egui::ComboBox::from_id_salt("wayback_date")
-                        .selected_text(self.wayback.releases[idx].date.clone())
-                        .height(320.0)
-                        .show_ui(ui, |ui| {
-                            super::selection::size_menu(
-                                ui,
-                                self.wayback.releases.iter().map(|r| r.date.as_str()),
-                            );
-                            for (i, r) in self.wayback.releases.iter().enumerate() {
-                                super::selection::full_width_value(ui, &mut idx, i, &r.date);
-                            }
-                        });
-                    super::widgets::name_widget(&combo.response, lang.text("wayback-date-name"));
-                    if ui
-                        .small_button("▶")
-                        .on_hover_text(lang.text("wayback-newer-tooltip"))
-                        .clicked()
-                        && idx > 0
-                    {
-                        idx -= 1;
-                    }
+                    self.wayback_release_buttons(ui, "pane_wayback_date");
                 });
                 let compare = self.active_compare();
                 ui.horizontal(|ui| {
@@ -743,7 +714,6 @@ impl App {
                     ),
                 );
                 note(ui, t, lang.text("wayback-fallback-help"));
-                self.set_wayback(idx);
             }
             if let Some(e) = &self.wayback.error {
                 ui.colored_label(t.red, e);
@@ -782,18 +752,11 @@ impl App {
             MapLayer::Terrain => {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT + 46.0);
-                    let mut value = self.settings.layers.terrain_exaggeration;
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut value, 0.5..=3.0)
-                                .step_by(0.1)
-                                .suffix("×")
-                                .text(lang.text("layers-terrain-exaggeration")),
-                        )
-                        .changed()
-                    {
-                        self.settings.layers.terrain_exaggeration = value;
-                    }
+                    self.exaggeration_slider(
+                        ui,
+                        true,
+                        Some(lang.text("layers-terrain-exaggeration")),
+                    );
                 });
                 note(ui, t, lang.text("layers-terrain-help"));
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");

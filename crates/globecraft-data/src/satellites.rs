@@ -25,7 +25,7 @@ pub const MAX_EPOCH_AGE_SECS: f64 = 14.0 * SECONDS_PER_DAY;
 /// 2000-01-01 12:00 UTC (J2000), in Unix seconds.
 const J2000_UNIX_SECS: f64 = 946_728_000.0;
 const SECONDS_PER_JULIAN_YEAR: f64 = 365.25 * SECONDS_PER_DAY;
-const MEAN_EARTH_RADIUS_KM: f64 = 6_371.0;
+const MEAN_EARTH_RADIUS_KM: f64 = globecraft_core::EARTH_RADIUS_KM;
 /// The Earth's gravitational parameter (WGS 84), km³/s².
 const EARTH_GM_KM3_S2: f64 = 398_600.441_8;
 

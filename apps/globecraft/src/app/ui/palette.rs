@@ -257,7 +257,7 @@ impl App {
         }
         if let Some((id, params)) = run {
             keep = false;
-            self.run_reporting(id, params);
+            self.run_checked_reporting(id, params);
         }
         if let Some(question) = ask {
             keep = false;

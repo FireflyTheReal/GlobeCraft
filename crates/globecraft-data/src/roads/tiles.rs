@@ -3,8 +3,8 @@
 //! `crate::map_data`): `roads` holds zoom 0–12, `roads13` and `roads14` the closest
 //! levels. Streamed for the view like the transport layer.
 use super::Road;
-use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::{TileBounds, TileKey, clip};
 use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 use globecraft_core::held::Held;
 use std::sync::Arc;

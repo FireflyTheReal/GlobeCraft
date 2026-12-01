@@ -3,8 +3,8 @@
 //! zoom 13, 1,004 trees in Erfurt's old-town tile and 5,877 in Munich's, Nov 2026).
 //! Few carry a height: a tree's size comes from its leaf type, with what is mapped
 //! (`height`, `diameter_crown`) taking over.
-use crate::boundaries::osm_tiles::content::TileKey;
 use crate::mvt::{self, GeomType};
+use crate::tile_grid::TileKey;
 use crate::vector_tiles::{LayerTile, Snapshot, Source, Spec, TiledLayer};
 
 /// Trees are drawn only below this altitude: higher, they are smaller than a pixel.

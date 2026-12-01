@@ -7,7 +7,7 @@
 //! names new archives). A tile of an older version is still shown, and refetched when the
 //! network is free, so a new version never leaves the globe without borders.
 use super::compact::FORMAT_VERSION;
-use super::content::TileKey;
+use crate::tile_grid::TileKey;
 use rusqlite::{OptionalExtension, params};
 use std::path::PathBuf;
 use std::sync::Arc;

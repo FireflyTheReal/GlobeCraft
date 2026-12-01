@@ -23,7 +23,8 @@ pub(crate) mod pick;
 pub(crate) mod store;
 
 use super::{Layer, Line, MapLabel, Patch, StatusLog};
-use content::{TileContent, TileKey};
+use crate::tile_grid::TileKey;
+use content::TileContent;
 use loading::Context;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};

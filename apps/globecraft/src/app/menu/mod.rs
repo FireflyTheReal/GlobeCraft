@@ -78,7 +78,7 @@ impl App {
             return;
         }
         let (id, params) = action.command();
-        self.run_reporting(id, params);
+        self.run_checked_reporting(id, params);
     }
 
     #[cfg(target_os = "macos")]

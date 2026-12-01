@@ -4,7 +4,7 @@
 //! the road tiles; where a tile of it is loaded its names replace the border tiles'
 //! names, which hold the same places and fewer.
 use super::MapLabel;
-use super::osm_tiles::content::{TileBounds, TileKey};
+use crate::tile_grid::{TileBounds, TileKey};
 use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 use std::sync::Arc;
 
@@ -151,7 +151,7 @@ mod tests {
 
 #[cfg(test)]
 mod probe {
-    use crate::boundaries::osm_tiles::content::TileKey;
+    use crate::tile_grid::TileKey;
 
     /// What the published zoom 13 and 14 place tiles name around a few places, by
     /// label rank, against the border tiles' zoom 12.

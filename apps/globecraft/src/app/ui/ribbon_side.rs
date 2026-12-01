@@ -168,15 +168,26 @@ impl App {
             }
         }
         ui.separator();
-        let mut value = current;
-        let slider = ui.add_enabled(
-            enabled,
-            egui::Slider::new(&mut value, 0.5..=3.0)
-                .step_by(0.1)
-                .suffix("×"),
-        );
-        if slider.changed() {
-            self.settings.layers.terrain_exaggeration = value;
+        self.exaggeration_slider(ui, enabled, None);
+    }
+
+    /// The relief's exaggeration as a slider (the ribbon's menu and the Layers pane),
+    /// by `layer.terrainExaggeration`.
+    pub(in crate::app) fn exaggeration_slider(
+        &mut self,
+        ui: &mut Ui,
+        enabled: bool,
+        text: Option<&str>,
+    ) {
+        let mut value = self.settings.layers.terrain_exaggeration;
+        let mut slider = egui::Slider::new(&mut value, 0.5..=3.0)
+            .step_by(0.1)
+            .suffix("×");
+        if let Some(text) = text {
+            slider = slider.text(text);
+        }
+        if ui.add_enabled(enabled, slider).changed() {
+            self.run_reporting("layer.terrainExaggeration", json!({"value": value}));
         }
     }
 }
