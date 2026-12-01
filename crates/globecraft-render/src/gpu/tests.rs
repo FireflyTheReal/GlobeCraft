@@ -1558,3 +1558,206 @@ fn a_gpu_started_in_an_abandoned_frame_passes_its_check() {
     let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(true));
     crate::cancel::with_flag(&abandoned, GpuRenderer::new).expect("self-check passes");
 }
+
+/// Julien's close view over flat land (Bremen at 35 m, tilted 65°, 1 Dec) on the real
+/// heights: the elevation tiles in `GLOBECRAFT_DEM_DIR` (`z-x-y.webp`, Mapterhorn's),
+/// 24.5 m where none is given; sharp test imagery, so ground a fraction of a texel off
+/// shows. Saves the GPU's and the CPU's pictures and their difference in
+/// `GLOBECRAFT_SHOTS` and prints the walk's planes.
+#[test]
+#[ignore = "needs a native GPU adapter and GLOBECRAFT_DEM_DIR"]
+fn gpu_close_flat_relief_matches_cpu() {
+    use std::sync::Mutex;
+    const FLAT_M: f32 = 24.5;
+    let dir =
+        std::path::PathBuf::from(std::env::var("GLOBECRAFT_DEM_DIR").expect("GLOBECRAFT_DEM_DIR"));
+    let shots = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&shots).expect("screenshot folder");
+    // `GLOBECRAFT_CLOSE_VARIANT`: the walk with a change, to find what a GPU gets wrong.
+    let variant = std::env::var("GLOBECRAFT_CLOSE_VARIANT").unwrap_or_else(|_| "base".into());
+    let patch = |from: &str, to: &str| (from.to_string(), to.to_string());
+    *relief::SHADER_PATCH.lock().unwrap() = match variant.as_str() {
+        "base" => vec![],
+        // Four times the refinements of the met ground.
+        "refine12" => vec![patch(
+            "const HIT_REFINEMENTS: i32 = 3;",
+            "const HIT_REFINEMENTS: i32 = 12;",
+        )],
+        // Heights from the absolute position again.
+        "farheight" => vec![patch("if dot(d, d) >= relief.near_frac.z {", "if true {")],
+        other => panic!("unknown variant {other}"),
+    };
+    let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    println!("variant {variant}, adapter: {}", gpu.adapter());
+    let tiles: Mutex<HashMap<TileKey, Arc<Tile>>> = Mutex::new(HashMap::new());
+    let asked: Mutex<std::collections::HashSet<TileKey>> = Mutex::new(Default::default());
+    let lookup = |key: TileKey| {
+        let (provider, z, x, y, _) = globecraft_data::tiles::unkey(key);
+        if provider != Provider::TerrainDem {
+            asked.lock().unwrap().insert(key);
+        }
+        let mut tiles = tiles.lock().unwrap();
+        Lookup::Ready(Arc::clone(tiles.entry(key).or_insert_with(|| {
+            if provider != Provider::TerrainDem {
+                return smooth_tile(provider, z, x, y);
+            }
+            match std::fs::read(dir.join(format!("{z}-{x}-{y}.webp"))) {
+                Ok(bytes) => Arc::new(Tile::decode_elevation(&bytes).expect("elevation tile")),
+                Err(_) => Arc::new(Tile::from_elevation(
+                    globecraft_data::tiles::Elevation::from_heights(512, vec![FLAT_M; 512 * 512]),
+                )),
+            }
+        })))
+    };
+    let (width, height) = (480, 300);
+    let cam = Cam {
+        lat: 53.18555,
+        lon: 8.62089,
+        heading: 65.0,
+        alt: 0.035,
+        tilt: 65.0,
+        look_up: 0.0,
+    };
+    let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
+    cfg.grid = false;
+    cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+    cfg.sun = Some(globecraft_core::math::ll_to_v3(40.0, 20.0));
+    cfg.sky_behind = true;
+    let request = RenderRequest {
+        width,
+        height,
+        cam,
+        basis: cam.basis_for_model(
+            width as f64 / height as f64,
+            globecraft_core::earth_model::EarthModel::Wgs84,
+        ),
+        cfg,
+        overlays: None,
+        aircraft: None,
+        live_layers: None,
+        rasters: Vec::new(),
+        presentation: 0,
+        compare: None,
+    };
+    assert!(GpuRenderer::supports(&request));
+    let render = |starts: Option<&[f32]>| {
+        crate::render_pixels_with(
+            width,
+            height,
+            0..height,
+            &request.basis,
+            &request.cfg,
+            &lookup,
+            Vec::new(),
+            starts,
+        )
+    };
+    let plain = render(None);
+    let mut held = plain.relief_tiles;
+    let march = gpu
+        .relief
+        .get_or_insert_with(|| Some(relief::ReliefMarch::new(&gpu.device, 128)))
+        .as_mut()
+        .unwrap();
+    let mut planes = Vec::new();
+    for _ in 0..4 {
+        let grown = relief::grown_tiles(&held, lookup, std::time::Instant::now());
+        let walked = march
+            .starts(&gpu.device, &gpu.queue, &request, &grown)
+            .expect("relief march");
+        held = relief::next_tiles(render(Some(&walked.pixels)).relief_tiles, &walked.read);
+        planes = walked.pixels;
+    }
+    let n = width * height;
+    let (hits, taken, unknown) = (
+        planes[n..2 * n].iter().filter(|t| **t >= 0.0).count(),
+        planes[3 * n..4 * n].iter().filter(|f| **f == 1.0).count(),
+        planes[3 * n..4 * n].iter().filter(|f| **f < 0.0).count(),
+    );
+    let sunless = planes[2 * n..3 * n].iter().filter(|s| **s < 0.0).count();
+    println!(
+        "walk: {hits} of {n} rays met the ground, {taken} taken as the CPU's, {unknown} without an answer, {sunless} without the sun's share"
+    );
+    asked.lock().unwrap().clear();
+    let cpu = render(Some(&planes)).pixels;
+    let used: Vec<_> = {
+        let asked = asked.lock().unwrap();
+        let tiles = tiles.lock().unwrap();
+        asked.iter().map(|key| (*key, tiles[key].clone())).collect()
+    };
+    let mut used = used;
+    let mut frame = None;
+    for _ in 0..4 {
+        let slots = gpu.upload(&used).expect("the view's tiles fit the atlas");
+        let march = gpu.relief.as_ref().unwrap().as_ref().unwrap();
+        let drawn = gpu
+            .overview
+            .render(
+                overview::Context {
+                    device: &gpu.device,
+                    queue: &gpu.queue,
+                    atlas: &gpu.view,
+                    means: &gpu.means,
+                    walk: Some((march.output(), &planes)),
+                },
+                &request,
+                &slots,
+                &lookup,
+                Vec::new(),
+            )
+            .unwrap_or_else(|(error, _, _)| panic!("{error}"));
+        let more: Vec<_> = drawn
+            .view
+            .waiting
+            .iter()
+            .filter(|key| !used.iter().any(|(held, _)| held == *key))
+            .filter_map(|key| match lookup(*key) {
+                Lookup::Ready(tile) => Some((*key, tile)),
+                _ => None,
+            })
+            .collect();
+        frame = Some(drawn);
+        if more.is_empty() {
+            break;
+        }
+        used.extend(more);
+    }
+    let frame = frame.expect("a frame");
+    let save = |name: &str, pixels: &[u8]| {
+        image::RgbaImage::from_raw(width as u32, height as u32, pixels.to_vec())
+            .expect("frame size")
+            .save(shots.join(format!("{name}.png")))
+            .expect("save");
+    };
+    let tag = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "close".into());
+    save(&format!("{tag}-gpu"), &frame.view.pixels);
+    save(&format!("{tag}-cpu"), &cpu);
+    save(&format!("{tag}-plain-cpu"), &plain.pixels);
+    let diff: Vec<u8> = frame
+        .view
+        .pixels
+        .chunks(4)
+        .zip(cpu.chunks(4))
+        .flat_map(|(g, c)| {
+            let d = (0..3).map(|i| g[i].abs_diff(c[i])).max().unwrap_or(0);
+            let v = if d > 8 { 255 } else { 0 };
+            [v, v, v, 255]
+        })
+        .collect();
+    save(&format!("{tag}-diff"), &diff);
+    let off = diff.chunks(4).filter(|p| p[0] == 255).count();
+    let plain_off = plain
+        .pixels
+        .chunks(4)
+        .zip(cpu.chunks(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+        .count();
+    println!(
+        "GPU against the CPU from the walk: {off} of {n} pixels over 8 levels ({:.2} %), parity {:?}; the CPU alone against it: {plain_off}; the CPU's part {} pixels",
+        100.0 * off as f64 / n as f64,
+        parity(&frame.view.pixels, &cpu),
+        frame.repaired
+    );
+}
