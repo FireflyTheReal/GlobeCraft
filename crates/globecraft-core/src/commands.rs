@@ -354,7 +354,23 @@ pub const COMMANDS: &[CommandSpec] = &[
         "run",
         Explore,
         View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"from":{"type":"integer","minimum":1,"description":"Stop number to play from; omit for the first"}}}"#
+    ),
+    command!(
+        "tour.resume",
+        "tour-resume",
+        "run",
+        Explore,
+        View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}}}"#
+    ),
+    command!(
+        "tour.new",
+        "tour-new",
+        "tour",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"The new tour's name; omit for a numbered one"}}}"#
     ),
     command!(
         "tour.stop",
@@ -726,6 +742,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "ui.pane.tour",
+        "ui-pane-tour",
+        "tour",
+        View,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
         "ui.pane.measure",
         "ui-pane-measure",
         "measure",
@@ -755,7 +779,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "pane",
         View,
         Interface,
-        r#"{"type":"object","properties":{"tab":{"type":"string","enum":["assistant","measure","legend","explorer","layers","places","flight","satellite","here"]},"to":{"type":"integer","minimum":0,"description":"The tab's new position, 0 first"}},"required":["tab","to"]}"#
+        r#"{"type":"object","properties":{"tab":{"type":"string","enum":["assistant","measure","legend","explorer","layers","places","flight","satellite","here","tour"]},"to":{"type":"integer","minimum":0,"description":"The tab's new position, 0 first"}},"required":["tab","to"]}"#
     ),
     command!(
         "ui.navigationControls",

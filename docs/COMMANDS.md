@@ -33,7 +33,9 @@ Parameters are a JSON object; none is required unless marked.
 | `places.style` | Path Style | Set a path's line colour and width, and a polygon's fill colour. | `fill` (string): A polygon's fill colour, #rrggbb or #rrggbbaa<br>`line` (string): Line colour, #rrggbb or #rrggbbaa<br>`name` (string): Path or polygon name (case-insensitive); omit for the selected place<br>`width` (number): Line width in points, 0..32 | yes |
 | `places.move` | Move Placemark | Move a placemark to a new place; on the globe, drag its dot. | `lat` (number), required<br>`lon` (number), required<br>`name` (string): Placemark name (case-insensitive); omit for the selected placemark | yes |
 | `tour.record` | Record Tour | Record a tour: each view you stop at for a moment becomes a stop, with the flight to it, the pause there and the time shown. Press again to keep it in Places. | `on` (boolean): Omit to toggle | yes |
-| `tour.play` | Play Tour | Play the selected tour: glide from stop to stop with its pauses, the time and the sun riding along. Moving the view stops it. | `name` (string): Tour name (case-insensitive); omit for the selected tour | yes |
+| `tour.play` | Play Tour | Play the selected tour: glide from stop to stop with its pauses, the time and the sun riding along. Moving the view stops it. | `from` (integer): Stop number to play from; omit for the first<br>`name` (string): Tour name (case-insensitive); omit for the selected tour | yes |
+| `tour.resume` | Resume Tour | Play the tour on from the stop it was flying to when it stopped. | `name` (string): Tour name (case-insensitive); omit for the selected tour | yes |
+| `tour.new` | New Tour | Start a new tour in Places and record it: each view you stop at for a moment becomes a stop, shown in the Tour panel as it is kept. | `name` (string): The new tour's name; omit for a numbered one | yes |
 | `tour.stop` | Stop Tour | Stop the tour playing. | — | yes |
 | `tour.goToStop` | Go to Stop | Fly to one of the selected tour's stops, with its time. | `name` (string): Tour name (case-insensitive); omit for the selected tour<br>`stop` (integer), required: Stop number, from 1 | yes |
 | `tour.addStop` | Add Stop | Add the view now (and the time shown, if it is not live) to the selected tour as a stop. | `after` (integer): Stop number to add it after (0: first); omit for last<br>`name` (string): Tour name (case-insensitive); omit for the selected tour | yes |
@@ -108,10 +110,11 @@ Parameters are a JSON object; none is required unless marked.
 | `ui.pane.places` | Places Pane | Show My Places. | — | no |
 | `ui.pane.assistant` | AI Assistant | Ask questions about the globe or tell GlobeCraft what to do, with a model of your choice. | `ask` (string) | no |
 | `assistant.stop` | Stop the AI Assistant | End the assistant's current request; actions it hasn't run yet are skipped and a late reply is ignored. | — | no |
+| `ui.pane.tour` | Tour | Show the Tour panel: record a tour, play, stop and resume it, and edit its stops. | — | no |
 | `ui.pane.measure` | Measure Pane | Show the ruler's measurements, units and history. | — | no |
 | `ui.leftPane` | Side Pane | Show or hide the side pane (its tabs stay). | — | no |
 | `ui.pane.side` | Side Pane Position | Put the side pane on the left or the right of the globe. | `side` (string): one of `left`, `right`: The side of the globe the side pane is on; omit to switch sides | no |
-| `ui.pane.moveTab` | Move Pane Tab | Move a tab of the side pane to another position. | `tab` (string), required: one of `assistant`, `measure`, `legend`, `explorer`, `layers`, `places`, `flight`, `satellite`, `here`<br>`to` (integer), required: The tab's new position, 0 first | no |
+| `ui.pane.moveTab` | Move Pane Tab | Move a tab of the side pane to another position. | `tab` (string), required: one of `assistant`, `measure`, `legend`, `explorer`, `layers`, `places`, `flight`, `satellite`, `here`, `tour`<br>`to` (integer), required: The tab's new position, 0 first | no |
 | `ui.navigationControls` | Navigator | Show or hide the on-globe compass and zoom controls. | `on` (boolean): Omit to toggle | yes |
 | `ui.legend` | Legend | Shows what the colours on the globe mean: a selected flight's altitudes, rain radar, aurora and places of interest. Opens by itself when one of them appears. | `on` (boolean): Omit to toggle | no |
 | `ui.timeline` | Timeline | Show the timeline: the app's date and time, steps, play, and the window of past events. | `on` (boolean): Omit to toggle | no |

@@ -18,21 +18,50 @@ pub(super) struct Playing {
     shown: Cam,
 }
 
+impl Playing {
+    /// The stop being flown to or waited at, from 0.
+    pub(super) fn stop_index(&self) -> usize {
+        self.player.stop_index()
+    }
+}
+
 impl App {
-    /// `tour.record`: starts recording from the view now, or stops and keeps the tour
-    /// in Places (the selected folder), selected.
+    /// `tour.record`: starts recording onto the selected tour (a new one when no tour
+    /// is selected), the view now its next stop; or stops. The stops go into the tour
+    /// as they are kept, so its editor shows them at once.
     pub(super) fn record_tour(&mut self, on: Option<bool>) -> Result<Value, String> {
-        let recording = self.places.recorder.is_some();
+        let recording = self.places.recording.is_some();
         if on.unwrap_or(!recording) == recording {
             return Ok(json!({"recording": recording}));
         }
-        if !recording {
-            self.stop_tour();
-            let time = (!self.time.is_live()).then(|| self.scene_unix());
-            self.places.recorder = Some(TourRecorder::new(self.cam, time));
-            return Ok(json!({"recording": true}));
+        if recording {
+            let (id, _) = self.places.recording.take().expect("recording");
+            let stops = self.tour_mut(id).map_or(0, |tour| tour.stops.len());
+            return Ok(json!({"recording": false, "stops": stops}));
         }
-        let recorder = self.places.recorder.take().expect("recording");
+        let id = match self.tour_named(None) {
+            Ok((id, _)) => id,
+            Err(_) => self.add_tour(None),
+        };
+        self.start_recording(id);
+        Ok(json!({"recording": true}))
+    }
+
+    /// `tour.new`: a new tour in Places (the selected folder), recording from the view
+    /// now.
+    pub(super) fn new_tour(&mut self, name: Option<String>) -> Result<Value, String> {
+        self.places.recording = None;
+        let id = self.add_tour(name);
+        self.start_recording(id);
+        let name = self
+            .tour_mut(id)
+            .map(|tour| tour.name.clone())
+            .unwrap_or_default();
+        Ok(json!({"added": name, "recording": true}))
+    }
+
+    /// An empty tour in the selected folder (or at the top), selected; its node.
+    fn add_tour(&mut self, name: Option<String>) -> u64 {
         let existing = {
             let mut count = 0;
             self.places.items.walk(|_, node| {
@@ -40,23 +69,58 @@ impl App {
             });
             count
         };
-        let name = self.lang.format(
-            "tour-generated-name",
-            &[("number", (existing + 1).to_string().into())],
-        );
-        let tour = recorder.finish(name.clone());
-        let stops = tour.stops.len();
+        let name = name
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
+                self.lang.format(
+                    "tour-generated-name",
+                    &[("number", (existing + 1).to_string().into())],
+                )
+            });
         let parent = self.places.selection.filter(|id| {
             self.places
                 .items
                 .find(*id)
                 .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
         });
-        let node = PlaceNode::tour(tour);
-        self.places.selection = Some(node.id());
+        let node = PlaceNode::tour(Tour {
+            name,
+            desc: String::new(),
+            stops: Vec::new(),
+        });
+        let id = node.id();
+        self.places.selection = Some(id);
         self.places.items.insert(parent, node);
         self.reveal_places();
-        Ok(json!({"recording": false, "added": name, "stops": stops}))
+        id
+    }
+
+    /// Records onto tour `id` from the view now, which becomes its next stop unless
+    /// its last stop already shows it.
+    fn start_recording(&mut self, id: u64) {
+        self.stop_tour();
+        let (cam, time) = self.view_now();
+        if let Some(tour) = self.tour_mut(id) {
+            match tour.stops.last() {
+                None => tour.stops.push(TourRecorder::first_stop(cam, time)),
+                Some(last) if last.cam == cam && last.time == time => {}
+                Some(_) => {
+                    tour.add_stop(None, cam, time);
+                }
+            }
+        }
+        self.places.selection = Some(id);
+        self.places.recording = Some((id, TourRecorder::new(cam, time)));
+    }
+
+    fn tour_mut(&mut self, id: u64) -> Option<&mut Tour> {
+        match self.places.items.find_mut(id) {
+            Some(PlaceNode {
+                item: PlaceItem::Tour(tour),
+                ..
+            }) => Some(tour),
+            _ => None,
+        }
     }
 
     /// The tour named `name`, or the selected one.
@@ -152,43 +216,96 @@ impl App {
         self.tour_named(None).ok().map(|(_, tour)| tour)
     }
 
-    /// `tour.play`: plays the named or selected tour from the view now.
-    pub(super) fn play_tour(&mut self, name: Option<&str>) -> Result<Value, String> {
+    /// `tour.play`: plays the named or selected tour from the view now, from its
+    /// first stop or stop `from` (counted from 1).
+    pub(super) fn play_tour(
+        &mut self,
+        name: Option<&str>,
+        from: Option<u64>,
+    ) -> Result<Value, String> {
         let (id, tour) = self.tour_named(name)?;
         if tour.stops.is_empty() {
             return Err(format!("'{}' has no stops", tour.name));
         }
+        let first = match from {
+            Some(number) => {
+                tour.stop(stop_number(number))?;
+                stop_number(number) - 1
+            }
+            None => 0,
+        };
         let (name, seconds) = (tour.name.clone(), tour.duration_secs());
-        let player = TourPlayer::new(tour, self.active_earth_model());
-        self.places.recorder = None;
+        let player = TourPlayer::from_stop(tour, self.active_earth_model(), first);
+        self.places.recording = None;
+        self.places.resume = None;
         self.motion.fly = None;
+        self.places.selection = Some(id);
         self.places.playing = Some(Playing {
             id,
             player,
             shown: self.cam,
         });
-        Ok(json!({"playing": name, "seconds": seconds}))
+        Ok(json!({"playing": name, "from": first + 1, "seconds": seconds}))
     }
 
-    /// `tour.stop`; also when the user moves the view during a tour.
+    /// `tour.resume`: plays the named or selected tour on from the stop it was flying
+    /// to when it stopped.
+    pub(super) fn resume_tour(&mut self, name: Option<&str>) -> Result<Value, String> {
+        let (id, _) = self.tour_named(name)?;
+        let Some((_, stop)) = self.places.resume.filter(|(tour, _)| *tour == id) else {
+            return Err("this tour was not stopped on its way; play it from the start".into());
+        };
+        self.play_tour(name, Some(stop as u64 + 1))
+    }
+
+    /// The stop the named or selected tour resumes from (counted from 0).
+    pub(super) fn resume_stop(&self) -> Option<usize> {
+        let (id, _) = self.tour_named(None).ok()?;
+        self.places
+            .resume
+            .filter(|(tour, _)| *tour == id)
+            .map(|(_, stop)| stop)
+    }
+
+    /// `tour.stop`; also when the user moves the view during a tour. Where it was on
+    /// its way is kept for `tour.resume`.
     pub(super) fn stop_tour(&mut self) -> bool {
-        self.places.playing.take().is_some()
+        let Some(playing) = self.places.playing.take() else {
+            return false;
+        };
+        let stops = self.tour_mut(playing.id).map_or(0, |tour| tour.stops.len());
+        let next = playing.player.stop_index();
+        self.places.resume = (next < stops).then_some((playing.id, next));
+        true
     }
 
     /// Each frame: a tour playing moves the view and the time on; a recording looks
-    /// whether the view rested at a new stop.
+    /// whether the view rested at a new stop and adds it to its tour.
     pub(super) fn step_tour(&mut self, dt: f64) {
         let scene = self.scene_unix();
-        if let Some(recorder) = &mut self.places.recorder {
+        if let Some((id, recorder)) = &mut self.places.recording {
+            let id = *id;
             let time = (!self.time.is_live()).then_some(scene);
-            recorder.step(dt, self.cam, time);
+            let kept = recorder.step(dt, self.cam, time);
             self.ctx.request_repaint();
+            match self.tour_mut(id) {
+                // The tour went (deleted): the recording ends with it.
+                None => self.places.recording = None,
+                Some(tour) => {
+                    if let Some(kept) = kept {
+                        if let Some(last) = tour.stops.last_mut() {
+                            last.wait_secs = kept.wait_before_secs;
+                        }
+                        tour.stops.push(kept.stop);
+                    }
+                }
+            }
         }
         let Some(playing) = &mut self.places.playing else {
             return;
         };
         if self.cam != playing.shown {
-            self.places.playing = None;
+            self.stop_tour();
             return;
         }
         match playing.player.advance(dt, self.cam, scene) {
@@ -201,13 +318,23 @@ impl App {
                 self.touch();
                 self.ctx.request_repaint();
             }
-            None => self.places.playing = None,
+            None => {
+                self.places.playing = None;
+                self.places.resume = None;
+            }
         }
     }
 
-    /// Stops kept by the recording under way.
+    /// The stops of the tour being recorded.
     pub(super) fn recorded_stops(&self) -> Option<usize> {
-        self.places.recorder.as_ref().map(|r| r.stops().len())
+        let (id, _) = self.places.recording.as_ref()?;
+        match self.places.items.find(*id) {
+            Some(PlaceNode {
+                item: PlaceItem::Tour(tour),
+                ..
+            }) => Some(tour.stops.len()),
+            _ => None,
+        }
     }
 }
 

@@ -140,6 +140,7 @@ impl App {
             lang.text("ribbon-group-capture"),
             |ui, app| {
                 big(ui, app, "file.screenshot", Value::Null);
+                big(ui, app, "ui.pane.tour", Value::Null);
                 col(ui, |ui| {
                     app.screenshot_quality_menu(ui);
                     // Large screenshots take a while: they can be stopped.

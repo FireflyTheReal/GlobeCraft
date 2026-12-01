@@ -5,10 +5,9 @@ use eframe::egui;
 const PLACES_DETAILS_HEIGHT_POINTS: f32 = 135.0;
 /// A selected path's or polygon's rows more (E4): length, area, look, Edit Path Points.
 const PATH_DETAILS_HEIGHT_POINTS: f32 = 92.0;
-/// A selected tour's rows more (E2): its stops and length, Play and Stop.
+/// A selected tour's rows more (E2): its stops and length, Play and the Tour panel.
 const TOUR_DETAILS_HEIGHT_POINTS: f32 = 52.0;
-/// The Record Tour row under the name field, and the recording's line while it runs.
-const TOUR_RECORD_ROW_POINTS: f32 = 24.0;
+/// The recording's line under the name field while one runs.
 const TOUR_RECORDING_LINE_POINTS: f32 = 20.0;
 const PLACES_ADD_HEIGHT_POINTS: f32 = 84.0;
 const MIN_TREE_HEIGHT_POINTS: f32 = 64.0;
@@ -24,18 +23,15 @@ impl App {
         self.search_results(ui);
         let details_height = if self.selected_path().is_some() {
             PLACES_DETAILS_HEIGHT_POINTS + PATH_DETAILS_HEIGHT_POINTS
-        } else if let Some(tour) = self.selected_tour() {
-            PLACES_DETAILS_HEIGHT_POINTS
-                + TOUR_DETAILS_HEIGHT_POINTS
-                + super::tour_stops::tour_stops_height(tour.stops.len())
+        } else if self.selected_tour().is_some() {
+            PLACES_DETAILS_HEIGHT_POINTS + TOUR_DETAILS_HEIGHT_POINTS
         } else if self.places.selection.is_some() {
             PLACES_DETAILS_HEIGHT_POINTS
         } else {
             0.0
         };
         let add_height = PLACES_ADD_HEIGHT_POINTS
-            + TOUR_RECORD_ROW_POINTS
-            + if self.places.recorder.is_some() {
+            + if self.places.recording.is_some() {
                 TOUR_RECORDING_LINE_POINTS
             } else {
                 0.0

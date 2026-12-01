@@ -37,6 +37,7 @@ fn tab_title(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "pane-satellite-title",
         PaneTab::Here => "here-title",
         PaneTab::Photo => "pane-photo-title",
+        PaneTab::Tour => "pane-tour-title",
     }
 }
 
@@ -52,6 +53,7 @@ fn tab_icon(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "satellite",
         PaneTab::Here => "identify",
         PaneTab::Photo => "camera",
+        PaneTab::Tour => "tour",
     }
 }
 
@@ -339,6 +341,7 @@ impl App {
             }),
             PaneTab::Here => scrolled(body, "here-scroll", self, |app, ui| app.here_details(ui)),
             PaneTab::Photo => scrolled(body, "photo-scroll", self, |app, ui| app.photo_details(ui)),
+            PaneTab::Tour => scrolled(body, "tour-scroll", self, |app, ui| app.tour_pane(ui)),
         }
     }
 

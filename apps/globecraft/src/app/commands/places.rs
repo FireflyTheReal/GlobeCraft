@@ -142,7 +142,9 @@ impl App {
                 json!({"moved": pm.name, "lat": lat, "lon": lon})
             }
             PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
-            PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref())?,
+            PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref(), p.from)?,
+            PlacesCommand::ResumeTour(p) => self.resume_tour(p.name.as_deref())?,
+            PlacesCommand::NewTour(p) => self.new_tour(p.name)?,
             PlacesCommand::StopTour => json!({"stopped": self.stop_tour()}),
             PlacesCommand::GoToStop(p) => self.go_to_stop(p.name.as_deref(), p.stop)?,
             PlacesCommand::AddStop(p) => self.add_stop(p.name.as_deref(), p.after)?,

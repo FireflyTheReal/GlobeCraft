@@ -49,6 +49,10 @@ impl App {
                 self.settings.workspace.toggle_right(PaneTab::Measure);
                 json!({})
             }
+            InterfaceCommand::TourPane => {
+                self.settings.workspace.toggle_right(PaneTab::Tour);
+                json!({"shown": self.settings.workspace.right_pane == Some(PaneTab::Tour)})
+            }
             InterfaceCommand::LeftPane => {
                 self.settings.workspace.toggle_pane();
                 json!({"shown": self.settings.workspace.right_pane.is_some()})

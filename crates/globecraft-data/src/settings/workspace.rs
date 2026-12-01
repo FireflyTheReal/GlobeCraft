@@ -34,10 +34,12 @@ pub enum PaneTab {
     Here,
     /// The street-level photo picked on the globe.
     Photo,
+    /// A tour: recorded, played and its stops edited (Capture › Tour).
+    Tour,
 }
 
 impl PaneTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Assistant,
         Self::Measure,
         Self::Legend,
@@ -48,6 +50,7 @@ impl PaneTab {
         Self::Satellite,
         Self::Here,
         Self::Photo,
+        Self::Tour,
     ];
     pub fn code(self) -> &'static str {
         match self {
@@ -61,6 +64,7 @@ impl PaneTab {
             Self::Satellite => "satellite",
             Self::Here => "here",
             Self::Photo => "photo",
+            Self::Tour => "tour",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {

@@ -42,7 +42,18 @@ impl App {
                 enabled: self.places.editing.is_some() || self.selected_path().is_some(),
                 checked: self.places.editing.is_some(),
             },
-            "tour.record" => on(self.places.recorder.is_some()),
+            "tour.record" => CommandState {
+                enabled: earth,
+                checked: self.places.recording.is_some(),
+            },
+            "tour.new" => CommandState {
+                enabled: earth,
+                checked: false,
+            },
+            "tour.resume" => CommandState {
+                enabled: earth && self.places.playing.is_none() && self.resume_stop().is_some(),
+                checked: false,
+            },
             "tour.play" => CommandState {
                 enabled: earth
                     && self
@@ -175,6 +186,7 @@ impl App {
                 checked: self.settings.workspace.right_pane == Some(PaneTab::Assistant),
             },
             "ui.pane.measure" => on(self.settings.workspace.right_pane == Some(PaneTab::Measure)),
+            "ui.pane.tour" => on(self.settings.workspace.right_pane == Some(PaneTab::Tour)),
             "ui.leftPane" => on(self.settings.workspace.right_pane.is_some()),
             "ui.navigationControls" => on(!self.settings.hide_navigation_controls),
             "app.workOffline" => on(self.settings.offline),

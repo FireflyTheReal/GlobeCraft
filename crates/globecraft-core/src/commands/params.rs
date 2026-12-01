@@ -230,6 +230,12 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `tour.play`: the named or selected tour, from its first stop or stop `from`.
+    pub struct PlayTour {
+        pub name: Option<String>,
+        pub from: Option<u64>,
+    }
+
     /// `tour.addStop`: the view now, after stop `after` (0: first; none: last).
     pub struct AddTourStop {
         pub after: Option<u64>,

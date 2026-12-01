@@ -1286,9 +1286,10 @@ fn tour_stops_are_edited_in_places() {
             .run("tour.removeStop", json!({"stop": 9}))
             .is_err()
     );
+    run(&mut h, "ui.pane.tour", Value::Null);
     settle(&mut h, 0.5);
     save(&mut h, &dir, "tour-stops");
-    // The list's own buttons: stop 1 one later.
+    // The panel's own buttons: stop 1 one later.
     h.query_all_by_label("Move later")
         .next()
         .expect("a Move later button")
@@ -1384,6 +1385,20 @@ fn tours_record_and_play() {
         .unwrap();
     h.step();
     assert!(h.state().places.playing.is_none());
+    // Resumed, it flies on to where it was going and ends at the last stop.
+    let resumed = h.state_mut().run("tour.resume", Value::Null).unwrap();
+    assert_eq!(resumed["from"], 1, "{resumed}");
+    let mut steps = 0;
+    while h.state().places.playing.is_some() && steps < 400 {
+        h.step();
+        steps += 1;
+    }
+    let app = h.state();
+    assert!((app.cam.lat - 52.0).abs() < 1e-6 && (app.cam.lon - 13.0).abs() < 1e-6);
+    assert!(
+        h.state_mut().run("tour.resume", Value::Null).is_err(),
+        "nothing left to resume"
+    );
 }
 
 /// Julien 1 Dec 19:01: flat land near Bremen at 35 m, tilted 65°, with 3D terrain:

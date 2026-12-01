@@ -1525,6 +1525,24 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
         }
         // A gradient bar over its tick marks.
         // ── GlobeCraft: globe, live layers and application icons ──
+        "tour" => {
+            // A route through three stops, the last one playing.
+            p.line(
+                &[
+                    (3.0, 18.0),
+                    (6.0, 11.0),
+                    (10.0, 8.5),
+                    (14.0, 11.0),
+                    (17.0, 14.0),
+                ],
+                1.6,
+                accent,
+            );
+            for (x, y) in [(3.0, 18.0), (10.0, 8.5)] {
+                p.circle(x, y, 2.4, Some(Color32::WHITE), Some((1.2, ink)));
+            }
+            p.fill(&[(16.0, 9.0), (22.0, 13.5), (16.0, 18.0)], green);
+        }
         "fly" => {
             // A globe and a flight arc ending in an arrowhead.
             p.globe(9.0, 15.0, 6.5);

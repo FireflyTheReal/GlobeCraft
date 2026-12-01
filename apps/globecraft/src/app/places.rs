@@ -26,7 +26,12 @@ pub(super) struct PlacesState {
     /// The placemark being dragged on the globe.
     pub(super) dragging: Option<u64>,
     /// A tour being recorded, or played (E2).
-    pub(super) recorder: Option<globecraft_core::tour::TourRecorder>,
+    /// The tour being recorded (its node) and its recorder: the stops go straight
+    /// into the tour, so its editor shows them as they come.
+    pub(super) recording: Option<(u64, globecraft_core::tour::TourRecorder)>,
+    /// Where the tour stopped on its way (its node, the stop it was flying to), for
+    /// `tour.resume`.
+    pub(super) resume: Option<(u64, usize)>,
     pub(super) playing: Option<super::tours::Playing>,
     /// Deleted places Undo can put back, newest last, each with how many steps the ruler's
     /// own history held then: the one history the user sees runs through both.
@@ -98,7 +103,8 @@ impl Default for PlacesState {
             quit: QuitAsk::Idle,
             editing: None,
             dragging: None,
-            recorder: None,
+            recording: None,
+            resume: None,
             playing: None,
             undo: Vec::new(),
             redo: Vec::new(),
