@@ -973,6 +973,14 @@ cmd-places-export = Export Places
 cmd-places-export-help = Write the places shown (ticked) and the ruler's paths to a GeoJSON or GPX file, for hiking apps, GPS devices and other map programs. My Places stays in its KML file.
 cmd-places-clear = Clear All
 cmd-places-clear-help = Remove every place and forget the open KML files (the files are kept).
+cmd-places-add-path = Save as Path
+cmd-places-add-path-help = Keep the ruler's line in Places as a path, with its length, and clear the ruler.
+cmd-places-add-polygon = Save as Polygon
+cmd-places-add-polygon-help = Keep the ruler's shape in Places as a filled polygon, with its area, and clear the ruler.
+cmd-places-edit-points = Edit Path Points
+cmd-places-edit-points-help = Move, add or remove the selected path's or polygon's points with the ruler; the place follows each change.
+cmd-places-style = Path Style
+cmd-places-style-help = Set a path's line colour and width, and a polygon's fill colour.
 cmd-ruler-enable = Ruler
 cmd-ruler-enable-help = Measure geodesic distances: click the globe to add points, Alt-click to start a new path.
 cmd-ruler-add-point = Add Ruler Point
@@ -1577,3 +1585,12 @@ quit-places-error = Saving failed: { $error }
 # Wayback on the timeline (E7)
 timeline-wayback-back-help = Older Wayback release (its day on the timeline)
 timeline-wayback-forward-help = Newer Wayback release (its day on the timeline)
+
+# Paths and polygons as places (E4)
+places-path-generated-name = Path { $number }
+places-polygon-generated-name = Polygon { $number }
+places-path-length-label = Length: { $length }
+places-path-area-label = Area: { $area }
+places-path-line-label = Line
+places-path-width-label = Width
+places-path-fill-label = Fill

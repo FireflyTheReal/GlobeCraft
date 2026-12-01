@@ -21,6 +21,8 @@ pub(super) struct PlacesState {
     pub(super) pending_saves: std::collections::VecDeque<Places>,
     /// A quit asking about, or saving, unsaved places.
     pub(super) quit: QuitAsk,
+    /// The path place whose points the ruler is editing (E4).
+    pub(super) editing: Option<u64>,
     /// Deleted places Undo can put back, newest last, each with how many steps the ruler's
     /// own history held then: the one history the user sees runs through both.
     pub(super) undo: Vec<(Deleted, usize)>,
@@ -89,6 +91,7 @@ impl Default for PlacesState {
             saved: Places::default(),
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,
+            editing: None,
             undo: Vec::new(),
             redo: Vec::new(),
         }

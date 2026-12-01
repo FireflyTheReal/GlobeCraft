@@ -3,6 +3,8 @@ use super::widgets::section_heading;
 use crate::app::App;
 use eframe::egui;
 const PLACES_DETAILS_HEIGHT_POINTS: f32 = 135.0;
+/// A selected path's or polygon's rows more (E4): length, area, look, Edit Path Points.
+const PATH_DETAILS_HEIGHT_POINTS: f32 = 92.0;
 const PLACES_ADD_HEIGHT_POINTS: f32 = 84.0;
 const MIN_TREE_HEIGHT_POINTS: f32 = 64.0;
 
@@ -15,7 +17,9 @@ impl App {
     /// anywhere on the window opens.
     pub(in crate::app) fn places_pane(&mut self, ui: &mut egui::Ui) {
         self.search_results(ui);
-        let details_height = if self.places.selection.is_some() {
+        let details_height = if self.selected_path().is_some() {
+            PLACES_DETAILS_HEIGHT_POINTS + PATH_DETAILS_HEIGHT_POINTS
+        } else if self.places.selection.is_some() {
             PLACES_DETAILS_HEIGHT_POINTS
         } else {
             0.0

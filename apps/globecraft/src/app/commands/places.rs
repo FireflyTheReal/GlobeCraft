@@ -73,11 +73,13 @@ impl App {
                     .items
                     .find_by_name(name)
                     .ok_or_else(|| format!("no place named '{name}'"))?;
-                let PlaceItem::Marker(pm) = &node.item else {
-                    return Err(format!("'{name}' is a folder"));
+                let (lat, lon, altitude) = match &node.item {
+                    PlaceItem::Marker(pm) => (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM),
+                    PlaceItem::Path(path) => crate::app::place_paths::path_view(path)
+                        .ok_or_else(|| format!("'{name}' has no points"))?,
+                    PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
                 };
-                let (lat, lon) = (pm.lat, pm.lon);
-                self.fly_to(lat, lon, PLACE_FLY_ALTITUDE_KM);
+                self.fly_to(lat, lon, altitude);
                 json!({"flying_to": {"lat": lat, "lon": lon}})
             }
             PlacesCommand::Remove(p) => {
@@ -112,6 +114,10 @@ impl App {
                 self.clear_places();
                 json!({})
             }
+            PlacesCommand::AddPath(p) => self.add_ruler_paths(p.name, false)?,
+            PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
+            PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
+            PlacesCommand::Style(p) => self.style_path(p)?,
         })
     }
 }

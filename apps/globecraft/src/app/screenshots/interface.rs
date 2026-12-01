@@ -1048,9 +1048,10 @@ fn quit_with_unsaved_places() {
     settings.kml_dir = places_dir.to_string_lossy().into_owned();
     let mut h = harness_with(settings);
     settle(&mut h, 2.0);
-    let _ = h
-        .state_mut()
-        .run("places.add", json!({"lat": 50.98, "lon": 11.03, "name": "Erfurt"}));
+    let _ = h.state_mut().run(
+        "places.add",
+        json!({"lat": 50.98, "lon": 11.03, "name": "Erfurt"}),
+    );
     assert!(h.state().places.unsaved());
     // The window's close request is not fed back by the harness: ask as it would.
     h.state_mut().places.quit = QuitAsk::Asking { error: None };
@@ -1067,4 +1068,77 @@ fn quit_with_unsaved_places() {
     assert_eq!(h.state().places.quit, QuitAsk::Leaving);
     assert!(!h.state().places.unsaved());
     assert!(places_dir.join("placemarks.kml").is_file());
+}
+
+/// E4: the ruler's line and shape kept as a path and a polygon, drawn on the globe;
+/// their points edited with the ruler; styled; written to KML and read back.
+#[test]
+#[ignore = "manual: renders paths and polygons offscreen; see the module documentation"]
+fn paths_and_polygons_as_places() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.kml_dir = dir.to_string_lossy().into_owned();
+    let mut h = harness_with(settings);
+    settle(&mut h, 2.0);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 47.0, "lon": 8.3, "altitude_km": 900.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+    );
+    for (lat, lon) in [(46.2, 6.1), (46.9, 7.4), (47.4, 8.5)] {
+        app.run("ruler.addPoint", json!({"lat": lat, "lon": lon}))
+            .unwrap();
+    }
+    let added = app
+        .run("places.addPath", json!({"name": "Geneva–Zürich"}))
+        .unwrap();
+    assert_eq!(added["added"][0], "Geneva–Zürich");
+    assert_eq!(app.measure.paths.point_count(), 0, "the ruler is cleared");
+    for (lat, lon) in [(46.0, 9.0), (46.0, 10.0), (46.8, 10.4), (47.0, 9.4)] {
+        app.run("ruler.addPoint", json!({"lat": lat, "lon": lon}))
+            .unwrap();
+    }
+    app.run("places.addPolygon", Value::Null).unwrap();
+    app.run(
+        "places.style",
+        json!({"fill": "#2080ff60", "line": "#2080ff", "width": 2}),
+    )
+    .unwrap();
+    settle(&mut h, 1.0);
+    save(&mut h, &dir, "e4-paths-polygon");
+
+    // Edit the polygon's points: the place follows the ruler.
+    let app = h.state_mut();
+    app.run("places.editPoints", Value::Null).unwrap();
+    assert_eq!(app.measure.paths.point_count(), 4);
+    app.run("ruler.addPoint", json!({"lat": 45.8, "lon": 9.6}))
+        .unwrap();
+    h.step();
+    let polygon = |app: &App| {
+        app.places
+            .items
+            .paths(false)
+            .find(|(_, path)| path.closed)
+            .map(|(_, path)| path.points.len())
+    };
+    assert_eq!(polygon(h.state()), Some(5));
+    // Run again: the editing ends and the ruler is cleared.
+    h.state_mut().run("places.editPoints", Value::Null).unwrap();
+    h.step();
+    assert!(h.state().places.editing.is_none());
+    assert_eq!(h.state().measure.paths.point_count(), 0);
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "e4-polygon-edited");
+
+    // Written as KML LineString and Polygon, and read back the same.
+    let file = dir.join("e4-paths.kml");
+    globecraft_data::kml::save_kml(file.to_str().unwrap(), &h.state().places.items).unwrap();
+    let back = globecraft_data::kml::load_kml(file.to_str().unwrap(), h.state().lang).unwrap();
+    let kinds: Vec<bool> = back.paths(false).map(|(_, path)| path.closed).collect();
+    assert_eq!(kinds, [false, true]);
+    assert_eq!(back.markers(false).count(), 0);
 }

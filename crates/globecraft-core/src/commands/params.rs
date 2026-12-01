@@ -217,9 +217,18 @@ params! {
         pub folder: Option<String>,
     }
 
-    /// `places.addFolder`
+    /// `places.addFolder`, `places.addPath`, `places.addPolygon` and `places.editPoints`:
+    /// a name, optional.
     pub struct AddFolder {
         pub name: Option<String>,
+    }
+
+    /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`.
+    pub struct PlaceStyle {
+        pub name: Option<String>,
+        pub line: Option<String>,
+        pub width: Option<f64>,
+        pub fill: Option<String>,
     }
 
     /// `places.flyTo` and `places.remove`

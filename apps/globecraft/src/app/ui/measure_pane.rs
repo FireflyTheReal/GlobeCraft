@@ -82,6 +82,11 @@ impl App {
             small(ui, self, "edit.redo", Value::Null);
             small(ui, self, "ruler.clear", Value::Null);
         });
+        // Keep what the ruler drew as a place (E4).
+        ui.horizontal(|ui| {
+            small(ui, self, "places.addPath", Value::Null);
+            small(ui, self, "places.addPolygon", Value::Null);
+        });
         ui.add_space(6.0);
         section_heading(ui, lg.text("measure-how-title"));
         ui.label(

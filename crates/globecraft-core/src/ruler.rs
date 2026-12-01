@@ -71,30 +71,17 @@ impl Ruler {
     /// The area enclosed by the closed shapes, km² (on the model's surface: the
     /// ellipsoid's geodesic polygons, or the sphere's). `None` when nothing is closed.
     pub fn area_km2(&self, model: crate::earth_model::EarthModel) -> Option<f64> {
-        use geographiclib_rs::{Geodesic, PolygonArea, Winding};
-        let geodesic = match model {
-            crate::earth_model::EarthModel::Wgs84 => Geodesic::wgs84(),
-            crate::earth_model::EarthModel::PerfectSphere => {
-                Geodesic::new(crate::EARTH_RADIUS_KM * 1000.0, 0.0)
-            }
-        };
         let shapes: Vec<&Vec<(f64, f64)>> =
             self.paths.iter().filter(|path| self.shape(path)).collect();
         if shapes.is_empty() {
             return None;
         }
-        let area_m2: f64 = shapes
-            .iter()
-            .map(|path| {
-                let mut polygon = PolygonArea::new(&geodesic, Winding::CounterClockwise);
-                for (lat, lon) in path.iter() {
-                    polygon.add_point(*lat, *lon);
-                }
-                // Signed, so a shape drawn clockwise is not the rest of the Earth.
-                polygon.compute(true).1.abs()
-            })
-            .sum();
-        Some(area_m2 / 1e6)
+        Some(
+            shapes
+                .iter()
+                .map(|path| polygon_area_km2(path, model))
+                .sum(),
+        )
     }
     pub fn points(&self) -> impl Iterator<Item = &(f64, f64)> {
         self.paths.iter().flatten()
@@ -227,6 +214,25 @@ impl Ruler {
         let pair = path.array_windows::<2>().last()?;
         Some(*pair)
     }
+}
+
+/// The area a closed ring of (lat, lon) points encloses on the model's surface, km²:
+/// the ellipsoid's geodesic polygon, or the sphere's.
+pub fn polygon_area_km2(points: &[(f64, f64)], model: crate::earth_model::EarthModel) -> f64 {
+    use geographiclib_rs::{Geodesic, PolygonArea, Winding};
+    let geodesic = match model {
+        crate::earth_model::EarthModel::Wgs84 => Geodesic::wgs84(),
+        crate::earth_model::EarthModel::PerfectSphere => {
+            Geodesic::new(crate::EARTH_RADIUS_KM * crate::METERS_PER_KM, 0.0)
+        }
+    };
+    let mut polygon = PolygonArea::new(&geodesic, Winding::CounterClockwise);
+    for (lat, lon) in points {
+        polygon.add_point(*lat, *lon);
+    }
+    // Signed, so a shape drawn clockwise is not the rest of the Earth.
+    let area_m2 = polygon.compute(true).1.abs();
+    area_m2 / (crate::METERS_PER_KM * crate::METERS_PER_KM)
 }
 
 #[cfg(test)]

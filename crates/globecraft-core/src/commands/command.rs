@@ -58,6 +58,10 @@ pub enum PlacesCommand {
     SaveAs,
     Export(ExportPlaces),
     Clear,
+    AddPath(AddFolder),
+    AddPolygon(AddFolder),
+    EditPoints(AddFolder),
+    Style(PlaceStyle),
 }
 
 /// The ruler and its undo history: `ruler.*`, `edit.*`.
@@ -284,6 +288,10 @@ command_table! {
     "places.saveAs" => Places(PlacesCommand::SaveAs),
     "places.export" => Places(PlacesCommand::Export(ExportPlaces)),
     "places.clear" => Places(PlacesCommand::Clear),
+    "places.addPath" => Places(PlacesCommand::AddPath(AddFolder)),
+    "places.addPolygon" => Places(PlacesCommand::AddPolygon(AddFolder)),
+    "places.editPoints" => Places(PlacesCommand::EditPoints(AddFolder)),
+    "places.style" => Places(PlacesCommand::Style(PlaceStyle)),
     "ruler.enable" => Ruler(RulerCommand::Enable(Switch)),
     "ruler.addPoint" => Ruler(RulerCommand::AddPoint(AddPoint)),
     "ruler.clear" => Ruler(RulerCommand::Clear),

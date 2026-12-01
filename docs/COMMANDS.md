@@ -27,6 +27,10 @@ Parameters are a JSON object; none is required unless marked.
 | `places.flyTo` | Fly To Place | Fly to a placemark by its name. | `name` (string), required: Placemark name (case-insensitive) | yes |
 | `places.remove` | Remove Place | Remove a placemark or folder by its name. | `name` (string), required: Placemark or folder name | asks first: it discards work or closes GlobeCraft |
 | `places.clear` | Clear All | Remove every place and forget the open KML files (the files are kept). | — | asks first: it discards work or closes GlobeCraft |
+| `places.addPath` | Save as Path | Keep the ruler's line in Places as a path, with its length, and clear the ruler. | `name` (string): Name for the new path; with several ruler paths, numbered | yes |
+| `places.addPolygon` | Save as Polygon | Keep the ruler's shape in Places as a filled polygon, with its area, and clear the ruler. | `name` (string): Name for the new polygon; with several ruler paths, numbered | yes |
+| `places.editPoints` | Edit Path Points | Move, add or remove the selected path's or polygon's points with the ruler; the place follows each change. | `name` (string): Path or polygon name (case-insensitive); omit for the selected place | yes |
+| `places.style` | Path Style | Set a path's line colour and width, and a polygon's fill colour. | `fill` (string): A polygon's fill colour, #rrggbb or #rrggbbaa<br>`line` (string): Line colour, #rrggbb or #rrggbbaa<br>`name` (string): Path or polygon name (case-insensitive); omit for the selected place<br>`width` (number): Line width in points, 0..32 | yes |
 | `ruler.enable` | Ruler | Measure geodesic distances: click the globe to add points, Alt-click to start a new path. | `on` (boolean): Omit to toggle | yes |
 | `ruler.addPoint` | Add Ruler Point | Add a measuring point at a latitude and longitude. | `lat` (number), required<br>`lon` (number), required<br>`new_path` (boolean): Start a separate path | yes |
 | `ruler.clear` | Clear Ruler | Remove every measuring point. | — | yes |

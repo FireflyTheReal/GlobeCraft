@@ -1,5 +1,5 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
-use super::Placemark;
+use super::{PlacePath, Placemark};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -13,6 +13,8 @@ pub enum PlaceItem {
         children: Vec<PlaceNode>,
     },
     Marker(Placemark),
+    /// A path or polygon (E4).
+    Path(PlacePath),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,9 @@ pub struct PlaceNode {
 impl PlaceNode {
     pub fn marker(marker: Placemark) -> Self {
         Self::new(PlaceItem::Marker(marker))
+    }
+    pub fn path(path: PlacePath) -> Self {
+        Self::new(PlaceItem::Path(path))
     }
     pub fn folder(name: String, description: String, document: bool, children: Vec<Self>) -> Self {
         Self::new(PlaceItem::Folder {
@@ -47,25 +52,28 @@ impl PlaceNode {
         match &self.item {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &pm.name,
+            PlaceItem::Path(path) => &path.name,
         }
     }
     pub fn name_mut(&mut self) -> &mut String {
         match &mut self.item {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &mut pm.name,
+            PlaceItem::Path(path) => &mut path.name,
         }
     }
     pub fn description_mut(&mut self) -> &mut String {
         match &mut self.item {
             PlaceItem::Folder { description, .. } => description,
             PlaceItem::Marker(pm) => &mut pm.desc,
+            PlaceItem::Path(path) => &mut path.desc,
         }
     }
     fn contains(&self, id: u64) -> bool {
         self.id == id
             || match &self.item {
                 PlaceItem::Folder { children, .. } => children.iter().any(|node| node.contains(id)),
-                PlaceItem::Marker(_) => false,
+                PlaceItem::Marker(_) | PlaceItem::Path(_) => false,
             }
     }
 }
@@ -91,6 +99,23 @@ impl Places {
         self.markers(false).next()
     }
     pub fn markers(&self, visible_only: bool) -> impl Iterator<Item = &Placemark> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Marker(marker) => Some(marker),
+                _ => None,
+            })
+    }
+    /// The paths and polygons (E4) with their node ids, in tree order.
+    pub fn paths(&self, visible_only: bool) -> impl Iterator<Item = (u64, &PlacePath)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Path(path) => Some((node.id, path)),
+                _ => None,
+            })
+    }
+    /// The nodes that are not folders, in tree order; with `visible_only`, those shown
+    /// (a hidden folder hides what it holds).
+    fn leaves(&self, visible_only: bool) -> impl Iterator<Item = &PlaceNode> {
         let mut stack = vec![self.roots.iter()];
         std::iter::from_fn(move || {
             loop {
@@ -101,8 +126,8 @@ impl Places {
                     }
                     Some(node) if visible_only && !node.visible => {}
                     Some(node) => match &node.item {
-                        PlaceItem::Marker(marker) => return Some(marker),
                         PlaceItem::Folder { children, .. } => stack.push(children.iter()),
+                        PlaceItem::Marker(_) | PlaceItem::Path(_) => return Some(node),
                     },
                 }
             }
@@ -136,6 +161,16 @@ impl Places {
             None
         }
         find(&self.roots, &name.trim().to_lowercase())
+    }
+    pub fn find(&self, id: u64) -> Option<&PlaceNode> {
+        fn find(nodes: &[PlaceNode], id: u64) -> Option<&PlaceNode> {
+            nodes.iter().find_map(|node| match &node.item {
+                _ if node.id == id => Some(node),
+                PlaceItem::Folder { children, .. } => find(children, id),
+                _ => None,
+            })
+        }
+        find(&self.roots, id)
     }
     pub fn find_mut(&mut self, id: u64) -> Option<&mut PlaceNode> {
         fn find(nodes: &mut [PlaceNode], id: u64) -> Option<&mut PlaceNode> {

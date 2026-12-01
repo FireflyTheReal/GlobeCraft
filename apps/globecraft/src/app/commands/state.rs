@@ -30,6 +30,22 @@ impl App {
             },
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
+            // A path from the ruler's line (two points), a polygon from its shape (three).
+            "places.addPath" | "places.addPolygon" => {
+                let fewest = if id == "places.addPath" { 2 } else { 3 };
+                CommandState {
+                    enabled: self.measure.paths.paths().any(|path| path.len() >= fewest),
+                    checked: false,
+                }
+            }
+            "places.editPoints" => CommandState {
+                enabled: self.places.editing.is_some() || self.selected_path().is_some(),
+                checked: self.places.editing.is_some(),
+            },
+            "places.style" => CommandState {
+                enabled: self.selected_path().is_some(),
+                checked: false,
+            },
             "edit.undo" => CommandState {
                 enabled: self.can_undo(),
                 checked: false,

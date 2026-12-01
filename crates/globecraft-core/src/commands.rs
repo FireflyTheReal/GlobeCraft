@@ -299,6 +299,38 @@ pub const COMMANDS: &[CommandSpec] = &[
         Destructive,
         NO_PARAMS
     ),
+    command!(
+        "places.addPath",
+        "places-add-path",
+        "measure",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Name for the new path; with several ruler paths, numbered"}}}"#
+    ),
+    command!(
+        "places.addPolygon",
+        "places-add-polygon",
+        "shape",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Name for the new polygon; with several ruler paths, numbered"}}}"#
+    ),
+    command!(
+        "places.editPoints",
+        "places-edit-points",
+        "vertices",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"}}}"#
+    ),
+    command!(
+        "places.style",
+        "places-style",
+        "symbology",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"}}}"#
+    ),
     // Measuring.
     command!(
         "ruler.enable",

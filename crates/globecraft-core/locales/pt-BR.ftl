@@ -973,6 +973,14 @@ cmd-places-export = Exportar lugares
 cmd-places-export-help = Grava os lugares exibidos (marcados) e os caminhos da régua em um arquivo GeoJSON ou GPX, para aplicativos de trilha, aparelhos de GPS e outros programas de mapas. Meus lugares continua no seu arquivo KML.
 cmd-places-clear = Limpar tudo
 cmd-places-clear-help = Remove todos os lugares e esquece os arquivos KML abertos (os arquivos são mantidos).
+cmd-places-add-path = Salvar como caminho
+cmd-places-add-path-help = Guarda a linha da régua em Lugares como um caminho, com o seu comprimento, e limpa a régua.
+cmd-places-add-polygon = Salvar como polígono
+cmd-places-add-polygon-help = Guarda a forma da régua em Lugares como um polígono preenchido, com a sua área, e limpa a régua.
+cmd-places-edit-points = Editar pontos do caminho
+cmd-places-edit-points-help = Move, adiciona ou remove os pontos do caminho ou polígono selecionado com a régua; o lugar acompanha cada mudança.
+cmd-places-style = Estilo do caminho
+cmd-places-style-help = Define a cor e a largura da linha de um caminho e a cor de preenchimento de um polígono.
 cmd-ruler-enable = Régua
 cmd-ruler-enable-help = Mede distâncias geodésicas: clique no globo para adicionar pontos e Alt+clique para iniciar outro caminho.
 cmd-ruler-add-point = Adicionar ponto
@@ -1577,3 +1585,12 @@ quit-places-error = Falha ao salvar: { $error }
 # Wayback na linha do tempo (E7)
 timeline-wayback-back-help = Versão Wayback mais antiga (seu dia na linha do tempo)
 timeline-wayback-forward-help = Versão Wayback mais recente (seu dia na linha do tempo)
+
+# Caminhos e polígonos como lugares (E4)
+places-path-generated-name = Caminho { $number }
+places-polygon-generated-name = Polígono { $number }
+places-path-length-label = Comprimento: { $length }
+places-path-area-label = Área: { $area }
+places-path-line-label = Linha
+places-path-width-label = Largura
+places-path-fill-label = Preenchimento

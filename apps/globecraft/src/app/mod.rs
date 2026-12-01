@@ -59,6 +59,7 @@ mod navigation;
 mod overlays;
 mod panes;
 mod picked;
+mod place_paths;
 mod places;
 mod pointer;
 mod quit;
@@ -737,6 +738,7 @@ impl eframe::App for App {
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
         self.quit_dialog(ui);
+        self.follow_edited_path();
         ui::focus::paint_focus_ring(ui.ctx());
         profile_checkpoint!(watchdog, "ui.slow.live_maps");
         self.live.maps.update(

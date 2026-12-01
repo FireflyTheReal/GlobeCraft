@@ -32,13 +32,49 @@ fn compact_tree_style(ui: &mut egui::Ui) {
     spacing.icon_spacing = TREE_ITEM_GAP_POINTS;
 }
 
-fn paint_icon(ui: &egui::Ui, rect: egui::Rect, folder: bool, stroke: egui::Stroke) {
+/// What a tree row's icon shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Folder,
+    Marker,
+    Path,
+    Polygon,
+}
+
+impl Icon {
+    fn of(item: &PlaceItem) -> Self {
+        match item {
+            PlaceItem::Folder { .. } => Self::Folder,
+            PlaceItem::Marker(_) => Self::Marker,
+            PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
+            PlaceItem::Path(_) => Self::Path,
+        }
+    }
+}
+
+fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke) {
     if !ui.is_rect_visible(rect) {
         return;
     }
     let rect = rect.shrink(1.0);
-    if folder {
-        let at = |x, y| rect.min + rect.size() * egui::vec2(x, y);
+    let at = |x, y| rect.min + rect.size() * egui::vec2(x, y);
+    if icon == Icon::Path {
+        ui.painter().add(egui::Shape::line(
+            vec![at(0.0, 0.9), at(0.35, 0.35), at(0.65, 0.65), at(1.0, 0.1)],
+            stroke,
+        ));
+    } else if icon == Icon::Polygon {
+        ui.painter().add(egui::Shape::closed_line(
+            vec![
+                at(0.1, 0.9),
+                at(0.0, 0.3),
+                at(0.5, 0.0),
+                at(1.0, 0.35),
+                at(0.85, 0.95),
+            ],
+            stroke,
+        ));
+    } else if icon == Icon::Folder {
         ui.painter().add(egui::Shape::closed_line(
             vec![
                 at(0.0, 0.2),
@@ -104,6 +140,7 @@ fn row(
 ) -> egui::Response {
     let id = node.id();
     let folder = matches!(node.item, PlaceItem::Folder { .. });
+    let icon = Icon::of(&node.item);
     ui.checkbox(&mut node.visible, "")
         .on_hover_text(lang.text("places-visible-help"));
     let icon_id = egui::Id::new("place-icon").with(id);
@@ -126,7 +163,7 @@ fn row(
         paint_icon(
             ui,
             rect,
-            folder,
+            icon,
             ui.style()
                 .interact_selectable(&button.response, *selected == Some(id))
                 .fg_stroke,
@@ -136,20 +173,18 @@ fn row(
     if response.clicked() || response.secondary_clicked() {
         *selected = Some(id);
     }
-    if response.double_clicked()
-        && let PlaceItem::Marker(pm) = &node.item
-    {
-        *goto = Some((pm.lat, pm.lon, 3.0));
+    if response.double_clicked() {
+        *goto = view_of(&node.item).or(*goto);
     }
     response.dnd_set_drag_payload(id);
     if folder && let Some(source) = response.dnd_release_payload::<u64>() {
         *action = Some(Action::Move(*source, Some(id)));
     }
     response.context_menu(|ui| {
-        if let PlaceItem::Marker(pm) = &node.item
+        if let Some(view) = view_of(&node.item)
             && ui.button(lang.text("placemarks-fly-to-action")).clicked()
         {
-            *goto = Some((pm.lat, pm.lon, 3.0));
+            *goto = Some(view);
             ui.close();
         }
         if ui.button(lang.text("places-delete-action")).clicked() {
@@ -158,6 +193,16 @@ fn row(
         }
     });
     response
+}
+
+/// Where Fly To takes the camera for a place: a placemark from 3 km, a path from above
+/// its larger side; a folder nowhere.
+fn view_of(item: &PlaceItem) -> Option<(f64, f64, f64)> {
+    match item {
+        PlaceItem::Marker(pm) => Some((pm.lat, pm.lon, 3.0)),
+        PlaceItem::Path(path) => crate::app::place_paths::path_view(path),
+        PlaceItem::Folder { .. } => None,
+    }
 }
 
 fn nodes(
@@ -280,22 +325,36 @@ impl App {
                 }
             });
         });
+        let model = self.active_earth_model();
+        let units = self.distance_units();
+        let mut path_selected = false;
+        let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
         {
             ui.add_space(4.0);
             selected_name_editor(ui, node.name_mut(), self.places.reveal_requested);
             description_editor(ui, id, node.description_mut(), lang);
+            if let PlaceItem::Path(path) = &node.item {
+                path_selected = true;
+                style = path_details(ui, path, model, units, lang);
+            }
             ui.horizontal(|ui| {
-                if let PlaceItem::Marker(pm) = &node.item
+                if let Some(view) = view_of(&node.item)
                     && ui.button(lang.text("placemarks-fly-to-action")).clicked()
                 {
-                    goto = Some((pm.lat, pm.lon, 3.0));
+                    goto = Some(view);
                 }
                 if ui.button(lang.text("places-delete-action")).clicked() {
                     action = Some(Action::Delete(id));
                 }
             });
+        }
+        if path_selected {
+            super::widgets::small(ui, self, "places.editPoints", serde_json::Value::Null);
+        }
+        if let Some(params) = style {
+            self.run_reporting("places.style", params);
         }
         match action {
             Some(Action::Delete(id)) => {
@@ -342,6 +401,50 @@ fn add_center_placemark(
     *selection = Some(node.id());
     places.insert(parent, node);
     new_name.clear();
+}
+
+/// A path's length (and a polygon's area) and its look: line colour and width, a
+/// polygon's fill. A changed look, as `places.style` parameters.
+fn path_details(
+    ui: &mut egui::Ui,
+    path: &globecraft_core::placemark::PlacePath,
+    model: globecraft_core::earth_model::EarthModel,
+    units: globecraft_core::units::DistanceUnits,
+    lang: Lang,
+) -> Option<serde_json::Value> {
+    ui.label(lang.format(
+        "places-path-length-label",
+        &[("length", units.distance(path.length_km(model)).into())],
+    ));
+    if let Some(km2) = path.area_km2(model) {
+        ui.label(lang.format(
+            "places-path-area-label",
+            &[("area", units.area(km2).into())],
+        ));
+    }
+    let mut style = path.style;
+    ui.horizontal(|ui| {
+        ui.label(lang.text("places-path-line-label"));
+        ui.color_edit_button_srgba_unmultiplied(&mut style.line);
+        ui.label(lang.text("places-path-width-label"));
+        ui.add(
+            egui::DragValue::new(&mut style.width_points)
+                .range(0.0..=crate::app::place_paths::MAX_LINE_WIDTH_POINTS)
+                .speed(0.1)
+                .suffix(" pt"),
+        );
+        if path.is_polygon() {
+            ui.label(lang.text("places-path-fill-label"));
+            ui.color_edit_button_srgba_unmultiplied(&mut style.fill);
+        }
+    });
+    (style != path.style).then(|| {
+        serde_json::json!({
+            "line": crate::app::place_paths::hex_rgba(style.line),
+            "width": style.width_points,
+            "fill": crate::app::place_paths::hex_rgba(style.fill),
+        })
+    })
 }
 
 fn selected_name_editor(ui: &mut egui::Ui, name: &mut String, reveal: bool) -> egui::Response {
