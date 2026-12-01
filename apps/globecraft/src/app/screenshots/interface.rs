@@ -1222,3 +1222,31 @@ fn tours_record_and_play() {
     h.step();
     assert!(h.state().places.playing.is_none());
 }
+
+/// Julien 1 Dec 19:01: flat land near Bremen at 35 m, tilted 65°, with 3D terrain:
+/// jagged imagery from the GPU's quarter-metre heights. Renders it by day for a look
+/// (GLOBECRAFT_RENDERER picks the renderer, GLOBECRAFT_SHOT_NAME the file).
+#[test]
+#[ignore = "manual: renders a close relief view offscreen"]
+fn close_flat_relief() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 1.0);
+    let _ = h
+        .state_mut()
+        .run("layer.show", json!({"layer": "terrain", "on": true}));
+    // By day, as in the recording.
+    let _ = h
+        .state_mut()
+        .run("time.set", json!({"time": "2026-07-01T10:00:00Z"}));
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 53.18555, "lon": 8.62089, "altitude_km": 0.035, "tilt_deg": 65.0, "heading_deg": 65.0}),
+    );
+    settle(&mut h, 25.0);
+    let name = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "close-flat-relief".into());
+    save(&mut h, &dir, &name);
+}

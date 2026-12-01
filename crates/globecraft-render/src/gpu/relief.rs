@@ -46,8 +46,12 @@ const CONE_SIDE: usize = 8;
 /// low among the relief 7 frames to be walked on an M1, 2026-11-23); after a jump the
 /// rest come in the next frames, and the walk stops where one is not held yet.
 const MAX_UPLOADS_PER_FRAME: usize = 64;
-/// Heights are held in quarter metres (to 16 km).
-const HEIGHT_STEPS_PER_M: f32 = 4.0;
+/// Heights are held as `u16` steps above their tile's lowest height, each step the
+/// tile's range over `u16`'s, but never finer than this (metres). In quarter metres
+/// for every tile before, flat land under a low camera showed the steps as jagged
+/// imagery: at 35 m tilted 65° near Bremen a quarter metre moved the ground half a
+/// metre (Julien's recording, 1 Dec 2026).
+const MIN_HEIGHT_STEP_M: f32 = 1.0 / 256.0;
 /// `sun_rows`' and `sun_shared`'s workgroup side (`SHARED_GROUP` in the shader is its
 /// square).
 const SHARED_SIDE: u32 = 16;
@@ -82,6 +86,7 @@ struct View {
     near: [u32; 4],
     near_frac: [f32; 4],
     near_derivatives: [[f32; 4]; 6],
+    near_height: [[f32; 4]; 3],
 }
 
 pub(super) struct ReliefMarch {
@@ -100,15 +105,17 @@ pub(super) struct ReliefMarch {
     staging: wgpu::Buffer,
     tops: wgpu::Texture,
     tops_view: wgpu::TextureView,
-    /// The tiles' heights, in quarter metres.
+    /// The tiles' heights, in steps of each tile's `scales`.
     heights: wgpu::Texture,
     heights_view: wgpu::TextureView,
-    /// The most of each texel's 3×3 heights (quarter metres): one read for the
+    /// The most of each texel's 3×3 heights (in the same steps): one read for the
     /// texel's top where nine were.
     peaks: wgpu::Texture,
     peaks_view: wgpu::TextureView,
     /// Per tile held, whether the last walk read it (`read_tiles` in the shader).
     read: wgpu::Buffer,
+    /// Per tile held, its lowest height and its step (metres; `scales` in the shader).
+    scales: wgpu::Buffer,
     slots: Vec<Option<Slot>>,
     /// The last walk's view (`WalkedView`): the next one with the same walks only
     /// toward the sun (`starts`).
@@ -272,6 +279,42 @@ impl NearMap {
     }
 }
 
+/// The height over the surface (world units, as the shader's `height_above`) near
+/// `camera`: its gradient and value there, then its second derivatives (xx, yy, zz,
+/// xy; xz, yz, -, -), for `height_near`. Within the near map's 10 km the dropped
+/// third-order terms stay under 3 cm.
+fn near_height(camera: glam::DVec3, q: glam::DVec3) -> [[f32; 4]; 3] {
+    let height = |d: glam::DVec3| {
+        let p = camera + d;
+        p.length() * (1.0 - 1.0 / p.dot(p * q).sqrt())
+    };
+    let centre = height(glam::DVec3::ZERO);
+    // Central differences 64 m apart, as `NearMap::at`.
+    let h = 1e-5;
+    let axis = |i: usize| glam::DVec3::AXES[i] * h;
+    let grad = |i: usize| (height(axis(i)) - height(-axis(i))) / (2.0 * h);
+    let second = |i: usize, j: usize| {
+        if i == j {
+            (height(axis(i)) - 2.0 * centre + height(-axis(i))) / (h * h)
+        } else {
+            (height(axis(i) + axis(j)) - height(axis(i) - axis(j)) - height(axis(j) - axis(i))
+                + height(-axis(i) - axis(j)))
+                / (4.0 * h * h)
+        }
+    };
+    let f = |value: f64| value as f32;
+    [
+        [f(grad(0)), f(grad(1)), f(grad(2)), f(centre)],
+        [
+            f(second(0, 0)),
+            f(second(1, 1)),
+            f(second(2, 2)),
+            f(second(0, 1)),
+        ],
+        [f(second(0, 2)), f(second(1, 2)), 0.0, 0.0],
+    ]
+}
+
 /// Texel coordinates of the point `p` (world units) on a map `side` texels across
 /// (as the shader's `spot`), longitudes counted on from `lon0` without wrapping.
 pub(super) fn near_texels(p: glam::DVec3, q: glam::DVec3, lon0: f64, side: f64) -> glam::DVec2 {
@@ -380,6 +423,7 @@ impl ReliefMarch {
                 entry(4, texture(wgpu::TextureSampleType::Uint)),
                 entry(5, storage(false)),
                 entry(6, texture(wgpu::TextureSampleType::Uint)),
+                entry(7, storage(true)),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -484,6 +528,12 @@ impl ReliefMarch {
                 layers as usize * 4,
                 storage | wgpu::BufferUsages::COPY_SRC,
             ),
+            scales: overview::buffer(
+                device,
+                "GlobeCraft relief height scales",
+                layers as usize * 8,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            ),
             slots: (0..layers).map(|_| None).collect(),
             last_view: None,
         }
@@ -573,6 +623,7 @@ impl ReliefMarch {
                 0.0,
             ],
             near_derivatives: near.derivatives,
+            near_height: near_height(request.basis.c, geometry.inverse_axes_squared()),
         };
         let mut table = vec![[u32::MAX; 4]; TABLE_SIZE];
         for &(key, layer) in &slots {
@@ -639,6 +690,10 @@ impl ReliefMarch {
                 wgpu::BindGroupEntry {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(&self.peaks_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: self.scales.as_entire_binding(),
                 },
             ],
         });
@@ -819,8 +874,13 @@ impl ReliefMarch {
 
     fn upload(&self, queue: &wgpu::Queue, layer: u32, elevation: &Elevation) {
         let side = 2 * TOPS_EDGE;
-        let (quarters, peaks) = texels(elevation);
-        for (texture, texels) in [(&self.heights, &quarters), (&self.peaks, &peaks)] {
+        let (steps, peaks, scale) = texels(elevation);
+        queue.write_buffer(
+            &self.scales,
+            u64::from(layer) * 8,
+            bytemuck::cast_slice(&[scale.base_m, scale.step_m]),
+        );
+        for (texture, texels) in [(&self.heights, &steps), (&self.peaks, &peaks)] {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture,
@@ -874,21 +934,51 @@ impl ReliefMarch {
     }
 }
 
-/// A tile's heights in quarter metres (clamped to `u16`) and the most of each texel's
-/// 3×3 of them (clamped at the tile's edges), as the GPU holds them. Read straight
-/// from the samples and maximised a row and then a column at a time: through
-/// bilinear lookups and nine reads per texel an upload took 13 ms (2026-11-23).
-fn texels(elevation: &Elevation) -> (Vec<u16>, Vec<u16>) {
+/// How a tile's heights are held: metres = `base_m` + steps × `step_m`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HeightScale {
+    base_m: f32,
+    step_m: f32,
+}
+
+impl HeightScale {
+    /// The finest steps that span `heights` (from its lowest) in `u16`.
+    fn of(heights: &[f32]) -> Self {
+        let (low, high) = heights
+            .iter()
+            .filter(|h| h.is_finite())
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &h| (lo.min(h), hi.max(h)));
+        if low > high {
+            return Self {
+                base_m: 0.0,
+                step_m: MIN_HEIGHT_STEP_M,
+            };
+        }
+        Self {
+            base_m: low,
+            step_m: ((high - low) / f32::from(u16::MAX)).max(MIN_HEIGHT_STEP_M),
+        }
+    }
+    /// A height's steps, rounded half up (`as` saturates: no data falls to the base).
+    fn steps(self, metres: f32) -> u16 {
+        ((metres - self.base_m) / self.step_m + 0.5) as u16
+    }
+}
+
+/// A tile's heights in steps of its `HeightScale` and the most of each texel's 3×3 of
+/// them (clamped at the tile's edges), as the GPU holds them. Read straight from the
+/// samples and maximised a row and then a column at a time: through bilinear lookups
+/// and nine reads per texel an upload took 13 ms (2026-11-23).
+fn texels(elevation: &Elevation) -> (Vec<u16>, Vec<u16>, HeightScale) {
     let side = elevation.size();
-    // `as` rounds half up here and saturates: below sea level 0, above u16's range its
-    // top.
-    let quarters: Vec<u16> = elevation
+    let scale = HeightScale::of(elevation.heights());
+    let steps: Vec<u16> = elevation
         .heights()
         .iter()
-        .map(|&metres| (metres * HEIGHT_STEPS_PER_M + 0.5) as u16)
+        .map(|&metres| scale.steps(metres))
         .collect();
-    let peaks = widened(&quarters, side, u16::max);
-    (quarters, peaks)
+    let peaks = widened(&steps, side, u16::max);
+    (steps, peaks, scale)
 }
 
 /// The most of each cell's 3×3 in the square grid `grid` (`side` across), clamped at
@@ -1260,19 +1350,83 @@ mod tests {
         }
     }
 
-    /// The heights held are the samples in quarter metres, and each texel's top the
-    /// most of its 3×3 of them, clamped at the tile's edges.
+    /// The shader's height near the camera (`height_near`, f32 as on the device) is
+    /// within 3 cm of the exact one out to the near map's range, where the f32
+    /// position alone is most of a metre out.
+    #[test]
+    fn heights_near_the_camera_hold_centimetres_in_f32() {
+        let q = globecraft_core::earth_model::EarthModel::Wgs84
+            .geometry()
+            .inverse_axes_squared();
+        let to_m = EARTH_RADIUS_M;
+        let exact = |p: glam::DVec3| p.length() * (1.0 - 1.0 / p.dot(p * q).sqrt());
+        let mut worst_absolute = 0.0f64;
+        for (lat, lon, alt_m) in [
+            (53.1855, 8.6209, 40.0),
+            (0.0, 0.0, 2.0),
+            (-33.9, 151.2, 900.0),
+        ] {
+            let (lat, lon): (f64, f64) = (f64::to_radians(lat), f64::to_radians(lon));
+            let up = glam::DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+            // On the surface, then `alt_m` out.
+            let camera = up / up.dot(up * q).sqrt() + up * (alt_m / to_m);
+            let [g, a, b] = near_height(camera, q);
+            let (g, a, b) = (g.map(f64::from), a.map(f64::from), b.map(f64::from));
+            for d in [
+                glam::DVec3::new(30.0, -20.0, 10.0) / to_m,
+                glam::DVec3::new(-700.0, 400.0, 300.0) / to_m,
+                glam::DVec3::new(5_000.0, 6_000.0, -4_000.0) / to_m,
+            ] {
+                let d32 = d.as_vec3();
+                let shader = f64::from(
+                    g[3] as f32
+                        + (g[0] as f32 * d32.x + g[1] as f32 * d32.y + g[2] as f32 * d32.z)
+                        + 0.5
+                            * (a[0] as f32 * d32.x * d32.x
+                                + a[1] as f32 * d32.y * d32.y
+                                + a[2] as f32 * d32.z * d32.z)
+                        + a[3] as f32 * d32.x * d32.y
+                        + b[0] as f32 * d32.x * d32.z
+                        + b[1] as f32 * d32.y * d32.z,
+                );
+                let truth = exact(camera + d);
+                assert!(
+                    (shader - truth).abs() * to_m < 0.03,
+                    "{lat} {lon} {d}: {} m",
+                    (shader - truth) * to_m
+                );
+                let p = (camera + d).as_vec3();
+                let absolute = p.length() * (1.0 - 1.0 / p.dot(p * q.as_vec3()).sqrt());
+                worst_absolute = worst_absolute.max((f64::from(absolute) - truth).abs() * to_m);
+            }
+        }
+        assert!(worst_absolute > 0.1, "{worst_absolute} m");
+    }
+
+    /// The heights held are the samples in steps of the tile's scale (within half a
+    /// step), and each texel's top the most of its 3×3 of them, clamped at the tile's
+    /// edges. Flat land is held to the 256th of a metre (a quarter metre before).
     #[test]
     fn the_texels_held_are_the_samples_and_their_3x3_tops() {
         let tile = crate::tests::probe_dem_tile(10, 700, 400);
         let elevation = tile.elevation().unwrap();
-        let (quarters, peaks) = texels(elevation);
+        let (quarters, peaks, scale) = texels(elevation);
         let side = elevation.size();
         let quarter = |x: isize, y: isize| {
             let clamp = |c: isize| c.clamp(0, side as isize - 1) as usize;
             let metres = elevation.height_m(clamp(x) as f64 + 0.5, clamp(y) as f64 + 0.5);
-            (metres * HEIGHT_STEPS_PER_M).round() as u16
+            scale.steps(metres)
         };
+        for &metres in elevation.heights() {
+            let held = scale.base_m + f32::from(scale.steps(metres)) * scale.step_m;
+            assert!(
+                (held - metres).abs() <= scale.step_m / 2.0 + 1e-3,
+                "{metres} {held}"
+            );
+        }
+        let flat = HeightScale::of(&[4.0, 4.3, 5.9]);
+        assert_eq!((flat.base_m, flat.step_m), (4.0, MIN_HEIGHT_STEP_M));
+        assert_eq!(flat.steps(4.3), 77);
         for (i, (&held, &top)) in quarters.iter().zip(&peaks).enumerate() {
             let (x, y) = ((i % side) as isize, (i / side) as isize);
             assert_eq!(held, quarter(x, y));

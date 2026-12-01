@@ -27,6 +27,10 @@ struct Relief {
     near_grad_x: vec4<f32>, near_grad_y: vec4<f32>,
     near_hess_x: vec4<f32>, near_hess_x2: vec4<f32>,
     near_hess_y: vec4<f32>, near_hess_y2: vec4<f32>,
+    // The height over the surface the same way (`height_near`): its gradient (xyz)
+    // and value (w) at the camera, then its second derivatives (xx, yy, zz, xy; xz, yz).
+    near_height: vec4<f32>,
+    near_height_hess: vec4<f32>, near_height_hess2: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> relief: Relief;
 // Per pixel: where the CPU's march starts, then (after all of those) where the ray
@@ -40,9 +44,11 @@ struct Relief {
 @group(0) @binding(3) var<storage, read> tiles: array<vec4<u32>>;
 // Per tile held: whether a walk read it (1), so it stays held next frame.
 @group(0) @binding(5) var<storage, read_write> read_tiles: array<u32>;
-// The tiles' heights in quarter metres, and the most of each texel's 3×3 of them.
+// The tiles' heights in steps, and the most of each texel's 3×3 of them; per tile,
+// its lowest height and its step (metres): metres = x + steps × y.
 @group(0) @binding(4) var heights: texture_2d_array<u32>;
 @group(0) @binding(6) var peaks: texture_2d_array<u32>;
+@group(0) @binding(7) var<storage, read> scales: array<vec2<f32>>;
 
 const PI: f32 = 3.141592653589793;
 const FOV_HALF_TAN: f32 = __FOV__;
@@ -125,7 +131,8 @@ fn block_top(at: Place, mip: i32) -> f32 {
 // tile's layer `layer`.
 fn height_of(layer: i32, texel: vec2<i32>) -> f32 {
     let last = i32(DEM_TEXELS) - 1;
-    return f32(textureLoad(heights, clamp(texel, vec2<i32>(0), vec2<i32>(last)), layer, 0).x) * 0.25;
+    let scale = scales[layer];
+    return scale.x + f32(textureLoad(heights, clamp(texel, vec2<i32>(0), vec2<i32>(last)), layer, 0).x) * scale.y;
 }
 // Where `uv` falls in `level`'s tile: the tile's layer (or -1) and the position in
 // texels.
@@ -186,7 +193,8 @@ fn texel_top(at: Place) -> f32 {
     if at.layer < 0 { return NOT_HELD; }
     let last = i32(DEM_TEXELS) - 1;
     let texel = clamp(vec2<i32>(at.at), vec2<i32>(0), vec2<i32>(last));
-    return f32(textureLoad(peaks, texel, at.layer, 0).x) * 0.25 + 0.125;
+    let scale = scales[at.layer];
+    return scale.x + (f32(textureLoad(peaks, texel, at.layer, 0).x) + 0.5) * scale.y;
 }
 // The bilinear height (metres) at `at`, as `Elevation::height_m`; NOT_HELD.
 fn bilinear(at: Place) -> f32 {
@@ -239,6 +247,16 @@ fn leave(inside: f32, rate: f32, size: f32) -> f32 {
 fn height_above(p: vec3<f32>) -> f32 {
     let g = sqrt(dot(p, p * relief.q.xyz));
     return length(p) * (1.0 - 1.0 / g);
+}
+// The height over the surface of the point `d` from the camera: within the near map's
+// range from the camera's own (`near_height`), where an f32 position (a world unit is
+// an Earth radius) holds heights only to most of a metre: rays that met the ground
+// that much early or late drew close flat land as spikes (Julien's recording,
+// 2026-12-01).
+fn height_near(d: vec3<f32>) -> f32 {
+    if dot(d, d) >= relief.near_frac.z { return height_above(relief.camera.xyz + d); }
+    let g = relief.near_height; let a = relief.near_height_hess; let b = relief.near_height_hess2;
+    return g.w + dot(g.xyz, d) + 0.5 * dot(a.xyz, d * d) + a.w * d.x * d.y + b.x * d.x * d.z + b.y * d.y * d.z;
 }
 // Where a point lies on the map and how the ray moves over it (`terrain::Anchor`).
 struct Spot {
@@ -307,7 +325,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
     for (var step = 0u; step < relief.raster.w; step++) {
         let d = rel + dir * t;
         let p = relief.camera.xyz + d;
-        let h = height_above(p);
+        let h = height_near(d);
         if t >= end || h <= 0.0 {
             if !loose { result.above = t; }
             return result;
@@ -514,7 +532,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
                 let cm = bilinear(locate(met.level - 1, dm, sm.uv, &coarse_looked));
                 gm = cm + (gm - cm) * met.weight;
             }
-            let c = height_above(pm) - gm * to_world;
+            let c = height_near(dm) - gm * to_world;
             if c > 0.0 { t0 = tm; c0 = c; } else { t1 = tm; c1 = c; }
         }
     }
@@ -670,7 +688,7 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
     for (var step = 0u; step < relief.raster.w; step++) {
         let d = dir * t;
         let p = relief.camera.xyz + d;
-        let h = height_above(p);
+        let h = height_near(d);
         if t >= end || h <= 0.0 { return t; }
         let at = spot(p, dir);
         if at.past_limit || at.latitude_cosine < MIN_LATITUDE_COSINE { return t; }

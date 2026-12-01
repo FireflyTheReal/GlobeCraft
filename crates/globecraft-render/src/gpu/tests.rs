@@ -1550,3 +1550,11 @@ fn a_kept_view_walks_toward_the_sun_as_a_whole_walk_does() {
         "the kept view's planes differ from a whole walk's"
     );
 }
+
+/// A GPU started inside an abandoned frame still passes its self-check.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn a_gpu_started_in_an_abandoned_frame_passes_its_check() {
+    let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    crate::cancel::with_flag(&abandoned, GpuRenderer::new).expect("self-check passes");
+}

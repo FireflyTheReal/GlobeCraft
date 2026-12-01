@@ -151,10 +151,15 @@ impl GpuRenderer {
         overview::supported_zoom(request).is_some()
     }
     /// A renderer whose pictures match the CPU's on this adapter (`self_check`).
+    /// Started from inside a frame, the check must not inherit that frame's cancel
+    /// flag: an overtaken frame would cut the CPU picture short and fail the check.
     pub(crate) fn new() -> Result<Self, String> {
-        let mut renderer = pollster::block_on(Self::initialize())?;
-        renderer.self_check()?;
-        Ok(renderer)
+        let unset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::cancel::with_flag(&unset, || {
+            let mut renderer = pollster::block_on(Self::initialize())?;
+            renderer.self_check()?;
+            Ok(renderer)
+        })
     }
     /// The adapter's name and backend.
     pub(crate) fn adapter(&self) -> &str {
