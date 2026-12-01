@@ -102,6 +102,9 @@ impl App {
             let mut holders: Vec<String> =
                 SHORTCUT_COMMANDS.iter().map(|id| id.to_string()).collect();
             holders.extend(self.settings.workspace.shortcuts.keys().cloned());
+            // Undo and Redo hold their keys too (taken by `ruler_shortcuts`): giving ⌘Z
+            // to another tool reported no conflict and both ran.
+            holders.extend(["edit.undo".to_owned(), "edit.redo".to_owned()]);
             holders.sort();
             holders.dedup();
             for other in holders {

@@ -156,7 +156,7 @@ impl App {
             && self.updates.restart.planet.is_none()
             && !self.files.jobs.is_busy()
         {
-            self.saved.writer.settings(&self.settings);
+            self.saved.writer.settings(&self.settings_to_save());
             *self
                 .updates
                 .restart

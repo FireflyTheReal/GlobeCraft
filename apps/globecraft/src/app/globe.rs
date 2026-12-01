@@ -1012,6 +1012,8 @@ impl App {
             self.map_data
                 .buildings
                 .draw(painter, &geometry.buildings, &geometry.input.view, frame);
+        } else if !self.layer(MapLayer::Buildings) || !self.explorer.on_earth() {
+            self.map_data.buildings.release();
         }
         if self.layer(MapLayer::Traffic)
             && let Some(geometry) = &live_geometry

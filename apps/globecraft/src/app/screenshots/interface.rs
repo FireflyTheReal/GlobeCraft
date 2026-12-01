@@ -388,7 +388,7 @@ fn surfaces_screenshots() {
             .run("ui.legend", json!({"on": true}))
             .expect("legend");
         h.state_mut()
-            .run("layer.show", json!({"layer": "flights", "on": true}))
+            .run("layer.show", json!({"layer": "flights", "visible": true}))
             .expect("flights");
         settle(&mut h, 0.5);
         save(&mut h, &dir, &format!("surface-legend-pane-{name}"));
@@ -457,7 +457,7 @@ fn keyboard_navigation_screenshot() {
     assert_eq!(focused(&h), Some(pane_tab_id(pane)), "Shift+F6 goes back");
 }
 
-/// Side menus in the group drop-downs: Nature ▾ › Exaggeration ▸, My data ▾ ›
+/// Side menus in the group drop-downs: Earth ▾ › Exaggeration ▸, My data ▾ ›
 /// Ocean ▸ (the sources that were the Data pane), View › Window ▾ › Theme ▸.
 #[test]
 #[ignore = "writes screenshots; run with GLOBECRAFT_SHOTS=<dir>"]
@@ -470,7 +470,7 @@ fn side_menus_screenshot() {
     let mut h = harness(ThemePreference::Light);
     settle(&mut h, 0.5);
     for (tab, group, side, name) in [
-        (Tab::Map, "Nature", "Exaggeration", "side-exaggeration"),
+        (Tab::Map, "Earth", "Exaggeration", "side-exaggeration"),
         (Tab::Map, "My data", "Ocean", "side-library-ocean"),
         (Tab::View, "Window", "Theme", "side-theme"),
     ] {

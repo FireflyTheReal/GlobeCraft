@@ -34,7 +34,14 @@ const AIR_ENTRIES: usize = AERIAL_AT
     + 2 * crate::atmosphere::aerial::VIEWS
         * crate::atmosphere::aerial::AZIMUTHS
         * crate::atmosphere::aerial::DISTANCES;
-const MAX_RASTER_PIXELS: usize = 2000 * 2000;
+/// The largest frame the GPU draws: 2000 px wide, up to 1.5 times taller than 4:3 (a
+/// tall window, or roofs' frame reaching below the screen). It was 2000×2000, and such
+/// frames all went to the CPU, the heaviest close views among them (audit 2026-12-01).
+pub(super) const MAX_RASTER_PIXELS: usize = 2048 * 3072;
+/// The largest frame this device holds: the relief walk's planes for every pixel in one
+/// storage buffer (set when the device starts; wgpu's default limit until then).
+pub(super) static DEVICE_PIXELS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(super::DEFAULT_STORAGE_BYTES / super::relief::PIXEL_BYTES);
 /// How long a frame may take on the GPU before the device counts as failed. Frames
 /// take milliseconds; the slowest software adapter measured took 0.15 s. Tests wait
 /// longer: the relief walk at 1920×1200 takes the software adapter half a minute.
@@ -762,7 +769,7 @@ pub(super) fn supported_zoom(request: &RenderRequest) -> Option<u8> {
         * globecraft_core::EARTH_RADIUS_KM;
     if request.width == 0
         || request.height == 0
-        || count > MAX_RASTER_PIXELS
+        || count > MAX_RASTER_PIXELS.min(DEVICE_PIXELS.load(std::sync::atomic::Ordering::Relaxed))
         || !eye_km.is_finite()
         || eye_km <= 0.0
         || request.cfg.grid

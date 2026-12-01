@@ -102,6 +102,15 @@ impl LayerArrivals {
 impl App {
     pub(super) fn invalidate_font_layout(&mut self) {
         self.borders.overlay_cache.invalidate();
+        self.forget_laid_out_text();
+    }
+
+    /// Drops every text laid out against the font atlas outside the border cache: after
+    /// the atlas is rebuilt their glyphs point at others. Only the border names were
+    /// laid out again before; point names and ship, satellite and aircraft labels
+    /// showed wrong glyphs (audit 2026-12-01).
+    pub(super) fn forget_laid_out_text(&mut self) {
+        self.user_layers.forget_names();
         self.live.aircraft_overlay.invalidate_text();
         self.live.world_shapes = super::live_layers::WorldShapes::default();
         self.map_data.roads.invalidate_text();

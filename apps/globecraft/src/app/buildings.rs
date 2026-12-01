@@ -93,6 +93,16 @@ struct Picture {
 }
 
 impl BuildingOverlay {
+    /// Lets go of the picture: as large as the window several times over (about 200 MB
+    /// at 2880×1800), it is not kept while no blocks are drawn. With the layer off it
+    /// stayed for the rest of the session (audit 2026-12-01).
+    pub(super) fn release(&mut self) {
+        self.drawn = None;
+        if let (Some(gpu), Some(picture)) = (&self.gpu, self.picture.take()) {
+            gpu.renderer.write().free_texture(&picture.id);
+        }
+    }
+
     pub(super) fn draw(
         &mut self,
         painter: &egui::Painter,
@@ -101,12 +111,7 @@ impl BuildingOverlay {
         frame: Option<ShownFrame>,
     ) {
         if mesh.indices.is_empty() {
-            // The picture is as large as the window, several times over: not kept
-            // while there is nothing to show.
-            self.drawn = None;
-            if let (Some(gpu), Some(picture)) = (&self.gpu, self.picture.take()) {
-                gpu.renderer.write().free_texture(&picture.id);
-            }
+            self.release();
             return;
         }
         let wanted = Shown {

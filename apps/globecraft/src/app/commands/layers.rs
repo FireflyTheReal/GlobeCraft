@@ -50,8 +50,10 @@ impl App {
                             .into(),
                     );
                 }
+                // Toggles what the button shows: compare kept from an earlier Wayback
+                // visit while another basemap shows is off (audit 2026-12-01).
                 let enabled = p.enabled.unwrap_or(
-                    self.wayback.compare.is_none()
+                    self.active_compare().is_none()
                         || p.date.is_some()
                         || p.left_date.is_some()
                         || p.swap.is_some()

@@ -406,9 +406,7 @@ impl App {
                         .displayed_view()
                         .map_or(self.cam.heading, |(cam, _)| cam.heading);
                     if super::compass::heading_readout(ui, heading, lang) {
-                        self.cam.heading = 0.0;
-                        self.motion.fly = None;
-                        self.touch();
+                        let _ = self.run("camera.resetNorth", serde_json::Value::Null);
                         ui.request_repaint();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

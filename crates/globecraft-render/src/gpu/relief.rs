@@ -56,6 +56,8 @@ const SHARED_SIDE: u32 = 16;
 pub(super) const PLANES: usize = 6;
 /// Their bytes, per pixel.
 const PLANE_BYTES: usize = PLANES * 4;
+/// Storage the walk's output takes per pixel, with its cone per 8×8 block.
+pub(super) const PIXEL_BYTES: usize = PLANE_BYTES + 1;
 /// The planes the CPU reads back (`Walked::pixels`): the first four; the slopes stay
 /// on the device for the overview.
 pub(super) const READ_PLANES: usize = 4;

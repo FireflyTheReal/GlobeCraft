@@ -68,6 +68,12 @@ struct Shared {
     /// The GIBS tiles other than palette PNGs shown before any palette PNG came,
     /// dropped when one does.
     not_palette: std::collections::HashSet<TileKey>,
+    /// Downloads started and not ended, whatever day they were for: counted from the
+    /// table, a new day emptied it while the old downloads ran on, and scrubbing the
+    /// timeline started hundreds at once (audit 2026-12-01).
+    running: usize,
+    /// How often each tile came back looking damaged (GIBS's noise tiles).
+    suspect: HashMap<TileKey, u8>,
 }
 
 /// The day a GIBS template's `default` stands for.
@@ -322,13 +328,8 @@ impl RasterTiles {
             }
             shared.revision += 1;
         }
-        let mut inflight = shared
-            .tiles
-            .values()
-            .filter(|entry| matches!(entry, Entry::Loading))
-            .count();
         for key in &wanted {
-            if inflight >= MAX_INFLIGHT {
+            if shared.running >= MAX_INFLIGHT {
                 break;
             }
             let due = match shared.tiles.get(key) {
@@ -340,7 +341,7 @@ impl RasterTiles {
                 continue;
             }
             shared.tiles.insert(*key, Entry::Loading);
-            inflight += 1;
+            shared.running += 1;
             let url = super::tile_url(&template, key.z, key.x, key.y, &self.date);
             let (state, key, repaint) = (self.shared.clone(), *key, repaint.clone());
             let archive = self.archive.clone();
@@ -354,6 +355,7 @@ impl RasterTiles {
                     None => fetch_tile_not_palette(url).await.map(Some),
                 };
                 if let Ok(mut shared) = state.lock() {
+                    shared.running = shared.running.saturating_sub(1);
                     if shared.day != day {
                         // Another day is showing by now.
                         return;
@@ -369,13 +371,24 @@ impl RasterTiles {
                             if gibs
                                 && not_palette
                                 && (palette.load(std::sync::atomic::Ordering::Relaxed)
-                                    || damaged(&image)) =>
+                                    || damaged(&image))
+                                && shared.suspect.get(&key).copied().unwrap_or(0)
+                                    < MAX_SUSPECT_TRIES =>
                         {
+                            // Asked for again a few times, then shown as it is: a
+                            // layer whose tiles always look this way was asked for
+                            // every 2 s for good (audit 2026-12-01).
+                            *shared.suspect.entry(key).or_default() += 1;
                             shared.tiles.insert(key, retry_soon());
                         }
                         Ok(Some((image, not_palette))) => {
                             if gibs && not_palette {
-                                shared.not_palette.insert(key);
+                                // Once given up on, it stays as it is.
+                                if shared.suspect.get(&key).copied().unwrap_or(0)
+                                    < MAX_SUSPECT_TRIES
+                                {
+                                    shared.not_palette.insert(key);
+                                }
                             } else if gibs
                                 && !palette.swap(true, std::sync::atomic::Ordering::Relaxed)
                             {
@@ -575,6 +588,9 @@ async fn fetch_tile_not_palette(url: String) -> Result<(RgbaImage, bool), crate:
 fn png_is_palette(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(25) == Some(&3)
 }
+
+/// A tile that looks damaged is asked for again this many times, then shown.
+const MAX_SUSPECT_TRIES: u8 = 3;
 
 /// A failed tile asked for again `DAMAGED_RETRY` from now.
 fn retry_soon() -> Entry {

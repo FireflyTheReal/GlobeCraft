@@ -71,10 +71,12 @@ impl Default for SurfaceWeatherOverlay {
 /// What a colour picture shows: the view, its size and the field's address.
 type PictureOf = (globecraft_core::camera::Basis, Rect, usize, usize, usize);
 
-/// A pressure field's isobars and highs and lows at a detail, with the field's
-/// address and the smoothed field they were found in.
+/// A pressure field's isobars and highs and lows at a detail, with the field and the
+/// smoothed field they were found in. The field itself is kept, not its address: a
+/// new forecast freed the old one and could take its place in memory, and then
+/// looked like it (audit 2026-12-01).
 struct PressureLines {
-    field: usize,
+    field: Arc<Pressure>,
     detail: Detail,
     smooth: Arc<ScalarField>,
     lines: Arc<Vec<IsobarSegment>>,
@@ -114,6 +116,8 @@ pub(super) struct ColourPicture {
     alpha: f32,
     texture: Option<egui::TextureHandle>,
     kept: Option<PictureOf>,
+    /// The field pictured, held so that its address in `kept` stays its own.
+    field: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl ColourPicture {
@@ -123,28 +127,35 @@ impl ColourPicture {
             alpha,
             texture: None,
             kept: None,
+            field: None,
         }
     }
 
     fn clear(&mut self) {
-        (self.texture, self.kept) = (None, None);
+        (self.texture, self.kept, self.field) = (None, None, None);
     }
 
-    /// `field` (its values and address) in `colour` over the view `rect` of `basis`,
-    /// its picture made again only when the view or the field changed.
+    /// `field` (its values, and what holds them) in `colour` over the view `rect` of
+    /// `basis`, its picture made again only when the view or the field changed.
     fn draw(
         &mut self,
         painter: &egui::Painter,
         (basis, rect, scale): (&globecraft_core::camera::Basis, Rect, f32),
-        field: (&ScalarField, usize),
+        (values, holder): (&ScalarField, Arc<dyn std::any::Any + Send + Sync>),
         colour: impl Fn(f32) -> [u8; 4] + Sync,
     ) {
         let width = ((rect.width() * painter.ctx().pixels_per_point() * scale) as usize)
             .clamp(COLOUR_MIN_WIDTH_PX, COLOUR_MAX_WIDTH_PX);
         let height = ((width as f32 * rect.height() / rect.width().max(1.0)) as usize).max(1);
-        let key = (*basis, rect, width, height, field.1);
+        let key = (
+            *basis,
+            rect,
+            width,
+            height,
+            Arc::as_ptr(&holder).cast::<()>() as usize,
+        );
         if self.kept != Some(key) {
-            let rgba = project_field(basis, rect, width, height, field.0, colour, self.alpha);
+            let rgba = project_field(basis, rect, width, height, values, colour, self.alpha);
             let image = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
             match self.texture.as_mut() {
                 Some(texture) => texture.set(image, TextureOptions::LINEAR),
@@ -156,7 +167,7 @@ impl ColourPicture {
                     ))
                 }
             }
-            self.kept = Some(key);
+            (self.kept, self.field) = (Some(key), Some(holder));
         }
         if let Some(texture) = &self.texture {
             let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
@@ -215,7 +226,7 @@ impl App {
         overlay.temperature.draw(
             painter,
             (basis, rect, scale),
-            (values, Arc::as_ptr(&field) as usize),
+            (values, field.clone()),
             |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
         );
     }
@@ -243,7 +254,7 @@ impl App {
         overlay.precipitation.draw(
             painter,
             (basis, rect, scale),
-            (values, Arc::as_ptr(&field) as usize),
+            (values, field.clone()),
             precipitation_colour,
         );
     }
@@ -263,7 +274,7 @@ impl App {
         self.live.surface_weather.pressure.draw(
             painter,
             (basis, rect, scale),
-            (&lines.smooth, Arc::as_ptr(&lines.smooth) as usize),
+            (&lines.smooth, lines.smooth.clone()),
             |pa| opaque(pressure_colour(pa)),
         );
     }
@@ -280,17 +291,16 @@ impl App {
             overlay.pressure_for = None;
             return None;
         };
-        let pointer = Arc::as_ptr(&field) as usize;
         let detail = detail(self.cam.alt);
         let kept = overlay
             .pressure_for
             .as_ref()
-            .filter(|kept| kept.field == pointer && kept.detail == detail);
+            .filter(|kept| Arc::ptr_eq(&kept.field, &field) && kept.detail == detail);
         if kept.is_none() {
             let Pressure(values) = field.as_ref();
             let smooth = Arc::new(smoothed(values, detail.passes));
             overlay.pressure_for = Some(PressureLines {
-                field: pointer,
+                field: field.clone(),
                 detail,
                 lines: Arc::new(isobars(&smooth, detail.step_pa)),
                 centres: Arc::new(pressure_centres(&smooth)),

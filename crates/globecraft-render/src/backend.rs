@@ -514,7 +514,15 @@ impl FrameRenderer {
             // A walk that finished is the device working: the start marker goes, also in
             // a session of relief frames only (it stayed, and the next start kept to the
             // CPU, 2026-11-26 audit).
-            if walks && self.gpu.as_ref().is_some_and(|gpu| gpu.relief_ran) {
+            // So is the walk's own check run to its end, passed or failed: a session
+            // whose walk never ran (refused, or no elevation offline) kept the marker,
+            // and the next start the CPU (audit 2026-12-01).
+            if walks
+                && self
+                    .gpu
+                    .as_ref()
+                    .is_some_and(|gpu| gpu.relief_ran || gpu.relief_checked())
+            {
                 self.clear_start_marker();
             }
             // A gesture overtook this frame during its walk: nobody will see it.

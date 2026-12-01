@@ -294,7 +294,9 @@ pub(crate) fn parse_ais_geojson(json: &serde_json::Value, now: f64) -> Vec<Vesse
                 course: number(p.get("cog").or_else(|| p.get("course")))
                     .unwrap_or(0.0)
                     .rem_euclid(360.0),
-                speed_knots: number(p.get("sog").or_else(|| p.get("speed"))),
+                // AIS sends 102.3 for "not available" (audit 2026-12-01).
+                speed_knots: number(p.get("sog").or_else(|| p.get("speed")))
+                    .filter(|s| (0.0..=102.2).contains(s)),
                 ship_type: ship_type(
                     p.get("shipType")
                         .or_else(|| p.get("ship_type"))

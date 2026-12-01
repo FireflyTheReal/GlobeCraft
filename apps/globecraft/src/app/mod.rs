@@ -417,7 +417,7 @@ impl App {
         if self.settings != self.saved.settings {
             // However the setting changed (a command, Settings, an import), requests follow.
             globecraft_data::network::set_offline(self.settings.offline);
-            self.saved.writer.settings(&self.settings);
+            self.saved.writer.settings(&self.settings_to_save());
             self.saved.settings = self.settings.clone();
         }
     }
@@ -639,6 +639,7 @@ impl eframe::App for App {
         let atlas_fill = ui.ctx().fonts(|fonts| fonts.font_atlas_fill_ratio());
         if atlas_fill < self.chrome.font_atlas_fill {
             self.borders.overlay_cache.font_atlas_reset();
+            self.forget_laid_out_text();
         }
         self.chrome.font_atlas_fill = atlas_fill;
         ui.set_theme(egui_theme(self.settings.appearance.theme));

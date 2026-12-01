@@ -116,6 +116,7 @@ impl PointEditor {
             "ruler-point-add-mode"
         }));
         let mut enter = false;
+        let mut typing = false;
         for (label, text) in [
             ("ruler-point-latitude", &mut self.latitude),
             ("ruler-point-longitude", &mut self.longitude),
@@ -130,6 +131,7 @@ impl PointEditor {
                 if response.changed() {
                     self.error = None;
                 }
+                typing |= response.has_focus() || response.lost_focus();
                 enter |= (response.has_focus() || response.lost_focus())
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
@@ -164,7 +166,11 @@ impl PointEditor {
                 action = Action::Close;
             }
         });
-        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        // Escape closes the editor from its fields only: taken anywhere, it closed the
+        // editor in place of the command search or a window (audit 2026-12-01).
+        if typing
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
             return Action::Close;
         }
         action
@@ -279,7 +285,7 @@ mod tests {
         assert_eq!(ruler.point_count(), 2);
     }
     #[test]
-    fn editor_renders_in_both_languages_and_escape_cancels() {
+    fn editor_renders_in_both_languages_and_leaves_escape_to_others() {
         let ctx = egui::Context::default();
         let mut ruler = Ruler::default();
         ruler.add_point((90.0, -180.0), false);
@@ -300,7 +306,9 @@ mod tests {
                     }],
                     ..Default::default()
                 },
-                |ui| assert_eq!(editor.show(ui, &ruler, lang), Action::Close),
+                // Escape closes it from its own fields only: with none focused it is
+                // the command search's or a window's.
+                |ui| assert_eq!(editor.show(ui, &ruler, lang), Action::Pending),
             );
             assert_eq!(ruler.point_count(), 1);
         }

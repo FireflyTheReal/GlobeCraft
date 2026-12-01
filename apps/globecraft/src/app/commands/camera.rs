@@ -91,6 +91,8 @@ impl App {
                 self.camera_json()
             }
             CameraCommand::ResetNorth => {
+                // A flight sets the whole camera each frame: it would undo this.
+                self.motion.fly = None;
                 self.cam.heading = 0.0;
                 self.touch();
                 self.camera_json()
@@ -120,6 +122,7 @@ impl App {
                 self.camera_json()
             }
             CameraCommand::TopDown => {
+                self.motion.fly = None;
                 (self.cam.tilt, self.cam.look_up) = (0.0, 0.0);
                 self.touch();
                 self.camera_json()

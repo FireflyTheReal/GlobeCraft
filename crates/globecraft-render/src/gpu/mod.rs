@@ -118,6 +118,8 @@ pub(crate) const IMAGERY_MAX_DIFFERENCE: u8 = 16;
 /// Set to accept a software GPU adapter (lavapipe, WARP): for checking parity where
 /// there is no GPU, never faster than the CPU renderer.
 const ALLOW_SOFTWARE_ENV: &str = "GLOBECRAFT_GPU_ALLOW_SOFTWARE";
+/// wgpu's default limit on one storage buffer binding (128 MiB): every device has it.
+const DEFAULT_STORAGE_BYTES: usize = 128 << 20;
 
 impl GpuRenderer {
     #[cfg(test)]
@@ -127,6 +129,11 @@ impl GpuRenderer {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll destroyed device");
     }
+    /// Whether the relief walk has run its check on this device (passed or not).
+    pub(crate) fn relief_checked(&self) -> bool {
+        self.relief.is_some()
+    }
+
     pub(crate) fn supports(request: &RenderRequest) -> bool {
         // The unblended screenshot levels are the CPU's. So is a surface the shader has
         // no kernel for (it has the unit sphere and ellipsoids). Relief is the GPU's
@@ -179,10 +186,25 @@ impl GpuRenderer {
         }
         let available = adapter.limits();
         let layers = MAX_ATLAS_LAYERS.min(available.max_texture_array_layers);
+        // Room for the largest frame's buffers where the device has it.
+        let wanted = (overview::MAX_RASTER_PIXELS * relief::PIXEL_BYTES) as u64;
+        let storage = available
+            .max_storage_buffer_binding_size
+            .min(wanted)
+            .max(DEFAULT_STORAGE_BYTES as u64);
         let limits = wgpu::Limits {
             max_texture_array_layers: layers,
+            max_storage_buffer_binding_size: storage,
+            max_buffer_size: available
+                .max_buffer_size
+                .min(wanted)
+                .max(wgpu::Limits::default().max_buffer_size),
             ..Default::default()
         };
+        overview::DEVICE_PIXELS.store(
+            storage as usize / relief::PIXEL_BYTES,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("GlobeCraft compute renderer"),
@@ -299,10 +321,19 @@ impl GpuRenderer {
         let (device, queue) = (&self.device, &self.queue);
         let layers = self.slots.len() as u32;
         let march = self.relief.get_or_insert_with(|| {
+            // Its own error scopes: out of memory for the walk's textures (a phone) or a
+            // shader the driver refuses turns off the walk only. Unscoped, the error
+            // reached the device-wide failure and the CPU then drew every frame, flat
+            // ones too (audit 2026-12-01).
+            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let mut march = relief::ReliefMarch::new(device, layers);
-            match march.self_check(device, queue) {
-                Ok(()) => Some(march),
-                Err(error) => {
+            let checked = march.self_check(device, queue);
+            let refused = pollster::block_on(validation.pop());
+            let short = pollster::block_on(memory.pop());
+            match (checked, refused.or(short).map(|error| error.to_string())) {
+                (Ok(()), None) => Some(march),
+                (Err(error), _) | (Ok(()), Some(error)) => {
                     globecraft_data::log_line!("The CPU marches the relief alone: {error}");
                     None
                 }

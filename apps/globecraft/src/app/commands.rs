@@ -16,8 +16,7 @@ mod shortcuts;
 mod state;
 #[cfg(feature = "assistant")]
 pub(in crate::app) use info::context_text;
-// The native menu (macOS) and the tests ask for a command's keys.
-#[cfg(any(target_os = "macos", test))]
+// The native menu (macOS), the history keys and the tests ask for a command's keys.
 pub(in crate::app) use shortcuts::shortcut;
 pub(in crate::app) use shortcuts::{SHORTCUT_COMMANDS, shortcut_text, tool_shortcut_text};
 

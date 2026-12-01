@@ -104,6 +104,11 @@ pub(super) enum LayerStatus {
 }
 
 impl UserLayers {
+    /// The point names are laid out again (fonts changed).
+    pub(super) fn forget_names(&mut self) {
+        self.names = None;
+    }
+
     /// Starts, keeps or drops each layer's loading to match `layers`, and requests what
     /// the visible ones need for the view.
     pub(super) fn update(

@@ -33,6 +33,9 @@ const TRAIL_EVERY: u8 = 3;
 const LIFE_SECS: (f32, f32) = (5.0, 12.0);
 /// The longest step taken at once (seconds): a slow frame does not fling them.
 const MAX_STEP_SECS: f32 = 0.1;
+/// Where down the view (share of its height) the ground is looked for to measure the
+/// view's scale: the middle first.
+const GROUND_PROBE_SHARES: [f32; 6] = [0.5, 0.6, 0.7, 0.8, 0.9, 0.97];
 /// How far apart on screen the view's scale is measured (points).
 const SCALE_PROBE_POINTS: f32 = 24.0;
 /// Seeds tried per particle before it waits a step (the view may show sky).
@@ -192,8 +195,15 @@ impl WindParticles {
                 life_s,
             });
         }
-        // Metres on the ground per point on screen, at the view's middle.
-        let centre = rect.center();
+        // Metres on the ground per point on screen, at the view's middle or, where
+        // that is sky (looking up, a steep tilt), lower down: measured at the middle
+        // alone, the wind went blank with ground in the lower half (audit
+        // 2026-12-01).
+        let centre = GROUND_PROBE_SHARES
+            .iter()
+            .map(|share| Pos2::new(rect.center().x, rect.top() + share * rect.height()))
+            .find(|at| view.pick(*at).is_some())
+            .unwrap_or(rect.center());
         let metres_per_point = view
             .pick(centre)
             .zip(view.pick(centre + Vec2::new(SCALE_PROBE_POINTS, 0.0)))
@@ -537,6 +547,27 @@ mod tests {
         // Most of them fully drawn already (not fading in from birth).
         let full = strokes.iter().filter(|stroke| stroke.fade > 0.9).count();
         assert!(full > wanted / 3, "{full} bright");
+    }
+
+    /// Looking toward the horizon, the middle of the view is sky: the wind still shows
+    /// over the ground below it.
+    #[test]
+    fn the_wind_shows_with_sky_in_the_middle() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let camera = Cam {
+            lat: 48.0,
+            lon: 11.0,
+            heading: 0.0,
+            alt: 20.0,
+            tilt: 85.0,
+            look_up: 20.0,
+        };
+        let basis = camera.basis_for_model(800.0 / 600.0, Default::default());
+        let view = flat(&basis, rect);
+        assert!(view.pick(rect.center()).is_none(), "the middle is sky");
+        let mut particles = WindParticles::default();
+        let strokes = particles.step(&field(10.0, 0.0), &view, 1.0 / 30.0);
+        assert!(!strokes.is_empty());
     }
 
     #[test]
