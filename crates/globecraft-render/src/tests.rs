@@ -49,23 +49,11 @@ fn raster_matches_regression_fixtures() {
     }
     .basis(w as f64 / h as f64);
     let config = |grid, atmo, sun| RenderCfg {
-        sky: None,
-        provider: Provider::Satellite,
-        terrain: None,
-        rel: 0,
         grid,
         grid_step: 10.0,
         atmo,
         sun,
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(Provider::Satellite)
     };
     let sun = Some(ll_to_v3(20.0, 45.0));
     let scenarios = [
@@ -249,23 +237,12 @@ fn batch_references() -> [BatchReference; 6] {
 }
 pub(crate) fn batch_reference_config(provider: Provider) -> RenderCfg {
     RenderCfg {
-        sky: None,
-        provider,
-        terrain: None,
         rel: 7,
         grid: true,
         grid_step: 10.0,
         atmo: true,
         sun: Some(ll_to_v3(20.0, 45.0)),
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(provider)
     }
 }
 

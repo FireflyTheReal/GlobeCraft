@@ -109,6 +109,32 @@ pub struct RenderCfg {
 }
 
 impl RenderCfg {
+    /// The bare globe of `provider`'s imagery: no relief, grid, air, sun, sky or
+    /// layers, full resolution, levels blended. Frames and tests set what they add
+    /// (`RenderCfg { atmo: true, ..RenderCfg::plain(provider) }`); the whole literal
+    /// was copied some twenty times (audit 2026-12-01).
+    pub fn plain(provider: Provider) -> Self {
+        Self {
+            sky: None,
+            provider,
+            terrain: None,
+            rel: 0,
+            grid: false,
+            grid_step: 0.0,
+            atmo: false,
+            sun: None,
+            lod_scale: 1.0,
+            level_blend: true,
+            fixed_level: None,
+            night_lights: None,
+            stars: None,
+            sky_behind: false,
+            clouds: None,
+            glint: None,
+            aurora: None,
+        }
+    }
+
     /// Night lights without the sun: the whole globe is drawn as the night side is
     /// with it, dark ground and air. It used to show the lights over a lit globe
     /// under evenly lit air, unlike the night side (user, 2026-11-18).

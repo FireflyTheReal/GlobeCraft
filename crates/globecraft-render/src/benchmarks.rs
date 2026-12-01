@@ -161,23 +161,12 @@ fn warm_cpu_frame_for_model(model: globecraft_core::earth_model::EarthModel, ter
     }
     .basis_for_model(FRAME_WIDTH_PX as f64 / FRAME_HEIGHT_PX as f64, model);
     let config = RenderCfg {
-        sky: None,
-        provider: Provider::Satellite,
         terrain: terrain.then(|| TerrainCfg::new(1.5, 1.0)),
-        rel: 0,
         grid: true,
         grid_step: 10.0,
         atmo: true,
         sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(Provider::Satellite)
     };
     // Global overview warming must also cover parts of the globe that were
     // behind the camera at startup, including the dateline and poles.
@@ -283,23 +272,10 @@ fn warm_gpu_frame_time() {
             // The app's default Earth model (WGS 84).
             basis: cam.basis_for_model(w as f64 / h as f64, Default::default()),
             cfg: RenderCfg {
-                sky: None,
-                provider: Provider::Satellite,
-                terrain: None,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
                 atmo: true,
                 sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-                lod_scale: 1.0,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..RenderCfg::plain(Provider::Satellite)
             },
             overlays: None,
             aircraft: None,
@@ -502,23 +478,10 @@ fn warm_gpu_frame_time() {
             cam,
             basis: cam.basis_for_model(2000.0 / 1488.0, Default::default()),
             cfg: RenderCfg {
-                sky: None,
-                provider: Provider::Satellite,
-                terrain: None,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
                 atmo: true,
                 sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-                lod_scale: 1.0,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..RenderCfg::plain(Provider::Satellite)
             },
             overlays: None,
             aircraft: None,

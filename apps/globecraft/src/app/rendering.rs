@@ -365,7 +365,6 @@ impl App {
         };
         RenderCfg {
             sky,
-            provider: prov,
             terrain: self.terrain_active().then(|| {
                 let smooth = self.settings.smooth_relief;
                 let relief = globecraft_render::TerrainCfg::new(
@@ -384,8 +383,6 @@ impl App {
             atmo: self.layer(MapLayer::Atmosphere),
             sun,
             lod_scale,
-            level_blend: true,
-            fixed_level: None,
             night_lights: (self.layer(MapLayer::NightLights) && self.explorer.on_earth())
                 .then(|| self.night_lights_edition()),
             stars: self
@@ -397,6 +394,7 @@ impl App {
             clouds: self.frame_clouds(),
             glint: sun.and_then(|_| self.live.maps.water_map()),
             aurora: self.frame_aurora(),
+            ..RenderCfg::plain(prov)
         }
     }
 

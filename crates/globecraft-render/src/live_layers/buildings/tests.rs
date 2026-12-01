@@ -1,0 +1,627 @@
+use super::*;
+use globecraft_core::camera::Cam;
+use globecraft_data::buildings::{BuildingSnapshot, BuildingTile, Heights};
+use std::sync::Arc;
+
+/// `buildings` as one tile.
+fn tiles(buildings: Vec<Building>) -> Option<Arc<BuildingSnapshot>> {
+    Some(Arc::new(BuildingSnapshot {
+        tiles: vec![Arc::new(BuildingTile {
+            heights: Default::default(),
+            buildings,
+        })],
+        zoom: 14,
+        fades: Vec::new(),
+    }))
+}
+
+/// A block 40 m square and 30 m tall at (lat, lon), its outline anticlockwise.
+fn block_at(lat: f64, lon: f64) -> Building {
+    let d = 0.0002;
+    Building {
+        rings: vec![vec![
+            (lat - d, lon - d),
+            (lat - d, lon + d),
+            (lat + d, lon + d),
+            (lat + d, lon - d),
+        ]],
+        walls: vec![vec![true; 4]],
+        roof: vec![0, 1, 2, 0, 2, 3],
+        base_m: 0.0,
+        top_m: 30.0,
+        roof_colour: None,
+        wall_colour: None,
+        shaped: None,
+        open_roof: 2,
+    }
+}
+
+fn view(tilt: f64, heading: f64) -> LiveInput {
+    let mut input = super::super::tests::input(Default::default());
+    let camera = Cam {
+        lat: 48.0,
+        lon: 11.0,
+        heading,
+        alt: 0.6,
+        tilt,
+        look_up: 0.0,
+    };
+    input.view.basis = camera.basis_for_model(1.0, Default::default());
+    input.view.altitude_km = camera.alt;
+    input.buildings = tiles(vec![block_at(48.0, 11.0), block_at(48.001, 11.0)]);
+    input
+}
+
+/// How long the blocks of a dense city take to project: 40,000 blocks 60 m apart
+/// (a 12 km square, as at 1 km over Manhattan), seen from 1 km at a 70° tilt.
+/// Manual: run with `--ignored --nocapture` in release.
+#[test]
+#[ignore = "manual timing"]
+fn dense_city_projection_time() {
+    let mut input = view(70.0, 30.0);
+    let camera = Cam {
+        lat: 40.75,
+        lon: -73.98,
+        heading: 30.0,
+        alt: 1.0,
+        tilt: 70.0,
+        look_up: 0.0,
+    };
+    input.view.basis = camera.basis_for_model(1.6, Default::default());
+    input.view.altitude_km = camera.alt;
+    let step = 0.000_55;
+    let blocks = (0..200)
+        .flat_map(|row| (0..200).map(move |column| (row, column)))
+        .map(|(row, column)| {
+            block_at(
+                40.70 + f64::from(row) * step,
+                -74.04 + f64::from(column) * step * 1.3,
+            )
+        })
+        .collect::<Vec<_>>();
+    // Their heights, so the march toward the sun finds them.
+    let heights = Heights::of((40.82, -74.05), (40.69, -73.89), &blocks);
+    input.buildings = Some(Arc::new(BuildingSnapshot {
+        tiles: vec![Arc::new(BuildingTile {
+            heights,
+            buildings: blocks,
+        })],
+        zoom: 14,
+        fades: Vec::new(),
+    }));
+    // An afternoon sun, so the blocks cast shadows.
+    input.sun = Some(
+        (globecraft_core::math::ll_to_v3(40.75, -73.98) + glam::DVec3::new(0.3, -0.5, -0.2))
+            .normalize(),
+    );
+    // The first projection marches every block toward the sun; the next ones
+    // keep its results.
+    // The first projection with a sun also makes the atmosphere's tables; the
+    // first with a new sun marches every block toward it, the next ones keep its
+    // results.
+    let _ = project(&input, None, None);
+    input.sun = input
+        .sun
+        .map(|sun| (sun + glam::DVec3::splat(0.01)).normalize());
+    let start = std::time::Instant::now();
+    let _ = project(&input, None, None);
+    println!("dense city: {:?} with a new sun", start.elapsed());
+    let start = std::time::Instant::now();
+    let runs = 10;
+    let mut triangles = 0;
+    for _ in 0..runs {
+        triangles = project(&input, None, None).indices.len() / 3;
+    }
+    println!(
+        "dense city: {:?} per projection, {triangles} triangles, {} threads",
+        start.elapsed() / runs,
+        rayon::current_num_threads()
+    );
+}
+
+#[test]
+fn the_hull_keeps_the_outside_corners_only() {
+    let points = [
+        (0.0, 0.0),
+        (2.0, 0.0),
+        (1.0, 1.0),
+        (2.0, 2.0),
+        (0.0, 2.0),
+        (1.0, 0.0),
+    ];
+    let mut hull = convex_hull(&points);
+    hull.sort_unstable();
+    assert_eq!(hull, vec![0, 1, 3, 4]);
+}
+
+#[test]
+fn a_block_casts_its_shadow_away_from_the_sun() {
+    // Straight down at noon with the sun 45° high in the south: the shadow lies
+    // north of the block (up the screen), as long as the block is tall (30 m).
+    let mut input = view(0.0, 0.0);
+    input.buildings = tiles(vec![block_at(48.0, 11.0)]);
+    let up = globecraft_core::math::ll_to_v3(48.0, 11.0);
+    let (la, lo) = (48f64.to_radians(), 11f64.to_radians());
+    let north = DVec3::new(-la.sin() * lo.cos(), -la.sin() * lo.sin(), la.cos());
+    input.sun = Some((up - north).normalize());
+    let lit = project(&input, None, None);
+    let dark: Vec<&BuildingVertex> = lit
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.colour[..3] == [0, 0, 0] && vertex.colour[3] > 0)
+        .collect();
+    assert!(dark.len() >= 3, "{lit:?}");
+    let roof_top = lit
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.colour[..3] != [0, 0, 0])
+        .map(|vertex| vertex.at.y)
+        .fold(f32::INFINITY, f32::min);
+    let shadow_top = dark
+        .iter()
+        .map(|vertex| vertex.at.y)
+        .fold(f32::INFINITY, f32::min);
+    assert!(shadow_top < roof_top, "{shadow_top} {roof_top}");
+    // Drawn before the block.
+    assert_eq!(lit.vertices[lit.indices[0] as usize].colour[..3], [0, 0, 0]);
+    // At night, none.
+    input.sun = Some(-up);
+    let night = project(&input, None, None);
+    assert!(
+        night
+            .vertices
+            .iter()
+            .all(|vertex| vertex.colour[..3] != [0, 0, 0])
+    );
+}
+
+#[test]
+fn a_new_tile_fades_in_and_a_replaced_one_out() {
+    use globecraft_data::vector_tiles::TileFade;
+    let mut input = view(0.0, 0.0);
+    let start = input.now;
+    let blocks = input.buildings.as_ref().unwrap().tiles.clone();
+    let fading = |fade: TileFade| {
+        Some(Arc::new(BuildingSnapshot {
+            tiles: blocks.clone(),
+            zoom: 14,
+            fades: vec![fade],
+        }))
+    };
+    let alpha = |input: &LiveInput| {
+        let mesh = project(input, None, None);
+        mesh.vertices.iter().map(|v| v.colour[3]).max().unwrap_or(0)
+    };
+    let full = alpha(&input);
+    assert!(full > 200, "{full}");
+    let shown = TileFade {
+        shown: Some(start),
+        retired: None,
+    };
+    input.buildings = fading(shown);
+    assert_eq!(alpha(&input), 0, "just shown");
+    assert!(input.buildings_fading());
+    let mut later = input.clone();
+    later.now = start + std::time::Duration::from_millis(225);
+    let half = alpha(&later);
+    assert!(0 < half && half < full, "{half}");
+    // Its moment matters while it fades, so the blocks are projected again.
+    assert!(!input.same_request(&later));
+    later.now = start + std::time::Duration::from_secs(1);
+    assert_eq!(alpha(&later), full);
+    let retired = TileFade {
+        shown: None,
+        retired: Some(start),
+    };
+    later.buildings = fading(retired);
+    assert_eq!(alpha(&later), 0, "gone");
+}
+
+#[test]
+fn the_gpu_corners_are_the_mesh_in_clip_space() {
+    let input = view(60.0, 0.0);
+    let mesh = project(&input, None, None);
+    assert_eq!(mesh.gpu.len(), mesh.vertices.len());
+    assert_eq!(mesh.gpu_vertex_bytes().len(), 36 * mesh.vertices.len());
+    assert_eq!(mesh.index_bytes().len(), 4 * mesh.indices.len());
+    let rect = input.view.rect;
+    for (corner, vertex) in mesh.gpu.iter().zip(&mesh.vertices) {
+        let x = rect.min.x + (corner.clip[0] + 1.0) / 2.0 * rect.width();
+        let y = rect.min.y + (1.0 - corner.clip[1]) / 2.0 * rect.height();
+        assert!((x - vertex.at.x).abs() < 1e-3 && (y - vertex.at.y).abs() < 1e-3);
+        assert_eq!(corner.clip[2], vertex.nearness);
+        // Without imagery nothing is photographed: plain faces, and walls with
+        // their place on the wall for windows (the blocks stand 0 to 30 m).
+        assert!(corner.roof == NO_ROOF || corner.roof >= WALL_FACE);
+        if corner.roof != NO_ROOF {
+            assert!(corner.roof_at[1] <= 30.0, "{:?}", corner.roof_at);
+        }
+    }
+    let walls: Vec<&GpuCorner> = mesh.gpu.iter().filter(|c| c.roof != NO_ROOF).collect();
+    assert!(!walls.is_empty());
+    // Their feet on the ground, their tops at the roof: 30 m stretched to nine whole
+    // storeys of 3.2 m, which the walls carry, so no row of windows is cut.
+    assert!(walls.iter().any(|c| c.roof_at[1] == 0.0));
+    assert!(walls.iter().any(|c| (c.roof_at[1] - 28.8).abs() < 1e-4));
+    assert!(
+        walls
+            .iter()
+            .all(|c| (c.roof >> WALL_STOREYS_SHIFT) & MAX_WALL_STOREYS == 9)
+    );
+    // Along each wall, whole bays of 3 m.
+    let along = walls.iter().map(|c| c.roof_at[0]).fold(0.0, f32::max);
+    let bays = f64::from(along) / WINDOW_BAY_M;
+    assert!((bays - bays.round()).abs() < 1e-4, "{along} m");
+    assert_eq!(premultiplied([200, 100, 50, 128]), [100, 50, 25, 128]);
+    assert_eq!(premultiplied([200, 100, 50, 255]), [200, 100, 50, 255]);
+}
+
+#[test]
+fn straight_down_the_block_below_shows_only_its_roof() {
+    let mesh = project(&view(0.0, 0.0), None, None);
+    // Two roofs (two triangles each), and the south wall of the block north of the
+    // view's centre (seen in perspective; 22 m long, so two pieces of two
+    // triangles); the block below shows no wall.
+    assert_eq!(mesh.indices.len(), 3 * (2 * 2 + 2 * 2), "{mesh:?}");
+}
+
+/// `block_at` under a gable 10 m high, its ridge east–west.
+fn gabled_at(lat: f64, lon: f64) -> Building {
+    let mut block = block_at(lat, lon);
+    let d = 0.0002_f32;
+    block.shaped = Some(Box::new(globecraft_data::buildings::ShapedRoof {
+        tops_m: vec![20.0; 4],
+        // The east and west walls rise to the ridge at their middles.
+        bends: [1, 3]
+            .map(|edge| WallBend {
+                edge,
+                share: 0.5,
+                height_m: 30.0,
+            })
+            .to_vec(),
+        // From the first corner (south-west): the south slope, then the north.
+        points: vec![
+            [0.0, 0.0, 20.0],
+            [0.0, 2.0 * d, 20.0],
+            [d, 2.0 * d, 30.0],
+            [d, 0.0, 30.0],
+            [2.0 * d, 2.0 * d, 20.0],
+            [2.0 * d, 0.0, 20.0],
+        ],
+        triangles: vec![0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5],
+    }));
+    block.open_roof = 4;
+    block
+}
+
+#[test]
+fn a_gabled_roof_shows_both_slopes_lit_apart_and_its_gable_ends() {
+    let mut input = view(0.0, 0.0);
+    input.buildings = tiles(vec![gabled_at(48.0, 11.0), block_at(48.001, 11.0)]);
+    let mesh = project(&input, None, None);
+    // Two slopes (two triangles each) for the flat roof's two triangles; the
+    // block north still shows its roof and its south wall.
+    assert_eq!(mesh.indices.len(), 3 * (2 * 2 + 2 + 2 * 2), "{mesh:?}");
+    // Lit from the north-west without the sun: the northern slope is the lighter.
+    let colours: std::collections::BTreeSet<[u8; 4]> =
+        mesh.vertices.iter().map(|vertex| vertex.colour).collect();
+    assert!(colours.len() >= 3, "{colours:?}");
+    // From the east and low, the gable end shows as a wall up to the ridge: its
+    // highest corner is above the eaves' corners on screen.
+    let mut input = view(80.0, 270.0);
+    input.buildings = tiles(vec![gabled_at(48.0, 11.0)]);
+    let flat = project(
+        &{
+            let mut flat = view(80.0, 270.0);
+            flat.buildings = tiles(vec![block_at(48.0, 11.0)]);
+            flat
+        },
+        None,
+        None,
+    );
+    let gabled = project(&input, None, None);
+    let highest = |mesh: &BuildingMesh| {
+        mesh.vertices
+            .iter()
+            .map(|vertex| vertex.at.y)
+            .fold(f32::INFINITY, f32::min)
+    };
+    // A gable 10 m under the flat block's 30 m top at the eaves still reaches it.
+    assert!((highest(&gabled) - highest(&flat)).abs() < 1.0);
+    assert!(gabled.indices.len() > flat.indices.len());
+}
+
+/// A spire's slopes (85°) take windows up the slope like walls, not the frame's
+/// photograph; an ordinary gable's (42°) stay roofs.
+#[test]
+fn a_slope_steep_as_a_wall_gets_windows() {
+    let slope_windows = |ridge_m: f32| {
+        let mut block = gabled_at(48.0, 11.0);
+        if let Some(shaped) = block.shaped.as_mut() {
+            for point in &mut shaped.points {
+                if point[2] > 20.0 {
+                    point[2] = ridge_m;
+                }
+            }
+            for bend in &mut shaped.bends {
+                bend.height_m = ridge_m;
+            }
+        }
+        let mut input = view(60.0, 0.0);
+        input.buildings = tiles(vec![block]);
+        let mesh = project(&input, None, None);
+        // Walls under the eaves carry their storeys; the slope's corners none.
+        mesh.gpu
+            .iter()
+            .filter(|corner| {
+                corner.roof != NO_ROOF
+                    && corner.roof >= WALL_FACE
+                    && (corner.roof >> WALL_STOREYS_SHIFT) & MAX_WALL_STOREYS == 0
+            })
+            .count()
+    };
+    assert_eq!(slope_windows(40.0), 0);
+    assert!(slope_windows(300.0) > 0);
+}
+
+#[test]
+fn a_photographed_roof_takes_the_frame_where_its_ground_is_shown() {
+    let input = view(0.0, 0.0);
+    let (basis, rect) = (&input.view.basis, input.view.rect);
+    let ground: Vec<DVec3> = [(47.9998, 10.9998), (47.9998, 11.0002), (48.0002, 11.0002)]
+        .iter()
+        .map(|&(lat, lon)| basis.surface_position(lat, lon))
+        .collect();
+    let up = basis.surface_position(48.0, 11.0).normalize();
+    let roof: Vec<DVec3> = ground
+        .iter()
+        .map(|&point| point + up * (30.0 / METRES_PER_RADIUS))
+        .collect();
+    let seen: Vec<Option<Corner>> = roof
+        .iter()
+        .map(|&point| {
+            basis
+                .project_precise(point, rect)
+                .map(|at| (Pos2::new(at.x as f32, at.y as f32), 1.0))
+        })
+        .collect();
+    let mut out = Faces::default();
+    let tint = [200, 200, 200, 255];
+    let paint = Paint {
+        colour: [10, 20, 30, 255],
+        photo: Some(Photo {
+            at: PhotoAt::Ground(&ground),
+            roof: FRAME_PHOTO,
+            tint,
+        }),
+    };
+    face(&mut out, basis, rect, 1.0, &roof, &seen, paint);
+    // Each corner takes the frame's pixel where its ground is drawn, not where
+    // the roof above it is.
+    for (&(place, roof), &point) in out.roof.iter().zip(&ground) {
+        assert_eq!(roof, FRAME_PHOTO);
+        let at = basis.project_precise(point, rect).unwrap();
+        let expected = [
+            (at.x - f64::from(rect.min.x)) / f64::from(rect.width()),
+            (at.y - f64::from(rect.min.y)) / f64::from(rect.height()),
+        ];
+        for axis in 0..2 {
+            let share = f64::from(place[axis]) / f64::from(place[2]);
+            assert!(
+                (share - expected[axis]).abs() < 1e-4,
+                "{place:?} {expected:?}"
+            );
+        }
+    }
+    assert_eq!(out.faces[0].tint, tint);
+    // Walls and shadows keep their colour alone.
+    let mut out = Faces::default();
+    face(
+        &mut out,
+        basis,
+        rect,
+        1.0,
+        &roof,
+        &seen,
+        [1, 2, 3, 255].into(),
+    );
+    assert!(out.roof.iter().all(|&(_, roof)| roof == NO_ROOF));
+}
+
+#[test]
+fn trees_stand_among_the_blocks_and_far_ones_are_left_out() {
+    use globecraft_data::trees::{Tree, TreeSnapshot, TreeTile};
+    let tree = |lat: f64, needles: bool| Tree {
+        lat,
+        lon: 11.0005,
+        height_m: 12.0,
+        crown_m: 7.0,
+        needles,
+    };
+    let planted = |trees: Vec<Tree>| {
+        Some(Arc::new(TreeSnapshot {
+            tiles: vec![Arc::new(TreeTile { trees })],
+            zoom: 13,
+            fades: Vec::new(),
+        }))
+    };
+    let mut input = view(60.0, 0.0);
+    input.buildings = None;
+    input.trees = planted(vec![tree(48.0, false), tree(48.0005, true)]);
+    let mesh = project(&input, None, None);
+    let green = |mesh: &BuildingMesh| {
+        mesh.vertices
+            .iter()
+            .filter(|vertex| {
+                vertex.colour[1] > vertex.colour[0] && vertex.colour[1] > vertex.colour[2]
+            })
+            .count()
+    };
+    // Crowns (green) and trunks; no blocks.
+    assert!(green(&mesh) > 0);
+    assert!(
+        mesh.vertices
+            .iter()
+            .any(|vertex| vertex.colour[0] > vertex.colour[1])
+    );
+    assert!(mesh.vertices.iter().all(|vertex| vertex.roof == NO_ROOF));
+    // With the blocks, the trees are in the same mesh.
+    let mut both = view(60.0, 0.0);
+    both.trees = input.trees.clone();
+    assert!(project(&both, None, None).vertices.len() > mesh.vertices.len());
+    // A tree 5 km away is too far to draw.
+    input.trees = planted(vec![tree(48.045, false)]);
+    assert!(project(&input, None, None).vertices.is_empty());
+}
+
+#[test]
+fn a_tilted_view_shows_near_walls_and_draws_far_blocks_first() {
+    // Looking north from the south: each block shows its south wall and roof,
+    // perhaps an east or west wall edge-on; never the north wall.
+    let mesh = project(&view(60.0, 0.0), None, None);
+    let triangles = mesh.indices.len() / 3;
+    assert!((8..=16).contains(&triangles), "{triangles} triangles");
+    // The farther block (north, higher on screen) is drawn first.
+    let first = mesh.vertices[mesh.indices[0] as usize].at;
+    let last = mesh.vertices[*mesh.indices.last().unwrap() as usize].at;
+    assert!(first.y < last.y, "{first:?} {last:?}");
+    // And for a depth buffer: nearer corners have the greater nearness, up to one.
+    let nearness = |index: u32| mesh.vertices[index as usize].nearness;
+    assert!(nearness(mesh.indices[0]) < nearness(*mesh.indices.last().unwrap()));
+    let nearest = mesh.vertices.iter().map(|v| v.nearness).fold(0.0, f32::max);
+    assert_eq!(nearest, 1.0);
+}
+
+#[test]
+fn a_long_wall_behind_a_small_block_is_drawn_before_it() {
+    // Looking north: a 600 m slab ahead, and a small red block in front of its
+    // east end. Ordered as one face, the slab's wall (its middle straight ahead)
+    // was nearer than the small block and was drawn over it.
+    let mut input = view(60.0, 0.0);
+    let mut slab = block_at(48.002, 11.0);
+    slab.rings = vec![vec![
+        (48.0019, 10.996),
+        (48.0019, 11.004),
+        (48.0021, 11.004),
+        (48.0021, 10.996),
+    ]];
+    let mut small = block_at(48.0017, 11.0033);
+    small.top_m = 6.0;
+    small.wall_colour = Some([255, 0, 0]);
+    small.roof_colour = Some([255, 0, 0]);
+    input.buildings = tiles(vec![slab, small]);
+    let mesh = project(&input, None, None);
+    let red = |index: u32| {
+        let [r, g, ..] = mesh.vertices[index as usize].colour;
+        r > g + 20
+    };
+    let triangles: Vec<&[u32]> = mesh.indices.chunks_exact(3).collect();
+    let first_red = triangles
+        .iter()
+        .position(|t| red(t[0]))
+        .expect("small block drawn");
+    let red_box = triangles
+        .iter()
+        .filter(|t| red(t[0]))
+        .flat_map(|t| t.iter().map(|&index| mesh.vertices[index as usize].at))
+        .fold(Rect::NOTHING, |rect, at| {
+            rect.union(Rect::from_min_max(at, at))
+        });
+    for triangle in &triangles[first_red..] {
+        let points = triangle
+            .iter()
+            .map(|&index| mesh.vertices[index as usize].at);
+        let bounds = points.fold(Rect::NOTHING, |rect, at| {
+            rect.union(Rect::from_min_max(at, at))
+        });
+        assert!(
+            red(triangle[0]) || !bounds.intersects(red_box.shrink(1.0)),
+            "slab drawn over the small block in front of it: {bounds:?} {:?} over {red_box:?}",
+            mesh.vertices[triangle[0] as usize].colour
+        );
+    }
+}
+
+#[test]
+fn blocks_are_lit_again_whenever_the_sun_steps() {
+    let mut preparer = super::super::LivePreparer::default();
+    let mut input = view(60.0, 0.0);
+    input.sun = Some(DVec3::Z);
+    let first = preparer.prepare(input.clone());
+    // Another layer's step keeps the blocks.
+    input.unix_secs += 5.0;
+    let kept = preparer.prepare(input.clone());
+    assert!(Arc::ptr_eq(&first.buildings, &kept.buildings));
+    // However small the sun's step (once compared with the request before,
+    // small steps added up without ever lighting the blocks again).
+    input.sun = Some(DVec3::new(0.0, 0.001, 1.0).normalize());
+    let lit = preparer.prepare(input);
+    assert!(!Arc::ptr_eq(&first.buildings, &lit.buildings));
+}
+
+#[test]
+fn a_wall_reaching_behind_the_camera_is_cut_not_dropped() {
+    // At street level, looking north along a long wall that starts behind the
+    // camera: its near end does not project, and the wall was left out.
+    let mut input = view(80.0, 0.0);
+    input.view.altitude_km = 0.03;
+    input.view.basis = Cam {
+        lat: 48.0,
+        lon: 11.0,
+        heading: 0.0,
+        alt: 0.03,
+        tilt: 80.0,
+        look_up: 0.0,
+    }
+    .basis(1.5);
+    // The camera stands 29.5 m south of the point it looks at; the block's
+    // west wall, two metres east of the view line, runs from 10 m behind the
+    // camera to 8 m ahead of it.
+    let mut slab = block_at(48.0, 11.0);
+    slab.rings = vec![vec![
+        (47.99964, 11.00003),
+        (47.99964, 11.00013),
+        (47.999807, 11.00013),
+        (47.999807, 11.00003),
+    ]];
+    input.buildings = tiles(vec![slab]);
+    let cut = project(&input, None, None);
+    assert!(
+        !cut.indices.is_empty(),
+        "the wall beside the camera is drawn"
+    );
+    assert!(cut.vertices.iter().all(|vertex| vertex.at.is_finite()));
+    assert!(cut.vertices.iter().all(|vertex| vertex.nearness > 0.0));
+}
+
+#[test]
+fn sunlit_walls_are_brighter_than_shaded_ones() {
+    let up = DVec3::Z;
+    let light = Light::at(Some(DVec3::new(0.0, 0.6, 0.8)), up, 0.0);
+    assert!(light.on(DVec3::Y, up, 1.0)[0] > light.on(DVec3::NEG_Y, up, 1.0)[0]);
+    // At night the blocks are dim whatever they face.
+    let night = Light::at(Some(DVec3::new(0.0, 0.0, -1.0)), up, 0.0);
+    assert!(night.on(DVec3::Y, up, 1.0).iter().all(|&c| c < 0.2));
+    // A low sun: the wall facing it glows warm, the one turned away goes blue.
+    let low = Light::at(Some(DVec3::new(0.0, 0.996, 0.087)), up, 0.0);
+    let [r, _, b] = low.on(DVec3::Y, up, 1.0);
+    assert!(r > b, "lit {r} {b}");
+    let [r, _, b] = low.on(DVec3::NEG_Y, up, 1.0);
+    assert!(b > r, "shaded {r} {b}");
+}
+
+#[test]
+fn mapped_colours_are_toned_down_and_never_black() {
+    let red = toned(WALL, [255, 0, 0]);
+    assert!(red[0] > red[1] && red[1] > 0.3, "{red:?}");
+    let black = toned(WALL, [0, 0, 0]);
+    let luminance = 0.2126 * black[0] + 0.7152 * black[1] + 0.0722 * black[2];
+    assert!(luminance >= MIN_LUMINANCE - 1e-6, "{black:?}");
+}
+
+#[test]
+fn blocks_too_high_above_are_not_drawn() {
+    let mut input = view(0.0, 0.0);
+    input.view.altitude_km = MAX_ALTITUDE_KM + 1.0;
+    assert!(project(&input, None, None).indices.is_empty());
+}

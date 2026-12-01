@@ -1446,23 +1446,11 @@ mod tests {
         ];
         for (name, cam, sun) in views {
             let cfg = crate::RenderCfg {
-                sky: None,
-                provider: Provider::Satellite,
-                terrain: None,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
                 atmo: true,
                 sun: sun.map(|(lat, lon)| ll_to_v3(lat, lon)),
-                lod_scale: 1.0,
-                level_blend: true,
-                fixed_level: None,
                 night_lights: sun.map(|_| 0),
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..crate::RenderCfg::plain(Provider::Satellite)
             };
             let basis = cam.basis_for_model(w as f64 / h as f64, Default::default());
             let (pixels, _, _) =

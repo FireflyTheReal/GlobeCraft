@@ -189,6 +189,40 @@ jobs:
           path: ui-screenshots
           if-no-files-found: warn
 
+  gpu-parity:
+    needs: select-checks
+    if: needs.select-checks.outputs.run == 'true'
+    # The GPU renderer's pictures against the CPU's, on Mesa's software Vulkan
+    # (lavapipe): the overview, the relief walk and close views. They need a GPU
+    # adapter, so `cargo test` alone skips them (audit 2026-12-01: CI never ran
+    # them). The walk's timing test is left out: a software adapter's times say
+    # nothing.
+    name: ubuntu-latest / GPU parity (lavapipe)
+    runs-on: ubuntu-latest
+    env:
+      WGPU_BACKEND: vulkan
+      GLOBECRAFT_GPU_ALLOW_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: app-build-test-gpu-parity-1.97
+      - name: Install lavapipe
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev mesa-vulkan-drivers
+      - name: GPU parity tests
+        run: >-
+          cargo test -p globecraft-render --locked --
+          --ignored --exact --test-threads=1
+          gpu::tests::gpu_overview_matches_cpu
+          gpu::tests::gpu_relief_march_keeps_the_cpu_picture
+          gpu::tests::gpu_close_overview_matches_cpu
+          gpu::tests::gpu_relief_view_matches_cpu
+          gpu::tests::a_level_not_held_yet_is_stood_in_for_over_the_open_air
+          gpu::tests::a_kept_view_walks_toward_the_sun_as_a_whole_walk_does
+
   release-toolchain:
     needs: select-checks
     if: needs.select-checks.outputs.run == 'true'

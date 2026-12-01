@@ -375,23 +375,9 @@ mod tests {
         let mut bands = Vec::new();
         for (w, h, lod_scale) in [(1, 40, 0.4), (1, 100, 1.0)] {
             let cfg = RenderCfg {
-                sky: None,
-                provider: Provider::Satellite,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
-                atmo: false,
-                sun: None,
-                terrain: None,
                 lod_scale,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..RenderCfg::plain(Provider::Satellite)
             };
             let rays = RayCaster::new(w, h, &basis);
             let pixel = surface::<true>(
@@ -418,23 +404,8 @@ mod tests {
     fn ellipsoid_texture_coordinates_match_geodetic_mercator_reference() {
         let model = EarthModel::Wgs84;
         let cfg = RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
-            grid: false,
             grid_step: 10.0,
-            atmo: false,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         };
         for latitude in [
             -90.0_f64,
@@ -480,23 +451,9 @@ mod tests {
         let threshold_m =
             altitude_km * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN * GRID_LINE_WIDTH_PX;
         let cfg = RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
             grid: true,
             grid_step: 1.0,
-            atmo: false,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         };
         // Stay midway between parallels so only the prime meridian can mark
         // this pixel. Distances straddle its physical line-width threshold.
