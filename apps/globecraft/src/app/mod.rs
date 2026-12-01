@@ -61,6 +61,7 @@ mod panes;
 mod picked;
 mod places;
 mod pointer;
+mod quit;
 mod render_wake;
 mod rendering;
 mod road_names;
@@ -713,6 +714,8 @@ impl eframe::App for App {
             }
             self.handle_dropped_files(ui);
         }
+        // The window's close button and ⌘Q: asked first while places are unsaved.
+        self.guard_close(ui.ctx());
         self.step_fly(dt);
         if self.motion.fly.is_some() {
             ui.request_repaint();
@@ -733,6 +736,7 @@ impl eframe::App for App {
         self.photo_window(ui);
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
+        self.quit_dialog(ui);
         ui::focus::paint_focus_ring(ui.ctx());
         profile_checkpoint!(watchdog, "ui.slow.live_maps");
         self.live.maps.update(

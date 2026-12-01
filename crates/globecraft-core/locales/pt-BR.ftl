@@ -1237,7 +1237,7 @@ diagnostics-copied-status = Diagnóstico copiado. Cole-o no seu relato.
 cmd-ui-about = Sobre
 cmd-ui-about-help = Sobre o GlobeCraft e suas fontes de dados.
 cmd-app-quit = Sair
-cmd-app-quit-help = Fecha o GlobeCraft.
+cmd-app-quit-help = Fecha o GlobeCraft. Quando seus lugares têm alterações não salvas, pergunta antes se deve salvá-las.
 cmd-info-view = Descrever visão
 cmd-info-view-help = Posição da câmera, camadas visíveis, mapa base, mundo e unidades.
 cmd-info-places = Listar lugares
@@ -1564,3 +1564,16 @@ kml-save-action = Salvar
 kml-save-as-action = Salvar como…
 export-section-title = Exportar
 export-folder-label = Pasta: { $path }
+
+# Quitting with unsaved places (E1)
+quit-places-title = Salvar as alterações nos seus lugares?
+quit-places-body = Seus lugares têm alterações que não foram salvas em { $file }. Se você não salvá-las, elas serão perdidas quando o GlobeCraft for fechado.
+quit-places-save = Salvar
+quit-places-saving = Salvando…
+quit-places-discard = Não salvar
+quit-places-cancel = Cancelar
+quit-places-error = Falha ao salvar: { $error }
+
+# Wayback na linha do tempo (E7)
+timeline-wayback-back-help = Versão Wayback mais antiga (seu dia na linha do tempo)
+timeline-wayback-forward-help = Versão Wayback mais recente (seu dia na linha do tempo)

@@ -1033,7 +1033,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "close",
         File,
         Destructive,
-        NO_PARAMS
+        r#"{"type":"object","properties":{"places":{"type":"string","enum":["save","discard"],"description":"When places have unsaved changes: save them to their file first, or quit without them. Omit to ask the user"}}}"#
     ),
     // Read-only views for the assistant.
     command!(

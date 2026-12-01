@@ -144,7 +144,7 @@ Parameters are a JSON object; none is required unless marked.
 | `file.exportSettings` | Export Settings… | Save every setting, added layers and saved sources included, to a file you can keep or bring to another computer. Service and assistant keys are not included. | — | no |
 | `file.importSettings` | Import Settings… | Replace the current settings with ones exported earlier. Keys and open places are kept. | — | no |
 | `app.workOffline` | Work Offline | Stop every download: maps, imagery and data come only from what is stored on this computer, and live layers, search, the assistant and update checks pause. | `on` (boolean): Omit to toggle | no |
-| `app.quit` | Quit | Close GlobeCraft. | — | asks first: it discards work or closes GlobeCraft |
+| `app.quit` | Quit | Close GlobeCraft. When your places have unsaved changes, it asks first whether to save them. | `places` (string): one of `save`, `discard`: When places have unsaved changes: save them to their file first, or quit without them. Omit to ask the user | asks first: it discards work or closes GlobeCraft |
 
 ## Help
 

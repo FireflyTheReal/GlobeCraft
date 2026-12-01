@@ -220,10 +220,7 @@ impl App {
                 globecraft_data::network::set_offline(offline);
                 json!({"offline": offline})
             }
-            InterfaceCommand::Quit => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                json!({})
-            }
+            InterfaceCommand::Quit(p) => self.quit(p.places.as_deref())?,
             InterfaceCommand::Timeline(p) => {
                 // `on`, as the schema says (this read `visible`, which no caller sent).
                 self.timeline.open = p.toggled(self.timeline.open);

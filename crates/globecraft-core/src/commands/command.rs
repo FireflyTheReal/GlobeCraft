@@ -221,7 +221,7 @@ pub enum InterfaceCommand {
     CopyDiagnostics,
     About,
     WorkOffline(Switch),
-    Quit,
+    Quit(QuitChoice),
 }
 
 /// Pairs each command id with its variant: `"id" => Group(GroupEnum::Variant)`, with the
@@ -378,7 +378,7 @@ command_table! {
     "help.copyDiagnostics" => Interface(InterfaceCommand::CopyDiagnostics),
     "ui.about" => Interface(InterfaceCommand::About),
     "app.workOffline" => Interface(InterfaceCommand::WorkOffline(Switch)),
-    "app.quit" => Interface(InterfaceCommand::Quit),
+    "app.quit" => Interface(InterfaceCommand::Quit(QuitChoice)),
     "info.view" => Info(InfoCommand::View),
     "info.places" => Info(InfoCommand::Places),
     "info.ruler" => Info(InfoCommand::Ruler),

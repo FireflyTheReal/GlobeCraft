@@ -1029,3 +1029,42 @@ fn an_own_monochrome_colour_is_the_accent_everywhere() {
         "back to the system's blue: {accent:?}"
     );
 }
+
+/// E1: the question before quitting with unsaved places, then its Save button
+/// writing them to their file and the app closing once it landed.
+#[test]
+#[ignore = "manual: renders the quit question offscreen; see the module documentation"]
+fn quit_with_unsaved_places() {
+    use super::super::quit::QuitAsk;
+    use egui_kittest::kittest::Queryable;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let places_dir = dir.join("quit-places");
+    std::fs::create_dir_all(&places_dir).expect("places folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.kml_dir = places_dir.to_string_lossy().into_owned();
+    let mut h = harness_with(settings);
+    settle(&mut h, 2.0);
+    let _ = h
+        .state_mut()
+        .run("places.add", json!({"lat": 50.98, "lon": 11.03, "name": "Erfurt"}));
+    assert!(h.state().places.unsaved());
+    // The window's close request is not fed back by the harness: ask as it would.
+    h.state_mut().places.quit = QuitAsk::Asking { error: None };
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "quit-places-en");
+    h.get_by_label("Save").click();
+    for _ in 0..20 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if h.state().places.quit == QuitAsk::Leaving {
+            break;
+        }
+    }
+    assert_eq!(h.state().places.quit, QuitAsk::Leaving);
+    assert!(!h.state().places.unsaved());
+    assert!(places_dir.join("placemarks.kml").is_file());
+}

@@ -1237,7 +1237,7 @@ diagnostics-copied-status = Diagnostics copied. Paste them into your issue.
 cmd-ui-about = About
 cmd-ui-about-help = About GlobeCraft and its data sources.
 cmd-app-quit = Quit
-cmd-app-quit-help = Close GlobeCraft.
+cmd-app-quit-help = Close GlobeCraft. When your places have unsaved changes, it asks first whether to save them.
 cmd-info-view = Describe View
 cmd-info-view-help = The camera position, visible layers, basemap, world and units.
 cmd-info-places = List Places
@@ -1564,3 +1564,16 @@ kml-save-action = Save
 kml-save-as-action = Save As…
 export-section-title = Export
 export-folder-label = Folder: { $path }
+
+# Quitting with unsaved places (E1)
+quit-places-title = Save changes to your places?
+quit-places-body = Your places have changes that are not saved in { $file }. If you don't save them, they are lost when GlobeCraft quits.
+quit-places-save = Save
+quit-places-saving = Saving…
+quit-places-discard = Don't Save
+quit-places-cancel = Cancel
+quit-places-error = Saving failed: { $error }
+
+# Wayback on the timeline (E7)
+timeline-wayback-back-help = Older Wayback release (its day on the timeline)
+timeline-wayback-forward-help = Newer Wayback release (its day on the timeline)

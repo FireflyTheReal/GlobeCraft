@@ -1,5 +1,6 @@
 //! The places' state (roadmap 10.2: one of the feature states split out of `App`).
 use super::files;
+use super::quit::QuitAsk;
 use globecraft_core::placemark::Places;
 
 /// The user's places: the list, the one selected, the name typed for a new one and
@@ -12,6 +13,14 @@ pub(super) struct PlacesState {
     pub(super) new_name: String,
     pub(super) kml_path: String,
     pub(super) kml_session: files::KmlSession,
+    /// What reopening the session would bring back: the places as their files hold
+    /// them (read, or saved). Differing from `items` means unsaved changes (E1).
+    pub(super) saved: Places,
+    /// The tree of each places save not yet finished, oldest first: it becomes `saved`
+    /// when its write lands.
+    pub(super) pending_saves: std::collections::VecDeque<Places>,
+    /// A quit asking about, or saving, unsaved places.
+    pub(super) quit: QuitAsk,
     /// Deleted places Undo can put back, newest last, each with how many steps the ruler's
     /// own history held then: the one history the user sees runs through both.
     pub(super) undo: Vec<(Deleted, usize)>,
@@ -30,6 +39,10 @@ pub(super) struct Deleted {
 const MAX_PLACE_STEPS: usize = 100;
 
 impl PlacesState {
+    /// Whether the places differ from what their files hold.
+    pub(super) fn unsaved(&self) -> bool {
+        self.items != self.saved
+    }
     /// Removes place or folder `id` (with what is inside it) so that Undo can put it back;
     /// a Redo passes `redo` to keep the steps it can still redo.
     pub(super) fn delete(&mut self, id: u64, ruler_steps: usize, redo: bool) {
@@ -73,8 +86,52 @@ impl Default for PlacesState {
             new_name: String::new(),
             kml_path: "placemarks.kml".into(),
             kml_session: files::KmlSession::default(),
+            saved: Places::default(),
+            pending_saves: Default::default(),
+            quit: QuitAsk::Idle,
             undo: Vec::new(),
             redo: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use globecraft_core::placemark::Placemark;
+
+    fn place(name: &str) -> Placemark {
+        Placemark {
+            name: name.into(),
+            desc: String::new(),
+            lat: 50.98,
+            lon: 11.03,
+            time: None,
+        }
+    }
+
+    #[test]
+    fn places_are_unsaved_until_their_file_holds_them() {
+        let mut places = PlacesState::default();
+        assert!(!places.unsaved(), "nothing yet");
+        places.items.push(place("Erfurt"));
+        assert!(places.unsaved(), "a new place");
+        // What a landed save records (`pending_saves` → `saved`).
+        places.saved = places.items.clone();
+        assert!(!places.unsaved());
+        // Hiding it changes the file (KML keeps visibility), so it counts.
+        let id = places.items.roots[0].id();
+        places.items.find_mut(id).unwrap().visible = false;
+        assert!(places.unsaved());
+        places.saved = places.items.clone();
+        places
+            .items
+            .find_mut(id)
+            .unwrap()
+            .name_mut()
+            .push_str(" Dom");
+        assert!(places.unsaved(), "a renamed place");
+        places.delete(id, 0, false);
+        assert!(places.unsaved(), "a deleted place");
     }
 }

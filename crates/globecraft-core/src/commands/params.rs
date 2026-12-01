@@ -464,6 +464,11 @@ params! {
         pub keys: Option<String>,
     }
 
+    /// `app.quit`: what happens to unsaved places; asked when not given.
+    pub struct QuitChoice {
+        pub places: Option<String>,
+    }
+
     /// `ui.theme`
     pub struct SetTheme {
         pub theme: String,

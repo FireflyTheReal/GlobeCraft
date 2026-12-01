@@ -27,6 +27,8 @@ const TICK_LABEL_Y: f32 = 42.0;
 const TICK_LABEL_GAP: f32 = 10.0;
 const HANDLE_RADIUS: f32 = 7.0;
 const MARK_HEIGHT: f32 = 5.0;
+/// A click this close to a Wayback mark picks its release (E7).
+const MARK_SNAP_POINTS: f32 = 6.0;
 /// Half the line's thickness where it shows day and night.
 const LINE_HALF: f32 = 2.0;
 /// The line shows day and night across spans up to this many days, in pieces this
@@ -289,6 +291,13 @@ impl App {
             && (response.dragged() || response.clicked())
         {
             let time = time_at(at.x);
+            // A click on a Wayback mark: that release's day.
+            let reach = f64::from(MARK_SNAP_POINTS / line.width().max(1.0)) * span;
+            let time = response
+                .clicked()
+                .then(|| self.wayback_mark_at(time, reach, unix))
+                .flatten()
+                .unwrap_or(time);
             *run = Some(match (held, response.dragged()) {
                 (Some(Held::WindowStart), true) => (
                     "time.window",

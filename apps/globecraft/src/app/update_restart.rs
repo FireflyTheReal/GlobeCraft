@@ -123,8 +123,7 @@ impl App {
         };
         let result = (|| -> Result<(), globecraft_data::Error> {
             if let Some(path) = &kml {
-                self.files.jobs.save_kml(path.clone(), &self.places.items)?;
-                self.places.kml_session.submitted();
+                self.submit_kml_save(path.clone())?;
             }
             if let Some(path) = &planet {
                 self.files
