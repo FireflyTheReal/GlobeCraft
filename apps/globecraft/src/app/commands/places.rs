@@ -1,6 +1,7 @@
 //! Places commands (`places.*`).
 use super::position;
 use crate::app::App;
+use crate::app::tours::stop_number;
 use globecraft_core::commands::PlacesCommand;
 use globecraft_core::placemark::{PlaceItem, PlaceNode, Placemark};
 use serde_json::{Value, json};
@@ -143,6 +144,20 @@ impl App {
             PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
             PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref())?,
             PlacesCommand::StopTour => json!({"stopped": self.stop_tour()}),
+            PlacesCommand::GoToStop(p) => self.go_to_stop(p.name.as_deref(), p.stop)?,
+            PlacesCommand::AddStop(p) => self.add_stop(p.name.as_deref(), p.after)?,
+            PlacesCommand::UpdateStop(p) => self.update_stop(p.name.as_deref(), p.stop)?,
+            PlacesCommand::RemoveStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.remove_stop(stop_number(p.stop)).map(|_| json!({"removed": p.stop}))
+            })?,
+            PlacesCommand::MoveStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.move_stop(stop_number(p.stop), stop_number(p.to))
+                    .map(|now| json!({"moved": p.stop, "to": now}))
+            })?,
+            PlacesCommand::TimeStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.set_timing(stop_number(p.stop), p.fly_secs, p.wait_secs)
+                    .map(|stop| json!({"stop": p.stop, "fly_secs": stop.fly_secs, "wait_secs": stop.wait_secs}))
+            })?,
         })
     }
 }

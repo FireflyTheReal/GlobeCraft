@@ -66,6 +66,12 @@ pub enum PlacesCommand {
     RecordTour(Switch),
     PlayTour(AddFolder),
     StopTour,
+    GoToStop(TourStopRef),
+    AddStop(AddTourStop),
+    UpdateStop(TourStopRef),
+    RemoveStop(TourStopRef),
+    MoveStop(MoveTourStop),
+    TimeStop(TimeTourStop),
 }
 
 /// The ruler and its undo history: `ruler.*`, `edit.*`.
@@ -300,6 +306,12 @@ command_table! {
     "tour.record" => Places(PlacesCommand::RecordTour(Switch)),
     "tour.play" => Places(PlacesCommand::PlayTour(AddFolder)),
     "tour.stop" => Places(PlacesCommand::StopTour),
+    "tour.goToStop" => Places(PlacesCommand::GoToStop(TourStopRef)),
+    "tour.addStop" => Places(PlacesCommand::AddStop(AddTourStop)),
+    "tour.updateStop" => Places(PlacesCommand::UpdateStop(TourStopRef)),
+    "tour.removeStop" => Places(PlacesCommand::RemoveStop(TourStopRef)),
+    "tour.moveStop" => Places(PlacesCommand::MoveStop(MoveTourStop)),
+    "tour.timeStop" => Places(PlacesCommand::TimeStop(TimeTourStop)),
     "ruler.enable" => Ruler(RulerCommand::Enable(Switch)),
     "ruler.addPoint" => Ruler(RulerCommand::AddPoint(AddPoint)),
     "ruler.clear" => Ruler(RulerCommand::Clear),

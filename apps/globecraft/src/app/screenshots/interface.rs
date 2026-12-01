@@ -1225,6 +1225,87 @@ fn placemarks_drag_on_the_globe() {
     assert_eq!(marker(&h), (lat, lon));
 }
 
+/// A tour's stops are listed in Places and edited there: added from the view now,
+/// timed, moved, given the view now, removed, and flown to.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tour_stops_are_edited_in_places() {
+    use egui_kittest::kittest::Queryable;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 800.0, "tilt_deg": 20.0, "heading_deg": 0.0});
+    let run = |h: &mut Harness<'static, App>, id: &str, params: Value| {
+        let done = h
+            .state_mut()
+            .run(id, params)
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+        h.step();
+        done
+    };
+    run(&mut h, "camera.set", view(48.0, 2.0));
+    run(&mut h, "tour.record", Value::Null);
+    run(&mut h, "tour.record", Value::Null);
+    for lon in [8.0, 13.0] {
+        run(&mut h, "camera.set", view(50.0, lon));
+        run(&mut h, "tour.addStop", Value::Null);
+    }
+    let lons = |h: &Harness<'static, App>| {
+        h.state()
+            .selected_tour()
+            .expect("tour selected")
+            .stops
+            .iter()
+            .map(|s| s.cam.lon.round())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lons(&h), [2.0, 8.0, 13.0]);
+    run(&mut h, "camera.set", view(45.0, 5.0));
+    run(&mut h, "tour.addStop", json!({"after": 1}));
+    assert_eq!(lons(&h), [2.0, 5.0, 8.0, 13.0]);
+    let timed = run(
+        &mut h,
+        "tour.timeStop",
+        json!({"stop": 2, "fly_secs": 7, "wait_secs": 2.5}),
+    );
+    assert_eq!(
+        (timed["fly_secs"].as_f64(), timed["wait_secs"].as_f64()),
+        (Some(7.0), Some(2.5))
+    );
+    run(&mut h, "tour.moveStop", json!({"stop": 4, "to": 1}));
+    assert_eq!(lons(&h), [13.0, 2.0, 5.0, 8.0]);
+    run(&mut h, "camera.set", view(41.0, 12.0));
+    run(&mut h, "tour.updateStop", json!({"stop": 4}));
+    run(&mut h, "tour.removeStop", json!({"stop": 2}));
+    assert_eq!(lons(&h), [13.0, 5.0, 12.0]);
+    assert!(
+        h.state_mut()
+            .run("tour.removeStop", json!({"stop": 9}))
+            .is_err()
+    );
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "tour-stops");
+    // The list's own buttons: stop 1 one later.
+    h.query_all_by_label("Move later")
+        .next()
+        .expect("a Move later button")
+        .click();
+    settle(&mut h, 0.3);
+    assert_eq!(lons(&h), [5.0, 13.0, 12.0]);
+    run(&mut h, "tour.goToStop", json!({"stop": 3}));
+    settle(&mut h, 6.0);
+    let cam = h.state().cam;
+    assert!(
+        (cam.lat - 41.0).abs() < 0.01 && (cam.lon - 12.0).abs() < 0.01,
+        "at {}, {}",
+        cam.lat,
+        cam.lon
+    );
+}
+
 /// E2: a tour recorded from two rested views and a time change, kept in Places,
 /// played back to its last stop with the time, and stopped by a move of the view.
 #[test]

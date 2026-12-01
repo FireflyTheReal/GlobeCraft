@@ -12,6 +12,9 @@ pub const MAX_WAIT_SECS: f64 = 10.0;
 pub const RECORD_REST_SECS: f64 = 0.75;
 /// The first stop is flown to from wherever the camera is in this long.
 const FIRST_FLY_SECS: f64 = 2.0;
+/// A stop added by hand: the flight to it and the pause there (seconds).
+pub const ADDED_FLY_SECS: f64 = 3.0;
+pub const ADDED_WAIT_SECS: f64 = 1.0;
 
 /// One stop: the view, the app's time there (`None`: the time is left as it is),
 /// the flight to it and the pause once there.
@@ -34,6 +37,84 @@ impl Tour {
     /// How long playing it takes, seconds.
     pub fn duration_secs(&self) -> f64 {
         self.stops.iter().map(|s| s.fly_secs + s.wait_secs).sum()
+    }
+
+    /// Stop `number` (counted from 1, as the user sees them).
+    pub fn stop(&self, number: usize) -> Result<&TourStop, String> {
+        number
+            .checked_sub(1)
+            .and_then(|index| self.stops.get(index))
+            .ok_or_else(|| self.no_stop(number))
+    }
+
+    fn stop_mut(&mut self, number: usize) -> Result<&mut TourStop, String> {
+        let error = self.no_stop(number);
+        number
+            .checked_sub(1)
+            .and_then(|index| self.stops.get_mut(index))
+            .ok_or(error)
+    }
+
+    fn no_stop(&self, number: usize) -> String {
+        format!(
+            "'{}' has no stop {number} (it has {})",
+            self.name,
+            self.stops.len()
+        )
+    }
+
+    /// Adds the view `cam` at `time` as a stop after stop `after` (0: first; `None`:
+    /// last), with the default flight and pause. Its number.
+    pub fn add_stop(&mut self, after: Option<usize>, cam: Cam, time: Option<f64>) -> usize {
+        let index = after.unwrap_or(self.stops.len()).min(self.stops.len());
+        self.stops.insert(
+            index,
+            TourStop {
+                cam,
+                time,
+                fly_secs: ADDED_FLY_SECS,
+                wait_secs: ADDED_WAIT_SECS,
+            },
+        );
+        index + 1
+    }
+
+    /// Stop `number` shows `cam` at `time` from now on; its flight and pause stay.
+    pub fn set_view(&mut self, number: usize, cam: Cam, time: Option<f64>) -> Result<(), String> {
+        let stop = self.stop_mut(number)?;
+        (stop.cam, stop.time) = (cam, time);
+        Ok(())
+    }
+
+    /// The flight to stop `number` and the pause there (seconds; `None` keeps one),
+    /// within `MIN_FLY_SECS`–`MAX_FLY_SECS` and 0–`MAX_WAIT_SECS`.
+    pub fn set_timing(
+        &mut self,
+        number: usize,
+        fly_secs: Option<f64>,
+        wait_secs: Option<f64>,
+    ) -> Result<&TourStop, String> {
+        let stop = self.stop_mut(number)?;
+        if let Some(fly) = fly_secs.filter(|s| s.is_finite()) {
+            stop.fly_secs = fly.clamp(MIN_FLY_SECS, MAX_FLY_SECS);
+        }
+        if let Some(wait) = wait_secs.filter(|s| s.is_finite()) {
+            stop.wait_secs = wait.clamp(0.0, MAX_WAIT_SECS);
+        }
+        Ok(stop)
+    }
+
+    pub fn remove_stop(&mut self, number: usize) -> Result<TourStop, String> {
+        self.stop(number)?;
+        Ok(self.stops.remove(number - 1))
+    }
+
+    /// Moves stop `number` to place `to` (both from 1; past the end: last).
+    pub fn move_stop(&mut self, number: usize, to: usize) -> Result<usize, String> {
+        let stop = self.remove_stop(number)?;
+        let index = to.saturating_sub(1).min(self.stops.len());
+        self.stops.insert(index, stop);
+        Ok(index + 1)
     }
 }
 
@@ -193,6 +274,44 @@ impl TourRecorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stops are added after any one, replaced, timed within the limits, moved and
+    /// removed by their numbers from 1; a number past the stops is an error.
+    #[test]
+    fn stops_are_edited_by_their_numbers() {
+        let mut tour = Tour {
+            name: "T".into(),
+            desc: String::new(),
+            stops: Vec::new(),
+        };
+        assert_eq!(tour.add_stop(None, cam(1.0, 0.0, 100.0), None), 1);
+        assert_eq!(tour.add_stop(None, cam(3.0, 0.0, 100.0), Some(5.0)), 2);
+        assert_eq!(tour.add_stop(Some(1), cam(2.0, 0.0, 100.0), None), 2);
+        assert_eq!(tour.add_stop(Some(0), cam(0.0, 0.0, 100.0), None), 1);
+        let lats = |t: &Tour| t.stops.iter().map(|s| s.cam.lat).collect::<Vec<_>>();
+        assert_eq!(lats(&tour), [0.0, 1.0, 2.0, 3.0]);
+        assert_eq!(tour.stops[3].time, Some(5.0));
+        assert_eq!(tour.stops[0].fly_secs, ADDED_FLY_SECS);
+        tour.set_view(2, cam(1.5, 0.0, 50.0), Some(9.0)).unwrap();
+        assert_eq!(
+            (tour.stops[1].cam.lat, tour.stops[1].time),
+            (1.5, Some(9.0))
+        );
+        let timed = *tour.set_timing(2, Some(100.0), Some(-1.0)).unwrap();
+        assert_eq!((timed.fly_secs, timed.wait_secs), (MAX_FLY_SECS, 0.0));
+        let timed = *tour.set_timing(2, None, Some(4.0)).unwrap();
+        assert_eq!((timed.fly_secs, timed.wait_secs), (MAX_FLY_SECS, 4.0));
+        assert_eq!(tour.move_stop(1, 9).unwrap(), 4);
+        assert_eq!(lats(&tour), [1.5, 2.0, 3.0, 0.0]);
+        assert_eq!(tour.move_stop(4, 1).unwrap(), 1);
+        assert_eq!(tour.remove_stop(2).unwrap().cam.lat, 1.5);
+        assert_eq!(lats(&tour), [0.0, 2.0, 3.0]);
+        assert!(
+            tour.remove_stop(0).is_err() && tour.set_view(4, cam(0.0, 0.0, 1.0), None).is_err()
+        );
+        assert!(tour.move_stop(5, 1).is_err());
+        assert_eq!(tour.stops.len(), 3);
+    }
 
     fn cam(lat: f64, lon: f64, alt: f64) -> Cam {
         Cam {

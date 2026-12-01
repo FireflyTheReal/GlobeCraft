@@ -82,6 +82,71 @@ impl App {
         }
     }
 
+    /// Changes the named or selected tour with `edit`; it stays selected.
+    pub(super) fn edit_tour(
+        &mut self,
+        name: Option<&str>,
+        edit: impl FnOnce(&mut Tour) -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        let (id, _) = self.tour_named(name)?;
+        let Some(PlaceNode {
+            item: PlaceItem::Tour(tour),
+            ..
+        }) = self.places.items.find_mut(id)
+        else {
+            unreachable!("tour_named found a tour");
+        };
+        let done = edit(tour)?;
+        self.places.selection = Some(id);
+        Ok(done)
+    }
+
+    /// The view now and the time shown, unless it is live: what a stop keeps.
+    fn view_now(&self) -> (Cam, Option<f64>) {
+        (self.cam, (!self.time.is_live()).then(|| self.scene_unix()))
+    }
+
+    /// `tour.addStop`: the view now, after stop `after` (none: last).
+    pub(super) fn add_stop(
+        &mut self,
+        name: Option<&str>,
+        after: Option<u64>,
+    ) -> Result<Value, String> {
+        let (cam, time) = self.view_now();
+        self.edit_tour(name, |tour| {
+            let number = tour.add_stop(after.map(stop_number), cam, time);
+            Ok(json!({"added": number, "stops": tour.stops.len()}))
+        })
+    }
+
+    /// `tour.updateStop`: stop `stop` shows the view now.
+    pub(super) fn update_stop(&mut self, name: Option<&str>, stop: u64) -> Result<Value, String> {
+        let (cam, time) = self.view_now();
+        self.edit_tour(name, |tour| {
+            tour.set_view(stop_number(stop), cam, time)
+                .map(|()| json!({"updated": stop}))
+        })
+    }
+
+    /// `tour.goToStop`: flies to stop `stop` and sets its time.
+    pub(super) fn go_to_stop(&mut self, name: Option<&str>, stop: u64) -> Result<Value, String> {
+        let (id, tour) = self.tour_named(name)?;
+        let to = *tour.stop(stop_number(stop))?;
+        self.stop_tour();
+        self.places.selection = Some(id);
+        self.fly_to_with_orientation(
+            to.cam.lat,
+            to.cam.lon,
+            to.cam.alt,
+            Some(to.cam.heading),
+            Some(to.cam.tilt),
+        );
+        if let Some(time) = to.time {
+            self.time.set(time, globecraft_core::math::now_unix());
+        }
+        Ok(json!({"flying_to": stop}))
+    }
+
     /// The selected place, when it is a tour.
     pub(super) fn selected_tour(&self) -> Option<&Tour> {
         self.tour_named(None).ok().map(|(_, tour)| tour)
@@ -144,4 +209,9 @@ impl App {
     pub(super) fn recorded_stops(&self) -> Option<usize> {
         self.places.recorder.as_ref().map(|r| r.stops().len())
     }
+}
+
+/// A stop's number from a command (from 1; past `usize`: none such).
+pub(super) fn stop_number(stop: u64) -> usize {
+    usize::try_from(stop).unwrap_or(usize::MAX)
 }

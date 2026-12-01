@@ -364,6 +364,54 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         NO_PARAMS
     ),
+    command!(
+        "tour.goToStop",
+        "tour-go-to-stop",
+        "fly",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.addStop",
+        "tour-add-stop",
+        "pin_add",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"after":{"type":"integer","minimum":0,"description":"Stop number to add it after (0: first); omit for last"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}}}"#
+    ),
+    command!(
+        "tour.updateStop",
+        "tour-update-stop",
+        "camera",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.removeStop",
+        "tour-remove-stop",
+        "delete",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.moveStop",
+        "tour-move-stop",
+        "up",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"to":{"type":"integer","minimum":1,"description":"Its new number"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop","to"]}"#
+    ),
+    command!(
+        "tour.timeStop",
+        "tour-time-stop",
+        "time_slider",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"fly_secs":{"type":"number","minimum":0.5,"maximum":30,"description":"Seconds of flight to the stop"},"wait_secs":{"type":"number","minimum":0,"maximum":10,"description":"Seconds of pause there"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
     // Measuring.
     command!(
         "ruler.enable",

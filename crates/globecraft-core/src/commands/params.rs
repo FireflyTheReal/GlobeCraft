@@ -223,6 +223,34 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `tour.goToStop`, `tour.updateStop`, `tour.removeStop`: a stop (from 1) of the
+    /// named or selected tour.
+    pub struct TourStopRef {
+        pub stop: u64,
+        pub name: Option<String>,
+    }
+
+    /// `tour.addStop`: the view now, after stop `after` (0: first; none: last).
+    pub struct AddTourStop {
+        pub after: Option<u64>,
+        pub name: Option<String>,
+    }
+
+    /// `tour.moveStop`
+    pub struct MoveTourStop {
+        pub stop: u64,
+        pub to: u64,
+        pub name: Option<String>,
+    }
+
+    /// `tour.timeStop`: the flight to a stop and the pause there (seconds).
+    pub struct TimeTourStop {
+        pub stop: u64,
+        pub fly_secs: Option<f64>,
+        pub wait_secs: Option<f64>,
+        pub name: Option<String>,
+    }
+
     /// `places.move`: a placemark to a new place; the selected one without a name.
     pub struct MovePlace {
         pub lat: f64,

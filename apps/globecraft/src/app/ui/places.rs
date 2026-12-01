@@ -344,7 +344,7 @@ impl App {
         let model = self.active_earth_model();
         let units = self.distance_units();
         let mut path_selected = false;
-        let mut tour_selected = false;
+        let mut tour_stops: Option<Vec<globecraft_core::tour::TourStop>> = None;
         let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
@@ -357,7 +357,7 @@ impl App {
                 style = path_details(ui, path, model, units, lang);
             }
             if let PlaceItem::Tour(tour) = &node.item {
-                tour_selected = true;
+                tour_stops = Some(tour.stops.clone());
                 ui.label(lang.format(
                     "tour-stops-label",
                     &[
@@ -380,11 +380,12 @@ impl App {
         if path_selected {
             super::widgets::small(ui, self, "places.editPoints", serde_json::Value::Null);
         }
-        if tour_selected {
+        if let Some(stops) = tour_stops {
             ui.horizontal(|ui| {
                 super::widgets::small(ui, self, "tour.play", serde_json::Value::Null);
                 super::widgets::small(ui, self, "tour.stop", serde_json::Value::Null);
             });
+            self.tour_stops(ui, &stops);
         }
         if let Some(params) = style {
             self.run_reporting("places.style", params);

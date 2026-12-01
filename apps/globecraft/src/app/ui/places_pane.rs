@@ -24,8 +24,10 @@ impl App {
         self.search_results(ui);
         let details_height = if self.selected_path().is_some() {
             PLACES_DETAILS_HEIGHT_POINTS + PATH_DETAILS_HEIGHT_POINTS
-        } else if self.selected_tour().is_some() {
-            PLACES_DETAILS_HEIGHT_POINTS + TOUR_DETAILS_HEIGHT_POINTS
+        } else if let Some(tour) = self.selected_tour() {
+            PLACES_DETAILS_HEIGHT_POINTS
+                + TOUR_DETAILS_HEIGHT_POINTS
+                + super::tour_stops::tour_stops_height(tour.stops.len())
         } else if self.places.selection.is_some() {
             PLACES_DETAILS_HEIGHT_POINTS
         } else {
