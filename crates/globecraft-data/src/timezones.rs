@@ -5,8 +5,8 @@
 //! of `chrono-tz`, so a date on the timeline gets that day's offset).
 use chrono::{Offset, TimeZone, Timelike};
 use chrono_tz::OffsetName;
-use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// The file is about 1 MB compressed.
 const MAX_BYTES: u64 = 40_000_000;
@@ -233,9 +233,7 @@ impl TimeZones {
 #[derive(Default)]
 pub struct LiveTimeZones {
     zones: Option<Arc<TimeZones>>,
-    attempted: Option<Instant>,
-    error: Option<crate::Error>,
-    rx: Option<mpsc::Receiver<Result<TimeZones, crate::Error>>>,
+    fetch: crate::live::Fetch<TimeZones>,
 }
 
 impl LiveTimeZones {
@@ -245,34 +243,11 @@ impl LiveTimeZones {
         wanted: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(zones)) => {
-                    self.zones = Some(Arc::new(zones));
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(error)) => {
-                    self.error = Some(error);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => self.rx = None,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("The time zones download") {
+            self.zones = Some(Arc::new(value));
         }
-        if wanted
-            && self.zones.is_none()
-            && self.rx.is_none()
-            && self.attempted.is_none_or(|t| t.elapsed() >= RETRY)
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempted = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch
+            .start_when_due(runtime, wanted, (None, RETRY), repaint, download);
     }
 
     pub fn zones(&self) -> Option<Arc<TimeZones>> {
@@ -280,7 +255,7 @@ impl LiveTimeZones {
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = &self.error {
+        if let Some(error) = self.fetch.error() {
             return error.to_string();
         }
         match &self.zones {
@@ -295,7 +270,7 @@ impl LiveTimeZones {
     /// Replaces the zones, as a finished download does (tests and screenshots).
     pub fn set(&mut self, zones: TimeZones) {
         self.zones = Some(Arc::new(zones));
-        self.error = None;
+        self.fetch.loaded();
     }
 }
 

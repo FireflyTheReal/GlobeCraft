@@ -3,11 +3,12 @@ use super::{
     BorderDashes, BorderKind, BoundaryIndex, OverlayLayers, OverlayProjection, project_borders,
     project_labels,
 };
+use crate::latest_worker::LatestWorker;
 use emath::{Pos2, Rect};
 use globecraft_core::camera::Basis;
 use globecraft_data::boundaries::BoundaryData;
 use globecraft_data::tiles::TileCache;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct OverlayView {
@@ -139,22 +140,12 @@ impl OverlayPreparer {
     }
 }
 
-struct Mailbox<T> {
-    pending: Option<OverlayInput>,
-    completed: Option<T>,
-    stopped: bool,
-}
-struct Shared<T> {
-    mailbox: Mutex<Mailbox<T>>,
-    wake: Condvar,
-}
-
 /// Prepares overlay geometry on its own thread, one coalesced view at a time.
 /// `T` is what the frontend publishes: the geometry itself, or the geometry plus
 /// backend-specific work (such as tessellated border meshes) done by the
 /// `finish` step on the same thread.
 pub struct OverlayWorker<T = Arc<OverlayGeometry>> {
-    shared: Arc<Shared<T>>,
+    worker: LatestWorker<OverlayInput, T>,
 }
 
 impl OverlayWorker {
@@ -169,88 +160,28 @@ impl<T: Send + 'static> OverlayWorker<T> {
         elevation: Option<Arc<TileCache>>,
         mut finish: impl FnMut(Arc<OverlayGeometry>) -> T + Send + 'static,
     ) -> std::io::Result<Self> {
-        let shared = Arc::new(Shared {
-            mailbox: Mutex::new(Mailbox {
-                pending: None,
-                completed: None,
-                stopped: false,
-            }),
-            wake: Condvar::new(),
-        });
-        let worker = shared.clone();
-        std::thread::Builder::new()
-            .name("globecraft-overlays".into())
-            .spawn(move || {
-                let mut preparer = OverlayPreparer {
-                    elevation,
-                    ..OverlayPreparer::default()
-                };
-                loop {
-                    let request = {
-                        let mut state = worker
-                            .mailbox
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        while state.pending.is_none() && !state.stopped {
-                            state = worker
-                                .wake
-                                .wait(state)
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        }
-                        if state.stopped {
-                            return;
-                        }
-                        state.pending.take().unwrap()
-                    };
-                    let finished = finish(preparer.prepare(request));
-                    let mut state = worker
-                        .mailbox
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if state.stopped {
-                        return;
-                    }
-                    state.completed = Some(finished);
-                    drop(state);
-                    repaint();
-                }
-            })?;
-        Ok(Self { shared })
+        let mut preparer = OverlayPreparer {
+            elevation,
+            ..OverlayPreparer::default()
+        };
+        Ok(Self {
+            worker: LatestWorker::new(
+                "globecraft-overlays",
+                move |request| finish(preparer.prepare(request)),
+                repaint,
+            )?,
+        })
     }
     pub fn submit(&self, view: OverlayView, data: Arc<BoundaryData>) {
-        self.shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending = Some(OverlayInput {
+        self.worker.submit(OverlayInput {
             view,
             data,
             fading_out: None,
             depth: None,
         });
-        self.shared.wake.notify_one();
     }
     pub fn take_completed(&self) -> Option<T> {
-        self.shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .completed
-            .take()
-    }
-}
-impl<T> Drop for OverlayWorker<T> {
-    fn drop(&mut self) {
-        let mut state = self
-            .shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.stopped = true;
-        state.pending = None;
-        state.completed = None;
-        drop(state);
-        self.shared.wake.notify_one();
+        self.worker.take_completed()
     }
 }
 

@@ -4,7 +4,7 @@
 //! only when the public worldwide provider cannot be reached.
 use globecraft_core::math::now_unix;
 use std::{
-    sync::{Arc, mpsc},
+    sync::Arc,
     time::{Duration, Instant},
 };
 const WORLD_URL: &str = "https://api.openseafeed.com/v1/snapshot";
@@ -48,9 +48,7 @@ pub struct LiveVessels {
     current: Arc<[Vessel]>,
     source: Source,
     loaded: Option<Instant>,
-    attempt: Option<Instant>,
-    rx: Option<mpsc::Receiver<Result<VesselBatch, crate::Error>>>,
-    error: Option<crate::Error>,
+    fetch: crate::live::Fetch<VesselBatch>,
 }
 impl LiveVessels {
     pub fn update(
@@ -59,41 +57,18 @@ impl LiveVessels {
         enabled: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(batch)) => {
-                    self.current = batch.vessels;
-                    self.source = batch.source;
-                    self.loaded = Some(Instant::now());
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.error = Some(e);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some(crate::Error::msg("AIS disconnected"));
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("AIS") {
+            self.current = value.vessels;
+            self.source = value.source;
+            self.loaded = Some(Instant::now());
         }
-        if crate::live::ENABLED
-            && enabled
-            && self.rx.is_none()
-            && self
-                .attempt
-                .is_none_or(|t| t.elapsed() >= if self.error.is_some() { RETRY } else { REFRESH })
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempt = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch.start_when_due(
+            runtime,
+            crate::live::ENABLED && enabled,
+            (Some(REFRESH), RETRY),
+            repaint,
+            download,
+        );
     }
     pub fn snapshot(&self) -> &[Vessel] {
         if self.loaded.is_some_and(|t| t.elapsed() <= MAX_CACHE_AGE) {
@@ -119,7 +94,7 @@ impl LiveVessels {
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = &self.error {
+        if let Some(error) = self.fetch.error() {
             return format!("AIS: {error}");
         }
         if self.loaded.is_none() {
