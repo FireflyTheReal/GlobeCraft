@@ -129,12 +129,12 @@ fn block_top(at: Place, mip: i32) -> f32 {
     let block = clamp(vec2<i32>(at.at / f32(2 << u32(mip))), vec2<i32>(0), vec2<i32>(side - 1));
     return textureLoad(tops, block, at.layer, mip).x;
 }
-// A height (metres) of `level`'s tile at texel (x, y), clamped to the tile; the
-// tile's layer `layer`.
-fn height_of(layer: i32, texel: vec2<i32>) -> f32 {
+// A height of `level`'s tile at texel (x, y), clamped to the tile, in the steps of
+// its scale (`scales`: the bilinear blend of steps is scaled once); the tile's layer
+// `layer`.
+fn steps_of(layer: i32, texel: vec2<i32>) -> f32 {
     let last = i32(DEM_TEXELS) - 1;
-    let scale = scales[layer];
-    return scale.x + f32(textureLoad(heights, clamp(texel, vec2<i32>(0), vec2<i32>(last)), layer, 0).x) * scale.y;
+    return f32(textureLoad(heights, clamp(texel, vec2<i32>(0), vec2<i32>(last)), layer, 0).x);
 }
 // Where `uv` falls in `level`'s tile: the tile's layer (or -1) and the position in
 // texels.
@@ -204,12 +204,13 @@ fn bilinear(at: Place) -> f32 {
     let p = at.at - vec2<f32>(0.5);
     let corner = vec2<i32>(floor(p));
     let f = clamp(p - floor(p), vec2<f32>(0.0), vec2<f32>(1.0));
-    let a = height_of(at.layer, corner);
-    let b = height_of(at.layer, corner + vec2<i32>(1, 0));
-    let c = height_of(at.layer, corner + vec2<i32>(0, 1));
-    let d = height_of(at.layer, corner + vec2<i32>(1, 1));
+    let a = steps_of(at.layer, corner);
+    let b = steps_of(at.layer, corner + vec2<i32>(1, 0));
+    let c = steps_of(at.layer, corner + vec2<i32>(0, 1));
+    let d = steps_of(at.layer, corner + vec2<i32>(1, 1));
     let top = a + (b - a) * f.x;
-    return top + (c + (d - c) * f.x - top) * f.y;
+    let scale = scales[at.layer];
+    return scale.x + (top + (c + (d - c) * f.x - top) * f.y) * scale.y;
 }
 // The bilinear height (metres) at `at` as it goes on along the map at `rate` (texels
 // per unit along the ray), within the same four samples: h0 + h1·s + h2·s² after s.
@@ -217,16 +218,17 @@ fn bilinear_along(at: Place, rate: vec2<f32>) -> vec3<f32> {
     let p = at.at - vec2<f32>(0.5);
     let corner = vec2<i32>(floor(p));
     let f = clamp(p - floor(p), vec2<f32>(0.0), vec2<f32>(1.0));
-    let a = height_of(at.layer, corner);
-    let b = height_of(at.layer, corner + vec2<i32>(1, 0));
-    let c = height_of(at.layer, corner + vec2<i32>(0, 1));
-    let d = height_of(at.layer, corner + vec2<i32>(1, 1));
+    let a = steps_of(at.layer, corner);
+    let b = steps_of(at.layer, corner + vec2<i32>(1, 0));
+    let c = steps_of(at.layer, corner + vec2<i32>(0, 1));
+    let d = steps_of(at.layer, corner + vec2<i32>(1, 1));
     let top = a + (b - a) * f.x;
     let k = a - b - c + d;
+    let scale = scales[at.layer];
     return vec3<f32>(
-        top + (c + (d - c) * f.x - top) * f.y,
-        (b - a + k * f.y) * rate.x + (c - a + k * f.x) * rate.y,
-        k * rate.x * rate.y,
+        scale.x + (top + (c + (d - c) * f.x - top) * f.y) * scale.y,
+        ((b - a + k * f.y) * rate.x + (c - a + k * f.x) * rate.y) * scale.y,
+        k * rate.x * rate.y * scale.y,
     );
 }
 // Where the ray enters and leaves the ellipsoid with semi-axes `axes` (x > y: missed).
@@ -590,16 +592,17 @@ fn slope_of(at: Place, level: i32, latitude_cosine: f32) -> vec2<f32> {
     let offsets = array<vec2<i32>, 4>(vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, -1), vec2<i32>(0, 1));
     for (var k = 0; k < 4; k++) {
         let c = corner + offsets[k];
-        let a = height_of(layer, c);
-        let b = height_of(layer, c + vec2<i32>(1, 0));
-        let cc = height_of(layer, c + vec2<i32>(0, 1));
-        let d = height_of(layer, c + vec2<i32>(1, 1));
+        let a = steps_of(layer, c);
+        let b = steps_of(layer, c + vec2<i32>(1, 0));
+        let cc = steps_of(layer, c + vec2<i32>(0, 1));
+        let d = steps_of(layer, c + vec2<i32>(1, 1));
         let top = a + (b - a) * f.x;
         sample[k] = top + (cc + (d - cc) * f.x - top) * f.y;
     }
     let run_m = 2.0 * PI * EARTH_RADIUS_M * max(latitude_cosine, MIN_LATITUDE_COSINE) / (exp2(f32(level)) * DEM_TEXELS);
     let exaggeration = relief.march.x * EARTH_RADIUS_M;
-    let rise = vec2<f32>(sample[0] - sample[1], sample[2] - sample[3]);
+    // Differences of steps: the tile's base cancels, its step stays.
+    let rise = vec2<f32>(sample[0] - sample[1], sample[2] - sample[3]) * scales[layer].y;
     return clamp(rise / (2.0 * run_m) * exaggeration, vec2<f32>(-MAX_SLOPE), vec2<f32>(MAX_SLOPE));
 }
 // The slope at the ground `t` along `dir`, as `terrain::met_at` and `hit_on` shade it:

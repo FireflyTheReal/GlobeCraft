@@ -1586,6 +1586,11 @@ fn gpu_close_flat_relief_matches_cpu() {
             "const HIT_REFINEMENTS: i32 = 6;",
             "const HIT_REFINEMENTS: i32 = 12;",
         )],
+        // Fewer refinements of the met ground (timing against grounds).
+        "refine4" => vec![patch(
+            "const HIT_REFINEMENTS: i32 = 6;",
+            "const HIT_REFINEMENTS: i32 = 4;",
+        )],
         // Heights from the absolute position again.
         "farheight" => vec![patch("if dot(d, d) >= relief.near_frac.z {", "if true {")],
         other => panic!("unknown variant {other}"),
