@@ -1,22 +1,33 @@
 //! Web addresses as policy checks see them: the host an address names, and whether that
 //! host is this computer or the local network. Parsing only; no network I/O.
 
-/// The lower-case host of an HTTP(S) address (no port, no user, no brackets), or `None`.
+/// The lower-case host of an HTTP(S) address (no port, no user, no brackets), or `None`,
+/// read by the same URL parser the HTTP client uses: written by hand it read
+/// `127.0.0.%31` as a name where the client decodes it to 127.0.0.1 (audit 2026-12-01).
+/// Numeric hosts come out as plain addresses (`2130706433` → `127.0.0.1`). Template
+/// placeholders (`{s}`, `{z}`) are read as a letter.
 pub fn host(url: &str) -> Option<String> {
-    let url = url.trim();
-    let lower = url.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))?;
-    let authority = &rest[..rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len())];
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
-        &bracketed[..bracketed.find(']')?]
-    } else {
-        host_port.split(':').next().unwrap_or(host_port)
+    let mut plain = String::with_capacity(url.len());
+    let mut rest = url.trim();
+    while let Some(start) = rest.find('{') {
+        let Some(length) = rest[start..].find('}') else {
+            break;
+        };
+        plain.push_str(&rest[..start]);
+        plain.push('x');
+        rest = &rest[start + length + 1..];
+    }
+    plain.push_str(rest);
+    let parsed = url::Url::parse(&plain).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = match parsed.host()? {
+        url::Host::Domain(name) => name.trim_end_matches('.').to_owned(),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => ip.to_string(),
     };
-    let host = host.trim_end_matches('.');
-    (!host.is_empty()).then(|| host.to_owned())
+    (!host.is_empty()).then_some(host)
 }
 
 /// Whether a host is this computer or the local network: names such as `localhost` and
@@ -87,7 +98,14 @@ mod tests {
             Some("evil.example")
         );
         assert_eq!(host("file:///etc/passwd"), None);
-        assert_eq!(host("https:///path"), None);
+        // Read as the client reads them: decoded, and numbers as addresses.
+        assert_eq!(host("http://127.0.0.%31/").as_deref(), Some("127.0.0.1"));
+        assert_eq!(host("http://2130706433/").as_deref(), Some("127.0.0.1"));
+        assert_eq!(
+            host("https://{s}.tile.example/{z}/{x}/{y}.png").as_deref(),
+            Some("x.tile.example")
+        );
+        assert!(is_local_host(&host("http://0x7f.1:8080/admin").unwrap()));
     }
 
     #[test]

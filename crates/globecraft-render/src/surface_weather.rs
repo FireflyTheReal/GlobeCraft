@@ -48,6 +48,10 @@ pub fn temperature_colour(celsius: f32) -> [u8; 3] {
     on_scale(&TEMPERATURE_SCALE, celsius)
 }
 
+/// More isobars than this through one cell of the 1° grid (400 hPa at a 4 hPa step) can
+/// only come from a broken value: such a cell is left out.
+const MAX_ISOBARS_PER_CELL: f32 = 100.0;
+
 /// The precipitation's colour scale (mm of water an hour and colour with its
 /// opacity, as radar maps show rain): none clear, drizzle a faint blue, downpours red.
 pub const PRECIPITATION_SCALE: [(f32, [u8; 4]); 7] = [
@@ -209,16 +213,26 @@ pub fn isobars(field: &ScalarField, step_pa: f32) -> Vec<IsobarSegment> {
                 .fold((f32::MAX, f32::MIN), |(low, high), &(v, _)| {
                     (low.min(v), high.max(v))
                 });
-            let mut level = (low / step_pa).ceil() * step_pa;
-            while level <= high {
+            // A broken value (1e10 Pa from a damaged file) would ask for millions of
+            // levels in one cell, or none that end: past 2^33 adding a step to an f32
+            // leaves it as it was and the loop ran for ever (audit 2026-12-01).
+            let levels = (high - low) / step_pa;
+            if levels.is_nan() || levels > MAX_ISOBARS_PER_CELL {
+                continue;
+            }
+            let first = (low / step_pa).ceil();
+            for index in 0..=((high / step_pa).floor() - first).max(-1.0) as i64 {
+                let level = (first + index as f32) * step_pa;
                 // Where the level crosses each edge.
-                let mut crossings = Vec::with_capacity(4);
+                let mut crossings = [(0.0, 0.0); 4];
+                let mut crossed = 0;
                 for edge in 0..4 {
                     let (a, (ar, ac)) = corners[edge];
                     let (b, (br, bc)) = corners[(edge + 1) % 4];
                     if (a < level) != (b < level) {
                         let share = f64::from((level - a) / (b - a));
-                        crossings.push((ar + (br - ar) * share, ac + (bc - ac) * share));
+                        crossings[crossed] = (ar + (br - ar) * share, ac + (bc - ac) * share);
+                        crossed += 1;
                     }
                 }
                 let mut add = |from: (f64, f64), to: (f64, f64)| {
@@ -228,7 +242,7 @@ pub fn isobars(field: &ScalarField, step_pa: f32) -> Vec<IsobarSegment> {
                         to: place(to.0, to.1),
                     });
                 };
-                match crossings.as_slice() {
+                match &crossings[..crossed] {
                     [from, to] => add(*from, *to),
                     // A saddle: the cell's middle value says which corners join.
                     [first, second, third, fourth] => {
@@ -243,7 +257,6 @@ pub fn isobars(field: &ScalarField, step_pa: f32) -> Vec<IsobarSegment> {
                     }
                     _ => {}
                 }
-                level += step_pa;
             }
         }
     }
@@ -353,6 +366,16 @@ mod tests {
                 assert!((1.5..2.5).contains(&distance), "{lat} {lon}");
             }
         }
+        // One broken node (a damaged file) leaves its cells out instead of hanging.
+        let broken = field(|lat, lon| {
+            if lat == 10.0 && lon == 10.0 {
+                1e10
+            } else {
+                (98_000.0 + 200.0 * (lat - centre_lat).hypot(lon - centre_lon).min(30.0)) as f32
+            }
+        });
+        let pieces = isobars(&broken, 400.0);
+        assert!(pieces.len() <= rings.len() && pieces.len() + 64 > rings.len());
         let centres = pressure_centres(&low);
         assert_eq!(
             centres,

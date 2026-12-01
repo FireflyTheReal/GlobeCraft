@@ -317,7 +317,7 @@ impl App {
                 }
                 Ok(FileOutcome::SettingsLoaded { path, settings }) => {
                     // Saved by the next frame's comparison; offline follows there too.
-                    self.settings = *settings;
+                    self.replace_settings(*settings);
                     self.status = self.lang.format(
                         "settings-import-success",
                         &[("path", path.display().to_string().into())],

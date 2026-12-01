@@ -146,13 +146,24 @@ pub fn summary(call: &ToolCall) -> String {
             t
         }
     };
-    match call.name.as_str() {
+    let line = match call.name.as_str() {
         "run_command" => format!(
             "{} {}",
             str_arg(&call.args, "command").unwrap_or_default(),
             short(obj_arg(&call.args, "params"))
         ),
         other => format!("{other} {}", short(call.args.clone())),
+    };
+    // The addresses a call reaches are always shown whole: clipped after keys sorted
+    // before `url`, the card could approve a host the user never saw (audit
+    // 2026-12-01).
+    let addresses = target(call)
+        .map(|(id, params)| web_addresses(&id, &params))
+        .unwrap_or_default();
+    if addresses.is_empty() {
+        line
+    } else {
+        format!("{line} → {}", addresses.join(", "))
     }
 }
 
@@ -393,6 +404,15 @@ mod tests {
         };
         let first = web("https://data.example/a.geojson");
         assert!(gate(&first).is_some());
+        // The card shows the address whole, however long the other parameters are.
+        let padded = call(
+            "run_command",
+            json!({"command": "data.add", "params": {
+                "attribution": "x".repeat(400),
+                "url": "https://far.example/a.geojson",
+            }}),
+        );
+        assert!(summary(&padded).ends_with("→ https://far.example/a.geojson"));
         // Allowing a host covers other files on it, not other hosts.
         assert_eq!(
             approval_key(&first),

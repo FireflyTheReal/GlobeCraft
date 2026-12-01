@@ -11,12 +11,23 @@ impl App {
         self.keys.edit(id)
     }
 
+    /// Settings reset or imported: where the keys live (keychain or files) is this
+    /// machine's state, not a preference to carry over. Taking the new value without
+    /// moving them lost every key at the next start (audit 2026-12-01).
+    pub(in crate::app) fn replace_settings(
+        &mut self,
+        mut settings: globecraft_data::settings::Settings,
+    ) {
+        settings.keys_in_keychain = self.settings.keys_in_keychain;
+        self.settings = settings;
+    }
+
     /// Takes a typed key into use and saves the keys in the background.
     pub(in crate::app) fn store_key(&mut self, id: &'static str) {
         let value = self.key_buffer(id).clone();
-        let all = keys::set(id, &value);
+        keys::set(id, &value);
         self.runtime.handle().spawn_blocking(move || {
-            if let Err(error) = keys::save(&all) {
+            if let Err(error) = keys::save() {
                 globecraft_data::log_line!("Saving the service keys failed: {error}");
             }
         });

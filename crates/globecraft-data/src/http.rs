@@ -38,6 +38,31 @@ pub(crate) enum Policy {
     /// The wind (NOAA GFS).
     Wind,
 }
+/// Redirects followed at most, as reqwest's own policy.
+const MAX_REDIRECTS: usize = 10;
+
+/// Redirects of web data the user, a view link or the assistant added: one from a public
+/// address to this computer or the local network is refused. Checking the address typed
+/// was not enough: a public server answering 302 to `http://192.168.1.1/` sent the
+/// request into the user's network (audit 2026-12-01).
+fn stay_off_the_local_network(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action {
+    if attempt.previous().len() >= MAX_REDIRECTS {
+        return attempt.error("too many redirects");
+    }
+    if !redirect_allowed(attempt.previous().first(), attempt.url()) {
+        return attempt.error("a redirect to this computer or the local network was refused");
+    }
+    attempt.follow()
+}
+
+/// Whether a request first sent to `from` may follow a redirect to `to`: anywhere,
+/// except from a public address into this computer or the local network.
+fn redirect_allowed(from: Option<&reqwest::Url>, to: &reqwest::Url) -> bool {
+    use globecraft_core::web_address::{host, is_local_host};
+    let local = |url: &reqwest::Url| host(url.as_str()).is_none_or(|host| is_local_host(&host));
+    !local(to) || from.is_some_and(local)
+}
+
 pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     if crate::network::offline() {
         return Err(crate::Error::Offline);
@@ -96,6 +121,9 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
             builder = builder
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(60))
+                .redirect(reqwest::redirect::Policy::custom(
+                    stay_off_the_local_network,
+                ))
         }
         // A place search that never answers must end: without a limit its
         // "searching" status stayed for good.
@@ -246,6 +274,30 @@ mod tests {
         });
         (url, job)
     }
+    #[test]
+    fn redirects_from_the_web_stay_off_the_local_network() {
+        let url = |text: &str| reqwest::Url::parse(text).unwrap();
+        let public = url("https://data.example/a.geojson");
+        assert!(redirect_allowed(
+            Some(&public),
+            &url("https://cdn.example/a")
+        ));
+        for local in [
+            "http://192.168.1.1/admin",
+            "http://127.0.0.%31:8080/",
+            "http://[::1]/",
+            "http://router.local/",
+        ] {
+            assert!(!redirect_allowed(Some(&public), &url(local)), "{local}");
+        }
+        // The user's own server on this computer may redirect within it.
+        let own = url("http://localhost:8080/tiles");
+        assert!(redirect_allowed(
+            Some(&own),
+            &url("http://127.0.0.1:8080/t")
+        ));
+    }
+
     #[tokio::test]
     async fn body_rejects_long_responses_and_http_errors() {
         let (url, job) = server(vec![("200 OK", "hello world"), ("200 OK", "hello")]).await;

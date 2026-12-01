@@ -244,6 +244,9 @@ impl App {
         settings: Settings,
         restart: Arc<RestartRequest>,
     ) -> Self {
+        // Tests never write the developer's own settings or cache (audit 2026-12-01).
+        #[cfg(test)]
+        globecraft_data::isolate_unless_named();
         let settings = restart
             .settings
             .lock()
@@ -698,9 +701,13 @@ impl eframe::App for App {
         } else {
             #[cfg(target_os = "macos")]
             self.poll_native_menu(ui);
-            self.command_shortcuts(ui);
-            self.ruler_shortcuts(ui);
-            self.flat_earth_shortcuts(ui.ctx());
+            // The shortcut dialog takes the next keys, bound ones too: Ctrl+Q there quit
+            // the app instead of becoming the shortcut (audit 2026-12-01).
+            if self.chrome.ribbon_tools.capture.is_none() {
+                self.command_shortcuts(ui);
+                self.ruler_shortcuts(ui);
+                self.flat_earth_shortcuts(ui.ctx());
+            }
             self.handle_dropped_files(ui);
         }
         self.step_fly(dt);

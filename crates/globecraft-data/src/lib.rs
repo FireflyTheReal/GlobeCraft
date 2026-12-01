@@ -59,6 +59,7 @@ pub mod wayback;
 pub mod wind;
 pub use error::Error;
 pub use paths::{
-    gpu_start_marker, migrate_cache, migrate_config, migrate_legacy_data, remove_retired_caches,
+    gpu_start_marker, isolate_unless_named, migrate_cache, migrate_config, migrate_legacy_data,
+    remove_retired_caches,
 };
 pub use view_query::ViewQuery;

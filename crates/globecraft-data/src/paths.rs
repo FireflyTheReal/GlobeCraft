@@ -21,11 +21,27 @@ fn data_base() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// A folder of this process's own for the cache and the settings, once a test asked
+/// for one ([`isolate_unless_named`]).
+static ISOLATED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// For tests that start the app: unless the run names its folders (`XDG_CACHE_HOME`,
+/// `GLOBECRAFT_CONFIG_DIR`, as the screenshot probes do), the cache and the settings go
+/// to a temporary folder of this process, so `cargo test` never writes the developer's
+/// own `settings.json` or cache.
+pub fn isolate_unless_named() {
+    if env_dir("XDG_CACHE_HOME").is_none() && env_dir("GLOBECRAFT_CONFIG_DIR").is_none() {
+        ISOLATED.get_or_init(|| {
+            std::env::temp_dir().join(format!("globecraft-test-{}", std::process::id()))
+        });
+    }
+}
+
 /// Downloads and anything else GlobeCraft can fetch again: `~/Library/Caches/GlobeCraft`
 /// on macOS, `%LOCALAPPDATA%\GlobeCraft` on Windows, `~/.cache/globecraft` elsewhere.
 /// `XDG_CACHE_HOME` names the parent on every system, so a run can be isolated.
 pub(crate) fn cache_dir() -> PathBuf {
-    if let Some(base) = env_dir("XDG_CACHE_HOME") {
+    if let Some(base) = env_dir("XDG_CACHE_HOME").or_else(|| ISOLATED.get().cloned()) {
         return base.join("globecraft");
     }
     let base = if cfg!(windows) {
@@ -86,7 +102,9 @@ pub(crate) fn config_dir() -> PathBuf {
     if let Some(dir) = var("GLOBECRAFT_CONFIG_DIR") {
         return dir;
     }
-    if var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none() {
+    if (var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none())
+        || ISOLATED.get().is_some()
+    {
         return cache_dir();
     }
     let base = if cfg!(windows) {
@@ -215,8 +233,15 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> std::io:
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
+    // A name of its own per write: two writes of one file sharing a temporary file
+    // could interleave into broken content (audit 2026-12-01).
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut temp_name = path.file_name().unwrap_or_default().to_owned();
-    temp_name.push(".tmp");
+    temp_name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let temp = path.with_file_name(temp_name);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -343,7 +368,33 @@ mod tests {
         write_atomic(&path, b"{\"first\":1, \"long\":\"value\"}", false).unwrap();
         write_atomic(&path, b"{}", true).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"{}");
-        assert!(!root.join("nested").join("settings.json.tmp").exists());
+        let leftovers = |dir: &Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter(|entry| {
+                    entry
+                        .as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(".tmp")
+                })
+                .count()
+        };
+        assert_eq!(leftovers(&root.join("nested")), 0);
+        // Writes of one file at once (keys saved per typed letter) each land whole.
+        let texts: Vec<String> = (0..8)
+            .map(|n| format!("{{\"key\":\"{}\"}}", "k".repeat(n * 50)))
+            .collect();
+        std::thread::scope(|scope| {
+            for text in &texts {
+                let path = &path;
+                scope.spawn(move || write_atomic(path, text.as_bytes(), true).unwrap());
+            }
+        });
+        let last = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+        assert!(texts.contains(&last), "{last}");
+        assert_eq!(leftovers(&root.join("nested")), 0);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -353,7 +404,7 @@ mod tests {
         // A destination that cannot be replaced fails and cleans up after itself.
         std::fs::create_dir_all(root.join("dir")).unwrap();
         assert!(write_atomic(&root.join("dir"), b"x", false).is_err());
-        assert!(!root.join("dir.tmp").exists());
+        assert_eq!(leftovers(&root), 0);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

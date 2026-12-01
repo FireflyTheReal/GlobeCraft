@@ -2085,6 +2085,7 @@ dependencies = [
  "sofars",
  "unic-langid",
  "unicode-normalization",
+ "url",
 ]
 
 [[package]]

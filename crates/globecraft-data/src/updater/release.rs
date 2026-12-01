@@ -70,10 +70,11 @@ pub(super) fn manual_install_reason(path: &Path) -> Option<String> {
         None
     }
 }
-/// The public half of the release signing key (`zipsign gen-key`, 32 bytes). While the
-/// file is empty, archives are checked by origin and SHA-256 only; once it holds a key,
-/// an archive without a matching signature is refused. See docs/RELEASING.md.
-const VERIFYING_KEY: &[u8] = include_bytes!("../../release-signing.pub");
+/// The public half of the release signing key (`zipsign gen-key`, 32 bytes): an archive
+/// without a matching signature is refused. Typed as 32 bytes, so a damaged or emptied
+/// file stops the build instead of quietly accepting unsigned updates (audit
+/// 2026-12-01). See docs/RELEASING.md.
+const VERIFYING_KEY: &[u8; 32] = include_bytes!("../../release-signing.pub");
 
 fn builder() -> self_update::backends::github::UpdateBuilder {
     let mut builder = Update::configure();
@@ -94,9 +95,7 @@ fn builder() -> self_update::backends::github::UpdateBuilder {
         .retries(UPDATE_RETRIES);
     #[cfg(target_os = "macos")]
     builder.bundle_path_in_archive("GlobeCraft.app");
-    if let Ok(key) = <[u8; 32]>::try_from(VERIFYING_KEY) {
-        builder.verifying_keys(vec![key]);
-    }
+    builder.verifying_keys(vec![*VERIFYING_KEY]);
     builder
 }
 fn checker() -> self_update::Result<AsyncUpdate> {
@@ -260,16 +259,11 @@ pub(super) async fn install(
 mod tests {
     use super::*;
     /// Updates are pinned to the release signer (roadmap D7): the key is built in, so an
-    /// archive without its signature is refused. A file emptied or cut short would
-    /// quietly drop back to checking by origin and SHA-256 alone.
+    /// archive without its signature is refused.
     #[test]
     fn updates_are_pinned_to_the_release_signer() {
-        assert_eq!(
-            VERIFYING_KEY.len(),
-            32,
-            "release-signing.pub must hold the key"
-        );
-        assert!(<[u8; 32]>::try_from(VERIFYING_KEY).is_ok());
+        // Its length is checked by the build; a file of zeros is no key either.
+        assert!(VERIFYING_KEY.iter().any(|&byte| byte != 0));
     }
     #[test]
     fn cargo_debug_and_release_outputs_are_development_installations() {
