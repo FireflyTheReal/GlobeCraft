@@ -196,15 +196,7 @@ impl LiveMaps {
                 (image, opacity),
             );
             let im = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
-            if let Some(tex) = self.projected.as_mut() {
-                tex.set(im, TextureOptions::LINEAR);
-            } else {
-                self.projected = Some(painter.ctx().load_texture(
-                    "live-weather-radar",
-                    im,
-                    TextureOptions::LINEAR,
-                ));
-            }
+            super::textures::show(&mut self.projected, painter.ctx(), "live-weather-radar", im);
             self.projected_for = Some(key);
         }
         if let Some(tex) = &self.projected {

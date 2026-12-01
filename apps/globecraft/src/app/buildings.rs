@@ -34,16 +34,42 @@ pub(super) struct BuildingOverlay {
     /// The interface's GPU, when wgpu presents it.
     pub(super) gpu: Option<egui_wgpu::RenderState>,
     picture: Option<Picture>,
+    /// The pass's pipeline and sampler, made once: made with each picture, the shader
+    /// was compiled again on the interface's thread whenever the blocks left the view
+    /// or the window was resized (audit 2026-12-01).
+    tools: Option<Tools>,
     /// What the shape last drawn shows, and the shape.
     drawn: Option<(Shown, egui::Shape)>,
 }
 
 /// What the blocks' picture was drawn from: the mesh, and the frame whose
-/// photograph its roofs show (its texture and its pixels, which change in place).
+/// photograph its roofs show (its texture, and its pixels known only weakly: held, the
+/// frame's buffer was never handed back to the renderer to reuse, and every frame took
+/// a fresh ~30 MB; audit 2026-12-01).
 #[derive(Clone)]
 struct Shown {
     mesh: Arc<BuildingMesh>,
-    frame: Option<ShownFrame>,
+    frame: Option<FrameSeen>,
+}
+
+/// A frame as the blocks' picture last showed it.
+#[derive(Clone)]
+struct FrameSeen {
+    texture: egui::TextureId,
+    pixels: std::sync::Weak<Vec<u8>>,
+    size: [u32; 2],
+    screen_rows: f32,
+}
+
+impl FrameSeen {
+    fn of(frame: &ShownFrame) -> Self {
+        Self {
+            texture: frame.texture,
+            pixels: Arc::downgrade(&frame.pixels),
+            size: frame.size,
+            screen_rows: frame.screen_rows,
+        }
+    }
 }
 
 impl Shown {
@@ -52,7 +78,7 @@ impl Shown {
             && match (&self.frame, &other.frame) {
                 (Some(a), Some(b)) => {
                     a.texture == b.texture
-                        && Arc::ptr_eq(&a.pixels, &b.pixels)
+                        && std::sync::Weak::ptr_eq(&a.pixels, &b.pixels)
                         && a.size == b.size
                         && a.screen_rows == b.screen_rows
                 }
@@ -74,12 +100,16 @@ pub(super) struct ShownFrame {
     pub(super) screen_rows: f32,
 }
 
+/// What draws the blocks, whatever the picture's size.
+struct Tools {
+    pipeline: wgpu::RenderPipeline,
+    sampler: wgpu::Sampler,
+}
+
 /// The blocks' own picture on the GPU, shown as an egui texture.
 struct Picture {
     corners: KeptBuffer,
     triangles: KeptBuffer,
-    pipeline: wgpu::RenderPipeline,
-    sampler: wgpu::Sampler,
     size: [u32; 2],
     samples: wgpu::TextureView,
     depth: wgpu::TextureView,
@@ -116,7 +146,7 @@ impl BuildingOverlay {
         }
         let wanted = Shown {
             mesh: mesh.clone(),
-            frame: frame.clone(),
+            frame: frame.as_ref().map(FrameSeen::of),
         };
         if self
             .drawn
@@ -124,34 +154,36 @@ impl BuildingOverlay {
             .is_none_or(|(drawn, _)| !drawn.same(&wanted))
         {
             match (&self.gpu, frame) {
-                (Some(gpu), Some(frame)) => match render(gpu, &mut self.picture, mesh, view, frame)
-                {
-                    Some((pass, id, photographed)) => {
-                        // The pass runs when egui paints, after it has uploaded this
-                        // frame's pictures, so the roofs show the frame on screen.
-                        painter.add(egui_wgpu::Callback::new_paint_callback(view.rect, pass));
-                        let whole =
-                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-                        let shape = egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE);
-                        // Without the frame's picture (not on the GPU yet: a new or
-                        // resized frame is uploaded when egui paints) the roofs are in
-                        // their colours for this step and drawn again with it next.
-                        // The picture before stayed instead, and after a zoom the
-                        // blocks of the view before stood over the new one (Julien,
-                        // 2026-11-30).
-                        let drawn = if photographed {
-                            wanted
-                        } else {
-                            painter.ctx().request_repaint();
-                            Shown {
-                                frame: None,
-                                ..wanted
-                            }
-                        };
-                        self.drawn = Some((drawn, shape));
+                (Some(gpu), Some(frame)) => {
+                    match render(gpu, &mut self.picture, &mut self.tools, mesh, view, frame) {
+                        Some((pass, id, photographed)) => {
+                            // The pass runs when egui paints, after it has uploaded this
+                            // frame's pictures, so the roofs show the frame on screen.
+                            painter.add(egui_wgpu::Callback::new_paint_callback(view.rect, pass));
+                            let whole =
+                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                            let shape =
+                                egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE);
+                            // Without the frame's picture (not on the GPU yet: a new or
+                            // resized frame is uploaded when egui paints) the roofs are in
+                            // their colours for this step and drawn again with it next.
+                            // The picture before stayed instead, and after a zoom the
+                            // blocks of the view before stood over the new one (Julien,
+                            // 2026-11-30).
+                            let drawn = if photographed {
+                                wanted
+                            } else {
+                                painter.ctx().request_repaint();
+                                Shown {
+                                    frame: None,
+                                    ..wanted
+                                }
+                            };
+                            self.drawn = Some((drawn, shape));
+                        }
+                        None => painter.ctx().request_repaint(),
                     }
-                    None => painter.ctx().request_repaint(),
-                },
+                }
                 // Without wgpu, or before the first frame: the faces in their colours.
                 _ => {
                     let shape = egui::Shape::mesh(egui::Mesh {
@@ -187,6 +219,7 @@ fn premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
 fn render(
     gpu: &egui_wgpu::RenderState,
     picture: &mut Option<Picture>,
+    tools: &mut Option<Tools>,
     mesh: &BuildingMesh,
     view: &LiveView,
     frame: ShownFrame,
@@ -208,7 +241,6 @@ fn render(
     if picture.as_ref().is_some_and(|old| old.size != size)
         && let Some(old) = picture.take()
     {
-        // Its pipeline is cheap to make again; a window is seldom resized.
         gpu.renderer.write().free_texture(&old.id);
     }
     let picture = picture.get_or_insert_with(|| Picture::new(gpu, size));
@@ -238,9 +270,13 @@ fn render(
         Some(photo) => (photo, frame.screen_rows),
         None => (&picture.blank, 0.0),
     };
+    let tools = tools.get_or_insert_with(|| Tools {
+        pipeline: pipeline(device),
+        sampler: photo_sampler(device),
+    });
     let pass = BuildingPass {
-        pipeline: picture.pipeline.clone(),
-        photograph: photograph(device, &picture.pipeline, photo, &picture.sampler, rows),
+        pipeline: tools.pipeline.clone(),
+        photograph: photograph(device, &tools.pipeline, photo, &tools.sampler, rows),
         corners: (corners.clone(), vertices.len() as u64),
         triangles: (triangles.clone(), mesh.index_bytes().len() as u64),
         count: mesh.indices.len() as u32,
@@ -452,8 +488,6 @@ impl Picture {
         Self {
             corners: KeptBuffer::default(),
             triangles: KeptBuffer::default(),
-            pipeline: pipeline(device),
-            sampler: photo_sampler(device),
             size,
             samples: texture("building samples", COLOUR_FORMAT, SAMPLES),
             depth: texture("building depth", DEPTH_FORMAT, SAMPLES),

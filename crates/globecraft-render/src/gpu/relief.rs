@@ -56,6 +56,9 @@ const SHARED_SIDE: u32 = 16;
 pub(super) const PLANES: usize = 6;
 /// Their bytes, per pixel.
 const PLANE_BYTES: usize = PLANES * 4;
+/// How a walk the device did not finish in time begins its error: the device's
+/// failure, not the walk's.
+pub(super) const DEVICE_NOT_FINISHED: &str = "GPU relief march not finished";
 /// Storage the walk's output takes per pixel, with its cone per 8×8 block.
 pub(super) const PIXEL_BYTES: usize = PLANE_BYTES + 1;
 /// The planes the CPU reads back (`Walked::pixels`): the first four; the slopes stay
@@ -718,7 +721,7 @@ impl ReliefMarch {
             let _ = tx.send(result);
         });
         super::wait_for_device(device, overview::FRAME_WAIT_LIMIT)
-            .map_err(|error| format!("GPU relief march not finished: {error}"))?;
+            .map_err(|error| format!("{DEVICE_NOT_FINISHED}: {error}"))?;
         #[cfg(test)]
         let (waited, copying) = (submitted.elapsed(), std::time::Instant::now());
         rx.recv()

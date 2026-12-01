@@ -323,6 +323,8 @@ pub(super) struct Faces {
     /// Each point's `BuildingVertex::roof_at` and `roof`.
     roof: Vec<([f32; 3], u32)>,
     triangles: Vec<u32>,
+    /// The buffers `face` works in.
+    kept: FaceScratch,
 }
 
 /// Per-block buffers, kept between blocks.
@@ -1076,10 +1078,18 @@ pub(super) fn face(
     let Paint { colour, photo } = paint;
     /// Two metres in front of the camera.
     const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
-    let mut corners: Vec<Corner> = Vec::with_capacity(world.len() + 1);
+    // The run's own buffers, emptied for each face: three allocations a face were up to
+    // a million a projection (audit 2026-12-01).
+    let mut kept = std::mem::take(&mut out.kept);
+    let FaceScratch {
+        corners,
+        on_wall,
+        ground,
+    } = &mut kept;
+    corners.clear();
     // Each corner kept: its place on its wall, or the ground under it on a roof.
-    let mut on_wall: Vec<[f64; 2]> = Vec::new();
-    let mut ground: Vec<DVec3> = Vec::new();
+    on_wall.clear();
+    ground.clear();
     let mut keep = |index: usize, next: usize, share: f64| match photo.map(|photo| photo.at) {
         Some(PhotoAt::Wall(at)) => {
             let (a, b) = (at[index], at[next]);
@@ -1123,37 +1133,40 @@ pub(super) fn face(
             }
         }
     }
-    if corners.len() < 3 {
-        return;
+    if corners.len() >= 3 {
+        // Where the frame shows each roof corner's ground (shares times depth), or its
+        // place on its wall (metres).
+        let (tint, roof) = match photo {
+            Some(photo) => (photo.tint, photo.roof),
+            None => (colour, NO_ROOF),
+        };
+        match photo.map(|photo| photo.at) {
+            Some(PhotoAt::Wall(_)) => out.roof.extend(
+                on_wall
+                    .iter()
+                    .map(|&[along, up]| ([along as f32, up as f32, 0.0], roof)),
+            ),
+            Some(PhotoAt::Ground(_)) => out.roof.extend(ground.iter().map(|&point| {
+                (
+                    basis.view_share_homogeneous(point).as_vec3().to_array(),
+                    roof,
+                )
+            })),
+            None => out
+                .roof
+                .extend(std::iter::repeat_n(([0.0; 3], NO_ROOF), corners.len())),
+        }
+        push(out, depth, corners, colour, tint);
     }
-    // Where the frame shows each roof corner's ground (shares times depth), or its
-    // place on its wall (metres).
-    let places: Option<Vec<[f32; 3]>> = match photo.map(|photo| photo.at) {
-        Some(PhotoAt::Wall(_)) => Some(
-            on_wall
-                .iter()
-                .map(|&[along, up]| [along as f32, up as f32, 0.0])
-                .collect(),
-        ),
-        Some(PhotoAt::Ground(_)) => Some(
-            ground
-                .iter()
-                .map(|&point| basis.view_share_homogeneous(point).as_vec3().to_array())
-                .collect(),
-        ),
-        None => None,
-    };
-    let (tint, roof) = match (photo, &places) {
-        (Some(photo), Some(_)) => (photo.tint, photo.roof),
-        _ => (colour, NO_ROOF),
-    };
-    match places {
-        Some(places) => out.roof.extend(places.into_iter().map(|at| (at, roof))),
-        None => out
-            .roof
-            .extend(std::iter::repeat_n(([0.0; 3], NO_ROOF), corners.len())),
-    }
-    push(out, depth, &corners, colour, tint);
+    out.kept = kept;
+}
+
+/// A face's corners as it is cut and projected, kept by its run from face to face.
+#[derive(Default)]
+pub(super) struct FaceScratch {
+    corners: Vec<Corner>,
+    on_wall: Vec<[f64; 2]>,
+    ground: Vec<DVec3>,
 }
 
 /// A face's colour, and for a roof drawn as the frame's photograph or a wall with

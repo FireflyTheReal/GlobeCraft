@@ -8,6 +8,9 @@ use std::{
 };
 const EVICTION_HEADROOM_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Tiles removed from a cache file at a time when the cache is over its size.
+const TRIM_BATCH_TILES: i64 = 64;
+
 pub(super) struct Budget {
     files: HashMap<PathBuf, u64>,
 }
@@ -122,7 +125,7 @@ impl Budget {
                 .ok_or_else(|| {
                     crate::Error::msg("disk cache budget is occupied by unmanaged files")
                 })?;
-            if let Some((zoom, x, y)) = victim.coordinates {
+            if victim.coordinates.is_some() {
                 let format = FORMATS
                     .iter()
                     .find(|(suffix, _)| {
@@ -133,8 +136,11 @@ impl Budget {
                     })
                     .ok_or_else(|| crate::Error::msg("unknown MBTiles format"))?
                     .1;
+                // The file's oldest tiles in one go: one a pass attached every file to
+                // find it, and freeing a few MB took a hundred passes while every read
+                // waited (audit 2026-12-01).
                 with_database(connection, root, &victim.path, false, format, |db| {
-                    db.execute("DELETE FROM tile_cache.tiles WHERE zoom_level=?1 AND tile_column=?2 AND tile_row=?3",rusqlite::params![zoom,x,y])?;
+                    db.execute("DELETE FROM tile_cache.tiles WHERE rowid IN (SELECT t.rowid FROM tile_cache.tiles t JOIN tile_cache.earthcraft_access a USING(zoom_level,tile_column,tile_row) ORDER BY a.overview,a.last_used LIMIT ?1)",[TRIM_BATCH_TILES])?;
                     // FULL auto-vacuum reclaims free pages at transaction commit.
                     Ok(())
                 })?;

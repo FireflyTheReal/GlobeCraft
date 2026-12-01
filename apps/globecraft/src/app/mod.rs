@@ -76,6 +76,7 @@ mod still_shot;
 mod street_photos;
 mod surface_weather;
 mod system_access;
+mod textures;
 mod time;
 mod timezones;
 mod tools;

@@ -241,8 +241,38 @@ impl OsmTileStreamer {
     /// The state and municipality a point lies in, from the tiles in memory (see
     /// `locate`). The tiles are taken out of the lock first: the lookup reads lines.
     pub(super) fn admin_areas_at(&self, lat: f64, lon: f64) -> AdminAreas {
-        let tiles: HashMap<TileKey, Arc<TileContent>> = self
-            .context
+        areas_in(&self.admin_tiles(), lat, lon)
+    }
+
+    /// [`Self::admin_areas_at`] on a thread of its own, the answer in the receiver:
+    /// the lookup tests lines against every border and coast segment around the point,
+    /// too long for the interface's thread, where it ran again whenever a border tile
+    /// arrived (audit 2026-12-01).
+    pub(super) fn admin_areas_later(
+        &self,
+        lat: f64,
+        lon: f64,
+    ) -> std::sync::mpsc::Receiver<AdminAreas> {
+        let tiles = self.admin_tiles();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("admin-areas".into())
+            .spawn({
+                let sender = sender.clone();
+                let tiles = tiles.clone();
+                move || {
+                    let _ = sender.send(areas_in(&tiles, lat, lon));
+                }
+            });
+        if spawned.is_err() {
+            let _ = sender.send(areas_in(&tiles, lat, lon));
+        }
+        receiver
+    }
+
+    /// The border tiles in memory the lookup reads (Arcs, cheap to clone).
+    fn admin_tiles(&self) -> HashMap<TileKey, Arc<TileContent>> {
+        self.context
             .store
             .lock()
             .map(|store| {
@@ -253,11 +283,7 @@ impl OsmTileStreamer {
                     .map(|(key, entry)| (*key, entry.content.clone()))
                     .collect()
             })
-            .unwrap_or_default();
-        AdminAreas {
-            state: locate::lookup(&tiles, locate::AdminLevel::State, lat, lon),
-            municipality: locate::lookup(&tiles, locate::AdminLevel::Municipality, lat, lon),
-        }
+            .unwrap_or_default()
     }
 
     /// Bytes the disk cache uses.
@@ -682,6 +708,14 @@ fn compose(tiles: &HashMap<TileKey, Entry>, wanted: &[TileKey]) -> Vec<(TileKey,
 pub(crate) fn place_labels(key: TileKey, bytes: &[u8]) -> Option<Vec<MapLabel>> {
     let filtered = compact::Filtered::from_mvt(bytes)?;
     Some(content::TileContent::from_filtered(key, &filtered).places)
+}
+
+/// The state and municipality at a point, from `tiles`.
+fn areas_in(tiles: &HashMap<TileKey, Arc<TileContent>>, lat: f64, lon: f64) -> AdminAreas {
+    AdminAreas {
+        state: locate::lookup(tiles, locate::AdminLevel::State, lat, lon),
+        municipality: locate::lookup(tiles, locate::AdminLevel::Municipality, lat, lon),
+    }
 }
 
 #[cfg(test)]

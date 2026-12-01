@@ -121,14 +121,30 @@ impl Tokens {
 
     /// The tokens of the theme the context is painted in, with more contrast when the
     /// system asks for it.
+    /// Worked out once per theme and look: with the system's accent colour each call
+    /// ran some 60 contrast checks, and the interface asks hundreds of times a frame
+    /// (audit 2026-12-01).
     pub(in crate::app) fn get(ctx: &egui::Context) -> Tokens {
-        let tokens = if ctx.global_style().visuals.dark_mode {
+        let dark = ctx.global_style().visuals.dark_mode;
+        let (look, kept) = ctx.data(|d| {
+            (
+                d.get_temp::<Look>(egui::Id::new(LOOK)).unwrap_or_default(),
+                d.get_temp::<((bool, Look), Tokens)>(egui::Id::new(TOKENS)),
+            )
+        });
+        if let Some((key, tokens)) = kept
+            && key == (dark, look)
+        {
+            return tokens;
+        }
+        let tokens = if dark {
             Tokens::dark()
         } else {
             Tokens::light()
-        };
-        let look: Look = ctx.data(|d| d.get_temp(egui::Id::new(LOOK)).unwrap_or_default());
-        tokens.with(look)
+        }
+        .with(look);
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new(TOKENS), ((dark, look), tokens)));
+        tokens
     }
 
     /// These tokens with the system's accent colour and Increase Contrast.
@@ -218,6 +234,8 @@ pub(in crate::app) struct Look {
 
 /// Where `apply` leaves the `Look` for `Tokens::get`.
 const LOOK: &str = "globecraft-look";
+/// Where `Tokens::get` keeps the tokens it worked out, with the theme and look.
+const TOKENS: &str = "globecraft-tokens";
 
 /// WCAG 2 contrast ratio, as Accessibility Inspector measures it.
 fn contrast(a: Color32, b: Color32) -> f32 {

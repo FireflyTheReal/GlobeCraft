@@ -293,13 +293,7 @@ impl UserLayers {
 
     fn show_rasters(&mut self, ctx: &egui::Context, key: RasterKey, rgba: &[u8]) {
         let image = ColorImage::from_rgba_unmultiplied([key.1, key.2], rgba);
-        match self.texture.as_mut() {
-            Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
-            None => {
-                self.texture =
-                    Some(ctx.load_texture("user-web-maps", image, egui::TextureOptions::LINEAR));
-            }
-        }
+        super::textures::show(&mut self.texture, ctx, "user-web-maps", image);
         self.texture_for = Some(key);
     }
 

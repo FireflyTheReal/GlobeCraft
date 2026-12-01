@@ -5,7 +5,7 @@
 //! (`globecraft_render::surface_weather` computes them; this draws). Both follow the
 //! timeline, as the wind does.
 use super::App;
-use eframe::egui::{self, Color32, ColorImage, FontId, Pos2, Rect, Stroke, TextureOptions};
+use eframe::egui::{self, Color32, ColorImage, FontId, Pos2, Rect, Stroke};
 use globecraft_core::layers::MapLayer;
 use globecraft_data::surface_weather::ScalarField;
 use globecraft_data::surface_weather::{Precipitation, Pressure, Temperature};
@@ -157,16 +157,7 @@ impl ColourPicture {
         if self.kept != Some(key) {
             let rgba = project_field(basis, rect, width, height, values, colour, self.alpha);
             let image = ColorImage::from_rgba_unmultiplied([width, height], &rgba);
-            match self.texture.as_mut() {
-                Some(texture) => texture.set(image, TextureOptions::LINEAR),
-                None => {
-                    self.texture = Some(painter.ctx().load_texture(
-                        self.name,
-                        image,
-                        TextureOptions::LINEAR,
-                    ))
-                }
-            }
+            super::textures::show(&mut self.texture, painter.ctx(), self.name, image);
             (self.kept, self.field) = (Some(key), Some(holder));
         }
         if let Some(texture) = &self.texture {

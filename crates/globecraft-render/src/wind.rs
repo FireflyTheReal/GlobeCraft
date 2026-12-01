@@ -246,8 +246,11 @@ impl WindParticles {
         // kept every `TRAIL_EVERY`.
         let step_m = TRAIL_STEP_SECS * f64::from(TRAIL_EVERY) * metres_per_point;
         let mut strokes = Vec::with_capacity(self.particles.len() * (TRAIL - 1));
-        for index in 0..self.particles.len() {
-            let mut particle = self.particles[index].clone();
+        // Worked on in place, taken out while the random sequence runs: each particle
+        // (~1.8 KB with its trail) was copied out and back every frame (audit
+        // 2026-12-01).
+        let mut particles = std::mem::take(&mut self.particles);
+        for particle in &mut particles {
             particle.age_s += seconds as f32;
             let head = (particle.len > 0).then(|| particle.trail[particle.len - 1]);
             if !same_view {
@@ -332,8 +335,8 @@ impl WindParticles {
                     });
                 }
             }
-            self.particles[index] = particle;
         }
+        self.particles = particles;
         strokes
     }
 }

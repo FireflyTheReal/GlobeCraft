@@ -5,7 +5,7 @@
 //! is put on the great circle between its two samples.
 use super::{Aircraft, AircraftClass, AircraftDetails};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     sync::Arc,
 };
 
@@ -46,7 +46,10 @@ struct Track {
 
 #[derive(Default)]
 pub struct AircraftHistory {
-    tracks: HashMap<Arc<str>, Track>,
+    /// By hex code: replayed planes come out in that order with no sort (the sort of
+    /// some 20,000 planes ran on the interface's thread each second of a replay; audit
+    /// 2026-12-01).
+    tracks: BTreeMap<Arc<str>, Track>,
     samples: usize,
     /// Since when the planes are known without a gap: recording began, or began
     /// again after the layer was off (no plane is known in such a gap).
@@ -130,8 +133,9 @@ impl AircraftHistory {
     /// The planes where they were at `unix`: each between its samples around it, or
     /// at its last one for a little while after it.
     pub fn at(&self, unix: f64) -> Vec<Aircraft> {
-        let mut planes: Vec<Aircraft> = self
-            .tracks
+        // The same order each time (the tracks' order), so labels do not jump between
+        // replayed frames.
+        self.tracks
             .iter()
             .filter_map(|(hex, track)| {
                 let samples = &track.samples;
@@ -162,10 +166,7 @@ impl AircraftHistory {
                     class: track.class,
                 })
             })
-            .collect();
-        // The same order each time, so labels do not jump between replayed frames.
-        planes.sort_unstable_by(|a, b| a.hex.cmp(&b.hex));
-        planes
+            .collect()
     }
 }
 

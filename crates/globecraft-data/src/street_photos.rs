@@ -588,7 +588,10 @@ fn mapillary_details(found: &serde_json::Value) -> Option<(String, Option<String
 
 /// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to [`MAX_PICTURE_SIDE`].
 fn picture(bytes: &[u8]) -> Result<Picture, crate::Error> {
-    let mut image = image::load_from_memory(bytes)?;
+    // Within the size limit of every untrusted picture: the address comes from any
+    // server of the federation (audit 2026-12-01). A 360° photo is at most a world's
+    // picture.
+    let mut image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
     if image.width().max(image.height()) > MAX_PICTURE_SIDE {
         image = image.resize(
             MAX_PICTURE_SIDE,

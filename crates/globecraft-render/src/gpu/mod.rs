@@ -364,6 +364,10 @@ impl GpuRenderer {
                 self.relief_kept_view = walked.kept_view;
                 Ok(relief::helps(&walked.pixels).then_some(walked.pixels))
             }
+            // A device that did not finish the walk in time is hung: its failure, so
+            // it is made again at once. Taken as the walk's, the frame after waited
+            // another 5 s before the device was found failed (audit 2026-12-01).
+            Err(error) if error.starts_with(relief::DEVICE_NOT_FINISHED) => Err(error),
             Err(error) => {
                 globecraft_data::log_line!("The CPU marches the relief alone: {error}");
                 self.relief = Some(None);
