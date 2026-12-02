@@ -141,6 +141,8 @@ const COMMANDS: &[Action] = &[
     item(Add, "places.addLink", None),
     toggle(Tools, "ruler.enable", Some("ruler-enable-toggle")),
     item(Tools, "ruler.profile", None),
+    item(Tools, "ruler.lineOfSight", None),
+    item(Tools, "places.viewshed", None),
     toggle(Tools, "ui.explorer", Some("top-explore-action")),
     toggle(Tools, "ui.pane.assistant", None),
     item(Window, "ui.minimize", Some("menu-minimize-action")),

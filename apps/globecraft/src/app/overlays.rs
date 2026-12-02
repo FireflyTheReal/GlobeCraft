@@ -296,6 +296,7 @@ impl App {
                 );
             }
         }
+        self.draw_line_of_sight(painter, basis, rect, ground);
         for p in self.measure.paths.points() {
             if let Some(s) = basis.project(on_ground(p.0, p.1), rect) {
                 painter.circle_filled(s, 4.0, Color32::WHITE);

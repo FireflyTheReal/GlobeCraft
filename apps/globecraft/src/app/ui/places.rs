@@ -451,6 +451,15 @@ impl App {
         if link_selected {
             super::widgets::small(ui, self, "places.refreshLink", serde_json::Value::Null);
         }
+        let marker_selected = self.places.selection.is_some_and(|id| {
+            self.places
+                .items
+                .find(id)
+                .is_some_and(|node| matches!(node.item, PlaceItem::Marker(_)))
+        });
+        if marker_selected {
+            super::widgets::small(ui, self, "places.viewshed", serde_json::Value::Null);
+        }
         if tour_selected {
             ui.horizontal(|ui| {
                 super::widgets::small(ui, self, "tour.play", serde_json::Value::Null);

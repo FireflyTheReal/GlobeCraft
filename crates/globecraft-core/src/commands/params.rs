@@ -304,6 +304,19 @@ params! {
         pub rotate_deg: Option<f64>,
     }
 
+    /// `ruler.lineOfSight`: an eye this high over the ruler's first point (metres).
+    pub struct LineOfSight {
+        pub eye_m: Option<f64>,
+    }
+
+    /// `places.viewshed`: what an eye this high over the named or selected placemark
+    /// sees, out to a radius.
+    pub struct ViewshedParams {
+        pub name: Option<String>,
+        pub eye_m: Option<f64>,
+        pub radius_km: Option<f64>,
+    }
+
     /// `places.addLink`: a network link's address (the Network Link dialog without
     /// one), name and seconds between loads.
     pub struct AddLink {

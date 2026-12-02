@@ -30,6 +30,8 @@ impl App {
             },
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
+            "ruler.lineOfSight" => on(self.measure.sight.is_some()),
+            "places.viewshed" => on(self.places.selection.is_some_and(|id| self.viewshed_of(id))),
             // A path from the ruler's line (two points), a polygon from its shape (three).
             "places.addPath" | "places.addPolygon" => {
                 let fewest = if id == "places.addPath" { 2 } else { 3 };

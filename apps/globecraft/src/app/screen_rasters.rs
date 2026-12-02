@@ -211,6 +211,9 @@ impl App {
         if let Some((data, sample)) = self.user_layers.raster_sample(&self.settings.user_layers) {
             jobs.push(job("user-web-maps", data, sample));
         }
+        if let Some((data, sample)) = self.viewshed_sample() {
+            jobs.push(job("viewshed", data, sample));
+        }
         if let Some((data, sample)) = self.ground_overlay_sample() {
             jobs.push(job("ground-overlays", data, sample));
         }

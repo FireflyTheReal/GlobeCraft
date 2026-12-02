@@ -1172,6 +1172,7 @@ mod latest_worker;
 pub mod planet;
 pub mod scale_bar;
 pub mod screen_raster;
+pub mod sight;
 pub mod weather;
 
 pub mod panorama;

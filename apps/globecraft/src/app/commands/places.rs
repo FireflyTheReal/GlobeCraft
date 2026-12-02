@@ -145,6 +145,7 @@ impl App {
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
             PlacesCommand::AddOverlay(p) => self.add_overlay(p)?,
             PlacesCommand::AddLink(p) => self.add_link(p)?,
+            PlacesCommand::Viewshed(p) => self.toggle_viewshed(p)?,
             PlacesCommand::RefreshLink(p) => self.refresh_link(p)?,
             PlacesCommand::TransformOverlay(p) => self.transform_overlay(p)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,

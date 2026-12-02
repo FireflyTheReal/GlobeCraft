@@ -77,6 +77,7 @@ mod screen_rasters;
 mod search;
 mod selected_flight;
 mod selected_satellite;
+mod sight;
 mod sky_layer;
 mod still_shot;
 mod street_photos;
@@ -631,6 +632,7 @@ impl eframe::App for App {
         }
         self.poll_files(ctx);
         self.refresh_network_links(ctx);
+        self.update_viewshed(ctx);
         #[cfg(feature = "assistant")]
         self.poll_assistant();
         self.poll_update_restart(ctx);

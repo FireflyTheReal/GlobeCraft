@@ -348,6 +348,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Network link name (case-insensitive); omit for the selected one"}}}"#
     ),
     command!(
+        "places.viewshed",
+        "places-viewshed",
+        "eye",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark name (case-insensitive); omit for the selected one"},"eye_m":{"type":"number","description":"Eye height over the ground in metres (default 2)"},"radius_km":{"type":"number","description":"How far to look, 0.5 to 100 km (default 20)"}}}"#
+    ),
+    command!(
         "places.editPoints",
         "places-edit-points",
         "vertices",
@@ -508,6 +516,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         View,
         TOGGLE
+    ),
+    command!(
+        "ruler.lineOfSight",
+        "ruler-line-of-sight",
+        "eye",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"eye_m":{"type":"number","description":"Eye height over the ruler's first point in metres (default 2); omit to switch off"}}}"#
     ),
     command!(
         "ruler.profile",

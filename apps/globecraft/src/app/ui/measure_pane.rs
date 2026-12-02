@@ -14,6 +14,7 @@ impl App {
             small(ui, self, "ruler.enable", Value::Null);
             small(ui, self, "ruler.editPoints", Value::Null);
             small(ui, self, "ruler.closeShape", Value::Null);
+            small(ui, self, "ruler.lineOfSight", Value::Null);
         });
         self.ruler_points_section(ui);
         let selected =

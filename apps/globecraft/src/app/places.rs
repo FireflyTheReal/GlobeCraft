@@ -23,6 +23,8 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The pictures of the pictures on the ground shown (E5).
     pub(super) pictures: super::ground_overlays::OverlayPictures,
+    /// The viewshed shown from a placemark (E8).
+    pub(super) viewshed: Option<super::sight::ViewshedState>,
     /// The shown network links' clocks and the Network Link dialog (E6).
     pub(super) links: super::network_links::NetworkLinks,
     /// A drag moving, scaling or turning the selected picture on the ground (E5).
@@ -115,6 +117,7 @@ impl Default for PlacesState {
             pictures: Default::default(),
             overlay_drag: None,
             links: Default::default(),
+            viewshed: None,
             editing: None,
             dragging: None,
             prerender: None,
