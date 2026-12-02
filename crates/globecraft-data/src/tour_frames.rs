@@ -53,6 +53,16 @@ pub fn load(folder: &Path) -> Option<Manifest> {
     (manifest.fps > 0.0 && !manifest.frames.is_empty()).then_some(manifest)
 }
 
+/// Removes the pre-render in `folder` (a timeline loop's, once its movie is written).
+pub fn discard(folder: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(folder) {
+        crate::log_line!(
+            "Tour frames: could not remove {}: {error}",
+            folder.display()
+        );
+    }
+}
+
 /// Removes the pre-renders beyond the newest `KEPT_PRERENDERS`, `keep` aside.
 fn prune(keep: &Path) {
     let Some(root) = keep.parent() else {

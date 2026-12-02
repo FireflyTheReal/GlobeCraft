@@ -358,7 +358,9 @@ impl App {
                 );
                 // `tour.exportMovie` waited for these frames.
                 if let (Some(path), Some(done)) = (self.places.movie_after_prerender.take(), done) {
-                    self.write_tour_movie(done.writer.folder().to_owned(), done.manifest, path);
+                    let discard = done.id == LOOP_PRERENDER_ID;
+                    let folder = done.writer.folder().to_owned();
+                    self.write_tour_movie(folder, done.manifest, path, discard);
                 }
                 return;
             }

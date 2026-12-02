@@ -53,7 +53,7 @@ impl App {
         let tour_name = tour.name.clone();
         let path = self.movie_target(path, &format!("tour {tour_name}"))?;
         if let Some((_, folder, manifest)) = self.prerendered(name) {
-            self.write_tour_movie(folder, manifest, path.clone());
+            self.write_tour_movie(folder, manifest, path.clone(), false);
             return Ok(json!({"writing": path, "prerendered": true}));
         }
         self.prerender_tour(name, fps)?;
@@ -96,12 +96,15 @@ impl App {
         Ok(path)
     }
 
-    /// Starts writing the movie of a finished pre-render.
+    /// Starts writing the movie of a finished pre-render; its frames go afterwards
+    /// when `discard` (a timeline loop's: nothing plays them, and they are as large
+    /// as the movie).
     pub(super) fn write_tour_movie(
         &mut self,
         folder: PathBuf,
         manifest: globecraft_data::tour_frames::Manifest,
         path: PathBuf,
+        discard: bool,
     ) {
         let (answer, done) = mpsc::channel();
         let ctx = self.ctx.clone();
@@ -111,6 +114,9 @@ impl App {
             .spawn(move || {
                 let written = globecraft_data::tour_frames::write_movie(&folder, &manifest, &out)
                     .map_err(|error| error.to_string());
+                if discard && written.is_ok() {
+                    globecraft_data::tour_frames::discard(&folder);
+                }
                 let _ = answer.send(written);
                 ctx.request_repaint();
             });

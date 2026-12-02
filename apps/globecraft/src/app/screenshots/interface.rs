@@ -1536,6 +1536,13 @@ fn a_time_loop_becomes_a_movie() {
         .run("time.speed", json!({"hours_per_second": 6.0}))
         .unwrap();
     settle(&mut h, 4.0);
+    let prerenders = || {
+        let root = globecraft_data::tour_frames::folder(0);
+        std::fs::read_dir(root.parent().expect("frames folder"))
+            .map(|folders| folders.count())
+            .unwrap_or(0)
+    };
+    let prerenders_before = prerenders();
     let movie = std::path::absolute(dir.join("time-loop.mov")).expect("movie path");
     let _ = std::fs::remove_file(&movie);
     let started = h
@@ -1578,6 +1585,11 @@ fn a_time_loop_becomes_a_movie() {
     assert_eq!(screens, 10, "one picture a frame");
     let bytes = std::fs::read(&movie).expect("the movie");
     assert_eq!(&bytes[4..8], b"ftyp", "a QuickTime movie");
+    assert_eq!(
+        prerenders(),
+        prerenders_before,
+        "the loop's frames go once its movie is written"
+    );
     // The last frame is a step before the loop's end, and the view stayed.
     let end = globecraft_core::time::parse_iso("2026-06-21T09:00:00Z").unwrap();
     let shown = h.state().scene_unix();
