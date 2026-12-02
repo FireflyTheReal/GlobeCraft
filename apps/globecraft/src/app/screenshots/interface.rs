@@ -1323,7 +1323,11 @@ fn tour_stops_are_edited_in_places() {
             .run("tour.removeStop", json!({"stop": 9}))
             .is_err()
     );
-    run(&mut h, "ui.pane.tour", Value::Null);
+    // A new tour brings the Tour panel forward (it showed Places, 2026-12-02).
+    assert_eq!(
+        h.state().settings.workspace.right_pane,
+        Some(globecraft_data::settings::workspace::PaneTab::Tour)
+    );
     settle(&mut h, 0.5);
     save(&mut h, &dir, "tour-stops");
     // The panel's own buttons: stop 1 one later.
@@ -1508,9 +1512,15 @@ fn tours_are_prerendered_and_played_as_video() {
     );
     std::fs::create_dir_all(&dir).expect("screenshot folder");
     let mut h = harness(ThemePreference::Light);
+    // Over the Alps with the relief: following the ground nudges the camera under
+    // each view, which must not stop the pre-render (it did on the M1, 2026-12-02).
+    h.state_mut()
+        .settings
+        .set_layer_visible(globecraft_core::layers::MapLayer::Terrain, true);
     settle(&mut h, 1.0);
-    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 900.0, "tilt_deg": 20.0, "heading_deg": 0.0});
-    h.state_mut().run("camera.set", view(48.0, 2.0)).unwrap();
+    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 12.0, "tilt_deg": 60.0, "heading_deg": 0.0});
+    h.state_mut().run("camera.set", view(46.0, 7.7)).unwrap();
+    settle(&mut h, 8.0);
     h.state_mut()
         .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
         .unwrap();
@@ -1518,7 +1528,8 @@ fn tours_are_prerendered_and_played_as_video() {
         .run("tour.new", json!({"name": "Pre"}))
         .unwrap();
     h.state_mut().run("tour.record", Value::Null).unwrap();
-    h.state_mut().run("camera.set", view(50.0, 8.0)).unwrap();
+    h.state_mut().run("camera.set", view(46.05, 7.8)).unwrap();
+    settle(&mut h, 8.0);
     h.state_mut().run("tour.addStop", Value::Null).unwrap();
     h.state_mut()
         .run("tour.timeStop", json!({"stop": 1, "wait_secs": 0.5}))
@@ -1570,7 +1581,7 @@ fn tours_are_prerendered_and_played_as_video() {
         let tour = h.state().selected_tour().unwrap();
         tour.stops.last().unwrap().cam
     };
-    h.state_mut().run("camera.set", view(40.0, -20.0)).unwrap();
+    h.state_mut().run("camera.set", view(45.0, 7.0)).unwrap();
     let playing = h.state_mut().run("tour.play", Value::Null).unwrap();
     assert_eq!(playing["playing"], "pre-rendered", "{playing}");
     assert!(h.state().places.video.is_some());
@@ -1589,7 +1600,8 @@ fn tours_are_prerendered_and_played_as_video() {
     }
     let cam = h.state().cam;
     assert!(
-        (cam.lat - end.lat).abs() < 1e-9 && (cam.lon - end.lon).abs() < 1e-9,
+        // Within a few metres: the relief may settle the looked-at point after it.
+        (cam.lat - end.lat).abs() < 1e-4 && (cam.lon - end.lon).abs() < 1e-4,
         "the view stays where the video ended: {cam:?}"
     );
     // Live, it draws the globe again.
@@ -1599,4 +1611,20 @@ fn tours_are_prerendered_and_played_as_video() {
         .unwrap();
     assert_ne!(live["playing"], "pre-rendered");
     assert!(h.state().places.playing.is_some());
+    // Live over the relief it plays to the end: following the ground is no move.
+    let begun = Instant::now();
+    while h.state().places.playing.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "live tour did not end"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    // A tour stopped early keeps where to resume; one played to its end does not.
+    assert!(
+        h.state().places.resume.is_none(),
+        "the live tour stopped early at {:?}",
+        h.state().cam
+    );
 }

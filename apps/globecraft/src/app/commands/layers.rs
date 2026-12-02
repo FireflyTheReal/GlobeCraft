@@ -201,7 +201,7 @@ impl App {
                 if body == Body::Custom {
                     self.settings.workspace.open_right(PaneTab::Explorer);
                 }
-                self.touch();
+                self.touch_by_user();
                 json!({"body": p.body})
             }
             WorldCommand::Explorer => {

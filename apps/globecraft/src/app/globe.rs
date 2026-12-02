@@ -142,7 +142,9 @@ impl App {
         };
         let resized = render_rect.size() != self.frame.last_viewport;
         self.frame.last_viewport = render_rect.size();
-        if interacting || resp.dragged() || resized {
+        if interacting || resp.dragged() {
+            self.touch_by_user();
+        } else if resized {
             self.touch();
         }
         // The shown frame covers the globe's area across: a resize waits for the size
@@ -528,7 +530,7 @@ impl App {
         // Google Earth style navigation controls (rotate / move / zoom)
         let dt_nav = super::frame_timing::navigation_delta_secs(ui);
         if !self.capturing_globe() && self.nav_controls(ui, viewport, dt_nav) {
-            self.touch();
+            self.touch_by_user();
             ui.request_repaint();
         }
         // The controls on the globe (timeline, scale bar, note, credits, navigator)

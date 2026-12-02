@@ -2125,3 +2125,43 @@ fn plain_basemap_screenshot() {
     settle(&mut h, 10.0);
     save(&mut h, &dir, "plain-globe");
 }
+
+/// A jump from mountains to lowland (camera.set, a search, a link) brings the
+/// looked-at point down onto the low ground: it stayed at the mountains' height in
+/// the air, and the camera that far too high (found 2 Dec: Bremen at 0.4 km after the
+/// Alps showed 3.2 km). Needs network for the heights; manual.
+#[test]
+#[ignore = "manual: needs network for the heights"]
+fn a_jump_down_from_mountains_lands_on_the_low_ground() {
+    use globecraft_core::layers::MapLayer;
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Terrain, true);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 46.0, "lon": 7.75, "altitude_km": 16.0, "tilt_deg": 65.0, "heading_deg": 20.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    let alps = h.state().motion.ground_km;
+    assert!(alps > 1.5, "the Alps' ground under the view: {alps} km");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 53.0758, "lon": 8.8072, "altitude_km": 0.4, "tilt_deg": 60.0, "heading_deg": 30.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    let bremen = h.state().motion.ground_km;
+    assert!(
+        bremen < 0.1,
+        "the looked-at point stayed in the air at {bremen} km"
+    );
+    assert!(
+        (h.state().cam.alt - 0.4).abs() < 0.05,
+        "{}",
+        h.state().cam.alt
+    );
+}

@@ -44,6 +44,12 @@ impl App {
     pub(super) fn touch(&mut self) {
         self.frame.last_interact = Instant::now();
     }
+    /// A move the user made (a drag, the controls, a camera command, the timeline):
+    /// besides drawing motion frames, it stops a tour playing or being pre-rendered.
+    pub(super) fn touch_by_user(&mut self) {
+        self.touch();
+        self.frame.last_input = self.frame.last_interact;
+    }
 
     pub(super) fn fly_to(&mut self, lat: f64, lon: f64, alt: f64) {
         self.fly_to_with_orientation(lat, lon, alt, None, None);
@@ -271,17 +277,21 @@ impl App {
             // at sea level and the camera inside the rock, where the view stayed
             // black; finer tiles arriving there raise the ground under it again. It
             // goes straight up onto the ground, the camera with it.
-            let buried = under_point.filter(|ground| {
-                *ground > self.motion.ground_km + BURIED_KM + self.cam.alt * BURIED_PER_KM
-            });
-            match (buried, hit) {
-                (Some(ground), _) => {
+            let off_by = BURIED_KM + self.cam.alt * BURIED_PER_KM;
+            let buried = under_point.filter(|ground| *ground > self.motion.ground_km + off_by);
+            // Likewise a jump from mountains to lowland left it in the air at the
+            // mountains' height, where the line of sight meets no ground, and the
+            // camera that far too high (Bremen at 0.4 km after the Alps showed 3.2 km,
+            // 2026-12-02): it goes straight down onto the ground.
+            let floating = under_point.filter(|ground| *ground < self.motion.ground_km - off_by);
+            match (buried, hit, floating) {
+                (Some(ground), _, _) | (None, None, Some(ground)) => {
                     self.motion.ground_km = ground;
                     ctx.request_repaint();
                     0.0
                 }
-                (None, Some(rise)) => rise,
-                (None, None) => 0.0,
+                (None, Some(rise), _) => rise,
+                (None, None, None) => 0.0,
             }
         } else {
             -self.motion.ground_km

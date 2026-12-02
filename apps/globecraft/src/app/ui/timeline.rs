@@ -130,7 +130,7 @@ impl App {
         self.timeline.track_end = track_end;
         if let Some((id, params)) = run {
             // A changed time renders like a moving camera until it settles.
-            self.touch();
+            self.touch_by_user();
             self.run_reporting(id, params);
             ctx.request_repaint();
         }

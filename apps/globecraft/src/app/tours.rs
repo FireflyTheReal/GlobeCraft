@@ -5,6 +5,7 @@ use globecraft_core::camera::Cam;
 use globecraft_core::placemark::{PlaceItem, PlaceNode};
 use globecraft_core::tour::{Tour, TourPlayer, TourRecorder};
 use serde_json::{Value, json};
+use std::time::Instant;
 
 /// A time this close to the one shown is the same (seconds): a stop without a time
 /// leaves the app's time, live or not, as it is.
@@ -15,7 +16,10 @@ pub(super) const SAME_TIME_SECS: f64 = 1e-3;
 pub(super) struct Playing {
     pub(super) id: u64,
     player: TourPlayer,
-    shown: Cam,
+    /// When the tour last moved the view itself: input after that is the user's, which
+    /// stops it. The camera is not compared: following the relief nudges it under each
+    /// view, which stopped tours over mountains early (2026-12-02).
+    moved: Instant,
 }
 
 impl Playing {
@@ -91,7 +95,11 @@ impl App {
         let id = node.id();
         self.places.selection = Some(id);
         self.places.items.insert(parent, node);
-        self.reveal_places();
+        // Its stops are edited in the Tour panel, which stays in front (it showed
+        // Places, 2026-12-02).
+        self.settings
+            .workspace
+            .open_right(globecraft_data::settings::workspace::PaneTab::Tour);
         id
     }
 
@@ -243,7 +251,7 @@ impl App {
         self.places.playing = Some(Playing {
             id,
             player,
-            shown: self.cam,
+            moved: Instant::now(),
         });
         Ok(json!({"playing": name, "from": first + 1, "seconds": seconds}))
     }
@@ -304,18 +312,20 @@ impl App {
         let Some(playing) = &mut self.places.playing else {
             return;
         };
-        if self.cam != playing.shown {
+        if self.frame.last_input > playing.moved {
             self.stop_tour();
             return;
         }
         match playing.player.advance(dt, self.cam, scene) {
             Some((cam, time)) => {
-                playing.shown = cam;
                 self.cam = cam;
                 if (time - scene).abs() > SAME_TIME_SECS {
                     self.time.set(time, globecraft_core::math::now_unix());
                 }
                 self.touch();
+                if let Some(playing) = &mut self.places.playing {
+                    playing.moved = Instant::now();
+                }
                 self.ctx.request_repaint();
             }
             None => {

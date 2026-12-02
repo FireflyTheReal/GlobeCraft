@@ -43,9 +43,10 @@ pub(super) struct Prerender {
     manifest: Manifest,
     /// Frames the tour lasts, for the progress shown.
     total: usize,
-    /// The view set for the picture being made, and the frames still to repeat it
-    /// (the first stop's pause).
+    /// The view set for the picture being made and when, and the frames still to
+    /// repeat it (the first stop's pause).
     view: (Cam, f64),
+    view_set: Instant,
     hold: usize,
     phase: Phase,
     writer: FrameWriter,
@@ -183,6 +184,7 @@ impl App {
             },
             total,
             view: (first.cam, time),
+            view_set: Instant::now(),
             hold: (first.wait_secs * fps).round() as usize,
             phase: Phase::Waiting(Instant::now()),
             writer,
@@ -277,8 +279,9 @@ impl App {
             self.next_tour_frame();
             return;
         }
-        // The user moved the view: the frames would not be the tour's.
-        if self.cam != job.view.0 && !matches!(job.phase, Phase::Finishing) {
+        // The user moved the view: the frames would not be the tour's. Their input
+        // counts, not the camera: following the relief nudges it under each view.
+        if self.frame.last_input > job.view_set && !matches!(job.phase, Phase::Finishing) {
             self.stop_tour_video();
             return;
         }
@@ -361,6 +364,7 @@ impl App {
                     job.manifest.frames.push(picture + 1);
                     job.manifest.views.push(stored((cam, time)));
                     job.view = (cam, time);
+                    job.view_set = Instant::now();
                     job.phase = Phase::Waiting(Instant::now());
                     let done = job.manifest.frames.len();
                     let (name, total) = (job.name.clone(), job.total);

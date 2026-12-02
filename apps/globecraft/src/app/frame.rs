@@ -41,6 +41,8 @@ pub(super) struct FrameState {
     pub(super) view_key: u64,
     pub(super) wake: render_wake::RenderWakeup,
     pub(super) last_render: Instant,
+    /// The last move the user made (`App::touch_by_user`).
+    pub(super) last_input: Instant,
     pub(super) last_interact: Instant,
     /// The globe's size last frame: a pane dragged wider or narrower renders like a
     /// moving camera, so the view follows the edge at once.
@@ -107,6 +109,7 @@ impl FrameState {
             wake: render_wake::RenderWakeup::default(),
             last_render: Instant::now(),
             last_interact: Instant::now(),
+            last_input: Instant::now(),
             view_key: 0,
             last_viewport: egui::Vec2::ZERO,
             last_globe_size: egui::Vec2::ZERO,

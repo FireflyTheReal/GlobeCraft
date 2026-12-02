@@ -172,7 +172,7 @@ impl App {
         // dragged handle drew a sharp frame (~230–320 ms on an M1 with tilted relief), and
         // the timeline moved in steps with the sun cross-faded twice (Julien, 2026-11-26).
         if matches!(command, TimeCommand::Set(_) | TimeCommand::Step(_)) {
-            self.touch();
+            self.touch_by_user();
         }
         match command {
             TimeCommand::Set(p) => match p.time {

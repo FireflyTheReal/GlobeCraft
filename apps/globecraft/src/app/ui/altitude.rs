@@ -118,7 +118,7 @@ impl App {
                 self.cam.alt = self.alt_for_eye_height(altitude_km);
                 // Far out the view levels, as when zooming out (the lock of 2026-11-17).
                 self.cam.clamp_tilt();
-                self.touch();
+                self.touch_by_user();
                 self.windows.altitude_editor = None;
                 ctx.request_repaint();
             }
