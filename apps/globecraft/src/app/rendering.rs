@@ -403,8 +403,22 @@ impl App {
             clouds: self.frame_clouds(),
             glint: sun.and_then(|_| self.live.maps.water_map()),
             aurora: self.frame_aurora(),
+            polar_caps: self.polar_caps(),
+            map_texel_px: self.ctx.pixels_per_point(),
             ..RenderCfg::plain(prov)
         }
+    }
+
+    /// Whether the polar caps show their own imagery: not under Earth yesterday, which
+    /// is chosen in the basemap's place (Julien, 2 Dec 2026: "polar imagery exclusive
+    /// for satellite and wayback selection").
+    pub(super) fn polar_caps(&self) -> bool {
+        !self
+            .command_state(
+                "data.source",
+                &serde_json::json!({"preset": super::ui::topics::YESTERDAY}),
+            )
+            .checked
     }
 
     pub(super) fn request_render(

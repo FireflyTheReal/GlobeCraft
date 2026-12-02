@@ -77,7 +77,7 @@ settings-folders-section-title = Where to save files
 
 settings-folder-browse-action = Browse…
 
-settings-screenshot-folder-label = Screenshots (PNG):
+settings-screenshot-folder-label = Screenshots (WebP):
 
 settings-screenshot-folder-dialog-title = Screenshots folder
 
@@ -274,7 +274,7 @@ ruler-enable-toggle = Measure distances (click on the globe)
 ruler-clear-action = Clear Ruler
 
 
-screenshot-save-action = Save Screenshot (PNG)
+screenshot-save-action = Save Screenshot (WebP)
 
 settings-folders-action = Change Folders…
 
@@ -1656,3 +1656,5 @@ tour-stop-earlier = Move earlier
 tour-stop-later = Move later
 tour-stop-play-from = Play from here
 tour-recording-label = Recording: { $count } stops so far. Move, then stop a moment for each.
+layers-coastlines-toggle = Coastlines (land-sea border)
+ribbon-layer-coastlines = Coastlines

@@ -128,6 +128,7 @@ impl App {
                 let time = (self.scene_unix() / interval).floor() * interval;
                 globecraft_core::math::subsolar(time)
             }),
+            coastlines: self.layer(MapLayer::Coastlines),
         }
     }
 

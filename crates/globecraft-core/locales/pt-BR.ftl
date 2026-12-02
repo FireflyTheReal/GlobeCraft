@@ -77,7 +77,7 @@ settings-folders-section-title = Onde salvar os arquivos
 
 settings-folder-browse-action = Procurar…
 
-settings-screenshot-folder-label = Capturas de tela (PNG):
+settings-screenshot-folder-label = Capturas de tela (WebP):
 
 settings-screenshot-folder-dialog-title = Pasta das capturas
 
@@ -274,7 +274,7 @@ ruler-enable-toggle = Medir distâncias (clique no globo)
 ruler-clear-action = Limpar régua
 
 
-screenshot-save-action = Salvar captura (PNG)
+screenshot-save-action = Salvar captura (WebP)
 
 settings-folders-action = Mudar pastas…
 
@@ -1656,3 +1656,5 @@ tour-stop-earlier = Mover para antes
 tour-stop-later = Mover para depois
 tour-stop-play-from = Reproduzir daqui
 tour-recording-label = Gravando: { $count } paradas até agora. Mova a vista e pare um instante para cada uma.
+layers-coastlines-toggle = Litoral (limite entre terra e mar)
+ribbon-layer-coastlines = Litoral

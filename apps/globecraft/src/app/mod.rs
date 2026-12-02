@@ -212,6 +212,7 @@ impl App {
             || self.layer(MapLayer::StateBorders)
             || self.layer(MapLayer::MunicipalBorders)
             || self.layer(MapLayer::PlaceLabels)
+            || self.layer(MapLayer::Coastlines)
     }
     /// Whether a shown web data layer reloads on a timer (its refresh is checked
     /// only when the interface runs).

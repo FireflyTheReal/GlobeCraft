@@ -140,15 +140,14 @@ impl App {
             "explore.capture",
             lang.text("ribbon-group-capture"),
             |ui, app| {
-                big(ui, app, "file.screenshot", Value::Null);
+                app.screenshot_big(ui);
                 big(ui, app, "ui.pane.tour", Value::Null);
-                col(ui, |ui| {
-                    app.screenshot_quality_menu(ui);
-                    // Large screenshots take a while: they can be stopped.
-                    if app.screenshot_running() {
+                // Large screenshots take a while: they can be stopped.
+                if app.screenshot_running() {
+                    col(ui, |ui| {
                         small(ui, app, "file.cancelScreenshot", Value::Null);
-                    }
-                });
+                    });
+                }
             },
         );
         group(
@@ -208,6 +207,7 @@ impl App {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::PlaceLabels);
                     app.layer_small(ui, MapLayer::PointsOfInterest);
+                    app.layer_small(ui, MapLayer::Coastlines);
                 });
             },
         );
@@ -433,7 +433,8 @@ impl App {
             "layer.show",
             json!({"layer": layer.code()}),
             Look {
-                icon: Some(layer.icon()),
+                // The rain cloud stands for all rain sources (Julien, 2 Dec 2026).
+                icon: Some("rain"),
                 label: Some(short_layer_label(lang, layer)),
                 help: Some(lang.text(layer.label_key())),
                 ..Look::default()
@@ -446,8 +447,10 @@ impl App {
                         app,
                         "layer.show",
                         json!({"layer": layer.code()}),
+                        // Words only: the button above carries the icon (Julien,
+                        // 2 Dec 2026).
                         Look {
-                            icon: Some(layer.icon()),
+                            icon: Some(""),
                             label: Some(lang.text(layer.label_key())),
                             ..Look::default()
                         },
@@ -459,7 +462,7 @@ impl App {
                     "data.source",
                     super::topics::source_params(super::topics::RAIN_FROM_SPACE),
                     Look {
-                        icon: Some("satellite"),
+                        icon: Some(""),
                         label: Some(lang.text("preset-imerg")),
                         ..Look::default()
                     },
@@ -499,6 +502,37 @@ impl App {
                     );
                     if ui.radio(on, label).clicked() {
                         app.run_reporting("layer.cloudResolution", params);
+                        ui.close();
+                    }
+                }
+            },
+        );
+    }
+
+    /// The Screenshot button: a click saves one, its label opens the resolution
+    /// (Julien, 2 Dec 2026: "like for the clouds").
+    fn screenshot_big(&mut self, ui: &mut Ui) {
+        use globecraft_data::settings::screenshot::ScreenshotQuality;
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "file.screenshot",
+            Value::Null,
+            Look::default(),
+            |ui, app| {
+                ui.label(egui::RichText::new(lang.text("cmd-file-screenshot-quality")).strong())
+                    .on_hover_text(lang.text("cmd-file-screenshot-quality-help"));
+                for quality in ScreenshotQuality::ALL {
+                    let on = quality == app.settings.screenshot_quality;
+                    if ui
+                        .radio(on, app.screenshot_quality_label(quality))
+                        .clicked()
+                    {
+                        app.run_reporting(
+                            "file.screenshotQuality",
+                            json!({"quality": quality.code()}),
+                        );
                         ui.close();
                     }
                 }
@@ -555,6 +589,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::MilkyWay => "ribbon-layer-milky-way",
         MapLayer::Radar => "ribbon-layer-radar",
         MapLayer::Clouds => "ribbon-layer-clouds",
+        MapLayer::Coastlines => "ribbon-layer-coastlines",
         MapLayer::Aurora => "ribbon-layer-aurora",
         MapLayer::Flights => "ribbon-layer-flights",
         MapLayer::Vessels => "ribbon-layer-vessels",

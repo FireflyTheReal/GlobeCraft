@@ -28,6 +28,20 @@ pub(super) struct Surface {
     /// The aurora's light between the eye and the pixel (`aurora::glow`).
     pub(super) aurora: glam::Vec3,
 }
+/// `RenderCfg::lod_scale` for the imagery's level: a map with drawn names takes its
+/// tiles `map_texel_px` times larger.
+pub(crate) fn imagery_lod_scale(cfg: &RenderCfg) -> f64 {
+    let map = if cfg.provider.is_imagery() {
+        1.0
+    } else {
+        f64::from(cfg.map_texel_px).clamp(1.0, MAX_MAP_TEXEL_PX)
+    };
+    f64::from(cfg.lod_scale) * map
+}
+
+/// `RenderCfg::map_texel_px` taken up to this (a 4× display).
+const MAX_MAP_TEXEL_PX: f64 = 4.0;
+
 pub(super) fn surface<const ELLIPSOID: bool>(
     x: usize,
     y: usize,
@@ -42,7 +56,7 @@ pub(super) fn surface<const ELLIPSOID: bool>(
     // the level of detail must not follow that internal resolution or motion
     // frames would sample a coarser zoom band than idle frames. A 0.4-scale
     // raster is 2.5× smaller, so its angle per pixel is 2.5× coarser.
-    let pa = 2.0 * VERTICAL_FOV_HALF_TAN * cfg.lod_scale as f64 / h as f64;
+    let pa = 2.0 * VERTICAL_FOV_HALF_TAN * imagery_lod_scale(cfg) / h as f64;
     let maxz = cfg.provider.max_zoom() as f64;
     let t = ray.distance;
     let cosinc = ray.incidence;

@@ -106,6 +106,14 @@ pub struct RenderCfg {
     pub glint: Option<Arc<image::GrayImage>>,
     /// The aurora, glowing in the air.
     pub aurora: Option<aurora::AuroraCfg>,
+    /// The polar caps' own imagery past the tiles' end (85°), under Satellite and
+    /// Wayback only: Earth yesterday over them turns it off (Julien, 2 Dec 2026).
+    pub polar_caps: bool,
+    /// Displayed pixels per tile pixel of a map with its names drawn in (Streets,
+    /// Topographic): the screen's pixels per point, so the names show at the size they
+    /// were drawn for, not half of it on a Retina screen (Julien, 2 Dec 2026). The
+    /// imagery's level only; 1 for photographs.
+    pub map_texel_px: f32,
 }
 
 impl RenderCfg {
@@ -132,6 +140,8 @@ impl RenderCfg {
             clouds: None,
             glint: None,
             aurora: None,
+            polar_caps: true,
+            map_texel_px: 1.0,
         }
     }
 
@@ -375,7 +385,7 @@ fn with_polar_cap(
     col: Vec4,
 ) -> Vec4 {
     let weight = polar::cap_weight(surface.lat);
-    if weight <= 0.0 || !polar::under(cfg.provider) {
+    if weight <= 0.0 || !cfg.polar_caps || !polar::under(cfg.provider) {
         return col;
     }
     polar::sample(loc, surface).map_or(col, |polar| col.lerp_monotonic(polar, weight))

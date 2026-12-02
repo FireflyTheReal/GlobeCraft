@@ -69,6 +69,11 @@ const TOP_MIP: i32 = 7;
 // the point where it was, and the walk crept a thousandth of a texel a step.
 const EXIT_NUDGE_TEXELS: f32 = 0.001;
 const UV_STEP: f32 = 1.2e-7;
+// Near the camera the near map holds the texel exactly: the nudge needs to pass only
+// two f32 steps of the distance. Two texels there (3 m at level 15) passed over thin
+// crests: rays through steep sandstone towers met the ground behind them, drawn as
+// teeth over the silhouettes (Julien's recording in the Saxon Switzerland, 2026-12-02).
+const NEAR_T_STEP: f32 = 2.4e-7;
 // A nudge drops the ray at most this far (metres), well within the heights' margin:
 // along a ray straight down, half a texel across the map is kilometres of ray.
 const NUDGE_DROP_M: f32 = 1.0;
@@ -242,6 +247,13 @@ fn span(camera: vec3<f32>, dir: vec3<f32>, axes: vec3<f32>) -> vec2<f32> {
     let root = sqrt(disc);
     return vec2<f32>((-b - root) / a, (-b + root) / a);
 }
+// How far past a block's edge a step goes (along the ray): `EXIT_NUDGE_TEXELS`, or two
+// steps of an f32 map coordinate where those are longer (`UV_STEP`), but near the
+// camera only two of the distance's (`NEAR_T_STEP`).
+fn exit_nudge(level: i32, d: vec3<f32>, t: f32, texels: f32, speed: f32) -> f32 {
+    if is_near(level, d) { return max(EXIT_NUDGE_TEXELS / speed, t * NEAR_T_STEP); }
+    return max(EXIT_NUDGE_TEXELS, UV_STEP * texels) / speed;
+}
 // Distance along the ray to leave a block `size` wide from `inside` it, at rate `rate`.
 fn leave(inside: f32, rate: f32, size: f32) -> f32 {
     if rate > 0.0 { return (size - inside) / rate; }
@@ -367,7 +379,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         var clearance = margin + FALLBACK_CLEARANCE_M * to_world * f32(wanted - level);
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
-        var nudge = max(EXIT_NUDGE_TEXELS, UV_STEP * texels) / speed;
+        var nudge = exit_nudge(level, d, t, texels, speed);
         if at.climb < 0.0 { nudge = min(nudge, NUDGE_DROP_M * to_world / -at.climb); }
         result.texel_t = 1.0 / speed;
         // Toward the sun, the soft edge's width past the sun's own (`SunMargin`).
@@ -724,7 +736,7 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
         let coarser = level > 0 && (fraction < LEVEL_EDGE || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + LEVEL_EDGE));
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
-        var nudge = max(EXIT_NUDGE_TEXELS, UV_STEP * texels) / speed;
+        var nudge = exit_nudge(level, d, t, texels, speed);
         if at.climb < 0.0 { nudge = min(nudge, NUDGE_DROP_M * to_world / -at.climb); }
         // A texel's width here (world units): the cone's rays and blocks in texels.
         let texel_world = 2.0 * PI * at.latitude_cosine / texels;

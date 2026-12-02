@@ -234,6 +234,7 @@ impl App {
             aurora: self
                 .frame_aurora()
                 .map(|aurora| (aurora.opacity.to_bits(), aurora.grid.forecast.to_bits())),
+            polar_caps: self.polar_caps(),
         }
         // The app's time, not the clock's: moved on the timeline or played, the sun,
         // the night and the clouds change with it while the camera holds (they changed

@@ -221,6 +221,7 @@ mod tests {
             dashes: BorderDashes::default(),
             grid_step_deg: None,
             layers: OverlayLayers {
+                coastlines: false,
                 countries: true,
                 states: false,
                 cities: false,
@@ -281,6 +282,7 @@ mod tests {
             dashes: BorderDashes::default(),
             grid_step_deg: None,
             layers: OverlayLayers {
+                coastlines: false,
                 countries: true,
                 states: true,
                 cities: false,
@@ -405,6 +407,7 @@ mod tests {
             dashes: BorderDashes::default(),
             grid_step_deg: None,
             layers: OverlayLayers {
+                coastlines: false,
                 countries: true,
                 states: true,
                 cities: false,

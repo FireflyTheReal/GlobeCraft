@@ -796,7 +796,7 @@ pub(super) fn supported_zoom(request: &RenderRequest) -> Option<u8> {
 /// imagery level as idle frames, or the view switches mosaics at every motion/idle
 /// change (as the CPU renderer did before 2026-10-23).
 fn lod_height(request: &RenderRequest) -> u32 {
-    let scale = f64::from(request.cfg.lod_scale);
+    let scale = crate::pixel::imagery_lod_scale(&request.cfg);
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {

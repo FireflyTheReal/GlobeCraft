@@ -158,6 +158,11 @@ fn all_original_labels_keep_exact_wording_and_help_newlines() {
                 ("controls-help-text", Lang::PtBr) => {
                     "• Arrastar (esq.): girar o globo\n• Botão direito/Shift+arrastar/giro com dois dedos: girar a vista\n• Roda/pinça ou +/-: zoom\n• Shift+rolagem / Shift+arrastar para cima ou baixo: inclinar   • U: olhar para baixo\n• Duplo clique: voar até o ponto\n• Setas: mover   • N: norte para cima\n• Botão direito (clique): menu de contexto"
                 }
+                // Screenshots are lossless WebP (Pro Max stays PNG; Julien 2 Dec 2026).
+                ("settings-screenshot-folder-label", Lang::En) => "Screenshots (WebP):",
+                ("settings-screenshot-folder-label", Lang::PtBr) => "Capturas de tela (WebP):",
+                ("screenshot-save-action", Lang::En) => "Save Screenshot (WebP)",
+                ("screenshot-save-action", Lang::PtBr) => "Salvar captura (WebP)",
                 // Decorative symbols in the easter egg stay.
                 ("flat-earth-title", _) => values[lang.code()].as_str().unwrap(),
                 _ => without_emoji_icon(values[lang.code()].as_str().unwrap()),

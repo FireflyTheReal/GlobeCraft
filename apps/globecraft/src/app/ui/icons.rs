@@ -699,11 +699,35 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 accent,
             );
         }
+        "coast" => {
+            // Land, its shore drawn as a border is, and the sea's waves beside it.
+            p.fill(
+                &[(3.0, 3.0), (10.5, 3.0), (12.0, 21.0), (3.0, 21.0)],
+                p.tint(60),
+            );
+            let shore: Vec<(f32, f32)> = (0..=18)
+                .map(|i| {
+                    let y = 3.0 + i as f32;
+                    (11.0 + (y * 0.6).sin() * 1.6, y)
+                })
+                .collect();
+            p.line(&shore, 2.2, red);
+            for y in [8.0, 13.0, 18.0] {
+                let wave: Vec<(f32, f32)> = (0..=8)
+                    .map(|i| {
+                        let x = 15.0 + i as f32 * 0.75;
+                        (x, y + (x * 1.4).sin() * 1.0)
+                    })
+                    .collect();
+                p.line(&wave, 1.5, SKY);
+            }
+        }
         "cloud" => {
+            // As wide as the other icons are tall, centred (Julien, 2 Dec 2026).
             p.cloud_shape(
                 12.0,
-                10.0,
-                1.1,
+                12.6,
+                1.25,
                 Some(Color32::from_gray(225)),
                 Some((1.2, ink)),
             );
@@ -1704,12 +1728,12 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             // A cloud with rain falling from it.
             p.cloud_shape(
                 12.0,
-                8.5,
-                0.95,
+                8.2,
+                1.15,
                 Some(Color32::from_gray(225)),
                 Some((1.2, ink)),
             );
-            for (x, y) in [(7.0, 16.0), (11.5, 17.5), (16.0, 16.0)] {
+            for (x, y) in [(7.0, 16.5), (11.5, 17.5), (16.0, 16.5)] {
                 p.line(&[(x + 1.0, y), (x - 0.8, y + 4.0)], 1.8, SKY);
             }
         }

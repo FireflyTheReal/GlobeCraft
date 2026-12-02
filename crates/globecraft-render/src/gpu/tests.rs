@@ -1636,14 +1636,26 @@ fn gpu_close_flat_relief_matches_cpu() {
         })
         .unwrap_or((480, 300));
     println!("{width}×{height}");
+    // GLOBECRAFT_CLOSE_VIEW=<lat>,<lon>,<alt km>,<heading>,<tilt>,<ground m>: another
+    // view (Bremen's flat land by default).
+    let view: Vec<f64> = std::env::var("GLOBECRAFT_CLOSE_VIEW")
+        .ok()
+        .map(|view| {
+            view.split(',')
+                .filter_map(|v| v.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_else(|| vec![53.18555, 8.62089, 0.035, 65.0, 65.0, f64::from(FLAT_M)]);
+    assert_eq!(view.len(), 6, "GLOBECRAFT_CLOSE_VIEW needs six numbers");
     let cam = Cam {
-        lat: 53.18555,
-        lon: 8.62089,
-        heading: 65.0,
-        alt: 0.035,
-        tilt: 65.0,
+        lat: view[0],
+        lon: view[1],
+        heading: view[3],
+        alt: view[2],
+        tilt: view[4],
         look_up: 0.0,
     };
+    let ground_m = view[5];
     let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
     cfg.grid = false;
     cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
@@ -1658,7 +1670,7 @@ fn gpu_close_flat_relief_matches_cpu() {
         basis: cam.basis_over_ground(
             width as f64 / height as f64,
             globecraft_core::earth_model::EarthModel::Wgs84,
-            f64::from(FLAT_M) / 1000.0,
+            ground_m / 1000.0,
         ),
         cfg,
         overlays: None,

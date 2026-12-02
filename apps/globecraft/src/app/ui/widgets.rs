@@ -285,6 +285,9 @@ fn current_choice<'c, 'a>(app: &App, choices: &'c [Choice<'a>]) -> Option<&'c Ch
 /// The menu of a choice: every option, the one in effect marked.
 fn choice_menu(ui: &mut Ui, app: &mut App, choices: &[Choice]) {
     ui.set_min_width(200.0);
+    // One option marked: the one in effect (Earth yesterday covers the basemap under
+    // it, which stays chosen but is not what shows).
+    let current = current_choice(app, choices).map(|c| c as *const Choice);
     for choice in choices {
         menu_item_with(
             ui,
@@ -294,6 +297,7 @@ fn choice_menu(ui: &mut Ui, app: &mut App, choices: &[Choice]) {
             Look {
                 icon: Some(choice.icon),
                 label: Some(choice.label),
+                checked: Some(current == Some(choice as *const Choice)),
                 ..Look::default()
             },
         );

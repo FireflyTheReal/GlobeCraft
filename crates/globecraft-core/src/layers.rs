@@ -61,6 +61,8 @@ pub enum MapLayer {
     /// Rain and snow falling, from the forecast model (NOAA GFS): worldwide, where the
     /// radar covers only some countries.
     Precipitation,
+    /// The land-sea border, by day too (without it, only on the night side).
+    Coastlines,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -97,11 +99,12 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
         Self::MunicipalBorders,
+        Self::Coastlines,
         Self::Terrain,
         Self::Grid,
         Self::GridLabels,
@@ -173,6 +176,7 @@ impl MapLayer {
             Self::Temperature => "temperature",
             Self::Pressure => "pressure",
             Self::Precipitation => "precipitation",
+            Self::Coastlines => "coastlines",
         }
     }
 
@@ -218,6 +222,7 @@ impl MapLayer {
             Self::Temperature => "layers-temperature-toggle",
             Self::Pressure => "layers-pressure-toggle",
             Self::Precipitation => "layers-precipitation-toggle",
+            Self::Coastlines => "layers-coastlines-toggle",
         }
     }
 
@@ -258,6 +263,7 @@ impl MapLayer {
             Self::Temperature => "thermometer",
             Self::Pressure => "barometer",
             Self::Precipitation => "rain",
+            Self::Coastlines => "coast",
         }
     }
 
@@ -267,6 +273,7 @@ impl MapLayer {
             | Self::StateBorders
             | Self::PlaceLabels
             | Self::MunicipalBorders
+            | Self::Coastlines
             | Self::PointsOfInterest
             | Self::Peaks
             | Self::Waters
