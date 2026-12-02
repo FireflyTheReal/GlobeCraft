@@ -21,6 +21,7 @@ impl App {
                 self.take_screenshot(quality)?;
                 json!({"folder": self.settings.screenshot_dir, "quality": quality.code()})
             }
+            FileCommand::Poster(p) => self.poster(p)?,
             FileCommand::CancelScreenshot => {
                 self.cancel_screenshot()?;
                 json!({"cancelling": true})

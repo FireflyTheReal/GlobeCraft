@@ -94,6 +94,7 @@ const COMMANDS: &[Action] = &[
     item(File, "places.saveAs", Some("menu-kml-save-as")),
     item(File, "places.export", Some("menu-places-export")),
     item(File, "file.screenshot", Some("menu-screenshot-save")),
+    item(File, "file.poster", None),
     item(File, "tour.exportMovie", None),
     item(File, "time.exportMovie", None),
     item(File, "file.exportSettings", None),

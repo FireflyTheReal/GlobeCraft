@@ -1046,6 +1046,8 @@ cmd-view-open-link = Abrir link de vista
 cmd-view-open-link-help = Abre um link de vista globecraft://: o lugar, a altura e o ângulo, o mapa base, as camadas e os dados da web.
 view-link-copied-status = Link da vista copiado.
 view-link-opened-status = Link da vista aberto.
+cmd-file-poster = Pôster…
+cmd-file-poster-help = Salva a vista como um pôster com título, lugar e data, seta do norte, legenda, escala e créditos, em PNG ou PDF na pasta de capturas.
 cmd-file-screenshot-quality = Qualidade da captura
 cmd-file-screenshot-quality-help = Escolhe a qualidade da captura: Normal (tamanho da tela, quando todos os tiles carregarem), Plus (o dobro do tamanho, um nível de zoom a mais), Pro (quatro vezes o tamanho, dois níveis a mais) ou Pro Max (oito vezes o tamanho, três níveis a mais).
 screenshot-quality-normal = Normal
@@ -1693,3 +1695,9 @@ tour-stop-play-from = Reproduzir daqui
 tour-recording-label = Gravando: { $count } paradas até agora. Mova a vista e pare um instante para cada uma.
 layers-coastlines-toggle = Litoral (limite entre terra e mar)
 ribbon-layer-coastlines = Litoral
+
+## Posters (E10)
+poster-default-title = Meu pôster
+poster-dialog-title = Pôster
+poster-dialog-name = Título
+poster-dialog-save = Salvar pôster

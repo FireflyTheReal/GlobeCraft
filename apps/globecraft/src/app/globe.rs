@@ -563,6 +563,7 @@ impl App {
         self.compare_split(ui, &painter, rect);
         let credits = self.map_credits(lg, &display_basis, rect);
         self.paint_credits(&controls, above, &credits);
+        self.paint_poster(ui, viewport);
 
         self.globe_context_menu(ui, &resp, menu_suppressed);
 

@@ -328,7 +328,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "places-add-overlay",
         "raster_layer",
         Explore,
-        View,
+        Files,
         r#"{"type":"object","properties":{"path":{"type":"string","description":"PNG, JPEG or WebP file, or its web address; omit to choose a file"},"name":{"type":"string","description":"Name for the picture; omit for the file's"}}}"#
     ),
     command!(
@@ -344,7 +344,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "places-add-link",
         "web_data",
         Explore,
-        View,
+        Network,
         r#"{"type":"object","properties":{"url":{"type":"string","description":"KML or KMZ web address or file; omit to open the Network Link dialog"},"name":{"type":"string"},"refresh_secs":{"type":"number","description":"Seconds between loads; omit to load once"}}}"#
     ),
     command!(
@@ -582,6 +582,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         Files,
         r#"{"type":"object","properties":{"quality":{"type":"string","enum":["normal","plus","pro","pro_max"],"description":"normal: screen size once every tile has loaded; plus: twice the size, one zoom level deeper; pro: four times the size, two levels deeper; pro_max: eight times the size, three levels deeper. Default: the chosen quality"}}}"#
+    ),
+    command!(
+        "file.poster",
+        "file-poster",
+        "export",
+        Explore,
+        Files,
+        r#"{"type":"object","properties":{"title":{"type":"string","description":"The poster's title; omit to open the Poster dialog"},"format":{"type":"string","enum":["png","pdf"],"description":"Default png"}}}"#
     ),
     command!(
         "file.screenshotQuality",

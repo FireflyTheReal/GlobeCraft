@@ -66,6 +66,7 @@ mod picked;
 mod place_paths;
 mod places;
 mod pointer;
+mod poster;
 mod quit;
 mod render_wake;
 mod rendering;
@@ -763,6 +764,7 @@ impl eframe::App for App {
         self.shortcut_dialog(ui);
         self.quit_dialog(ui);
         self.link_dialog(ui);
+        self.poster_dialog(ui);
         self.follow_edited_path();
         ui::focus::paint_focus_ring(ui.ctx());
         profile_checkpoint!(watchdog, "ui.slow.live_maps");

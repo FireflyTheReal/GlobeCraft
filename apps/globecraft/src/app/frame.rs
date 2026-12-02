@@ -43,6 +43,8 @@ pub(super) struct FrameState {
     pub(super) last_render: Instant,
     /// The last move the user made (`App::touch_by_user`).
     pub(super) last_input: Instant,
+    /// The Poster dialog's fields while it is open (E10).
+    pub(super) poster_draft: Option<super::poster::PosterDraft>,
     pub(super) last_interact: Instant,
     /// The globe's size last frame: a pane dragged wider or narrower renders like a
     /// moving camera, so the view follows the edge at once.
@@ -110,6 +112,7 @@ impl FrameState {
             last_render: Instant::now(),
             last_interact: Instant::now(),
             last_input: Instant::now(),
+            poster_draft: None,
             view_key: 0,
             last_viewport: egui::Vec2::ZERO,
             last_globe_size: egui::Vec2::ZERO,

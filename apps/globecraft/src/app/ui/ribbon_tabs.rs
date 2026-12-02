@@ -543,6 +543,8 @@ impl App {
                         ui.close();
                     }
                 }
+                ui.separator();
+                super::widgets::menu_item(ui, app, "file.poster", Value::Null);
             },
         );
     }

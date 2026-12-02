@@ -304,6 +304,13 @@ params! {
         pub rotate_deg: Option<f64>,
     }
 
+    /// `file.poster`: a poster's title (the Poster dialog without one) and file type
+    /// (`png` or `pdf`).
+    pub struct Poster {
+        pub title: Option<String>,
+        pub format: Option<String>,
+    }
+
     /// `camera.follow`: the craft (`flight` or `satellite`; the selected plane first)
     /// and the view (`behind`, or `cockpit` for a plane).
     pub struct Follow {

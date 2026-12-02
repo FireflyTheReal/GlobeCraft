@@ -1046,6 +1046,8 @@ cmd-view-open-link = Open View Link
 cmd-view-open-link-help = Open a globecraft:// view link: its place, height and angle, basemap, layers and web data.
 view-link-copied-status = View link copied.
 view-link-opened-status = View link opened.
+cmd-file-poster = Poster…
+cmd-file-poster-help = Save the view as a poster with a title, the place and date, a north arrow, the legend, the scale and the credits, as a PNG or PDF in the screenshots folder.
 cmd-file-screenshot-quality = Screenshot Quality
 cmd-file-screenshot-quality-help = Choose the screenshot quality: Normal (screen size, once every tile has loaded), Plus (twice the size, one zoom level deeper), Pro (four times the size, two levels deeper) or Pro Max (eight times the size, three levels deeper).
 screenshot-quality-normal = Normal
@@ -1693,3 +1695,9 @@ tour-stop-play-from = Play from here
 tour-recording-label = Recording: { $count } stops so far. Move, then stop a moment for each.
 layers-coastlines-toggle = Coastlines (land-sea border)
 ribbon-layer-coastlines = Coastlines
+
+## Posters (E10)
+poster-default-title = My Poster
+poster-dialog-title = Poster
+poster-dialog-name = Title
+poster-dialog-save = Save Poster
