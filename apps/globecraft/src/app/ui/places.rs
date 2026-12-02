@@ -366,6 +366,7 @@ impl App {
         let mut path_selected = false;
         let mut tour_selected = false;
         let mut overlay_opacity: Option<f32> = None;
+        let mut stretch = false;
         let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
@@ -378,16 +379,21 @@ impl App {
                 style = path_details(ui, path, model, units, lang);
             }
             if let PlaceItem::Overlay(overlay) = &node.item {
-                path_selected = true;
                 let mut opacity = overlay.opacity;
                 ui.horizontal(|ui| {
                     ui.label(lang.text("places-overlay-opacity-label"));
                     if ui
                         .add(egui::Slider::new(&mut opacity, 0.0..=1.0).show_value(false))
+                        .on_hover_text(lang.text("places-overlay-handles-hint"))
                         .changed()
                     {
                         overlay_opacity = Some(opacity);
                     }
+                    // Stretching one corner alone, after moving, scaling and turning.
+                    stretch = ui
+                        .button(lang.text("places-overlay-stretch"))
+                        .on_hover_text(lang.text("places-overlay-stretch-help"))
+                        .clicked();
                 });
             }
             if let PlaceItem::Tour(tour) = &node.item {
@@ -427,6 +433,9 @@ impl App {
         }
         if let Some(params) = style {
             self.run_reporting("places.style", params);
+        }
+        if stretch {
+            self.run_reporting("places.editPoints", serde_json::Value::Null);
         }
         if let Some(opacity) = overlay_opacity {
             self.run_reporting("places.style", serde_json::json!({"opacity": opacity}));

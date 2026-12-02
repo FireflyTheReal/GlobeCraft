@@ -23,6 +23,8 @@ pub const KMZ_ENTRY_MARK: &str = ".kmz#";
 
 /// Below this a quadratic's leading term counts as none (degrees squared).
 const FLAT_QUAD_DEG2: f64 = 1e-12;
+/// A picture's centre is kept this far from the poles when moved (degrees).
+const MAX_CENTRE_LAT_DEG: f64 = 89.0;
 /// How far past the picture's edge a point still counts as on it (of its side).
 const EDGE_SLACK: f64 = 1e-9;
 
@@ -65,6 +67,46 @@ impl GroundOverlay {
             (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
             |(s, n, w, e), &(lat, lon)| (s.min(lat), n.max(lat), w.min(lon), e.max(lon)),
         )
+    }
+
+    /// The middle of the corners (latitude, longitude in degrees).
+    pub fn centre(&self) -> (f64, f64) {
+        let corners = self.unwrapped();
+        let lat = corners.iter().map(|c| c.0).sum::<f64>() / 4.0;
+        let lon = corners.iter().map(|c| c.1).sum::<f64>() / 4.0;
+        (lat, (lon + 180.0).rem_euclid(360.0) - 180.0)
+    }
+
+    /// `(lat, lon)` east and north of the centre (kilometres, flat about the centre).
+    pub fn offset_km(&self, lat: f64, lon: f64) -> (f64, f64) {
+        let (lat0, lon0) = self.centre();
+        let east = (lon - lon0 + 180.0).rem_euclid(360.0) - 180.0;
+        (
+            east * crate::KM_PER_DEGREE * lat0.to_radians().cos(),
+            (lat - lat0) * crate::KM_PER_DEGREE,
+        )
+    }
+
+    /// The picture moved to have its centre at `centre`, made `scale` times as large
+    /// and turned `rotate_deg` counter-clockwise, keeping its shape on the ground.
+    pub fn transformed(&self, centre: (f64, f64), scale: f64, rotate_deg: f64) -> Self {
+        let (sin, cos) = rotate_deg.to_radians().sin_cos();
+        let (lat0, lon0) = centre;
+        let lat0 = lat0.clamp(-MAX_CENTRE_LAT_DEG, MAX_CENTRE_LAT_DEG);
+        let km_per_lon = crate::KM_PER_DEGREE * lat0.to_radians().cos();
+        let corners = self.corners.map(|(lat, lon)| {
+            let (x, y) = self.offset_km(lat, lon);
+            let (x, y) = ((x * cos - y * sin) * scale, (x * sin + y * cos) * scale);
+            let lat = (lat0 + y / crate::KM_PER_DEGREE).clamp(-90.0, 90.0);
+            (
+                lat,
+                (lon0 + x / km_per_lon + 180.0).rem_euclid(360.0) - 180.0,
+            )
+        });
+        Self {
+            corners,
+            ..self.clone()
+        }
     }
 
     /// Where `(lat, lon)` falls on the picture: `(u, v)` from its left and top edges
@@ -154,6 +196,39 @@ mod tests {
             let (lat, lon) = forward(&o, 1.2, 0.5);
             assert_eq!(o.picture_at(lat, lon), None);
         }
+    }
+
+    #[test]
+    fn a_picture_moves_scales_and_turns_keeping_its_shape() {
+        let o = overlay(GroundOverlay::box_corners(48.0, 47.0, 9.0, 7.0, 0.0));
+        let (lat, lon) = o.centre();
+        assert!((lat - 47.5).abs() < 1e-9 && (lon - 8.0).abs() < 1e-9);
+        let side = |o: &GroundOverlay, i: usize, j: usize| {
+            let (a, b) = (o.corners[i], o.corners[j]);
+            let (ax, ay) = o.offset_km(a.0, a.1);
+            let (bx, by) = o.offset_km(b.0, b.1);
+            (ax - bx).hypot(ay - by)
+        };
+        let (wide, tall) = (side(&o, 0, 1), side(&o, 1, 2));
+        let moved = o.transformed((60.0, -170.0), 2.0, 90.0);
+        let (lat, lon) = moved.centre();
+        assert!(
+            (lat - 60.0).abs() < 1e-6 && (lon + 170.0).abs() < 1e-6,
+            "{lat} {lon}"
+        );
+        assert!((side(&moved, 0, 1) - 2.0 * wide).abs() < 0.05 * wide);
+        assert!((side(&moved, 1, 2) - 2.0 * tall).abs() < 0.05 * tall);
+        // Turned a quarter: the lower edge now runs north.
+        let (x0, y0) = moved.offset_km(moved.corners[0].0, moved.corners[0].1);
+        let (x1, y1) = moved.offset_km(moved.corners[1].0, moved.corners[1].1);
+        assert!((x1 - x0).abs() < 1.0 && y1 > y0, "{x0} {y0} {x1} {y1}");
+        // Over the antimeridian it stays one piece.
+        let over = o.transformed((0.0, 179.9), 1.0, 0.0);
+        assert!(
+            over.bounds().3 - over.bounds().2 < 3.0,
+            "{:?}",
+            over.bounds()
+        );
     }
 
     #[test]

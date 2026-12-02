@@ -261,6 +261,7 @@ impl App {
         };
         // Paths and polygons kept as places, under the ruler.
         self.draw_place_paths(painter, basis, rect, ground);
+        self.draw_overlay_handles(painter, basis, rect, ground);
         // ruler
         let stroke = Stroke::new(2.5_f32, Color32::from_rgb(255, 80, 80));
         for leg in globecraft_render::overlays::ruler::project_ruler(

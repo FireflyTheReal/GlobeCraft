@@ -82,9 +82,11 @@ impl App {
         let ppp = ui.pixels_per_point();
         let aspect = (rect.width() / rect.height()) as f64;
 
-        // A ruler handle first, then a placemark: either holds the pointer.
+        // A ruler handle first, then a placemark, then the selected picture on the
+        // ground: each holds the pointer.
         let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect)
-            || self.drag_placemark(ui, &resp, rect, aspect);
+            || self.drag_placemark(ui, &resp, rect, aspect)
+            || self.drag_overlay(ui, &resp, rect, aspect);
 
         // ── input
         // Press and hold opens "What's here?"; once it has, the press neither pans nor

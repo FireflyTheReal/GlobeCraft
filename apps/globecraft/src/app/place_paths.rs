@@ -170,7 +170,7 @@ impl App {
     }
 
     /// The path place, or picture on the ground (E5), named `name`, or the selected one.
-    fn path_id(&self, name: Option<&str>) -> Result<u64, String> {
+    pub(super) fn path_id(&self, name: Option<&str>) -> Result<u64, String> {
         let is_path =
             |node: &PlaceNode| matches!(node.item, PlaceItem::Path(_) | PlaceItem::Overlay(_));
         match name.filter(|name| !name.is_empty()) {

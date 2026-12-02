@@ -23,6 +23,8 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The pictures of the pictures on the ground shown (E5).
     pub(super) pictures: super::ground_overlays::OverlayPictures,
+    /// A drag moving, scaling or turning the selected picture on the ground (E5).
+    pub(super) overlay_drag: Option<super::overlay_handles::OverlayDrag>,
     /// The path place whose points the ruler is editing (E4).
     pub(super) editing: Option<u64>,
     /// A tour being pre-rendered, and a pre-rendered one playing (`tour_video`).
@@ -109,6 +111,7 @@ impl Default for PlacesState {
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,
             pictures: Default::default(),
+            overlay_drag: None,
             editing: None,
             dragging: None,
             prerender: None,

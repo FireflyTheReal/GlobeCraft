@@ -324,6 +324,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"path":{"type":"string","description":"PNG, JPEG or WebP file, or its web address; omit to choose a file"},"name":{"type":"string","description":"Name for the picture; omit for the file's"}}}"#
     ),
     command!(
+        "places.transformOverlay",
+        "places-transform-overlay",
+        "raster_layer",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Picture on the ground name (case-insensitive); omit for the selected one"},"lat":{"type":"number","description":"Latitude to move its centre to"},"lon":{"type":"number","description":"Longitude to move its centre to"},"scale":{"type":"number","description":"Size factor, e.g. 2 for twice as large"},"rotate_deg":{"type":"number","description":"Degrees to turn it counter-clockwise"}}}"#
+    ),
+    command!(
         "places.editPoints",
         "places-edit-points",
         "vertices",

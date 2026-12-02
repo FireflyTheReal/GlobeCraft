@@ -144,6 +144,7 @@ impl App {
             PlacesCommand::AddPath(p) => self.add_ruler_paths(p.name, false)?,
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
             PlacesCommand::AddOverlay(p) => self.add_overlay(p)?,
+            PlacesCommand::TransformOverlay(p) => self.transform_overlay(p)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,
             PlacesCommand::Move(p) => {

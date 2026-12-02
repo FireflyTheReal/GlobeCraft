@@ -1,6 +1,6 @@
 //! Pictures on the ground (E5).
 use super::*;
-use globecraft_core::placemark::PlaceItem;
+use globecraft_core::placemark::{GroundOverlay, PlaceItem};
 use globecraft_core::ruler::RulerPointId;
 
 /// A picture added at the view's centre is made as tall as it is for its width once
@@ -88,7 +88,79 @@ fn pictures_on_the_ground() {
     settle(&mut h, 1.0);
     save(&mut h, &dir, "e5-overlay-half");
 
+    // Moved, scaled and turned by dragging it, a corner and its round handle.
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(from));
+        h.step();
+        h.event(button(from, true));
+        h.step();
+        for step in 1..=6 {
+            h.event(egui::Event::PointerMoved(from.lerp(to, step as f32 / 6.0)));
+            h.step();
+        }
+        h.event(button(to, false));
+        h.step();
+    };
+    let before = overlay(h.state()).unwrap();
+    let (corners, _) = h
+        .state()
+        .overlay_handle_points(rect)
+        .expect("handles shown");
+    let middle = corners[0].lerp(corners[2], 0.5);
+    drag(
+        &mut h,
+        middle + egui::vec2(10.0, 10.0),
+        middle + egui::vec2(90.0, 10.0),
+    );
+    let moved = overlay(h.state()).unwrap();
+    assert!(
+        moved.centre().1 > before.centre().1 + 0.5,
+        "{:?} {:?}",
+        before.centre(),
+        moved.centre()
+    );
+    assert!((moved.centre().0 - before.centre().0).abs() < 0.3);
+    let width = |o: &GroundOverlay| {
+        let ((ax, ay), (bx, by)) = (
+            o.offset_km(o.corners[0].0, o.corners[0].1),
+            o.offset_km(o.corners[1].0, o.corners[1].1),
+        );
+        (
+            (bx - ax).hypot(by - ay),
+            (by - ay).atan2(bx - ax).to_degrees(),
+        )
+    };
+    let (corners, _) = h.state().overlay_handle_points(rect).unwrap();
+    let middle = corners[0].lerp(corners[2], 0.5);
+    let far = corners[2] + (corners[2] - middle) * 0.5;
+    drag(&mut h, corners[2], far);
+    let scaled = overlay(h.state()).unwrap();
+    let ratio = width(&scaled).0 / width(&moved).0;
+    assert!((ratio - 1.5).abs() < 0.15, "scaled {ratio}");
+    let (corners, rotate) = h.state().overlay_handle_points(rect).unwrap();
+    let middle = corners[0].lerp(corners[2], 0.5);
+    // A quarter turn counter-clockwise on screen (north up): up → left.
+    let reach = (rotate - middle).length();
+    drag(&mut h, rotate, middle - egui::vec2(reach, 0.0));
+    let turned = overlay(h.state()).unwrap();
+    assert!(
+        (width(&turned).1 - 90.0).abs() < 8.0,
+        "turned {}",
+        width(&turned).1
+    );
+    assert!((width(&turned).0 / width(&scaled).0 - 1.0).abs() < 0.05);
+    settle(&mut h, 1.0);
+    save(&mut h, &dir, "e5-overlay-turned");
+
     // Its corners in the ruler: the picture follows a dragged one.
+    let (_, north, _, east) = overlay(h.state()).unwrap().bounds();
     let app = h.state_mut();
     app.run("places.editPoints", Value::Null).unwrap();
     assert_eq!(app.measure.paths.point_count(), 4);

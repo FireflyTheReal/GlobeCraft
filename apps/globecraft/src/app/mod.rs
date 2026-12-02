@@ -57,6 +57,7 @@ mod measure;
 mod menu;
 mod motion;
 mod navigation;
+mod overlay_handles;
 mod overlays;
 mod panes;
 mod picked;

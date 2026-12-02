@@ -1,7 +1,7 @@
 //! The pictures on the ground (E5): their pictures read on the file service when an
 //! overlay shows, and laid over the globe as one of the screen pictures.
 use super::App;
-use globecraft_core::commands::params::AddOverlay;
+use globecraft_core::commands::params::{AddOverlay, TransformOverlay};
 use globecraft_core::placemark::{GroundOverlay, PlaceItem, PlaceNode};
 use globecraft_data::files::OverlayPicture;
 use globecraft_render::screen_raster::{RasterData, Sample};
@@ -178,5 +178,32 @@ impl App {
         self.places.selection = Some(id);
         self.reveal_places();
         Ok(json!({"added": name}))
+    }
+
+    /// `places.transformOverlay`: the named or selected picture moved, scaled and turned.
+    pub(super) fn transform_overlay(&mut self, p: TransformOverlay) -> Result<Value, String> {
+        let id = self.path_id(p.name.as_deref())?;
+        let Some(PlaceNode {
+            item: PlaceItem::Overlay(overlay),
+            ..
+        }) = self.places.items.find_mut(id)
+        else {
+            return Err("select a picture on the ground in Places first".into());
+        };
+        let (lat, lon) = overlay.centre();
+        let centre = (p.lat.unwrap_or(lat), p.lon.unwrap_or(lon));
+        globecraft_core::coordinates::validate_coordinates(centre.0, centre.1)
+            .map_err(|error| error.to_string())?;
+        let scale = p.scale.unwrap_or(1.0);
+        if !(scale.is_finite() && scale > 0.0) {
+            return Err("scale must be above 0".into());
+        }
+        let rotate = p.rotate_deg.unwrap_or_default();
+        if !rotate.is_finite() {
+            return Err("rotate_deg must be a number".into());
+        }
+        *overlay = overlay.transformed(centre, scale, rotate);
+        let (lat, lon) = overlay.centre();
+        Ok(json!({"name": overlay.name, "lat": lat, "lon": lon}))
     }
 }

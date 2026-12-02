@@ -294,6 +294,16 @@ params! {
         pub opacity: Option<f64>,
     }
 
+    /// `places.transformOverlay`: a picture on the ground moved (its centre to `lat`,
+    /// `lon`), made `scale` times as large and turned `rotate_deg` counter-clockwise.
+    pub struct TransformOverlay {
+        pub name: Option<String>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub scale: Option<f64>,
+        pub rotate_deg: Option<f64>,
+    }
+
     /// `places.addOverlay`: a picture's file or web address (a file chosen in a
     /// dialog without one), and a name.
     pub struct AddOverlay {
