@@ -78,9 +78,14 @@ impl App {
             small(ui, self, "tour.exportMovie", Value::Null);
         });
         match self.prerender_progress() {
-            Some((tour, done)) if tour == id => {
+            Some((tour, done, movie)) if tour == id => {
+                let message = if movie {
+                    "tour-pane-movie-progress"
+                } else {
+                    "tour-pane-prerendering"
+                };
                 ui.add(egui::ProgressBar::new(done).text(lang.format(
-                    "tour-pane-prerendering",
+                    message,
                     &[("percent", format!("{:.0}", done * 100.0).into())],
                 )));
             }

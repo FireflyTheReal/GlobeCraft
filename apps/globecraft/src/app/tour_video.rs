@@ -1,22 +1,27 @@
-//! Pre-rendered tours (Julien, 2026-12-02: "like video but saved in cache"). Pre-render
-//! (`tour.prerender`) steps a tour at a fixed rate; for each new view it waits for the
-//! view's tiles and its still frame, then captures the globe as a Normal screenshot
-//! does (with the buildings, borders, names and places drawn over it) and hands the
-//! picture to the data crate's writer (`tour_frames`). Frames that show what the one
-//! before showed (a pause) keep no picture of their own. `tour.play` then plays the
-//! pictures as a video while they still match the tour, and the globe is not drawn
-//! meanwhile; stopping it leaves the camera and the time where the video was.
+//! Pre-rendered tours and movies (Julien, 2026-12-02: "like video but saved in cache").
+//! Pre-render (`tour.prerender`) steps a tour at a fixed rate; for each new view it
+//! waits for the view's tiles and its still frame, then captures the globe as a Normal
+//! screenshot does (with the buildings, borders, names and places drawn over it) and
+//! hands the picture to the data crate's writer (`tour_frames`), which encodes it with
+//! ffmpeg as it comes; a pause repeats the picture before. `tour.play` then plays the
+//! video while it still matches the tour, and the globe is not drawn meanwhile;
+//! stopping it leaves the camera and the time where the video was. A movie
+//! (`tour_movie`) is the same run into a movie file.
 use super::App;
 use super::tours::SAME_TIME_SECS;
 use eframe::egui;
 use globecraft_core::camera::Cam;
 use globecraft_core::tour::{Tour, TourPlayer};
-use globecraft_data::tour_frames::{self, FrameReader, FrameView, FrameWriter, Manifest, Picture};
+use globecraft_data::tour_frames::{
+    self, FrameReader, FrameView, FrameWriter, Manifest, Picture, Target,
+};
 use serde_json::{Value, json};
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// Bytes in a megabyte, as the movie's size is shown.
+const BYTES_PER_MEGABYTE: f64 = 1_048_576.0;
 /// Frames a second unless asked otherwise, and the rates taken.
 const PRERENDER_FPS: f64 = 30.0;
 const MIN_PRERENDER_FPS: f64 = 10.0;
@@ -32,7 +37,7 @@ enum Phase {
     Waiting(Instant),
     /// The screen was asked for.
     Asked,
-    /// Every picture is handed over; the manifest is being written.
+    /// Every picture is handed over; the file is being finished.
     Finishing,
 }
 
@@ -64,13 +69,15 @@ impl Drive {
     }
 }
 
-/// The node id a timeline loop's pre-render stands under: no tour's.
+/// The node id a timeline loop's movie stands under: no tour's.
 pub(super) const LOOP_PRERENDER_ID: u64 = u64::MAX;
 
-/// A tour, or a timeline loop, being pre-rendered.
+/// A tour, or a timeline loop, being pre-rendered or made into a movie.
 pub(super) struct Prerender {
     pub(super) id: u64,
     name: String,
+    /// The movie file it makes; none for a pre-render.
+    movie: Option<PathBuf>,
     drive: Drive,
     fps: f64,
     manifest: Manifest,
@@ -93,8 +100,8 @@ pub(super) struct Video {
     reader: FrameReader,
     started: Instant,
     texture: Option<egui::TextureHandle>,
-    /// The picture on the texture.
-    shown: Option<u32>,
+    /// The frame on the texture.
+    shown: Option<usize>,
 }
 
 /// The frame rate asked for, within the rates taken.
@@ -172,11 +179,12 @@ impl App {
         answer
     }
 
-    /// The pre-render running: its tour and how far it is (0 to 1).
-    pub(super) fn prerender_progress(&self) -> Option<(u64, f32)> {
+    /// The pre-render or movie running: its tour, how far it is (0 to 1) and whether
+    /// it is a movie.
+    pub(super) fn prerender_progress(&self) -> Option<(u64, f32, bool)> {
         let job = self.places.prerender.as_ref()?;
         let done = job.manifest.frames.len() as f32 / job.total.max(1) as f32;
-        Some((job.id, done.min(1.0)))
+        Some((job.id, done.min(1.0), job.movie.is_some()))
     }
 
     /// `tour.prerender`: renders the named or selected tour frame by frame into the
@@ -185,6 +193,16 @@ impl App {
         &mut self,
         name: Option<&str>,
         fps: Option<f64>,
+    ) -> Result<Value, String> {
+        self.render_tour(name, fps, None)
+    }
+
+    /// Renders the named or selected tour into the cache, or into the `movie` file.
+    pub(super) fn render_tour(
+        &mut self,
+        name: Option<&str>,
+        fps: Option<f64>,
+        movie: Option<PathBuf>,
     ) -> Result<Value, String> {
         let fps = prerender_fps(fps);
         let (id, tour) = self.tour_named(name)?;
@@ -195,10 +213,15 @@ impl App {
         let time = first.time.unwrap_or_else(|| self.scene_unix());
         // The video starts at the first stop: its flight there is not in it.
         let total = ((tour.duration_secs() - first.fly_secs).max(0.0) * fps).ceil() as usize + 1;
-        let writer = self.frame_writer(self.prerender_key(&tour))?;
+        let target = match &movie {
+            Some(path) => Target::Movie(path.clone()),
+            None => Target::Prerender(tour_frames::folder(self.prerender_key(&tour))),
+        };
+        let writer = self.frame_writer(target, fps)?;
         self.start_prerender(Prerender {
             id,
             name: tour.name.clone(),
+            movie,
             drive: Drive::Tour(Box::new(TourPlayer::from_stop(
                 &tour,
                 self.active_earth_model(),
@@ -215,14 +238,17 @@ impl App {
             waiting_picture: None,
         });
         self.places.selection = Some(id);
-        Ok(json!({"prerendering": tour.name, "fps": fps, "frames": total}))
+        Ok(json!({"rendering": tour.name, "fps": fps, "frames": total}))
     }
 
-    /// Pre-renders the timeline's loop at the view now, at `fps` frames a second (the
-    /// movie lasts as long as the loop takes to play at the timeline's speed). The
-    /// last frame is one step before the loop's end, so the movie loops seamlessly.
-    /// The key of its frames.
-    pub(super) fn prerender_time_loop(&mut self, fps: Option<f64>) -> Result<u64, String> {
+    /// Renders the timeline's loop at the view now into the `movie` file, at `fps`
+    /// frames a second (it lasts as long as the loop takes to play at the timeline's
+    /// speed). The last frame is one step before the loop's end, so it loops seamlessly.
+    pub(super) fn render_time_loop(
+        &mut self,
+        fps: Option<f64>,
+        movie: PathBuf,
+    ) -> Result<Value, String> {
         let fps = prerender_fps(fps);
         let (from, to) = self
             .time
@@ -236,11 +262,11 @@ impl App {
         let frames = ((seconds * fps).round() as usize).max(2);
         let step = (to - from) / frames as f64;
         let cam = self.cam;
-        let key = self.prerender_key_of(&format!("loop {from} {to} {frames} {cam:?}"));
-        let writer = self.frame_writer(key)?;
+        let writer = self.frame_writer(Target::Movie(movie.clone()), fps)?;
         self.start_prerender(Prerender {
             id: LOOP_PRERENDER_ID,
             name: self.lang.text("time-loop-movie-name").into(),
+            movie: Some(movie),
             drive: Drive::Loop {
                 cam,
                 step,
@@ -256,16 +282,16 @@ impl App {
             writer,
             waiting_picture: None,
         });
-        Ok(key)
+        Ok(json!({"rendering": "time loop", "fps": fps, "frames": frames}))
     }
 
-    fn frame_writer(&self, key: u64) -> Result<FrameWriter, String> {
+    fn frame_writer(&self, target: Target, fps: f64) -> Result<FrameWriter, String> {
         if self.screenshot_running() {
             return Err("A screenshot is still being made.".into());
         }
         let ctx = self.ctx.clone();
-        FrameWriter::start(tour_frames::folder(key), move || ctx.request_repaint())
-            .map_err(|error| format!("Could not keep the frames: {error}"))
+        FrameWriter::start(target, fps, move || ctx.request_repaint())
+            .map_err(|error| error.to_string())
     }
 
     /// Starts `job` at its first view: anything moving the view stops, and the time
@@ -286,6 +312,7 @@ impl App {
             fps: job.fps,
             frames: vec![0],
             views: vec![stored((cam, time))],
+            ..Manifest::default()
         };
         job.view_set = Instant::now();
         job.phase = Phase::Waiting(Instant::now());
@@ -317,18 +344,18 @@ impl App {
         self.places.prerender.is_some() || self.places.video.is_some()
     }
 
-    /// Stops a pre-render (its pictures are dropped with their folder next time) or a
-    /// video, leaving the view where the video was. Whether one ran.
+    /// Stops a pre-render or movie (its unfinished file goes) or a video, leaving the
+    /// view where the video was. Whether one ran.
     pub(super) fn stop_tour_video(&mut self) -> bool {
         if self.places.prerender.take().is_some() {
-            self.places.movie_after_prerender = None;
             self.status = self.lang.text("tour-prerender-stopped-status").into();
             return true;
         }
         let Some(video) = self.places.video.take() else {
             return false;
         };
-        let picture = video.shown.unwrap_or(0) as usize;
+        let frame = video.shown.unwrap_or(0);
+        let picture = video.manifest.frames.get(frame).copied().unwrap_or(0) as usize;
         if let Some(view) = video.manifest.views.get(picture) {
             let (cam, time) = view_of(view);
             self.apply_tour_view(cam, time);
@@ -347,26 +374,37 @@ impl App {
             Ok(true) => {
                 let name = job.name.clone();
                 let seconds = job.manifest.frames.len() as f64 / job.fps;
-                let done = self.places.prerender.take();
+                let movie = job.movie.clone();
+                self.places.prerender = None;
                 self.places.prerender_known = None;
-                self.status = self.lang.format(
-                    "tour-prerender-done-status",
-                    &[
-                        ("name", name.into()),
-                        ("seconds", format!("{seconds:.0}").into()),
-                    ],
-                );
-                // `tour.exportMovie` waited for these frames.
-                if let (Some(path), Some(done)) = (self.places.movie_after_prerender.take(), done) {
-                    let discard = done.id == LOOP_PRERENDER_ID;
-                    let folder = done.writer.folder().to_owned();
-                    self.write_tour_movie(folder, done.manifest, path, discard);
-                }
+                self.status = match movie {
+                    Some(path) => {
+                        let bytes = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+                        globecraft_data::log_line!("Movie: {} ({bytes} bytes)", path.display());
+                        self.lang.format(
+                            "tour-movie-done-status",
+                            &[
+                                ("path", path.display().to_string().into()),
+                                (
+                                    "megabytes",
+                                    format!("{:.1}", bytes as f64 / BYTES_PER_MEGABYTE).into(),
+                                ),
+                            ],
+                        )
+                    }
+                    None => self.lang.format(
+                        "tour-prerender-done-status",
+                        &[
+                            ("name", name.into()),
+                            ("seconds", format!("{seconds:.0}").into()),
+                        ],
+                    ),
+                };
                 return;
             }
             Err(error) => {
+                globecraft_data::log_line!("Tour frames: {error}");
                 self.places.prerender = None;
-                self.places.movie_after_prerender = None;
                 self.status = globecraft_core::language::Lang::En
                     .format("tour-prerender-error", &[("error", error.into())]);
                 return;
@@ -377,8 +415,8 @@ impl App {
         };
         // A picture the writer could not take yet goes first.
         if let Some(picture) = job.waiting_picture.take() {
-            let index = job.manifest.views.len() as u32 - 1;
-            if let Err(picture) = job.writer.offer(index, picture) {
+            let before = job.manifest.frames.len() - 1;
+            if let Err(picture) = job.writer.offer(before, picture) {
                 job.waiting_picture = Some(picture);
                 ctx.request_repaint_after(Duration::from_millis(20));
                 return;
@@ -425,8 +463,8 @@ impl App {
                 let Some(job) = &mut self.places.prerender else {
                     return;
                 };
-                let index = job.manifest.views.len() as u32 - 1;
-                match job.writer.offer(index, picture) {
+                let before = job.manifest.frames.len() - 1;
+                match job.writer.offer(before, picture) {
                     Ok(()) => self.next_tour_frame(),
                     Err(picture) => {
                         job.waiting_picture = Some(picture);
@@ -457,7 +495,6 @@ impl App {
                     let manifest = job.manifest.clone();
                     if let Err(error) = job.writer.finish(manifest) {
                         self.places.prerender = None;
-                        self.places.movie_after_prerender = None;
                         self.status = globecraft_core::language::Lang::En
                             .format("tour-prerender-error", &[("error", error.into())]);
                     }
@@ -476,9 +513,14 @@ impl App {
                     job.phase = Phase::Waiting(Instant::now());
                     let done = job.manifest.frames.len();
                     let (name, total) = (job.name.clone(), job.total);
+                    let message = if job.movie.is_some() {
+                        "tour-movie-status"
+                    } else {
+                        "tour-prerender-status"
+                    };
                     self.apply_tour_view(cam, time);
                     self.status = self.lang.format(
-                        "tour-prerender-status",
+                        message,
                         &[
                             ("name", name.into()),
                             ("frame", done.to_string().into()),
@@ -500,12 +542,10 @@ impl App {
         self.places.recording = None;
         self.places.resume = None;
         self.motion.fly = None;
-        let mut pictures = manifest.frames.clone();
-        pictures.dedup();
         let ctx = self.ctx.clone();
         let seconds = manifest.frames.len() as f64 / manifest.fps;
         self.places.video = Some(Video {
-            reader: FrameReader::start(folder, pictures, move || ctx.request_repaint()),
+            reader: FrameReader::start(&folder, &manifest, move || ctx.request_repaint()),
             manifest,
             started: Instant::now(),
             texture: None,
@@ -525,43 +565,35 @@ impl App {
         let viewport = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(viewport, egui::Sense::click_and_drag());
         let frame = (video.started.elapsed().as_secs_f64() * video.manifest.fps) as usize;
-        let Some(&wanted) = video.manifest.frames.get(frame) else {
+        if frame >= video.manifest.frames.len() {
             // The end: the view stays where the video ended.
             globecraft_data::log_line!("Tour video: ended after {frame} frames");
             self.stop_tour_video();
             return false;
-        };
-        // Take decoded pictures up to the one this frame shows.
-        while video.shown.is_none_or(|shown| shown < wanted) {
-            match video.reader.next() {
-                Some(Ok(decoded)) => {
-                    if decoded.picture <= wanted {
-                        let image = egui::ColorImage::from_rgba_unmultiplied(
-                            [decoded.width, decoded.height],
-                            &decoded.rgba,
-                        );
-                        match &mut video.texture {
-                            Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
-                            None => {
-                                video.texture = Some(ui.ctx().load_texture(
-                                    "tour-video",
-                                    image,
-                                    egui::TextureOptions::LINEAR,
-                                ));
-                            }
-                        }
-                        video.shown = Some(decoded.picture);
-                    }
-                    if decoded.picture >= wanted {
-                        break;
-                    }
+        }
+        // Take decoded frames up to this one; only the last taken is shown.
+        let mut newest = None;
+        while video.shown.is_none_or(|shown| shown < frame) {
+            let Some(decoded) = video.reader.next() else {
+                break;
+            };
+            video.shown = Some(decoded.frame);
+            newest = Some(decoded);
+        }
+        if let Some(decoded) = newest {
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [decoded.width, decoded.height],
+                &decoded.rgba,
+            );
+            match &mut video.texture {
+                Some(texture) => texture.set(image, egui::TextureOptions::LINEAR),
+                None => {
+                    video.texture = Some(ui.ctx().load_texture(
+                        "tour-video",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ));
                 }
-                Some(Err(error)) => {
-                    globecraft_data::log_line!("Tour video: {error}");
-                    self.stop_tour_video();
-                    return false;
-                }
-                None => break,
             }
         }
         let painter = ui.painter_at(viewport);

@@ -68,7 +68,6 @@ impl App {
             },
             "tour.exportMovie" => CommandState {
                 enabled: earth
-                    && self.places.movie.is_none()
                     && self.places.prerender.is_none()
                     && self
                         .selected_tour()
@@ -77,7 +76,6 @@ impl App {
             },
             "time.exportMovie" => CommandState {
                 enabled: earth
-                    && self.places.movie.is_none()
                     && self.places.prerender.is_none()
                     && self.time.loop_range().is_some()
                     && self.timeline.speed != 0.0,

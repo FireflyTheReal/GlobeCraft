@@ -267,6 +267,10 @@ impl App {
             settings.keep_files_beside_own_settings();
             settings
         };
+        // Pre-renders last one session (Julien 2 Dec: "delete with restart"). Not in
+        // tests: harnesses in one process share a cache.
+        #[cfg(not(test))]
+        globecraft_data::tour_frames::clear_at_start();
         // Every font family the interface names exists from the first frame; installed system
         // faces replace these once the font worker has loaded them.
         cc.egui_ctx.set_fonts(fonts::base_definitions());
@@ -810,7 +814,6 @@ impl eframe::App for App {
         self.log_downloads();
         self.poll_screen_capture(&ui.ctx().clone());
         self.poll_prerender(&ui.ctx().clone());
-        self.poll_tour_movie();
         self.poll_still_shot();
         self.follow_ground(ui);
         profile_checkpoint!(watchdog, "ui.slow.globe");
