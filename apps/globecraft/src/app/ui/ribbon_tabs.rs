@@ -10,11 +10,12 @@ use eframe::egui::{self, Ui};
 use globecraft_core::{layers::MapLayer, units::RulerUnit};
 use serde_json::{Value, json};
 
-const BASEMAPS: [(&str, &str, &str); 4] = [
+const BASEMAPS: [(&str, &str, &str); 5] = [
     ("satellite", "basemap", "ribbon-basemap-satellite"),
     ("streets", "road", "ribbon-basemap-streets"),
     ("topo", "terrain", "ribbon-basemap-topo"),
     ("wayback", "history", "ribbon-basemap-wayback"),
+    ("plain", "peak", "ribbon-basemap-plain"),
 ];
 
 /// The Hazards group's library sources: code, icon, short label.

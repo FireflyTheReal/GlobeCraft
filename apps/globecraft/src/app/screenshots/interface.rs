@@ -1223,6 +1223,43 @@ fn placemarks_drag_on_the_globe() {
         "the globe did not turn"
     );
     assert_eq!(marker(&h), (lat, lon));
+    // Dragged into the bin at the globe's top, it is removed; Undo brings it back
+    // where the drag began (Julien, 2026-12-02).
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": lat, "lon": lon, "altitude_km": 2000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    settle(&mut h, 1.0);
+    let bin = egui::pos2(rect.center().x, rect.top() + 56.0);
+    let from = rect.center();
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    h.event(button(from, true));
+    h.step();
+    for step in 1..=6 {
+        h.event(egui::Event::PointerMoved(
+            from + (bin - from) * (step as f32 / 6.0),
+        ));
+        h.step();
+    }
+    save(&mut h, &dir, "placemark-over-bin");
+    h.event(button(bin, false));
+    h.step();
+    settle(&mut h, 0.5);
+    let kept = |h: &Harness<'_, App>| {
+        h.state()
+            .places
+            .items
+            .marker_nodes(false)
+            .any(|(_, pm)| pm.name == "Dragged")
+    };
+    assert!(!kept(&h), "the placemark dropped in the bin is still there");
+    assert!(h.state().places.dragging.is_none());
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    settle(&mut h, 0.5);
+    assert_eq!(marker(&h), (lat, lon));
 }
 
 /// A tour's stops are listed in Places and edited there: added from the view now,
@@ -1456,4 +1493,110 @@ fn close_flat_relief() {
         }
         println!("dumped {} elevation tiles", tiles.len());
     }
+}
+
+/// A tour pre-rendered into the cache and played back as a video (Julien,
+/// 2026-12-02): every frame is kept once its view is still and loaded, a pause keeps
+/// one picture, Play shows the pictures without drawing the globe, and the view ends
+/// where the video ends. The harness answers the screen requests with its own picture.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tours_are_prerendered_and_played_as_video() {
+    use std::time::{Duration, Instant};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 900.0, "tilt_deg": 20.0, "heading_deg": 0.0});
+    h.state_mut().run("camera.set", view(48.0, 2.0)).unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run("tour.new", json!({"name": "Pre"}))
+        .unwrap();
+    h.state_mut().run("tour.record", Value::Null).unwrap();
+    h.state_mut().run("camera.set", view(50.0, 8.0)).unwrap();
+    h.state_mut().run("tour.addStop", Value::Null).unwrap();
+    h.state_mut()
+        .run("tour.timeStop", json!({"stop": 1, "wait_secs": 0.5}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "tour.timeStop",
+            json!({"stop": 2, "fly_secs": 1.0, "wait_secs": 0.5}),
+        )
+        .unwrap();
+    let started = h
+        .state_mut()
+        .run("tour.prerender", json!({"fps": 10}))
+        .unwrap();
+    println!("{started}");
+    let begun = Instant::now();
+    let mut screens = 0;
+    while h.state().places.prerender.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(300),
+            "pre-render stuck"
+        );
+        h.step();
+        if h.state().prerender_asks_screen() {
+            let image = h.render().expect("render");
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                image.as_raw(),
+            );
+            h.event(egui::Event::Screenshot {
+                viewport_id: egui::ViewportId::ROOT,
+                user_data: Default::default(),
+                image: Arc::new(image),
+            });
+            screens += 1;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{} after {screens} pictures", h.state().status);
+    assert!(
+        h.state_mut().selected_tour_prerendered(),
+        "{}",
+        h.state().status
+    );
+    // 0.5 s at the first stop, 1 s of flight, 0.5 s at the last: 21 frames at 10 a
+    // second, the pauses one picture each.
+    assert!((10..=14).contains(&screens), "{screens} pictures");
+    let end = {
+        let tour = h.state().selected_tour().unwrap();
+        tour.stops.last().unwrap().cam
+    };
+    h.state_mut().run("camera.set", view(40.0, -20.0)).unwrap();
+    let playing = h.state_mut().run("tour.play", Value::Null).unwrap();
+    assert_eq!(playing["playing"], "pre-rendered", "{playing}");
+    assert!(h.state().places.video.is_some());
+    std::thread::sleep(Duration::from_millis(900));
+    h.step();
+    h.step();
+    save(&mut h, &dir, "tour-video-playing");
+    let begun = Instant::now();
+    while h.state().places.video.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "video did not end"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let cam = h.state().cam;
+    assert!(
+        (cam.lat - end.lat).abs() < 1e-9 && (cam.lon - end.lon).abs() < 1e-9,
+        "the view stays where the video ended: {cam:?}"
+    );
+    // Live, it draws the globe again.
+    let live = h
+        .state_mut()
+        .run("tour.play", json!({"live": true}))
+        .unwrap();
+    assert_ne!(live["playing"], "pre-rendered");
+    assert!(h.state().places.playing.is_some());
 }

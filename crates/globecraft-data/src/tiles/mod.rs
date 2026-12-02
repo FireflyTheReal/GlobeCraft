@@ -110,7 +110,9 @@ impl Provider {
         let source = self.source();
         match source.access {
             Access::Wayback => wayback_tile_url(rel, z, x, y),
-            Access::Xyz { .. } => source.tile_url(z, x, y, rel).unwrap_or_default(),
+            Access::Xyz { .. } | Access::Plain { .. } => {
+                source.tile_url(z, x, y, rel).unwrap_or_default()
+            }
         }
     }
     pub fn attribution(self, lg: Lang) -> &'static str {
@@ -314,6 +316,19 @@ impl Tile {
         let top = block(x0, y0).lerp(block(x1, y0), fx);
         let bottom = block(x0, y1).lerp(block(x1, y1), fx);
         Some(top.lerp(bottom, fy))
+    }
+    /// A tile of one colour, `side` pixels square (a plain source's, `Access::Plain`).
+    pub fn plain(side: usize, colour: [u8; 3]) -> Self {
+        let [r, g, b] = colour;
+        let px = [r, g, b, u8::MAX].repeat(side * side);
+        Self {
+            w: side,
+            h: side,
+            means: block_means(side, side, &px),
+            px,
+            elevation: None,
+            arrived: None,
+        }
     }
     /// Decodes the same PNG/JPEG tile bytes used by the disk and network loaders.
     pub fn decode(bytes: &[u8]) -> Result<Self, crate::Error> {

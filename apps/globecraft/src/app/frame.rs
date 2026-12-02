@@ -37,6 +37,8 @@ pub(super) struct FrameState {
     pub(super) image: Option<Frame>,
     /// The state key of the view the last frame was asked for; 0 asks for a new one.
     pub(super) last_state: u64,
+    /// The view's presentation key this pass (`RasterView::keys`).
+    pub(super) view_key: u64,
     pub(super) wake: render_wake::RenderWakeup,
     pub(super) last_render: Instant,
     pub(super) last_interact: Instant,
@@ -105,6 +107,7 @@ impl FrameState {
             wake: render_wake::RenderWakeup::default(),
             last_render: Instant::now(),
             last_interact: Instant::now(),
+            view_key: 0,
             last_viewport: egui::Vec2::ZERO,
             last_globe_size: egui::Vec2::ZERO,
             pane_moving: false,

@@ -26,6 +26,10 @@ pub enum Access {
     Xyz { template: String },
     /// Esri Wayback: the release's own address, from the release list.
     Wayback,
+    /// No downloads: every tile is one colour, made at once (`Tile::plain`), so the
+    /// relief shows in the sun's light and shadows without imagery (Julien,
+    /// 2026-12-02).
+    Plain { colour: [u8; 3] },
 }
 
 /// Whether tiles may be loaded ahead of need.
@@ -156,6 +160,7 @@ impl TileSource {
         match &self.access {
             Access::Xyz { template } => crate::network::host_of_url(template),
             Access::Wayback => Some(crate::network::WAYBACK_TILE_HOST),
+            Access::Plain { .. } => None,
         }
     }
 
@@ -190,7 +195,15 @@ impl TileSource {
                 }
                 Some(url)
             }
-            Access::Wayback => None,
+            Access::Wayback | Access::Plain { .. } => None,
+        }
+    }
+
+    /// A plain source's colour: its tiles are made, not downloaded.
+    pub fn plain_colour(&self) -> Option<[u8; 3]> {
+        match self.access {
+            Access::Plain { colour } => Some(colour),
+            _ => None,
         }
     }
 }

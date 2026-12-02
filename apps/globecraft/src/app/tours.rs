@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 /// A time this close to the one shown is the same (seconds): a stop without a time
 /// leaves the app's time, live or not, as it is.
-const SAME_TIME_SECS: f64 = 1e-3;
+pub(super) const SAME_TIME_SECS: f64 = 1e-3;
 
 /// A tour being played: its node, the player, and the view it set last (a different
 /// view means the user moved, which stops it).
@@ -124,7 +124,7 @@ impl App {
     }
 
     /// The tour named `name`, or the selected one.
-    fn tour_named(&self, name: Option<&str>) -> Result<(u64, &Tour), String> {
+    pub(super) fn tour_named(&self, name: Option<&str>) -> Result<(u64, &Tour), String> {
         let node = match name.filter(|name| !name.is_empty()) {
             Some(name) => self.places.items.find_by_name(name),
             None => self

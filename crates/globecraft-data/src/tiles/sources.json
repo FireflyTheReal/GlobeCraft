@@ -77,6 +77,23 @@
       "revalidate_days": 30
     },
     {
+      "id": 8,
+      "code": "plain",
+      "name": "No imagery (plain relief)",
+      "name_key": "provider-plain-label",
+      "kind": "map",
+      "basemap": true,
+      "access": {
+        "type": "plain",
+        "colour": [214, 210, 200]
+      },
+      "max_zoom": 2,
+      "cache_dir": "plain",
+      "attribution": "",
+      "prefetch": "on_demand",
+      "notes": "Nothing is downloaded or stored: each tile is one colour, made when first looked up, so the relief, buildings and data layers show in the sun's light and shadows alone (Julien, 2026-12-02)."
+    },
+    {
       "id": 4,
       "code": "terrain_dem",
       "name": "Mapterhorn DEM",

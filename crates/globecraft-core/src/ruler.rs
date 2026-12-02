@@ -164,17 +164,25 @@ impl Ruler {
             .push_back(std::mem::replace(&mut self.paths, next));
         true
     }
+    /// Removes a point; a point being dragged (`begin_move`) is removed with its drag as
+    /// one edit, so Undo puts it back where the drag began.
     pub fn remove_point(&mut self, id: RulerPointId) {
-        self.end_move();
+        let before = self
+            .move_before
+            .take()
+            .unwrap_or_else(|| self.paths.clone());
         if self
             .paths
             .get(id.path)
             .and_then(|path| path.get(id.point))
             .is_none()
         {
+            if before != self.paths {
+                self.record(before);
+            }
             return;
         }
-        self.record(self.paths.clone());
+        self.record(before);
         if let Some(path) = self.paths.get_mut(id.path)
             && id.point < path.len()
         {
@@ -310,6 +318,21 @@ mod tests {
             assert_eq!(&snapshot(&ruler), state);
         }
         assert!(!ruler.redo());
+    }
+    #[test]
+    fn a_point_dragged_into_the_bin_is_one_step_back_where_it_began() {
+        let mut ruler = Ruler::default();
+        ruler.add_point((0.0, 0.0), false);
+        ruler.add_point((0.0, 1.0), false);
+        let id = RulerPointId { path: 0, point: 1 };
+        ruler.begin_move();
+        ruler.move_point(id, (5.0, 5.0));
+        ruler.remove_point(id);
+        assert_eq!(ruler.point_count(), 1);
+        assert!(ruler.undo());
+        assert_eq!(ruler.point(id), Some((0.0, 1.0)));
+        assert!(ruler.undo());
+        assert_eq!(ruler.point_count(), 1);
     }
     #[test]
     fn one_drag_is_one_step_and_noop_drag_preserves_redo() {

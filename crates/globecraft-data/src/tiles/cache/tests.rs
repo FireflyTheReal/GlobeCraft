@@ -778,3 +778,23 @@ fn loaded_elevation_matches_the_cache_lookup() {
         assert_eq!(finer > 0, zoom >= 5, "the finer tile read at {zoom}");
     }
 }
+
+/// The plain basemap downloads nothing: its tiles are one colour, ready at once
+/// (Julien, 2026-12-02).
+#[test]
+fn plain_tiles_are_made_at_once_without_downloads() {
+    let plain = Provider::from_code("plain").expect("plain basemap");
+    assert!(!plain.is_imagery());
+    let (cache, _rx) = test_cache(1 << 24);
+    let key = make_key(plain, 2, 1, 3, 0);
+    assert!(!cache.request(key), "nothing to request");
+    assert_eq!(cache.inflight(), 0);
+    let Lookup::Ready(tile) = cache.lookup(key) else {
+        panic!("a plain tile is ready at once");
+    };
+    let (w, h, px) = tile.rgba();
+    assert_eq!((w, h), (256, 256));
+    let colour = plain.source().plain_colour().unwrap();
+    assert!(px.chunks_exact(4).all(|p| p[..3] == colour && p[3] == 255));
+    assert!(cache.ready_tiles(plain, 0).iter().any(|(k, _)| *k == key));
+}

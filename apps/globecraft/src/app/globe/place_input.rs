@@ -1,5 +1,7 @@
 //! Placemarks dragged on the globe: a press on a shown placemark selects it, and a drag
-//! moves it over the ground (`places.move`) until the button is let go.
+//! moves it over the ground (`places.move`) until the button is let go; let go over the
+//! bin (`drop_bin`), it goes back where the drag began and is removed (`places.remove`),
+//! so Undo brings it back there.
 use super::App;
 use eframe::egui::{self, Pos2, Rect};
 use serde_json::json;
@@ -27,13 +29,21 @@ impl App {
             && response.is_pointer_button_down_on()
             && let Some(press) = pointer.filter(|p| rect.contains(*p))
         {
-            self.places.dragging = self.placemark_at(&basis, rect, press);
-            if let Some(id) = self.places.dragging {
+            self.places.dragging =
+                self.placemark_at(&basis, rect, press).and_then(|id| {
+                    match self.places.items.find(id).map(|node| &node.item) {
+                        Some(globecraft_core::placemark::PlaceItem::Marker(pm)) => {
+                            Some((id, (pm.lat, pm.lon)))
+                        }
+                        _ => None,
+                    }
+                });
+            if let Some((id, _)) = self.places.dragging {
                 self.places.selection = Some(id);
                 self.motion.fly = None;
             }
         }
-        let Some(_) = self.places.dragging else {
+        let Some((_, from)) = self.places.dragging else {
             if pointer
                 .filter(|p| response.hovered() && rect.contains(*p))
                 .and_then(|p| self.placemark_at(&basis, rect, p))
@@ -43,14 +53,26 @@ impl App {
             }
             return false;
         };
+        let moved = response.dragged_by(egui::PointerButton::Primary);
+        let in_bin = moved && super::drop_bin::over(rect, pointer);
         let picked = pointer
-            .filter(|p| response.dragged_by(egui::PointerButton::Primary) && rect.contains(*p))
+            .filter(|p| moved && !in_bin && rect.contains(*p))
             .and_then(|p| self.ground_source().pick(&basis, rect, p));
         if let Some((lat, lon)) = picked {
             self.run_reporting("places.move", json!({"lat": lat, "lon": lon}));
         }
         ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+        if moved {
+            super::drop_bin::paint(ui.ctx(), rect, in_bin, self.lang.text("globe-drop-delete"));
+        }
         if !ui.input(|i| i.pointer.primary_down()) {
+            if response.drag_stopped_by(egui::PointerButton::Primary)
+                && super::drop_bin::over(rect, pointer)
+            {
+                let (lat, lon) = from;
+                self.run_reporting("places.move", json!({"lat": lat, "lon": lon}));
+                self.run_reporting("places.remove", serde_json::Value::Null);
+            }
             self.places.dragging = None;
         }
         true

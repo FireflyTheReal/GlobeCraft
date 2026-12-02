@@ -18,6 +18,8 @@ globe-copy-coordinates-action = Copiar coordenadas
 
 globe-context-menu-hint = Clique sobre o globo.
 
+globe-drop-delete = Solte para apagar
+
 app-ready-status = Pronto. Arraste para girar, role para aproximar.
 
 search-empty-status = Nenhum resultado encontrado.
@@ -296,6 +298,8 @@ provider-wayback-label = Imagens históricas (Esri Wayback)
 provider-streets-label = Ruas (OpenStreetMap)
 
 provider-topography-label = Relevo/Topografia (OpenTopoMap)
+
+provider-plain-label = Sem imagens (relevo simples)
 
 provider-imagery-attribution = Imagens © Esri, Maxar, Earthstar Geographics
 
@@ -962,7 +966,7 @@ cmd-places-add-folder-help = Adiciona uma pasta em Meus lugares.
 cmd-places-fly-to = Voar até o lugar
 cmd-places-fly-to-help = Voa até um marcador pelo nome.
 cmd-places-remove = Remover lugar
-cmd-places-remove-help = Remove um marcador ou pasta pelo nome.
+cmd-places-remove-help = Remove um marcador ou pasta pelo nome, ou o selecionado; no globo, arraste um marcador para a lixeira.
 cmd-places-open = Abrir KML
 cmd-places-open-help = Abre um arquivo KML ou KMZ em Meus lugares.
 cmd-places-save = Salvar
@@ -1335,6 +1339,7 @@ ribbon-basemap-wayback = Wayback
 ribbon-basemap-yesterday = Terra ontem
 ribbon-basemap-streets = Ruas
 ribbon-basemap-topo = Topográfico
+ribbon-basemap-plain = Sem imagens
 ribbon-layer-countries = Países
 ribbon-layer-states = Estados
 ribbon-layer-labels = Nomes de lugares
@@ -1608,9 +1613,17 @@ places-path-fill-label = Preenchimento
 cmd-tour-record = Gravar tour
 cmd-tour-record-help = Grava um tour: cada vista em que você para por um instante vira uma parada, com o voo até ela, a pausa e o horário mostrado. Pressione de novo para guardá-lo em Lugares.
 cmd-tour-play = Reproduzir tour
-cmd-tour-play-help = Reproduz o tour selecionado: desliza de parada em parada com as suas pausas, levando junto o horário e o sol. Mover a vista o interrompe.
+cmd-tour-play-help = Reproduz o tour selecionado: desliza de parada em parada com as suas pausas, levando junto o horário e o sol. Mover a vista o interrompe. Um tour pré-renderizado mostra os seus quadros desde o início.
 cmd-tour-stop = Parar tour
-cmd-tour-stop-help = Para o tour em reprodução.
+cmd-tour-stop-help = Para o tour em reprodução ou em pré-renderização.
+cmd-tour-prerender = Pré-renderizar tour
+cmd-tour-prerender-help = Desenha o tour selecionado quadro a quadro, cada um nítido com os seus blocos carregados, e guarda os quadros no cache: Reproduzir os mostra então suavemente como um vídeo. Editar o tour, o mapa base ou as camadas faz com que ele volte a ser desenhado ao vivo.
+tour-prerender-status = Pré-renderizando "{ $name }": quadro { $frame } de cerca de { $frames }
+tour-prerender-done-status = "{ $name }" está pré-renderizado ({ $seconds } s): Reproduzir o mostra como vídeo.
+tour-prerender-stopped-status = Pré-renderização interrompida.
+tour-prerender-error = The tour's frames could not be kept: { $error }
+tour-pane-prerendered = Pré-renderizado: Reproduzir o mostra como vídeo.
+tour-pane-prerendering = Pré-renderizando { $percent } %
 cmd-tour-resume = Retomar tour
 cmd-tour-resume-help = Continua o tour a partir da parada para a qual voava quando parou.
 cmd-tour-new = Novo tour

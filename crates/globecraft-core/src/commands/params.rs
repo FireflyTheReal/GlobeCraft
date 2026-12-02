@@ -230,10 +230,18 @@ params! {
         pub name: Option<String>,
     }
 
-    /// `tour.play`: the named or selected tour, from its first stop or stop `from`.
+    /// `tour.play`: the named or selected tour, from its first stop or stop `from`;
+    /// from the start its pre-render plays when it has one, unless `live`.
     pub struct PlayTour {
         pub name: Option<String>,
         pub from: Option<u64>,
+        pub live: Option<bool>,
+    }
+
+    /// `tour.prerender`: the named or selected tour at `fps` frames a second.
+    pub struct PrerenderTour {
+        pub name: Option<String>,
+        pub fps: Option<f64>,
     }
 
     /// `tour.addStop`: the view now, after stop `after` (0: first; none: last).
@@ -257,6 +265,11 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `places.remove`: a place or folder; the selected one without a name.
+    pub struct RemovePlace {
+        pub name: Option<String>,
+    }
+
     /// `places.move`: a placemark to a new place; the selected one without a name.
     pub struct MovePlace {
         pub lat: f64,
@@ -272,7 +285,7 @@ params! {
         pub fill: Option<String>,
     }
 
-    /// `places.flyTo` and `places.remove`
+    /// `places.flyTo`
     pub struct PlaceName {
         pub name: String,
     }

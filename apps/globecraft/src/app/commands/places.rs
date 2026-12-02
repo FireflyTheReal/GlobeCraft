@@ -89,13 +89,16 @@ impl App {
                 json!({"flying_to": {"lat": lat, "lon": lon}})
             }
             PlacesCommand::Remove(p) => {
-                let name = p.name;
-                let id = self
-                    .places
-                    .items
-                    .find_by_name(&name)
-                    .map(PlaceNode::id)
-                    .ok_or_else(|| format!("no place named '{name}'"))?;
+                let id = match p.name.as_deref().filter(|name| !name.is_empty()) {
+                    Some(name) => self
+                        .places
+                        .items
+                        .find_by_name(name)
+                        .map(PlaceNode::id)
+                        .ok_or_else(|| format!("no place named '{name}'"))?,
+                    None => self.places.selection.ok_or("select a place in Places first")?,
+                };
+                let name = self.places.items.find(id).map(|node| node.name().to_owned());
                 self.places
                     .delete(id, self.measure.paths.undo_steps(), false);
                 json!({"removed": name})
@@ -142,10 +145,21 @@ impl App {
                 json!({"moved": pm.name, "lat": lat, "lon": lon})
             }
             PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
-            PlacesCommand::PlayTour(p) => self.play_tour(p.name.as_deref(), p.from)?,
+            PlacesCommand::PlayTour(p) => match (p.from, p.live) {
+                // From its start, a tour with an up-to-date pre-render plays it.
+                (None, None | Some(false)) => match self.play_tour_video(p.name.as_deref()) {
+                    Some(playing) => playing,
+                    None => self.play_tour(p.name.as_deref(), None)?,
+                },
+                _ => self.play_tour(p.name.as_deref(), p.from)?,
+            },
             PlacesCommand::ResumeTour(p) => self.resume_tour(p.name.as_deref())?,
             PlacesCommand::NewTour(p) => self.new_tour(p.name)?,
-            PlacesCommand::StopTour => json!({"stopped": self.stop_tour()}),
+            PlacesCommand::StopTour => {
+                let (tour, video) = (self.stop_tour(), self.stop_tour_video());
+                json!({"stopped": tour || video})
+            }
+            PlacesCommand::PrerenderTour(p) => self.prerender_tour(p.name.as_deref(), p.fps)?,
             PlacesCommand::GoToStop(p) => self.go_to_stop(p.name.as_deref(), p.stop)?,
             PlacesCommand::AddStop(p) => self.add_stop(p.name.as_deref(), p.after)?,
             PlacesCommand::UpdateStop(p) => self.update_stop(p.name.as_deref(), p.stop)?,

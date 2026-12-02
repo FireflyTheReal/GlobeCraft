@@ -62,6 +62,9 @@ impl App {
         if self.screenshot_running() {
             return Err("A screenshot is still being made.".into());
         }
+        if self.tour_video_running() {
+            return Err("A tour is being pre-rendered or played; stop it first.".into());
+        }
         let Some(frame) = self.frame.image.as_ref() else {
             return Err("The globe has not finished drawing yet.".into());
         };
@@ -165,7 +168,7 @@ impl App {
     /// Whether the globe is being captured for a Normal screenshot: its controls are
     /// left out meanwhile.
     pub(super) fn capturing_globe(&self) -> bool {
-        self.frame.capture.is_some()
+        self.frame.capture.is_some() || self.tour_video_running()
     }
 
     /// Follows a Normal screenshot: asks for the screen once the view's tiles are in,

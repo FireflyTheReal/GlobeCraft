@@ -269,9 +269,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         "places-remove",
         "delete",
         Explore,
-        // No undo (Edit › Undo covers the ruler only): the placemark and its folder are gone.
+        // Edit › Undo brings it back, but the assistant still asks first.
         Destructive,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name"}},"required":["name"]}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name; omit for the selected place"}}}"#
     ),
     command!("places.open", "places-open", "open", File, Files, NO_PARAMS),
     command!("places.save", "places-save", "save", File, Files, NO_PARAMS),
@@ -354,7 +354,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "run",
         Explore,
         View,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"from":{"type":"integer","minimum":1,"description":"Stop number to play from; omit for the first"}}}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"from":{"type":"integer","minimum":1,"description":"Stop number to play from; omit for the first"},"live":{"type":"boolean","description":"Draw it live even when it is pre-rendered"}}}"#
     ),
     command!(
         "tour.resume",
@@ -379,6 +379,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         View,
         NO_PARAMS
+    ),
+    command!(
+        "tour.prerender",
+        "tour-prerender",
+        "export",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}}}"#
     ),
     command!(
         "tour.goToStop",
@@ -608,7 +616,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "basemap",
         Map,
         View,
-        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo"]}},"required":["basemap"]}"#
+        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo","plain"],"description":"plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
     ),
     command!(
         "layer.waybackRelease",

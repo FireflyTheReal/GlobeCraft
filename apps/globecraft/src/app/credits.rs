@@ -58,7 +58,10 @@ impl App {
                 ],
             );
         }
-        credits.push(base);
+        // The plain basemap shows no one's work.
+        if !base.is_empty() {
+            credits.push(base);
+        }
         let earth = self.explorer.on_earth();
         if self.layer(MapLayer::NightLights) {
             credits.push(self.night_lights_credit(lg));

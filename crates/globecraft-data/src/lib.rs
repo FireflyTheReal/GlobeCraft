@@ -48,6 +48,7 @@ mod test_inputs;
 mod tile_grid;
 pub mod tiles;
 pub mod timezones;
+pub mod tour_frames;
 pub mod traffic;
 pub mod transport;
 pub mod trees;

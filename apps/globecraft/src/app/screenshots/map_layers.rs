@@ -2070,3 +2070,58 @@ fn bing_sun_comparison() {
         save(&mut h, &dir, &format!("bing-{name}"));
     }
 }
+
+/// The plain basemap: the relief and buildings in one colour, lit by the sun and
+/// shaded (Julien, 2026-12-02). Over the Alps tilted, with the sun and without; then
+/// close over Bremen's houses. Needs network for the heights and blocks; manual.
+#[test]
+#[ignore = "manual: needs network; renders the plain basemap over the Alps"]
+fn plain_basemap_screenshot() {
+    use globecraft_core::layers::MapLayer;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run("layer.basemap", json!({"basemap": "plain"}))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T15:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 46.0, "lon": 7.75, "altitude_km": 16.0, "tilt_deg": 65.0, "heading_deg": 20.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    save(&mut h, &dir, "plain-alps-sun");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Sunlight, false);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "plain-alps-no-sun");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Sunlight, true);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Buildings, true);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 53.0758, "lon": 8.8072, "altitude_km": 0.4, "tilt_deg": 60.0, "heading_deg": 30.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    save(&mut h, &dir, "plain-bremen-buildings");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 40.0, "lon": 10.0, "altitude_km": 9000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    settle(&mut h, 10.0);
+    save(&mut h, &dir, "plain-globe");
+}

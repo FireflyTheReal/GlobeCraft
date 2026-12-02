@@ -38,6 +38,10 @@ type DepthSlot = Arc<std::sync::Mutex<Option<Arc<globecraft_render::overlays::De
 pub(super) struct Renderer {
     worker: RenderWorker<PreparedFrame>,
     displayed: Option<(Cam, Basis)>,
+    /// The displayed frame's view key (`RasterView::keys`' presentation), and whether
+    /// it is a still frame at full size, not a moving one: what a pre-rendered tour
+    /// waits for before it keeps a frame.
+    displayed_view_key: Option<(u64, bool)>,
     displayed_rect: Option<egui::Rect>,
     displayed_grid_step: Option<f64>,
     /// The displayed frame's drawn ground (`overlays::DepthMap`): layers projected for
@@ -241,6 +245,7 @@ impl Renderer {
             )
             .expect("start frame renderer"),
             displayed: None,
+            displayed_view_key: None,
             displayed_depth: None,
             displayed_rect: None,
             displayed_grid_step: None,
@@ -283,6 +288,10 @@ impl Renderer {
     }
     pub(super) fn is_idle(&self) -> bool {
         self.worker.is_idle()
+    }
+    /// Whether the displayed frame is the still frame of the view with key `view`.
+    pub(super) fn shows_still(&self, view: u64) -> bool {
+        self.displayed_view_key == Some((view, true))
     }
     pub(super) fn picking_basis(&self, fallback: Basis) -> Basis {
         displayed_basis(self.displayed, fallback)
@@ -588,7 +597,8 @@ impl App {
         let sun_moved = shown_sun
             .zip(frame.request.cfg.sun)
             .is_some_and(|(shown, now)| shown.angle_between(now) > SUN_STEP_UNFADED.to_radians());
-        let same_view = !playing && same_place && !sun_moved;
+        // A pre-rendered tour keeps each frame as it is: a fade under way would be in it.
+        let same_view = !playing && same_place && !sun_moved && self.places.prerender.is_none();
         let fading = self.frame.fade_from.is_some()
             && self
                 .frame
@@ -710,6 +720,10 @@ impl App {
                 .push_str("; https://svs.gsfc.nasa.gov/4851/; GlobeCraft SDR derivative");
         }
         self.frame.renderer.displayed = Some((frame.request.cam, frame.request.basis.screen()));
+        self.frame.renderer.displayed_view_key = Some((
+            frame.request.presentation,
+            f64::from(frame.request.cfg.lod_scale) / (1.0 + below) >= 1.0,
+        ));
     }
 
     /// How far below the screen a frame of the view `basis` reaches (share of the

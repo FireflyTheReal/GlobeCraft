@@ -74,7 +74,21 @@ impl App {
             small(ui, self, "tour.play", Value::Null);
             small(ui, self, "tour.stop", Value::Null);
             small(ui, self, "tour.resume", Value::Null);
+            small(ui, self, "tour.prerender", Value::Null);
         });
+        match self.prerender_progress() {
+            Some((tour, done)) if tour == id => {
+                ui.add(egui::ProgressBar::new(done).text(lang.format(
+                    "tour-pane-prerendering",
+                    &[("percent", format!("{:.0}", done * 100.0).into())],
+                )));
+            }
+            _ => {
+                if self.selected_tour_prerendered() {
+                    ui.label(lang.text("tour-pane-prerendered"));
+                }
+            }
+        }
         if self
             .places
             .recording

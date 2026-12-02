@@ -12,6 +12,7 @@ use globecraft_core::math::{now_unix, wrap_lon};
 use globecraft_data::tiles::Provider;
 use globecraft_render::overlays::LabelSpace;
 use std::time::{Duration, Instant};
+mod drop_bin;
 mod place_input;
 mod ruler_input;
 
@@ -70,6 +71,10 @@ impl App {
     }
 
     pub(super) fn globe_view(&mut self, ui: &mut egui::Ui) {
+        // A pre-rendered tour playing takes the globe's place: nothing is drawn under it.
+        if self.draw_tour_video(ui) {
+            return;
+        }
         let lg = self.lang;
         let viewport = ui.available_rect_before_wrap();
         let rect = shown_rect(self.frame.renderer.displayed_rect(), viewport);
@@ -235,6 +240,7 @@ impl App {
         let state = keys.state.wrapping_add(relief_step);
         let generation = self.tiles.cache.generation();
         let presentation = keys.presentation;
+        self.frame.view_key = presentation;
         self.poll_render(presentation, ui);
         let rect = shown_rect(self.frame.renderer.displayed_rect(), viewport);
 

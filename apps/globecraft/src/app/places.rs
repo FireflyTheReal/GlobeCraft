@@ -23,8 +23,13 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The path place whose points the ruler is editing (E4).
     pub(super) editing: Option<u64>,
-    /// The placemark being dragged on the globe.
-    pub(super) dragging: Option<u64>,
+    /// A tour being pre-rendered, and a pre-rendered one playing (`tour_video`).
+    pub(super) prerender: Option<super::tour_video::Prerender>,
+    pub(super) video: Option<super::tour_video::Video>,
+    /// The last pre-render looked for (its identity) and whether it was complete.
+    pub(super) prerender_known: Option<(u64, bool)>,
+    /// The placemark being dragged on the globe, and where it stood when the drag began.
+    pub(super) dragging: Option<(u64, (f64, f64))>,
     /// A tour being recorded, or played (E2).
     /// The tour being recorded (its node) and its recorder: the stops go straight
     /// into the tour, so its editor shows them as they come.
@@ -103,6 +108,9 @@ impl Default for PlacesState {
             quit: QuitAsk::Idle,
             editing: None,
             dragging: None,
+            prerender: None,
+            video: None,
+            prerender_known: None,
             recording: None,
             resume: None,
             playing: None,

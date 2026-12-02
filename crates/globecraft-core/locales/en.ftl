@@ -18,6 +18,8 @@ globe-copy-coordinates-action = Copy Coordinates
 
 globe-context-menu-hint = Click on the globe.
 
+globe-drop-delete = Drop to delete
+
 app-ready-status = Ready. Drag to rotate, scroll to zoom.
 
 search-empty-status = No results found.
@@ -296,6 +298,8 @@ provider-wayback-label = Historical imagery (Esri Wayback)
 provider-streets-label = Streets (OpenStreetMap)
 
 provider-topography-label = Terrain/Topography (OpenTopoMap)
+
+provider-plain-label = No imagery (plain relief)
 
 provider-imagery-attribution = Imagery © Esri, Maxar, Earthstar Geographics
 
@@ -962,7 +966,7 @@ cmd-places-add-folder-help = Add a folder to My Places.
 cmd-places-fly-to = Fly To Place
 cmd-places-fly-to-help = Fly to a placemark by its name.
 cmd-places-remove = Remove Place
-cmd-places-remove-help = Remove a placemark or folder by its name.
+cmd-places-remove-help = Remove a placemark or folder by its name, or the selected one; on the globe, drag a placemark into the bin.
 cmd-places-open = Open KML
 cmd-places-open-help = Open a KML or KMZ file into My Places.
 cmd-places-save = Save
@@ -1335,6 +1339,7 @@ ribbon-basemap-wayback = Wayback
 ribbon-basemap-yesterday = Earth Yesterday
 ribbon-basemap-streets = Streets
 ribbon-basemap-topo = Topographic
+ribbon-basemap-plain = No Imagery
 ribbon-layer-countries = Countries
 ribbon-layer-states = States
 ribbon-layer-labels = Place Names
@@ -1608,9 +1613,17 @@ places-path-fill-label = Fill
 cmd-tour-record = Record Tour
 cmd-tour-record-help = Record a tour: each view you stop at for a moment becomes a stop, with the flight to it, the pause there and the time shown. Press again to keep it in Places.
 cmd-tour-play = Play Tour
-cmd-tour-play-help = Play the selected tour: glide from stop to stop with its pauses, the time and the sun riding along. Moving the view stops it.
+cmd-tour-play-help = Play the selected tour: glide from stop to stop with its pauses, the time and the sun riding along. Moving the view stops it. A pre-rendered tour plays its frames from the start.
 cmd-tour-stop = Stop Tour
-cmd-tour-stop-help = Stop the tour playing.
+cmd-tour-stop-help = Stop the tour playing or being pre-rendered.
+cmd-tour-prerender = Pre-render Tour
+cmd-tour-prerender-help = Draw the selected tour frame by frame, each sharp with its tiles loaded, and keep the frames in the cache: Play then shows them smoothly as a video. Editing the tour, the basemap or the layers makes it draw live again.
+tour-prerender-status = Pre-rendering "{ $name }": frame { $frame } of about { $frames }
+tour-prerender-done-status = "{ $name }" is pre-rendered ({ $seconds } s): Play shows it as a video.
+tour-prerender-stopped-status = Pre-render stopped.
+tour-prerender-error = The tour's frames could not be kept: { $error }
+tour-pane-prerendered = Pre-rendered: Play shows it as a video.
+tour-pane-prerendering = Pre-rendering { $percent } %
 cmd-tour-resume = Resume Tour
 cmd-tour-resume-help = Play the tour on from the stop it was flying to when it stopped.
 cmd-tour-new = New Tour

@@ -329,21 +329,24 @@ impl TileService {
     }
 }
 
-/// Every built-in tile source, in listing order.
+/// Every built-in tile source that downloads, in listing order.
 pub fn tile_services() -> impl Iterator<Item = TileService> {
-    Provider::all().map(|provider| {
-        let source = provider.source();
-        TileService {
-            provider,
-            host: source.host(),
-            user_agent: TILE_USER_AGENT,
-            limit: RequestLimit::Parallel(source.max_parallel),
-            host_limit: provider
-                .shares_host()
-                .then(|| u8::try_from(provider.host_limit()).unwrap_or(u8::MAX)),
-            on_demand: source.prefetch == Prefetch::OnDemand,
-        }
-    })
+    // A plain source makes its tiles: it reaches no server.
+    Provider::all()
+        .filter(|provider| provider.source().plain_colour().is_none())
+        .map(|provider| {
+            let source = provider.source();
+            TileService {
+                provider,
+                host: source.host(),
+                user_agent: TILE_USER_AGENT,
+                limit: RequestLimit::Parallel(source.max_parallel),
+                host_limit: provider
+                    .shares_host()
+                    .then(|| u8::try_from(provider.host_limit()).unwrap_or(u8::MAX)),
+                on_demand: source.prefetch == Prefetch::OnDemand,
+            }
+        })
 }
 
 /// The authority of an HTTP(S) address, with a port when one is given, or `None`
@@ -414,7 +417,9 @@ mod tests {
     #[test]
     fn every_tile_source_has_a_host_and_its_parallel_limit() {
         let sources: Vec<_> = tile_services().collect();
-        assert_eq!(sources.len(), Provider::all().count());
+        let downloaded =
+            Provider::all().filter(|provider| provider.source().plain_colour().is_none());
+        assert_eq!(sources.len(), downloaded.count());
         for service in sources {
             assert!(
                 service.host.is_some(),

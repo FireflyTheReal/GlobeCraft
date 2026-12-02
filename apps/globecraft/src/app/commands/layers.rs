@@ -11,8 +11,13 @@ impl App {
         Ok(match command {
             LayerCommand::Basemap(p) => {
                 let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap)
-                    .ok_or("unknown basemap; use satellite, wayback, streets or topo")?;
+                    .ok_or("unknown basemap; use satellite, wayback, streets, topo or plain")?;
                 self.settings.layers.basemap = basemap;
+                // The plain basemap is the relief alone: it shows it in 3D.
+                if basemap.source().plain_colour().is_some() {
+                    self.settings
+                        .set_layer_visible(globecraft_core::layers::MapLayer::Terrain, true);
+                }
                 // Earth yesterday (NASA GIBS) is offered beside the basemaps and covers
                 // them: choosing one hides it.
                 if let Some(index) = self.preset_layer(crate::app::ui::topics::YESTERDAY) {
