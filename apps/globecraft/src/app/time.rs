@@ -224,6 +224,9 @@ impl App {
                 };
                 self.time.set_loop(range, wall);
             }
+            TimeCommand::ExportMovie(p) => {
+                return self.export_time_loop_movie(p.path.as_deref(), p.fps);
+            }
             TimeCommand::Range(p) => {
                 if !p.days.is_finite() {
                     return Err("days must be a number".into());

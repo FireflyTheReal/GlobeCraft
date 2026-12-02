@@ -75,6 +75,14 @@ impl App {
                         .is_some_and(|tour| !tour.stops.is_empty()),
                 checked: false,
             },
+            "time.exportMovie" => CommandState {
+                enabled: earth
+                    && self.places.movie.is_none()
+                    && self.places.prerender.is_none()
+                    && self.time.loop_range().is_some()
+                    && self.timeline.speed != 0.0,
+                checked: false,
+            },
             "tour.stop" => CommandState {
                 enabled: self.places.playing.is_some(),
                 checked: false,

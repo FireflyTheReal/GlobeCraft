@@ -943,6 +943,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"from":{"description":"The loop's start: an ISO 8601 date or seconds since 1970"},"to":{"description":"The loop's end"}},"description":"While playing, the time goes round from 'from' to 'to'; without both, the loop ends"}"#
     ),
     command!(
+        "time.exportMovie",
+        "time-export-movie",
+        "save_as",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"Movie file to write (.mov is added); a bare name goes into the screenshots folder. Omit for a new name there"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}},"description":"The timeline's loop at the view now, as long as it takes to play at the timeline's speed (at most 10 minutes)"}"#
+    ),
+    command!(
         "ui.tileDiagnostics",
         "ui-tile-diagnostics",
         "stats",

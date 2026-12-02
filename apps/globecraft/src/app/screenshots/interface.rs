@@ -1499,6 +1499,110 @@ fn close_flat_relief() {
     }
 }
 
+/// E3: the timeline's loop at the view now becomes a movie of one picture per frame,
+/// as long as the loop takes at the timeline's speed, ending a step before the loop's
+/// end.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn a_time_loop_becomes_a_movie() {
+    use std::time::{Duration, Instant};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 30.0, "lon": 10.0, "altitude_km": 9000.0}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T03:00:00Z"}))
+        .unwrap();
+    assert!(
+        h.state_mut().run("time.exportMovie", Value::Null).is_err(),
+        "no loop yet"
+    );
+    // Six hours at six hours a second: one second, 10 frames at 10 a second.
+    h.state_mut()
+        .run(
+            "time.loop",
+            json!({"from": "2026-06-21T03:00:00Z", "to": "2026-06-21T09:00:00Z"}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("time.speed", json!({"hours_per_second": 6.0}))
+        .unwrap();
+    settle(&mut h, 4.0);
+    let movie = std::path::absolute(dir.join("time-loop.mov")).expect("movie path");
+    let _ = std::fs::remove_file(&movie);
+    let started = h
+        .state_mut()
+        .run(
+            "time.exportMovie",
+            json!({"fps": 10, "path": movie.to_string_lossy()}),
+        )
+        .unwrap();
+    println!("{started}");
+    let begun = Instant::now();
+    let mut screens = 0;
+    let mut first = None;
+    while h.state().places.prerender.is_some() || h.state().places.movie.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(300),
+            "loop movie stuck: {}",
+            h.state().status
+        );
+        h.step();
+        if h.state().prerender_asks_screen() {
+            let image = h.render().expect("render");
+            if first.is_none() {
+                first = Some(image.clone());
+            }
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                image.as_raw(),
+            );
+            h.event(egui::Event::Screenshot {
+                viewport_id: egui::ViewportId::ROOT,
+                user_data: Default::default(),
+                image: Arc::new(image),
+            });
+            screens += 1;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{} after {screens} pictures", h.state().status);
+    assert_eq!(screens, 10, "one picture a frame");
+    let bytes = std::fs::read(&movie).expect("the movie");
+    assert_eq!(&bytes[4..8], b"ftyp", "a QuickTime movie");
+    // The last frame is a step before the loop's end, and the view stayed.
+    let end = globecraft_core::time::parse_iso("2026-06-21T09:00:00Z").unwrap();
+    let shown = h.state().scene_unix();
+    assert!(
+        (shown - (end - 2_160.0)).abs() < 1.0,
+        "{shown} against {}",
+        end - 2_160.0
+    );
+    assert!((h.state().cam.lat - 30.0).abs() < 1e-6);
+    // Dawn moves across the globe between the first and the last picture.
+    let last = h.render().expect("render");
+    let first = first.expect("a picture");
+    let differing = first
+        .pixels()
+        .zip(last.pixels())
+        .filter(|(a, b)| {
+            a.0[..3]
+                .iter()
+                .zip(&b.0[..3])
+                .any(|(x, y)| x.abs_diff(*y) > 40)
+        })
+        .count();
+    assert!(differing > 10_000, "{differing} pixels changed");
+}
+
 /// A tour pre-rendered into the cache and played back as a video (Julien,
 /// 2026-12-02): every frame is kept once its view is still and loaded, a pause keeps
 /// one picture, Play shows the pictures without drawing the globe, and the view ends

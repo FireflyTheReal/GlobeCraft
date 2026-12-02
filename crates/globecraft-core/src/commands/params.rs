@@ -474,6 +474,12 @@ params! {
         pub to: Option<TimeValue>,
     }
 
+    /// `time.exportMovie`: the timeline's loop as a movie file.
+    pub struct ExportTimeMovie {
+        pub path: Option<String>,
+        pub fps: Option<f64>,
+    }
+
     /// `time.step` and `time.window`
     pub struct Hours {
         pub hours: f64,

@@ -1,6 +1,7 @@
-//! A tour as a movie file (E3, `tour.exportMovie`): its pre-render, made first when it
-//! is missing or out of date, written as a QuickTime movie into the screenshots
-//! folder (or to the path asked for) on a thread of its own.
+//! A tour or the timeline's loop as a movie file (E3, `tour.exportMovie`,
+//! `time.exportMovie`): its pre-render (a tour's only when missing or out of date),
+//! written as a QuickTime movie into the screenshots folder (or to the path asked
+//! for) on a thread of its own.
 use super::App;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -13,17 +14,17 @@ pub(super) struct MovieJob {
 }
 
 /// Where a movie goes: `asked` (a bare name goes into `folder`; `.mov` is added when
-/// it has another ending), or `folder/globecraft_tour_<name>_<seconds>.mov`.
-fn movie_path(asked: Option<&str>, folder: &str, tour: &str, now_secs: u64) -> PathBuf {
+/// it has another ending), or `folder/globecraft_<stem>_<seconds>.mov`.
+fn movie_path(asked: Option<&str>, folder: &str, stem: &str, now_secs: u64) -> PathBuf {
     let path = match asked.filter(|path| !path.is_empty()) {
         Some(asked) if Path::new(asked).is_absolute() => PathBuf::from(asked),
         Some(asked) => Path::new(folder).join(asked),
         None => {
-            let name: String = tour
+            let stem: String = stem
                 .chars()
                 .map(|c| if c.is_alphanumeric() { c } else { '_' })
                 .collect();
-            Path::new(folder).join(format!("globecraft_tour_{name}_{now_secs}"))
+            Path::new(folder).join(format!("globecraft_{stem}_{now_secs}"))
         }
     };
     let is_movie = path
@@ -48,24 +49,9 @@ impl App {
         path: Option<&str>,
         fps: Option<f64>,
     ) -> Result<Value, String> {
-        if self.places.movie.is_some() {
-            return Err("A movie is still being written.".into());
-        }
         let (_, tour) = self.tour_named(name)?;
         let tour_name = tour.name.clone();
-        let path = movie_path(
-            path,
-            &self.settings.screenshot_dir,
-            &tour_name,
-            globecraft_core::math::now_unix() as u64,
-        );
-        if self.places.prerender.is_some() {
-            return Err("A tour is being pre-rendered; wait for it or stop it first.".into());
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Could not make {}: {error}", parent.display()))?;
-        }
+        let path = self.movie_target(path, &format!("tour {tour_name}"))?;
         if let Some((_, folder, manifest)) = self.prerendered(name) {
             self.write_tour_movie(folder, manifest, path.clone());
             return Ok(json!({"writing": path, "prerendered": true}));
@@ -73,6 +59,41 @@ impl App {
         self.prerender_tour(name, fps)?;
         self.places.movie_after_prerender = Some(path.clone());
         Ok(json!({"writing": path, "prerendering": tour_name}))
+    }
+
+    /// `time.exportMovie`: the timeline's loop at the view now, pre-rendered, then
+    /// written as a movie.
+    pub(super) fn export_time_loop_movie(
+        &mut self,
+        path: Option<&str>,
+        fps: Option<f64>,
+    ) -> Result<Value, String> {
+        let path = self.movie_target(path, "loop")?;
+        self.prerender_time_loop(fps)?;
+        self.places.movie_after_prerender = Some(path.clone());
+        Ok(json!({"writing": path, "prerendering": "time loop"}))
+    }
+
+    /// Where the movie asked for goes, its folder made; refused while a movie or a
+    /// pre-render is under way.
+    fn movie_target(&self, asked: Option<&str>, stem: &str) -> Result<PathBuf, String> {
+        if self.places.movie.is_some() {
+            return Err("A movie is still being written.".into());
+        }
+        if self.places.prerender.is_some() {
+            return Err("A pre-render is under way; wait for it or stop it first.".into());
+        }
+        let path = movie_path(
+            asked,
+            &self.settings.screenshot_dir,
+            stem,
+            globecraft_core::math::now_unix() as u64,
+        );
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("Could not make {}: {error}", parent.display()))?;
+        }
+        Ok(path)
     }
 
     /// Starts writing the movie of a finished pre-render.
@@ -118,7 +139,7 @@ impl App {
         self.places.movie = None;
         match answer {
             Ok(bytes) => {
-                globecraft_data::log_line!("Tour movie: {path} ({bytes} bytes)");
+                globecraft_data::log_line!("Movie: {path} ({bytes} bytes)");
                 self.status = self.lang.format(
                     "tour-movie-done-status",
                     &[
@@ -131,7 +152,7 @@ impl App {
                 );
             }
             Err(error) => {
-                globecraft_data::log_line!("Tour movie: {path} failed: {error}");
+                globecraft_data::log_line!("Movie: {path} failed: {error}");
                 self.status = format!("The movie could not be written: {error}");
             }
         }
@@ -145,7 +166,7 @@ mod tests {
     #[test]
     fn movies_go_into_the_screenshots_folder_as_mov() {
         assert_eq!(
-            movie_path(None, "/pics", "Alps / Tour 1", 7),
+            movie_path(None, "/pics", "tour Alps / Tour 1", 7),
             std::path::Path::new("/pics").join("globecraft_tour_Alps___Tour_1_7.mov")
         );
         assert_eq!(

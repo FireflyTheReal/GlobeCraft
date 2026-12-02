@@ -152,6 +152,7 @@ pub enum TimeCommand {
     Window(Hours),
     Range(Days),
     Loop(TimeLoop),
+    ExportMovie(ExportTimeMovie),
 }
 
 /// The selected aircraft: `flight.*`.
@@ -387,6 +388,7 @@ command_table! {
     "time.window" => Time(TimeCommand::Window(Hours)),
     "time.range" => Time(TimeCommand::Range(Days)),
     "time.loop" => Time(TimeCommand::Loop(TimeLoop)),
+    "time.exportMovie" => Time(TimeCommand::ExportMovie(ExportTimeMovie)),
     "ui.tileDiagnostics" => Interface(InterfaceCommand::TileDiagnostics(Switch)),
     "ui.navigatorStyle" => Interface(InterfaceCommand::NavigatorStyle(SetNavigatorStyle)),
     "ui.ribbon" => Interface(InterfaceCommand::Ribbon),
