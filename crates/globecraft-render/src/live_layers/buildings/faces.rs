@@ -154,7 +154,12 @@ pub(in crate::live_layers) fn push(
     tint: [u8; 4],
 ) {
     let (point, triangle) = (out.points.len() as u32, out.triangles.len() as u32);
-    out.points.extend_from_slice(corners);
+    let nearer = 1.0 + out.bias;
+    out.points.extend(
+        corners
+            .iter()
+            .map(|&(at, nearness)| (at, nearness * nearer)),
+    );
     out.triangles
         .extend((1..corners.len() as u32 - 1).flat_map(|corner| [0, corner, corner + 1]));
     out.faces.push(Face {

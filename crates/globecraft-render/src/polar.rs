@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 /// of tone between the two imageries is gradual)…
 pub const CAP_START_DEG: f64 = 83.0;
 /// …and replaces the Mercator imagery from here on (its limit).
-const CAP_FULL_DEG: f64 = crate::tuning::WEB_MERCATOR_MAX_LATITUDE_DEG;
+pub(crate) const CAP_FULL_DEG: f64 = crate::tuning::WEB_MERCATOR_MAX_LATITUDE_DEG;
 /// The GIBS polar grid: ±4,194,304 m on both axes, 2 × 2 tiles of 512 px at level 0.
 const GRID_HALF_EXTENT_M: f64 = 4_194_304.0;
 const LEVEL0_TILES: f64 = 2.0;
@@ -107,6 +107,14 @@ pub fn under(base: Provider) -> bool {
     base.is_imagery()
 }
 
+/// Earth Yesterday's day in a pole's projection (`RenderCfg::polar_day`).
+fn day_provider(pole: Pole) -> Provider {
+    match pole {
+        Pole::North => Provider::PolarNorthDay,
+        Pole::South => Provider::PolarSouthDay,
+    }
+}
+
 fn provider(pole: Pole) -> Provider {
     match pole {
         Pole::North => Provider::PolarNorth,
@@ -124,14 +132,19 @@ fn grid_position(x_m: f64, y_m: f64) -> (f64, f64) {
 }
 
 /// The tile holding a grid position at `level`, and the position inside it.
-fn tile_at(provider: Provider, level: i32, (u, v): (f64, f64)) -> (TileKey, f64, f64) {
+fn tile_at(
+    provider: Provider,
+    level: i32,
+    (u, v): (f64, f64),
+    edition: u16,
+) -> (TileKey, f64, f64) {
     let n = LEVEL0_TILES * f64::from(1u32 << level);
     let (tx, ty) = (
         (u * n).floor().clamp(0.0, n - 1.0),
         (v * n).floor().clamp(0.0, n - 1.0),
     );
     (
-        make_key(provider, level as u8, tx as u32, ty as u32, 0),
+        make_key(provider, level as u8, tx as u32, ty as u32, edition),
         u * n - tx,
         v * n - ty,
     )
@@ -145,22 +158,39 @@ fn level_for(metres_per_pixel: f64, max_level: i32) -> i32 {
 }
 
 /// The polar imagery under a surface pixel: the finest streamed level loaded at or
-/// above its own (missing tiles are asked for), else the built-in picture.
+/// above its own (missing tiles are asked for), else the built-in picture. With
+/// Earth Yesterday's `day`: MODIS of that day, as its own tiles are (no colour
+/// matching, no built-in picture).
 pub(crate) fn sample(
     loc: &mut Local<impl Fn(TileKey) -> Lookup>,
     surface: &Surface,
+    day: Option<u16>,
 ) -> Option<Vec4> {
     let pole = Pole::of(surface.lat);
-    let provider = provider(pole);
+    let provider = match day {
+        Some(_) => day_provider(pole),
+        None => provider(pole),
+    };
     let (x, y) = pole.project(surface.lat, surface.lon);
     let position = grid_position(x, y);
     let mut level = level_for(surface.metres_per_pixel, i32::from(provider.max_zoom()));
-    while level >= FIRST_STREAMED_LEVEL {
-        let (key, u, v) = tile_at(provider, level, position);
+    let coarsest = if day.is_some() {
+        0
+    } else {
+        FIRST_STREAMED_LEVEL
+    };
+    while level >= coarsest {
+        let (key, u, v) = tile_at(provider, level, position, day.unwrap_or(0));
         if let Some(colour) = loc.tile_color(key, surface.dist, u, v, 1.0) {
-            return Some(matched(pole, colour));
+            return Some(match day {
+                Some(_) => colour,
+                None => matched(pole, colour),
+            });
         }
         level -= 1;
+    }
+    if day.is_some() {
+        return None;
     }
     baked(pole, x, y, surface.metres_per_pixel).map(|colour| matched(pole, colour))
 }
@@ -241,7 +271,7 @@ mod tests {
     fn the_poles_sit_where_the_four_level0_tiles_meet() {
         // Both poles are the grid's centre: the corner of tiles (0,0)…(1,1).
         assert_eq!(grid_position(0.0, 0.0), (0.5, 0.5));
-        let (key, u, v) = tile_at(Provider::PolarSouth, 0, grid_position(1.0, -1.0));
+        let (key, u, v) = tile_at(Provider::PolarSouth, 0, grid_position(1.0, -1.0), 0);
         assert_eq!(globecraft_data::tiles::unkey(key).2, 1, "x");
         assert_eq!(globecraft_data::tiles::unkey(key).3, 1, "y");
         assert!(u < 1e-3 && v < 1e-3);

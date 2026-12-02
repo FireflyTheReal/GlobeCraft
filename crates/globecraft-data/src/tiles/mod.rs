@@ -40,6 +40,11 @@ impl Provider {
     pub const PolarNorth: Provider = Provider(6);
     /// The same in the Antarctic projection (EPSG:3031).
     pub const PolarSouth: Provider = Provider(7);
+    /// MODIS true colour of one day in the Arctic projection (the tile key's release
+    /// is the day, `source::daily_edition`): Earth Yesterday past the Mercator limit.
+    pub const PolarNorthDay: Provider = Provider(9);
+    /// The same in the Antarctic projection.
+    pub const PolarSouthDay: Provider = Provider(10);
 }
 
 impl Provider {

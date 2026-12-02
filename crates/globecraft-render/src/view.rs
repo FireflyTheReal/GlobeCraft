@@ -143,8 +143,8 @@ pub struct RasterView {
     /// The aurora as the frame draws it: the layer's opacity (bits) and the
     /// forecast's moment (bits), when shown.
     pub aurora: Option<(u32, u64)>,
-    /// `RenderCfg::polar_caps`.
-    pub polar_caps: bool,
+    /// `RenderCfg::polar_day`.
+    pub polar_day: Option<u16>,
 }
 pub struct ViewKeys {
     pub state: u64,
@@ -196,7 +196,7 @@ impl RasterView {
                 // clock (the Milky Way): without it a toggle drew nothing new.
                 self.sunlight,
                 self.stars,
-                (self.clouds, self.glint, self.aurora, self.polar_caps),
+                (self.clouds, self.glint, self.aurora, self.polar_day),
             ),
         )
             .hash(&mut state);
@@ -213,7 +213,7 @@ impl RasterView {
                 self.model.code(),
                 self.sky,
                 self.clouds,
-                (self.glint, self.aurora, self.polar_caps),
+                (self.glint, self.aurora, self.polar_day),
             ),
         )
             .hash(&mut presentation);
@@ -294,7 +294,7 @@ mod tests {
             clouds: None,
             glint: None,
             aurora: None,
-            polar_caps: true,
+            polar_day: None,
             night_lights: None,
             stars: true,
         };
@@ -347,7 +347,7 @@ mod tests {
             clouds: None,
             glint: None,
             aurora: None,
-            polar_caps: true,
+            polar_day: None,
             night_lights: None,
             stars: true,
         };
@@ -406,7 +406,7 @@ mod tests {
             clouds: None,
             glint: None,
             aurora: None,
-            polar_caps: true,
+            polar_day: None,
             terrain: false,
             terrain_exaggeration: 1.0,
             smooth_relief: true,

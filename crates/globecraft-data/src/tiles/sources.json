@@ -166,6 +166,44 @@
       "prefetch": "allowed",
       "max_parallel": 4,
       "notes": "EPSG:3031 polar stereographic; same grid as polar_north, one level finer (level 5, 256 m per pixel). One clear summer day, not Blue Marble (500 m): south of 83 degrees it is all ice, which a cloudless December day shows twice as sharp (Blue Marble has no finer polar layer; the Arctic stays on it, as its open ocean matches Esri's and summer days there are cloudy, checked 2026-11-05)."
+    },
+    {
+      "id": 9,
+      "code": "polar_north_day",
+      "name": "Arctic imagery of one day (NASA MODIS Terra true colour, polar)",
+      "kind": "imagery",
+      "basemap": false,
+      "access": {
+        "type": "xyz",
+        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/250m/{z}/{y}/{x}.jpeg"
+      },
+      "max_zoom": 5,
+      "tile_px": 512,
+      "cache_dir": "gibs_polar_day_north",
+      "attribution": "NASA EOSDIS GIBS, MODIS Terra",
+      "prefetch": "allowed",
+      "max_parallel": 4,
+      "daily": true,
+      "notes": "Earth Yesterday's day past the Web Mercator limit (globecraft-render polar.rs): the same MODIS layer as its Mercator tiles, in EPSG:3413, the grid of polar_north (level 5, 256 m per pixel). The tile key's release index is the day (days since 2000-01-01). Checked 2026-12-02: 2026-07-10 and 2026-11-12 answer at levels 0 to 5."
+    },
+    {
+      "id": 10,
+      "code": "polar_south_day",
+      "name": "Antarctic imagery of one day (NASA MODIS Terra true colour, polar)",
+      "kind": "imagery",
+      "basemap": false,
+      "access": {
+        "type": "xyz",
+        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3031/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/250m/{z}/{y}/{x}.jpeg"
+      },
+      "max_zoom": 5,
+      "tile_px": 512,
+      "cache_dir": "gibs_polar_day_south",
+      "attribution": "NASA EOSDIS GIBS, MODIS Terra",
+      "prefetch": "allowed",
+      "max_parallel": 4,
+      "daily": true,
+      "notes": "As polar_day_north, in EPSG:3031."
     }
   ]
 }

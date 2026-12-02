@@ -403,22 +403,25 @@ impl App {
             clouds: self.frame_clouds(),
             glint: sun.and_then(|_| self.live.maps.water_map()),
             aurora: self.frame_aurora(),
-            polar_caps: self.polar_caps(),
+            polar_day: self.polar_day(),
             map_texel_px: self.ctx.pixels_per_point(),
             ..RenderCfg::plain(prov)
         }
     }
 
-    /// Whether the polar caps show their own imagery: not under Earth yesterday, which
-    /// is chosen in the basemap's place (Julien, 2 Dec 2026: "polar imagery exclusive
-    /// for satellite and wayback selection").
-    pub(super) fn polar_caps(&self) -> bool {
-        !self
-            .command_state(
-                "data.source",
-                &serde_json::json!({"preset": super::ui::topics::YESTERDAY}),
+    /// Under Earth Yesterday, the day it shows (the day before the app's,
+    /// `user_data::day_before`), for the polar caps (`RenderCfg::polar_day`).
+    pub(super) fn polar_day(&self) -> Option<u16> {
+        self.command_state(
+            "data.source",
+            &serde_json::json!({"preset": super::ui::topics::YESTERDAY}),
+        )
+        .checked
+        .then(|| {
+            globecraft_data::tiles::source::daily_edition(
+                self.scene_unix() - globecraft_core::time::DAY_SECS,
             )
-            .checked
+        })
     }
 
     pub(super) fn request_render(

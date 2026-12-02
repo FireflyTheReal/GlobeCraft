@@ -1567,29 +1567,9 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.fill(&[(10.0, 9.0), (15.5, 12.0), (10.0, 15.0)], green);
         }
         "top_down" => {
-            // An eye above, its view a cone straight down onto the ground (chosen by Julien,
-            // 2026-12-02).
-            p.fill(
-                &[(6.0, 6.0), (12.0, 2.5), (18.0, 6.0), (12.0, 9.5)],
-                Color32::WHITE,
-            );
-            p.closed(
-                &[(6.0, 6.0), (12.0, 2.5), (18.0, 6.0), (12.0, 9.5)],
-                1.2,
-                ink,
-            );
-            p.circle(12.0, 6.0, 1.8, Some(accent), None);
-            p.line(&[(10.0, 9.0), (4.0, 18.5)], 1.0, ink);
-            p.line(&[(14.0, 9.0), (20.0, 18.5)], 1.0, ink);
-            p.fill(
-                &[(2.0, 19.0), (12.0, 16.5), (22.0, 19.0), (12.0, 21.5)],
-                green.gamma_multiply(0.7),
-            );
-            p.closed(
-                &[(2.0, 19.0), (12.0, 16.5), (22.0, 19.0), (12.0, 21.5)],
-                1.1,
-                ink,
-            );
+            // Straight down (Julien, 2026-12-02: "just arrow down").
+            p.line(&[(12.0, 3.0), (12.0, 13.5)], 3.2, accent);
+            p.fill(&[(4.5, 12.0), (19.5, 12.0), (12.0, 21.0)], accent);
         }
         "fly" => {
             // A globe and a flight arc ending in an arrowhead.

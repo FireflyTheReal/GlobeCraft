@@ -691,3 +691,25 @@ fn windows_light_up_at_night_not_in_shade() {
         dusk(night[0].tint)
     );
 }
+
+/// Of two overlapping parts with roofs at one height, the smaller counts nearer in
+/// the depth test (a cornice strip over its roof flickered, 2026-12-02), and by far
+/// less than a centimetre at street distance.
+#[test]
+fn a_smaller_part_wins_where_roofs_meet_at_one_height() {
+    let square = |side_deg: f64| {
+        vec![
+            (48.0, 11.0),
+            (48.0, 11.0 + side_deg),
+            (48.0 + side_deg, 11.0 + side_deg),
+            (48.0 + side_deg, 11.0),
+        ]
+    };
+    // About 5 m and 80 m across.
+    let (strip, roof) = (
+        super::footprint_bias(&square(0.00004), 48.0),
+        super::footprint_bias(&square(0.0007), 48.0),
+    );
+    assert!(strip > roof);
+    assert!(f64::from(strip) * 40.0 < 0.01);
+}

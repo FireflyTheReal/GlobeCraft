@@ -106,9 +106,11 @@ pub struct RenderCfg {
     pub glint: Option<Arc<image::GrayImage>>,
     /// The aurora, glowing in the air.
     pub aurora: Option<aurora::AuroraCfg>,
-    /// The polar caps' own imagery past the tiles' end (85°), under Satellite and
-    /// Wayback only: Earth yesterday over them turns it off (Julien, 2 Dec 2026).
-    pub polar_caps: bool,
+    /// Under Earth Yesterday, its day (`tiles::source::daily_edition`): the caps past
+    /// the Mercator limit show MODIS of that day in their projection, not the
+    /// satellite imagery's (Julien, 2 Dec 2026: "polar imagery exclusive for satellite
+    /// and wayback"; then the stretched Mercator pole showed in their place).
+    pub polar_day: Option<u16>,
     /// Displayed pixels per tile pixel of a map with its names drawn in (Streets,
     /// Topographic): the screen's pixels per point, so the names show at the size they
     /// were drawn for, not half of it on a Retina screen (Julien, 2 Dec 2026). The
@@ -140,7 +142,7 @@ impl RenderCfg {
             clouds: None,
             glint: None,
             aurora: None,
-            polar_caps: true,
+            polar_day: None,
             map_texel_px: 1.0,
         }
     }
@@ -384,11 +386,18 @@ fn with_polar_cap(
     surface: &Surface,
     col: Vec4,
 ) -> Vec4 {
-    let weight = polar::cap_weight(surface.lat);
-    if weight <= 0.0 || !cfg.polar_caps || !polar::under(cfg.provider) {
+    // Earth Yesterday's own tiles cover the globe to the Mercator limit, over any
+    // basemap: its day takes over from there only.
+    let weight = match cfg.polar_day {
+        Some(_) => f32::from(surface.lat.abs() >= polar::CAP_FULL_DEG),
+        None if polar::under(cfg.provider) => polar::cap_weight(surface.lat),
+        None => 0.0,
+    };
+    if weight <= 0.0 {
         return col;
     }
-    polar::sample(loc, surface).map_or(col, |polar| col.lerp_monotonic(polar, weight))
+    polar::sample(loc, surface, cfg.polar_day)
+        .map_or(col, |polar| col.lerp_monotonic(polar, weight))
 }
 
 /// The single imagery level nearest a pixel's detail: its band, or the next one

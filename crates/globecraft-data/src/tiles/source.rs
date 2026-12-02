@@ -81,6 +81,19 @@ pub struct TileSource {
     /// stands for; a tile key's release index picks one. Empty for undated sources.
     #[serde(default)]
     pub editions: Vec<String>,
+    /// `{date}` is the day a tile key's release index counts from 2000-01-01 (a GIBS
+    /// daily layer, `daily_edition`) instead of one of `editions`.
+    #[serde(default)]
+    pub daily: bool,
+}
+
+/// 2000-01-01 in days since 1970: the first day a daily source's release index counts.
+const DAILY_EPOCH_DAYS: i64 = 10_957;
+
+/// A daily source's release index for the day holding `unix` (UTC).
+pub fn daily_edition(unix: f64) -> u16 {
+    let day = (unix / globecraft_core::time::DAY_SECS).floor() as i64 - DAILY_EPOCH_DAYS;
+    u16::try_from(day.max(0)).unwrap_or(u16::MAX)
 }
 
 fn default_max_parallel() -> u8 {
@@ -190,7 +203,11 @@ impl TileSource {
                     .replace("{z}", &z.to_string())
                     .replace("{x}", &x.to_string())
                     .replace("{y}", &y.to_string());
-                if let Some(date) = self.editions.get(usize::from(edition)) {
+                if self.daily {
+                    let unix = (DAILY_EPOCH_DAYS + i64::from(edition)) as f64
+                        * globecraft_core::time::DAY_SECS;
+                    url = url.replace("{date}", &globecraft_core::time::date_utc(unix));
+                } else if let Some(date) = self.editions.get(usize::from(edition)) {
                     url = url.replace("{date}", date);
                 }
                 Some(url)
@@ -211,6 +228,25 @@ impl TileSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A daily source's release index is its day: Earth Yesterday's day in the
+    /// polar caps' projection.
+    #[test]
+    fn a_daily_source_takes_its_day_from_the_release_index() {
+        assert_eq!(
+            globecraft_core::time::days_from_civil(2000, 1, 1),
+            DAILY_EPOCH_DAYS
+        );
+        let day = globecraft_core::time::days_from_civil(2026, 11, 12) as f64
+            * globecraft_core::time::DAY_SECS;
+        let edition = daily_edition(day + 3_600.0);
+        let north = super::super::Provider::PolarNorthDay.source();
+        assert!(north.daily);
+        assert_eq!(
+            north.tile_url(3, 7, 6, edition).unwrap(),
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-12/250m/3/6/7.jpeg"
+        );
+    }
 
     #[test]
     fn bundled_sources_are_complete_and_their_ids_unique() {
@@ -292,6 +328,7 @@ mod tests {
             max_parallel: 4,
             revalidate_days: None,
             editions: Vec::new(),
+            daily: false,
         };
         assert_eq!(
             source.tile_url(3, 5, 2, 0).as_deref(),

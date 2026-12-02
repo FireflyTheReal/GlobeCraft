@@ -338,6 +338,8 @@ pub(super) struct Faces {
     triangles: Vec<u32>,
     /// The buffers `face` works in.
     kept: FaceScratch,
+    /// The block's share nearer its faces count (`footprint_bias`).
+    bias: f32,
 }
 
 /// Per-block buffers, kept between blocks.
@@ -367,6 +369,39 @@ struct ShadowScratch {
     hull: Vec<usize>,
     seen: Vec<Option<Corner>>,
 }
+
+/// How much nearer than it is a block's faces count in the depth test, a share of
+/// their distance: one `DEPTH_BIAS_STEP` for each halving of its footprint's
+/// diagonal below `BIAS_LARGEST_M`. Parts of a building overlap with roofs at the
+/// same height (a cornice strip over the roof it edges); depths equal but for
+/// rounding flickered between them pixel by pixel as the view moved (Julien's
+/// recording over Bremen, 2026-12-02). The smaller part now always wins; faces
+/// truly apart by more than a hundredth of a percent of their distance keep their
+/// order (half a centimetre at 40 m).
+fn footprint_bias(outline: &[(f64, f64)], lat: f64) -> f32 {
+    let (mut south, mut north, mut west, mut east) = (
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for &(lat, lon) in outline {
+        (south, north) = (south.min(lat), north.max(lat));
+        (west, east) = (west.min(lon), east.max(lon));
+    }
+    let across = (north - south).to_radians();
+    let along = (east - west).to_radians() * lat.to_radians().cos();
+    let diagonal_m = across.hypot(along) * METRES_PER_RADIUS;
+    let halvings = (BIAS_LARGEST_M / diagonal_m.max(1e-3))
+        .log2()
+        .clamp(0.0, BIAS_CLASSES);
+    (halvings.floor() * DEPTH_BIAS_STEP) as f32
+}
+
+/// See `footprint_bias`.
+const DEPTH_BIAS_STEP: f64 = 1e-5;
+const BIAS_LARGEST_M: f64 = 4096.0;
+const BIAS_CLASSES: f64 = 12.0;
 
 /// The radius of a sphere round a block's middle that holds it (Earth radii): half its
 /// footprint's diagonal and half its height.
@@ -425,6 +460,7 @@ fn block(
     // (user, 2026-11-17: 1 km over New York "a bit laggy").
     let middle = basis.surface_position(lat, lon) + up * (0.5 * (base_lift + top_lift));
     let radius = block_radius(outline, lat, building);
+    out.bias = footprint_bias(outline, lat);
     let depth = basis.view_depth(middle);
     if depth < -radius {
         return;

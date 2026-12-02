@@ -70,8 +70,10 @@ impl App {
         if earth && self.layer(MapLayer::Sunlight) && self.live.maps.water_map().is_some() {
             credits.push(lg.text("glint-credit").to_owned());
         }
-        // The polar caps show NASA's imagery past the Mercator limit.
+        // The polar caps show NASA's imagery past the Mercator limit (Earth
+        // Yesterday's day there is credited with it).
         if earth
+            && self.polar_day().is_none()
             && globecraft_render::polar::under(self.effective_provider())
             && globecraft_render::polar::shows_polar_cap(
                 basis,
