@@ -1,5 +1,6 @@
 //! ffmpeg, found on the computer, encodes frames to H.264 as they come (raw RGB in
-//! through a pipe) and decodes a pre-render back to RGBA frames for playback.
+//! through a pipe), decodes a pre-render back to RGBA frames for playback, and
+//! encodes screenshots as lossless WebP.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -7,6 +8,10 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 /// Folders searched besides `PATH`: apps started from the Finder or a desktop menu get
 /// a short `PATH` without Homebrew's or MacPorts' folders.
 const EXTRA_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+
+/// libwebp's effort for lossless screenshots (0–6). On GlobeCraft screenshots (2 Dec
+/// 2026) 4 took a fifth of 6's time for files 0–15 % larger, still 37–42 % under PNG.
+const WEBP_EFFORT: &str = "4";
 
 /// How a stream is encoded.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +58,22 @@ pub fn program() -> Option<PathBuf> {
         .clone()
 }
 
+/// Whether the ffmpeg found can write WebP (libwebp), asked once.
+pub fn has_webp() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let Some(program) = program() else {
+            return false;
+        };
+        command(&program)
+            .arg("-encoders")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("libwebp"))
+    })
+}
+
 /// Why pre-renders and movies cannot be made here.
 pub fn missing() -> crate::Error {
     crate::Error::msg(
@@ -84,7 +105,7 @@ pub fn encoded_size(width: u32, height: u32, quality: Quality) -> (u32, u32) {
     (even(out_width), even(out_height))
 }
 
-/// An H.264 encoder taking `width` × `height` RGB frames.
+/// An encoder fed raw pixels through a pipe: H.264 frames, or one WebP picture.
 pub struct Encoder {
     child: Child,
     input: Option<ChildStdin>,
@@ -102,7 +123,8 @@ impl Encoder {
         let program = program().ok_or_else(missing)?;
         let (out_width, out_height) = encoded_size(width, height, quality);
         let (crf, preset) = quality.crf_and_preset();
-        let mut child = command(&program)
+        let mut command = command(&program);
+        command
             .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s"])
             .arg(format!("{width}x{height}"))
             .arg("-r")
@@ -110,16 +132,38 @@ impl Encoder {
             .args(["-i", "-", "-vf"])
             .arg(format!("scale={out_width}:{out_height}:flags=lanczos"))
             .args(["-c:v", "libx264", "-crf", crf, "-preset", preset])
+            .args(["-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+            .args(["-f", "mp4", "-y"])
+            .arg(out);
+        Self::spawn(command, (out_width, out_height))
+    }
+
+    /// A lossless WebP of one `width` × `height` RGBA picture, its rows written in
+    /// order with `frame`.
+    pub fn webp(out: &Path, (width, height): (u32, u32)) -> Result<Self, crate::Error> {
+        let program = program().ok_or_else(missing)?;
+        let mut command = command(&program);
+        command
+            .args(["-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
+            .arg(format!("{width}x{height}"))
             .args([
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-                "-f",
-                "mp4",
-                "-y",
+                "-i",
+                "-",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "libwebp",
+                "-lossless",
+                "1",
             ])
-            .arg(out)
+            .args(["-compression_level", WEBP_EFFORT, "-quality", "100"])
+            .args(["-f", "webp", "-y"])
+            .arg(out);
+        Self::spawn(command, (width, height))
+    }
+
+    fn spawn(mut command: Command, (width, height): (u32, u32)) -> Result<Self, crate::Error> {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -128,12 +172,12 @@ impl Encoder {
         Ok(Self {
             child,
             input,
-            width: out_width,
-            height: out_height,
+            width,
+            height,
         })
     }
 
-    /// Writes one frame (RGB rows of the size given at the start).
+    /// Writes pixels: a whole frame of RGB rows, or a WebP picture's RGBA rows.
     pub fn frame(&mut self, rgb: &[u8]) -> Result<(), crate::Error> {
         let input = self
             .input

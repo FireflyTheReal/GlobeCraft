@@ -11,6 +11,7 @@ mod cpu;
 pub mod download_stats;
 mod error;
 mod features;
+mod ffmpeg;
 pub mod files;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;

@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-mod ffmpeg;
-pub use ffmpeg::Quality;
+use crate::ffmpeg;
+pub use crate::ffmpeg::Quality;
 
 /// Pre-renders kept: starting another removes the oldest beyond these.
 const KEPT_PRERENDERS: usize = 3;

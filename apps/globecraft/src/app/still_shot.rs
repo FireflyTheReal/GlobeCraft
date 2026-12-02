@@ -13,7 +13,7 @@ use super::App;
 use eframe::egui;
 use globecraft_core::language::Lang;
 use globecraft_core::math::now_unix;
-use globecraft_data::files::PngStrips;
+use globecraft_data::files::ScreenshotStrips;
 use globecraft_data::settings::screenshot::ScreenshotQuality;
 use globecraft_render::still::{StillEnd, StillProgress};
 use std::path::PathBuf;
@@ -107,40 +107,40 @@ impl App {
         std::thread::Builder::new()
             .name("globecraft-still".into())
             .spawn(move || {
-                let message = match PngStrips::create(&path, width as u32, height as u32, &credits)
-                {
-                    Err(error) => StillMessage::Failed(error.to_string()),
-                    Ok(mut png) => {
-                        let mut last = None;
-                        let end = globecraft_render::still::render_still(
-                            width,
-                            height,
-                            &basis,
-                            &cfg,
-                            &cache,
-                            STILL_STALL,
-                            &stop,
-                            |progress| {
-                                // Whole percents and tile counts: a message per change.
-                                let shown = ((progress.done * 100.0) as u32, progress.missing);
-                                if last.replace(shown) != Some(shown) {
-                                    let _ = sender.send(StillMessage::Progress(progress));
-                                    ctx.request_repaint();
-                                }
-                            },
-                            |rows| png.write_rows(rows),
-                        );
-                        match end {
-                            Ok(StillEnd::Finished { missing }) => match png.finish() {
-                                Ok(path) => StillMessage::Saved { path, missing },
+                let message =
+                    match ScreenshotStrips::create(&path, width as u32, height as u32, &credits) {
+                        Err(error) => StillMessage::Failed(error.to_string()),
+                        Ok(mut png) => {
+                            let mut last = None;
+                            let end = globecraft_render::still::render_still(
+                                width,
+                                height,
+                                &basis,
+                                &cfg,
+                                &cache,
+                                STILL_STALL,
+                                &stop,
+                                |progress| {
+                                    // Whole percents and tile counts: a message per change.
+                                    let shown = ((progress.done * 100.0) as u32, progress.missing);
+                                    if last.replace(shown) != Some(shown) {
+                                        let _ = sender.send(StillMessage::Progress(progress));
+                                        ctx.request_repaint();
+                                    }
+                                },
+                                |rows| png.write_rows(rows),
+                            );
+                            match end {
+                                Ok(StillEnd::Finished { missing }) => match png.finish() {
+                                    Ok(path) => StillMessage::Saved { path, missing },
+                                    Err(error) => StillMessage::Failed(error.to_string()),
+                                },
+                                // Dropping the unfinished file deletes it.
+                                Ok(StillEnd::Cancelled) => StillMessage::Cancelled,
                                 Err(error) => StillMessage::Failed(error.to_string()),
-                            },
-                            // Dropping the unfinished file deletes it.
-                            Ok(StillEnd::Cancelled) => StillMessage::Cancelled,
-                            Err(error) => StillMessage::Failed(error.to_string()),
+                            }
                         }
-                    }
-                };
+                    };
                 let _ = sender.send(message);
                 ctx.request_repaint();
             })
@@ -238,14 +238,15 @@ impl App {
         let written = std::thread::Builder::new()
             .name("globecraft-capture".into())
             .spawn(move || {
-                let message = match PngStrips::create(&path, width as u32, height as u32, &credits)
-                    .and_then(|mut png| {
-                        png.write_rows(&rgba)?;
-                        png.finish()
-                    }) {
-                    Ok(path) => StillMessage::Saved { path, missing: 0 },
-                    Err(error) => StillMessage::Failed(error.to_string()),
-                };
+                let message =
+                    match ScreenshotStrips::create(&path, width as u32, height as u32, &credits)
+                        .and_then(|mut png| {
+                            png.write_rows(&rgba)?;
+                            png.finish()
+                        }) {
+                        Ok(path) => StillMessage::Saved { path, missing: 0 },
+                        Err(error) => StillMessage::Failed(error.to_string()),
+                    };
                 let _ = sender.send(message);
                 ctx.request_repaint();
             });

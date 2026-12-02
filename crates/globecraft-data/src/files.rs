@@ -3,7 +3,7 @@ mod export;
 mod images;
 mod screenshot;
 pub use export::{ExportContent, ExportFormat, ExportPath};
-pub use screenshot::PngStrips;
+pub use screenshot::ScreenshotStrips;
 mod session;
 use globecraft_core::{language::Lang, placemark::Places};
 pub use images::{ImageSource, ImageTarget, LoadedImage, PlanetSave};
