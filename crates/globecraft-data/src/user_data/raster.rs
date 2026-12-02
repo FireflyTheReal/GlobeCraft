@@ -95,6 +95,9 @@ pub struct RasterSnapshot {
     min_zoom: u8,
     /// The next maps, seen through this day's gaps (`RasterTiles::under`).
     under: Option<Arc<RasterSnapshot>>,
+    /// A gap no other day fills is black, as GIBS draws it (a dated layer's gaps are
+    /// made transparent to show the days either side, `NO_DATA_MAX`).
+    opaque_gaps: bool,
 }
 
 impl RasterSnapshot {
@@ -102,10 +105,17 @@ impl RasterSnapshot {
     /// covers it (or outside Web Mercator).
     pub fn sample(&self, lat: f64, lon: f64) -> Option<[u8; 4]> {
         let own = self.sample_own(lat, lon);
-        match (&self.under, own) {
+        let colour = match (&self.under, own) {
             (Some(under), None) => under.sample(lat, lon),
-            (Some(under), Some(colour)) if colour[3] == 0 => under.sample(lat, lon).or(own),
+            (Some(under), Some(colour)) if colour[3] == 0 => under
+                .sample(lat, lon)
+                .filter(|colour| colour[3] != 0)
+                .or(own),
             _ => own,
+        };
+        match colour {
+            Some([_, _, _, 0]) if self.opaque_gaps => Some([0, 0, 0, u8::MAX]),
+            colour => colour,
         }
     }
 
@@ -167,8 +177,14 @@ pub struct RasterTiles {
     /// For such a template, the days round the day shown: a daily map from orbits
     /// leaves a strip between its first and last orbit (near the date line), filled
     /// from the next day (GIBS's newest, whose first orbits are there) and then from
-    /// the day before (2026-11-24: the day before alone left a slit).
+    /// the day before (2026-11-24: the day before alone left a slit). A dated GIBS
+    /// layer (`{date}`, Earth Yesterday) fills the gaps between its orbits the same
+    /// way, from the day after and the day before the one picked (Julien,
+    /// 2026-12-02: a day picked in the calendar showed black stripes).
     under: Option<Box<RasterTiles>>,
+    /// Whether this layer is a day shown through another's gaps (no days of its own
+    /// under it).
+    neighbour: bool,
     shared: Arc<Mutex<Shared>>,
     /// The last snapshot: the tiles wanted, the revision and the day before's
     /// snapshot it was built from.
@@ -189,6 +205,7 @@ impl RasterTiles {
             gibs_domains: gibs_domains_url(template),
             palette_seen: Arc::default(),
             under: None,
+            neighbour: false,
             shared: Arc::default(),
             snapshot: None,
         }
@@ -314,11 +331,33 @@ impl RasterTiles {
                 return None;
             }
         };
+        let gibs = template.starts_with(GIBS_WMTS);
+        let dated = gibs && !self.neighbour && self.template.contains("{date}");
+        if dated
+            && let (Some(after), Some(before)) =
+                (shifted_day(&self.date, 1), shifted_day(&self.date, -1))
+        {
+            let neighbour = |palette: &Arc<std::sync::atomic::AtomicBool>| {
+                let mut day =
+                    RasterTiles::new(&self.template, self.min_zoom, self.max_zoom, self.tile_px);
+                day.neighbour = true;
+                day.palette_seen = palette.clone();
+                day
+            };
+            let next = self.under.get_or_insert_with(|| {
+                let mut next = neighbour(&self.palette_seen);
+                next.under = Some(Box::new(neighbour(&self.palette_seen)));
+                Box::new(next)
+            });
+            next.set_date(after);
+            if let Some(earlier) = next.under.as_mut() {
+                earlier.set_date(before);
+            }
+        }
         let under = self
             .under
             .as_mut()
             .and_then(|under| under.update(runtime, view, repaint.clone()));
-        let gibs = template.starts_with(GIBS_WMTS);
         let palette_seen = self.palette_seen.load(std::sync::atomic::Ordering::Relaxed);
         if palette_seen && !shared.not_palette.is_empty() {
             // Another day of the layer has sent a palette PNG since.
@@ -455,6 +494,7 @@ impl RasterTiles {
             zoom,
             min_zoom: self.min_zoom,
             under,
+            opaque_gaps: dated,
         });
         self.snapshot = Some((wanted, (revision, under_ptr), snapshot.clone()));
         Some(snapshot)
@@ -579,9 +619,31 @@ async fn fetch_tile_not_palette(url: String) -> Result<(RgbaImage, bool), crate:
         .await
         .map_err(crate::keys::redact_error)?;
     let not_palette = !png_is_palette(&bytes);
-    crate::cpu::run(crate::cpu::Service::Tiles, move || decode(&bytes))
-        .await
-        .map(|image| (image, not_palette))
+    let no_data_black = url.starts_with(GIBS_WMTS) && bytes.starts_with(&[0xff, 0xd8]);
+    crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        let mut image = decode(&bytes)?;
+        if no_data_black {
+            transparent_black(&mut image);
+        }
+        Ok(image)
+    })
+    .await
+    .map(|image| (image, not_palette))
+}
+
+/// GIBS's JPEG layers draw no data (between orbits, in polar night) black: a pixel
+/// with every channel at most this is none. The darkest open ocean in MODIS true
+/// colour reaches 21 in some channel (three tiles of 2026-11-12, 3.5–7.8 % of their
+/// pixels gaps); JPEG's ringing at a gap's edge, 9–20, leaves a thin dark fringe.
+const NO_DATA_MAX: u8 = 12;
+
+/// No data made transparent, so the days either side show through.
+fn transparent_black(image: &mut RgbaImage) {
+    for pixel in image.pixels_mut() {
+        if pixel.0[..3].iter().all(|&channel| channel <= NO_DATA_MAX) {
+            pixel.0[3] = 0;
+        }
+    }
 }
 
 /// Whether bytes are a PNG of colour type 3 (palette), read from its header.
@@ -640,6 +702,7 @@ mod tests {
             zoom: 1,
             min_zoom: 0,
             under: None,
+            opaque_gaps: false,
         };
         assert_eq!(snapshot.sample(40.0, -90.0), Some([200; 4]));
         assert_eq!(snapshot.sample(-40.0, 90.0), Some([10; 4]));
@@ -721,12 +784,14 @@ mod tests {
             zoom: 0,
             min_zoom: 0,
             under: None,
+            opaque_gaps: false,
         });
         let gap = RasterSnapshot {
             tiles: tile([0, 0, 0, 0]),
             zoom: 0,
             min_zoom: 0,
             under: Some(before.clone()),
+            opaque_gaps: false,
         };
         assert_eq!(gap.sample(10.0, 10.0), Some([10, 20, 30, 255]));
         let filled = RasterSnapshot {
@@ -734,8 +799,49 @@ mod tests {
             zoom: 0,
             min_zoom: 0,
             under: Some(before),
+            opaque_gaps: false,
         };
         assert_eq!(filled.sample(10.0, 10.0), Some([200, 0, 0, 255]));
+    }
+
+    /// A picked day's gaps between orbits show the day after, then the day before;
+    /// where neither has data (polar night) it stays black, as GIBS draws it.
+    #[test]
+    fn a_dated_days_gaps_show_the_days_either_side() {
+        let snapshot = |colour: [u8; 4], under: Option<Arc<RasterSnapshot>>, opaque| {
+            let mut tiles = HashMap::new();
+            tiles.insert(
+                TileKey { z: 0, x: 0, y: 0 },
+                Arc::new(RgbaImage::from_pixel(4, 4, image::Rgba(colour))),
+            );
+            Arc::new(RasterSnapshot {
+                tiles,
+                zoom: 0,
+                min_zoom: 0,
+                under,
+                opaque_gaps: opaque,
+            })
+        };
+        let gap = [0, 0, 0, 0];
+        let before = snapshot([10, 20, 30, 255], None, false);
+        let after = snapshot([40, 50, 60, 255], Some(before.clone()), false);
+        assert_eq!(
+            snapshot(gap, Some(after), true).sample(10.0, 10.0),
+            Some([40, 50, 60, 255])
+        );
+        let after_gap = snapshot(gap, Some(before), false);
+        assert_eq!(
+            snapshot(gap, Some(after_gap), true).sample(10.0, 10.0),
+            Some([10, 20, 30, 255])
+        );
+        let night = snapshot(gap, Some(snapshot(gap, None, false)), true);
+        assert_eq!(night.sample(10.0, 10.0), Some([0, 0, 0, 255]));
+        // GIBS's black is no data; the darkest ocean is not.
+        let mut image = RgbaImage::from_pixel(2, 1, image::Rgba([3, 5, 2, 255]));
+        image.put_pixel(1, 0, image::Rgba([9, 14, 30, 255]));
+        transparent_black(&mut image);
+        assert_eq!(image.get_pixel(0, 0).0[3], 0);
+        assert_eq!(image.get_pixel(1, 0).0[3], 255);
     }
 
     #[test]
