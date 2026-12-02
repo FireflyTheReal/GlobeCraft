@@ -304,6 +304,13 @@ params! {
         pub rotate_deg: Option<f64>,
     }
 
+    /// `camera.follow`: the craft (`flight` or `satellite`; the selected plane first)
+    /// and the view (`behind`, or `cockpit` for a plane).
+    pub struct Follow {
+        pub target: Option<String>,
+        pub view: Option<String>,
+    }
+
     /// `ruler.lineOfSight`: an eye this high over the ruler's first point (metres).
     pub struct LineOfSight {
         pub eye_m: Option<f64>,

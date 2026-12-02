@@ -31,6 +31,12 @@ impl App {
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
             "ruler.lineOfSight" => on(self.measure.sight.is_some()),
+            "camera.follow" => CommandState {
+                enabled: self.following()
+                    || self.picked.flight.selected().is_some()
+                    || self.picked.satellite.selected().is_some(),
+                checked: self.following(),
+            },
             "places.viewshed" => on(self.places.selection.is_some_and(|id| self.viewshed_of(id))),
             // A path from the ruler's line (two points), a polygon from its shape (three).
             "places.addPath" | "places.addPolygon" => {

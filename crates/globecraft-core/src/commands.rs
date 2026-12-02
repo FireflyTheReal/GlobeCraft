@@ -208,6 +208,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"turn_deg":{"type":"number","description":"Degrees to turn the view to the right (negative: left), about the camera. Without either angle the command switches look-around dragging on or off"},"raise_deg":{"type":"number","description":"Degrees to raise the view (negative: lower it), about the camera: past the horizon toward the sky"}}}"#
     ),
     command!(
+        "camera.follow",
+        "camera-follow",
+        "fly",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"target":{"type":"string","enum":["flight","satellite"],"description":"Omit for the selected plane, else the selected satellite"},"view":{"type":"string","enum":["behind","cockpit"],"description":"Behind the craft (default) or from a plane's cockpit"}}}"#
+    ),
+    command!(
         "camera.topDown",
         "camera-top-down",
         "top_down",

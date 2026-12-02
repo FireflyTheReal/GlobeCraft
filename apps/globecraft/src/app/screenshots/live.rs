@@ -115,6 +115,66 @@ fn selected_flight_screenshot() {
         .expect("camera");
     settle(&mut h, 3.0);
     save(&mut h, &dir, "29-selected-flight-tilted");
+    // E9: followed from behind, then from its cockpit; a drag and Escape leave.
+    let following = h
+        .state_mut()
+        .run("camera.follow", json!({}))
+        .expect("follow");
+    assert_eq!(following["following"], true);
+    settle(&mut h, 1.0);
+    let cam = h.state().cam;
+    assert!(h.state().following());
+    assert!(
+        (cam.lat - last.lat).abs() < 0.5 && (cam.lon - last.lon).abs() < 0.5,
+        "{cam:?}"
+    );
+    assert!(
+        (cam.heading - heading).abs() < 2.0,
+        "{} {heading}",
+        cam.heading
+    );
+    assert!(
+        (cam.alt - 37_000.0 * 0.000_304_8 * 3.0).abs() < 1.0,
+        "{}",
+        cam.alt
+    );
+    save(&mut h, &dir, "e9-follow-behind");
+    h.state_mut()
+        .run("camera.follow", json!({"view": "cockpit"}))
+        .expect("cockpit");
+    settle(&mut h, 1.0);
+    let cam = h.state().cam;
+    assert_eq!(cam.tilt, 80.0);
+    assert!((cam.alt - 37_000.0 * 0.000_304_8 / 80f64.to_radians().cos()).abs() < 1.0);
+    save(&mut h, &dir, "e9-follow-cockpit");
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let from = rect.center();
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    h.event(button(from, true));
+    h.step();
+    for step in 1..=4 {
+        h.event(egui::Event::PointerMoved(
+            from + egui::vec2(20.0 * step as f32, 0.0),
+        ));
+        h.step();
+    }
+    h.event(button(from + egui::vec2(80.0, 0.0), false));
+    h.step();
+    assert!(!h.state().following(), "a drag leaves");
+    h.state_mut()
+        .run("camera.follow", json!({}))
+        .expect("follow");
+    h.step();
+    h.key_press(egui::Key::Escape);
+    h.step();
+    assert!(!h.state().following(), "Escape leaves");
     let selected = h.state_mut().run("flight.clear", json!({})).expect("clear");
     assert_eq!(selected["selected"], Value::Null);
     assert!(

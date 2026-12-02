@@ -35,6 +35,7 @@ mod diagnostics;
 mod explorer;
 mod files;
 mod flat_earth;
+mod follow;
 mod fonts;
 mod frame;
 mod frame_timing;
@@ -633,6 +634,7 @@ impl eframe::App for App {
         self.poll_files(ctx);
         self.refresh_network_links(ctx);
         self.update_viewshed(ctx);
+        self.update_follow(ctx);
         #[cfg(feature = "assistant")]
         self.poll_assistant();
         self.poll_update_restart(ctx);

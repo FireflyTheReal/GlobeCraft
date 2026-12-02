@@ -121,6 +121,7 @@ impl App {
                 self.touch_by_user();
                 self.camera_json()
             }
+            CameraCommand::Follow(p) => return self.follow_craft(p),
             CameraCommand::TopDown => {
                 self.motion.fly = None;
                 (self.cam.tilt, self.cam.look_up) = (0.0, 0.0);
