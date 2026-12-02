@@ -32,7 +32,8 @@ const WINDOW_SIDE: f32 = 0.26;
 const GLASS: vec3<f32> = vec3<f32>(0.40, 0.45, 0.53);
 // Windows fade out where a bay is this small on screen (bays per pixel).
 const WINDOW_FADE: vec2<f32> = vec2<f32>(0.12, 0.3);
-// After dark, this share of windows is lit warm; dark is a wall darker than these.
+// After dark, this share of windows is lit warm; dark is a wall lit as the open
+// ground is (`tint`) darker than these.
 const LIT_WINDOWS: f32 = 0.42;
 const LAMPLIGHT: vec3<f32> = vec3<f32>(1.0, 0.80, 0.52);
 const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
@@ -94,7 +95,10 @@ fn windowed(corner: Corner, metres: vec2<f32>, detail: f32) -> vec4<f32> {
     // The colour is premultiplied: its light is the colour over its alpha.
     let alpha = max(corner.colour.a, 1e-3);
     let light = corner.colour.rgb / alpha;
-    let dark = 1.0 - smoothstep(DUSK_LIGHT.x, DUSK_LIGHT.y, dot(light, vec3<f32>(0.3, 0.5, 0.2)));
+    // Night is the wall as the open ground is lit (`tint`), so a wall in a shadow
+    // keeps its lamps off by day.
+    let day = corner.tint.rgb / max(corner.tint.a, 1e-3);
+    let dark = 1.0 - smoothstep(DUSK_LIGHT.x, DUSK_LIGHT.y, dot(day, vec3<f32>(0.3, 0.5, 0.2)));
     let seed = corner.roof & WALL_SEEDS;
     let lit = f32(f32(hash(seed ^ hash(index.x ^ hash(index.y)))) / 4294967295.0 < LIT_WINDOWS);
     let glass = mix(light * GLASS, LAMPLIGHT, dark * lit);

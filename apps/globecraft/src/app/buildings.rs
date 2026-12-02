@@ -967,7 +967,8 @@ mod tests {
             return;
         };
         // A wall 12 m along and 12 m up filling the picture: four bays, four storeys.
-        let wall = |colour: [u8; 4]| {
+        // `tint` is the open ground's light, which says whether it is night.
+        let lit_wall = |colour: [u8; 4], tint: [u8; 4]| {
             let seed = globecraft_render::live_layers::WALL_FACE | 12345;
             let mut corners = Vec::new();
             for (at, place) in [
@@ -976,10 +977,13 @@ mod tests {
                 ([1.0, 1.0], [12.0, 12.0]),
                 ([-1.0, 1.0], [0.0, 12.0]),
             ] {
-                corners.extend(wall_corner(at, 0.5, colour, place, seed));
+                let mut corner = wall_corner(at, 0.5, colour, place, seed);
+                corner[16..20].copy_from_slice(&tint);
+                corners.extend(corner);
             }
             corners
         };
+        let wall = |colour: [u8; 4]| lit_wall(colour, colour);
         let day = drawn_alone(&device, &queue, &wall([200, 200, 200, 255]), 64);
         let panes = day.iter().filter(|pixel| pixel[0] < 150).count();
         // Panes cover about a quarter of the wall; the rest is the wall's colour.
@@ -994,6 +998,14 @@ mod tests {
         let lit = night.iter().filter(|pixel| pixel[0] > 150).count();
         // Some of the sixteen windows are lit warm, not all.
         assert!(lit > 0 && lit < panes, "{lit} lit of {panes}");
+        // A wall as dark in a shadow by day keeps its lamps off (Julien, 2026-12-02).
+        let shaded = drawn_alone(
+            &device,
+            &queue,
+            &lit_wall([10, 10, 10, 255], [200, 200, 200, 255]),
+            64,
+        );
+        assert_eq!(shaded.iter().filter(|pixel| pixel[0] > 150).count(), 0);
     }
 
     #[test]

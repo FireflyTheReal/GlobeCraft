@@ -625,3 +625,57 @@ fn blocks_too_high_above_are_not_drawn() {
     input.view.altitude_km = MAX_ALTITUDE_KM + 1.0;
     assert!(project(&input, None, None).indices.is_empty());
 }
+
+/// A wall's windows light up at dusk, not in a shadow by day: walls carry the open
+/// ground's light as their tint, which the depth pass takes for night
+/// (`buildings_depth.wgsl` `DUSK_LIGHT`, 0.06 to 0.28; Julien, 2026-12-02).
+#[test]
+fn windows_light_up_at_night_not_in_shade() {
+    let mut input = view(60.0, 0.0);
+    let up = globecraft_core::math::ll_to_v3(48.0, 11.0);
+    // How the depth pass weighs a corner's light: premultiplied bytes over alpha.
+    let dusk = |rgba: [u8; 4]| {
+        let alpha = f32::from(rgba[3]).max(1.0);
+        (0.3 * f32::from(rgba[0]) + 0.5 * f32::from(rgba[1]) + 0.2 * f32::from(rgba[2])) / alpha
+    };
+    let walls = |input: &LiveInput| -> Vec<GpuCorner> {
+        let mesh = project(input, None, None);
+        mesh.gpu
+            .iter()
+            .copied()
+            .filter(|c| c.roof != NO_ROOF && c.roof >= WALL_FACE)
+            .collect()
+    };
+    // Late-afternoon sun from the south-west, 15° high: some walls face away from it.
+    let (la, lo) = (48f64.to_radians(), 11f64.to_radians());
+    let north = DVec3::new(-la.sin() * lo.cos(), -la.sin() * lo.sin(), la.cos());
+    let east = DVec3::Z.cross(up).normalize();
+    let towards = (-north - east).normalize();
+    input.sun =
+        Some((up * 15f64.to_radians().sin() + towards * 15f64.to_radians().cos()).normalize());
+    let day = walls(&input);
+    assert!(!day.is_empty());
+    assert!(
+        day.iter().all(|c| c.tint == day[0].tint),
+        "one daylight for the block"
+    );
+    // How lit the lamps are (`dark` in the shader).
+    let lamps = |rgba: [u8; 4]| {
+        let x = ((dusk(rgba) - 0.06) / (0.28 - 0.06)).clamp(0.0, 1.0);
+        1.0 - x * x * (3.0 - 2.0 * x)
+    };
+    assert_eq!(lamps(day[0].tint), 0.0, "{}", dusk(day[0].tint));
+    // A dark wall in another block's shadow, lit by the sky alone, was dark enough
+    // to light its lamps by its own light; by the open ground's it keeps them off.
+    let light = Light::at(input.sun, up, 0.0);
+    let shaded = colour(toned(WALL, [40, 40, 40]), light.on(-towards, up, 0.0), 255);
+    assert!(lamps(shaded) > 0.5, "{}", dusk(shaded));
+    assert_eq!(lamps(colour(WALL, light.on(up, up, 1.0), 255)), 0.0);
+    input.sun = Some(-up);
+    let night = walls(&input);
+    assert!(
+        night.iter().all(|c| lamps(c.tint) > 0.9),
+        "{}",
+        dusk(night[0].tint)
+    );
+}

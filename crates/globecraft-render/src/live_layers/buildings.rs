@@ -119,7 +119,9 @@ pub struct BuildingVertex {
     /// wall (metres along, metres up, 0), for windows. Others: `NO_ROOF`.
     pub roof: u32,
     pub roof_at: [f32; 3],
-    /// The light on a photographed roof, with the block's opacity.
+    /// The light on a photographed roof, with the block's opacity; on a wall, the
+    /// default wall as the open ground is lit (its windows light up when that grows
+    /// dark).
     pub tint: [u8; 4],
 }
 
@@ -564,6 +566,10 @@ fn block(
             light.on(up, up, roof_seen),
         ),
     };
+    // A wall's windows light up as the day goes, not in a shadow nor on a dark wall:
+    // their tint is the default wall as the open ground around the block is lit
+    // (Julien, 2026-12-02).
+    let daylight = colour(WALL, light.on(up, up, 1.0), alpha);
     // Its shadow on the ground, under everything else of the block (C3).
     if let Some(sun) = input.sun {
         let mut buffers = std::mem::take(&mut scratch.shadow);
@@ -730,7 +736,7 @@ fn block(
                                 photo: edge_windowed.then_some(Photo {
                                     at: PhotoAt::Wall(&on_wall),
                                     roof: wall_seed,
-                                    tint: colour,
+                                    tint: daylight,
                                 }),
                             },
                         );
@@ -819,7 +825,7 @@ fn block(
                                 at: PhotoAt::Wall(&on_wall),
                                 // No storey limit: the windows go on up the slope.
                                 roof: wall_seed & !(MAX_WALL_STOREYS << WALL_STOREYS_SHIFT),
-                                tint: lit,
+                                tint: daylight,
                             }),
                         },
                     );
