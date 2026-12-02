@@ -19,6 +19,8 @@ use std::collections::HashMap;
 
 mod guard;
 mod kmz;
+pub(crate) use kmz::entry as kmz_entry;
+mod overlay;
 mod tour;
 
 fn element(name: &str, content: &str) -> Kml<f64> {
@@ -66,6 +68,12 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
                 globecraft_core::coordinates::validate_coordinates(stop.cam.lat, stop.cam.lon)?;
             }
             Kml::Element(tour::encode(tour))
+        }
+        PlaceItem::Overlay(picture) => {
+            for &(lat, lon) in &picture.corners {
+                globecraft_core::coordinates::validate_coordinates(lat, lon)?;
+            }
+            Kml::Element(overlay::encode(picture, node.visible))
         }
         PlaceItem::Folder {
             name,
@@ -495,6 +503,13 @@ fn collect(
         Kml::Element(element) if element.name == "Tour" => {
             out.push(PlaceNode::tour(tour::decode(&element, lg)?));
         }
+        Kml::Element(element) if element.name == "GroundOverlay" => {
+            let (picture, visible) =
+                overlay::decode(&element, lg.text("places-overlay-fallback-name"))?;
+            let mut node = PlaceNode::overlay(picture);
+            node.visible = visible;
+            out.push(node);
+        }
         Kml::Placemark(pm) if pm.geometry.as_ref().and_then(geometry_path).is_some() => {
             let (points, closed) = pm.geometry.as_ref().and_then(geometry_path).unwrap();
             for &(lat, lon) in &points {
@@ -604,12 +619,27 @@ pub fn load_kml(path: &str, lg: Lang) -> Result<Places, crate::Error> {
     // Both formats pass through the guard: kml 0.14 can panic, loop or recurse
     // without bound on unprepared XML. Missing files stay `Error::Io(NotFound)`
     // for startup pruning of missing sources.
-    let txt = if is_kmz(path) {
+    let kmz = is_kmz(path);
+    let txt = if kmz {
         kmz::decode(path)?
     } else {
         text_of(std::fs::read(path)?)
     };
-    parse_tree(&txt, lg)
+    let mut places = parse_tree(&txt, lg)?;
+    // A picture on the ground named relatively is found beside the file or in it.
+    fn resolve(nodes: &mut [PlaceNode], path: &str, kmz: bool) {
+        for node in nodes {
+            match &mut node.item {
+                PlaceItem::Overlay(picture) => {
+                    picture.href = overlay::resolve(&picture.href, path, kmz);
+                }
+                PlaceItem::Folder { children, .. } => resolve(children, path, kmz),
+                _ => {}
+            }
+        }
+    }
+    resolve(&mut places.roots, path, kmz);
+    Ok(places)
 }
 
 /// A KML file's text. KML is UTF-8, but files written by older programs come as

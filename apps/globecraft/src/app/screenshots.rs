@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 #[cfg(feature = "assistant")]
 mod assistant;
+mod ground_overlays;
 mod interface;
 mod live;
 mod map_layers;

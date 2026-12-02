@@ -33,6 +33,20 @@ pub(super) fn decode_from(source: impl Read + std::io::Seek) -> Result<String, c
     Err(crate::Error::msg("KMZ archive contains no KML document"))
 }
 
+/// The entry `name` of the KMZ at `path` (a picture an overlay shows), at most
+/// `limit` bytes inflated.
+pub(crate) fn entry(path: &str, name: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
+    let mut archive = ZipArchive::new(std::fs::File::open(path)?)?;
+    let name = name.replace('\\', "/");
+    let entry = archive.by_name(&name)?;
+    let mut bytes = Vec::new();
+    entry.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(crate::Error::TooLarge { limit });
+    }
+    Ok(bytes)
+}
+
 pub(super) fn encode(xml: &[u8]) -> Result<Vec<u8>, crate::Error> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     archive.start_file(

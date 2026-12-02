@@ -135,6 +135,10 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
         PlaceItem::Tour(tour) => json!({"type": "tour", "name": tour.name,
             "description": tour.desc, "stops": tour.stops.len(),
             "seconds": tour.duration_secs(), "depth": depth}),
+        PlaceItem::Overlay(overlay) => json!({"type": "overlay", "name": overlay.name,
+            "description": overlay.desc, "picture": overlay.href,
+            "corners": overlay.corners.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
+            "opacity": overlay.opacity, "visible": node.visible, "depth": depth}),
     }
 }
 

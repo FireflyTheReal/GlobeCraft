@@ -5,7 +5,7 @@ use super::App;
 use eframe::egui::{self, Color32, Mesh, Painter, Rect, Stroke};
 use globecraft_core::camera::Basis;
 use globecraft_core::commands::params::PlaceStyle;
-use globecraft_core::placemark::{PathStyle, PlaceItem, PlaceNode, PlacePath};
+use globecraft_core::placemark::{GroundOverlay, PathStyle, PlaceItem, PlaceNode, PlacePath};
 use globecraft_render::overlays::Ground;
 use serde_json::{Value, json};
 
@@ -57,6 +57,18 @@ pub(super) fn path_view(path: &PlacePath) -> Option<(f64, f64, f64)> {
         lon,
         (km * PATH_VIEW_ALTITUDE_PER_KM).max(MIN_PATH_VIEW_ALTITUDE_KM),
     ))
+}
+
+/// Where Fly To takes the camera for a picture on the ground: above it, as for the
+/// polygon of its corners.
+pub(super) fn overlay_view(overlay: &GroundOverlay) -> Option<(f64, f64, f64)> {
+    path_view(&PlacePath {
+        name: String::new(),
+        desc: String::new(),
+        points: overlay.corners.to_vec(),
+        closed: true,
+        style: Default::default(),
+    })
 }
 
 impl App {
@@ -157,9 +169,10 @@ impl App {
         }
     }
 
-    /// The path place named `name`, or the selected one.
+    /// The path place, or picture on the ground (E5), named `name`, or the selected one.
     fn path_id(&self, name: Option<&str>) -> Result<u64, String> {
-        let is_path = |node: &PlaceNode| matches!(node.item, PlaceItem::Path(_));
+        let is_path =
+            |node: &PlaceNode| matches!(node.item, PlaceItem::Path(_) | PlaceItem::Overlay(_));
         match name.filter(|name| !name.is_empty()) {
             Some(name) => self
                 .places
@@ -167,12 +180,14 @@ impl App {
                 .find_by_name(name)
                 .filter(|node| is_path(node))
                 .map(PlaceNode::id)
-                .ok_or_else(|| format!("no path or polygon named '{name}'")),
+                .ok_or_else(|| format!("no path, polygon or picture on the ground named '{name}'")),
             None => self
                 .places
                 .selection
                 .filter(|id| self.places.items.find(*id).is_some_and(is_path))
-                .ok_or_else(|| "select a path or polygon in Places first".into()),
+                .ok_or_else(|| {
+                    "select a path, polygon or picture on the ground in Places first".into()
+                }),
         }
     }
 
@@ -186,24 +201,24 @@ impl App {
             return Ok(json!({"editing": false}));
         }
         let id = self.path_id(name)?;
-        let Some(PlaceNode {
-            item: PlaceItem::Path(path),
-            ..
-        }) = self.places.items.find_mut(id)
-        else {
-            return Err("select a path or polygon in Places first".into());
+        // A picture on the ground's corners are a closed shape of four points.
+        let (label, points, closed) = match self.places.items.find(id).map(|node| &node.item) {
+            Some(PlaceItem::Path(path)) => (path.name.clone(), path.points.clone(), path.closed),
+            Some(PlaceItem::Overlay(overlay)) => {
+                (overlay.name.clone(), overlay.corners.to_vec(), true)
+            }
+            _ => return Err("select a path or polygon in Places first".into()),
         };
-        let path = path.clone();
         self.clear_ruler();
-        for &point in &path.points {
+        for &point in &points {
             self.measure.paths.add_point(point, false);
         }
-        self.measure.paths.set_closed(path.closed);
+        self.measure.paths.set_closed(closed);
         self.measure.on = true;
         self.places.editing = Some(id);
         self.places.selection = Some(id);
         self.run("ruler.editPoints", Value::Null)?;
-        Ok(json!({"editing": path.name, "points": path.points.len()}))
+        Ok(json!({"editing": label, "points": points.len()}))
     }
 
     /// Each frame while a place's points are being edited: the place takes the ruler's
@@ -228,21 +243,38 @@ impl App {
                     path.closed = closed;
                 }
             }
+            // A picture on the ground keeps four corners: a fifth point or one fewer
+            // leaves it where it was.
+            (
+                Some(points),
+                Some(PlaceNode {
+                    item: PlaceItem::Overlay(overlay),
+                    ..
+                }),
+            ) => {
+                if let Ok(corners) = <[(f64, f64); 4]>::try_from(points) {
+                    overlay.corners = corners;
+                }
+            }
             _ => self.places.editing = None,
         }
     }
 
-    /// `places.style`: a path's line colour and width and a polygon's fill.
+    /// `places.style`: a path's line colour and width, a polygon's fill and a picture
+    /// on the ground's opacity.
     pub(super) fn style_path(&mut self, p: PlaceStyle) -> Result<Value, String> {
         let id = self.path_id(p.name.as_deref())?;
         let line = p.line.as_deref().map(parse_hex_rgba).transpose()?;
         let fill = p.fill.as_deref().map(parse_hex_rgba).transpose()?;
-        let Some(PlaceNode {
-            item: PlaceItem::Path(path),
-            ..
-        }) = self.places.items.find_mut(id)
-        else {
-            return Err("select a path or polygon in Places first".into());
+        let path = match self.places.items.find_mut(id).map(|node| &mut node.item) {
+            Some(PlaceItem::Path(path)) => path,
+            Some(PlaceItem::Overlay(overlay)) => {
+                if let Some(opacity) = p.opacity {
+                    overlay.opacity = (opacity as f32).clamp(0.0, 1.0);
+                }
+                return Ok(json!({"name": overlay.name, "opacity": overlay.opacity}));
+            }
+            _ => return Err("select a path or polygon in Places first".into()),
         };
         let style = &mut path.style;
         if let Some(line) = line {

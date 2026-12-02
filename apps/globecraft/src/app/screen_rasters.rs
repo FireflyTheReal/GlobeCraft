@@ -1,9 +1,10 @@
 //! The pictures laid over the globe from the ground (`globecraft_render::screen_raster`):
-//! the rain radar, the temperature's, pressure's and precipitation's colours and the
-//! user's web maps. Each frame asks for them for its own view and they arrive with
-//! it, projected on the frame worker; only their data changing in a view at rest
-//! projects them on their own thread. The interface's thread only uploads and draws
-//! them (audit 2026-12-01: every moving frame projected them there).
+//! the rain radar, the temperature's, pressure's and precipitation's colours, the
+//! user's web maps and pictures on the ground. Each frame asks for them for its own
+//! view and they arrive with it, projected on the frame worker; only their data
+//! changing in a view at rest projects them on their own thread. The interface's
+//! thread only uploads and draws them (audit 2026-12-01: every moving frame projected
+//! them there).
 use super::App;
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, TextureHandle};
 use globecraft_core::camera::Basis;
@@ -209,6 +210,9 @@ impl App {
         }
         if let Some((data, sample)) = self.user_layers.raster_sample(&self.settings.user_layers) {
             jobs.push(job("user-web-maps", data, sample));
+        }
+        if let Some((data, sample)) = self.ground_overlay_sample() {
+            jobs.push(job("ground-overlays", data, sample));
         }
         jobs
     }

@@ -39,7 +39,14 @@ impl App {
                 }
             }
             "places.editPoints" => CommandState {
-                enabled: self.places.editing.is_some() || self.selected_path().is_some(),
+                enabled: self.places.editing.is_some()
+                    || self.selected_path().is_some()
+                    || self.places.selection.is_some_and(|id| {
+                        self.places
+                            .items
+                            .overlays(false)
+                            .any(|(overlay, _)| overlay == id)
+                    }),
                 checked: self.places.editing.is_some(),
             },
             "tour.record" => CommandState {

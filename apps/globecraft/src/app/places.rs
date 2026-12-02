@@ -21,6 +21,8 @@ pub(super) struct PlacesState {
     pub(super) pending_saves: std::collections::VecDeque<Places>,
     /// A quit asking about, or saving, unsaved places.
     pub(super) quit: QuitAsk,
+    /// The pictures of the pictures on the ground shown (E5).
+    pub(super) pictures: super::ground_overlays::OverlayPictures,
     /// The path place whose points the ruler is editing (E4).
     pub(super) editing: Option<u64>,
     /// A tour being pre-rendered, and a pre-rendered one playing (`tour_video`).
@@ -106,6 +108,7 @@ impl Default for PlacesState {
             saved: Places::default(),
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,
+            pictures: Default::default(),
             editing: None,
             dragging: None,
             prerender: None,

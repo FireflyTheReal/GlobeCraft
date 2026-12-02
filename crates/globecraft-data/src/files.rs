@@ -1,6 +1,8 @@
 //! Ordered, bounded file jobs; native dialogs and applying results stay in app.
 mod export;
 mod images;
+mod overlay;
+pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture};
 mod screenshot;
 pub use export::{ExportContent, ExportFormat, ExportPath};
 pub use screenshot::ScreenshotStrips;
@@ -56,6 +58,11 @@ pub enum FileOutcome {
         path: PathBuf,
         settings: Box<crate::settings::Settings>,
     },
+    /// A picture on the ground's picture (E5), or why it could not be had.
+    OverlayLoaded {
+        href: String,
+        picture: OverlayPicture,
+    },
     /// Places and ruler paths written as GeoJSON or GPX.
     Exported {
         path: PathBuf,
@@ -76,6 +83,7 @@ pub enum FileKind {
     OpenSettings,
     SaveSettings,
     Export,
+    Overlay,
 }
 pub struct FileCompletion {
     pub kind: FileKind,
@@ -93,6 +101,7 @@ enum Job {
     OpenSettings(PathBuf),
     SaveSettings(PathBuf, Box<crate::settings::Settings>),
     Export(PathBuf, ExportFormat, ExportContent),
+    Overlay(String),
 }
 impl Job {
     fn kind(&self) -> FileKind {
@@ -108,6 +117,7 @@ impl Job {
             Self::OpenSettings(..) => FileKind::OpenSettings,
             Self::SaveSettings(..) => FileKind::SaveSettings,
             Self::Export(..) => FileKind::Export,
+            Self::Overlay(..) => FileKind::Overlay,
         }
     }
     fn run(self) -> Result<FileOutcome, crate::Error> {
@@ -189,6 +199,9 @@ impl Job {
                     paths,
                 })
             }
+            Self::Overlay(href) => Err(crate::Error::msg(format!(
+                "overlay picture '{href}' is loaded by the file worker's loop"
+            ))),
         }
     }
 }
@@ -209,7 +222,14 @@ impl FileJobs {
         runtime.spawn(async move {
             while let Some(job) = jobs.recv().await {
                 let kind = job.kind();
-                let result = crate::cpu::run(crate::cpu::Service::Files, move || job.run()).await;
+                let result = match job {
+                    // Downloaded without holding a CPU worker.
+                    Job::Overlay(href) => Ok(FileOutcome::OverlayLoaded {
+                        picture: overlay::load(&href).await,
+                        href,
+                    }),
+                    job => crate::cpu::run(crate::cpu::Service::Files, move || job.run()).await,
+                };
                 let published = results.send(FileCompletion { kind, result });
                 worker_outstanding.fetch_sub(1, Ordering::Release);
                 if published.is_err() {
@@ -261,6 +281,11 @@ impl FileJobs {
     }
     pub fn load_image(&self, target: ImageTarget, source: ImageSource) -> Result<(), crate::Error> {
         self.submit(Job::Image(target, source))
+    }
+    /// Reads the picture of a picture on the ground (a file, `archive.kmz#entry` or a
+    /// web address); it comes back as [`FileOutcome::OverlayLoaded`].
+    pub fn load_overlay(&self, href: String) -> Result<(), crate::Error> {
+        self.submit(Job::Overlay(href))
     }
     pub fn open_planet(&self, path: PathBuf) -> Result<(), crate::Error> {
         self.submit(Job::OpenPlanet(path))

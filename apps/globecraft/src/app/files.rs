@@ -227,6 +227,9 @@ impl App {
                 Ok(FileOutcome::ImageLoaded { target, image }) => {
                     self.explorer.image_loaded(target, image, ctx, self.lang);
                 }
+                Ok(FileOutcome::OverlayLoaded { href, picture }) => {
+                    self.overlay_picture_loaded(href, picture);
+                }
                 Ok(FileOutcome::PlanetLoaded { planet }) => {
                     self.explorer.planet_loaded(planet, ctx, self.lang);
                 }
@@ -354,6 +357,7 @@ impl App {
                         FileKind::OpenSettings => "settings-import-error",
                         FileKind::SaveSettings => "settings-export-error",
                         FileKind::Export => "places-export-error",
+                        FileKind::Overlay => "places-overlay-picture-error",
                         FileKind::Image(globecraft_data::files::ImageTarget::FlatEarth) => {
                             self.flat_earth.image_failed = true;
                             self.status = format!("Flat Earth artwork failed: {error}");

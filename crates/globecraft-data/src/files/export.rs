@@ -96,7 +96,7 @@ impl ExportContent {
                         walk(children, folders, out);
                         folders.pop();
                     }
-                    PlaceItem::Path(_) | PlaceItem::Tour(_) => {}
+                    PlaceItem::Path(_) | PlaceItem::Tour(_) | PlaceItem::Overlay(_) => {}
                 }
             }
         }

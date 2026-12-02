@@ -39,6 +39,7 @@ mod fonts;
 mod frame;
 mod frame_timing;
 mod globe;
+mod ground_overlays;
 mod here;
 mod keys;
 mod layer_solo;

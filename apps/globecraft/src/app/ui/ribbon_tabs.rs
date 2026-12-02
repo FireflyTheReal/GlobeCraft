@@ -116,6 +116,7 @@ impl App {
                 big(ui, app, "places.addAtCenter", Value::Null);
                 col(ui, |ui| {
                     small(ui, app, "places.addFolder", Value::Null);
+                    small(ui, app, "places.addOverlay", Value::Null);
                     small(ui, app, "places.open", Value::Null);
                 });
             },

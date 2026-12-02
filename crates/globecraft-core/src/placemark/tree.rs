@@ -1,5 +1,5 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
-use super::{PlacePath, Placemark};
+use super::{GroundOverlay, PlacePath, Placemark};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -17,6 +17,8 @@ pub enum PlaceItem {
     Path(PlacePath),
     /// A tour (E2).
     Tour(crate::tour::Tour),
+    /// A picture on the ground (E5).
+    Overlay(GroundOverlay),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +36,9 @@ impl PlaceNode {
     }
     pub fn tour(tour: crate::tour::Tour) -> Self {
         Self::new(PlaceItem::Tour(tour))
+    }
+    pub fn overlay(overlay: GroundOverlay) -> Self {
+        Self::new(PlaceItem::Overlay(overlay))
     }
     pub fn folder(name: String, description: String, document: bool, children: Vec<Self>) -> Self {
         Self::new(PlaceItem::Folder {
@@ -59,6 +64,7 @@ impl PlaceNode {
             PlaceItem::Marker(pm) => &pm.name,
             PlaceItem::Path(path) => &path.name,
             PlaceItem::Tour(tour) => &tour.name,
+            PlaceItem::Overlay(overlay) => &overlay.name,
         }
     }
     pub fn name_mut(&mut self) -> &mut String {
@@ -67,6 +73,7 @@ impl PlaceNode {
             PlaceItem::Marker(pm) => &mut pm.name,
             PlaceItem::Path(path) => &mut path.name,
             PlaceItem::Tour(tour) => &mut tour.name,
+            PlaceItem::Overlay(overlay) => &mut overlay.name,
         }
     }
     pub fn description_mut(&mut self) -> &mut String {
@@ -75,13 +82,17 @@ impl PlaceNode {
             PlaceItem::Marker(pm) => &mut pm.desc,
             PlaceItem::Path(path) => &mut path.desc,
             PlaceItem::Tour(tour) => &mut tour.desc,
+            PlaceItem::Overlay(overlay) => &mut overlay.desc,
         }
     }
     fn contains(&self, id: u64) -> bool {
         self.id == id
             || match &self.item {
                 PlaceItem::Folder { children, .. } => children.iter().any(|node| node.contains(id)),
-                PlaceItem::Marker(_) | PlaceItem::Path(_) | PlaceItem::Tour(_) => false,
+                PlaceItem::Marker(_)
+                | PlaceItem::Path(_)
+                | PlaceItem::Tour(_)
+                | PlaceItem::Overlay(_) => false,
             }
     }
 }
@@ -129,6 +140,14 @@ impl Places {
                 _ => None,
             })
     }
+    /// The pictures on the ground (E5) with their node ids, in tree order.
+    pub fn overlays(&self, visible_only: bool) -> impl Iterator<Item = (u64, &GroundOverlay)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Overlay(overlay) => Some((node.id, overlay)),
+                _ => None,
+            })
+    }
     /// The nodes that are not folders, in tree order; with `visible_only`, those shown
     /// (a hidden folder hides what it holds).
     fn leaves(&self, visible_only: bool) -> impl Iterator<Item = &PlaceNode> {
@@ -143,7 +162,10 @@ impl Places {
                     Some(node) if visible_only && !node.visible => {}
                     Some(node) => match &node.item {
                         PlaceItem::Folder { children, .. } => stack.push(children.iter()),
-                        PlaceItem::Marker(_) | PlaceItem::Path(_) | PlaceItem::Tour(_) => {
+                        PlaceItem::Marker(_)
+                        | PlaceItem::Path(_)
+                        | PlaceItem::Tour(_)
+                        | PlaceItem::Overlay(_) => {
                             return Some(node);
                         }
                     },

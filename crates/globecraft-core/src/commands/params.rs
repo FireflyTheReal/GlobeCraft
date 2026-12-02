@@ -284,12 +284,21 @@ params! {
         pub name: Option<String>,
     }
 
-    /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`.
+    /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`; a picture
+    /// on the ground's opacity (0 … 1).
     pub struct PlaceStyle {
         pub name: Option<String>,
         pub line: Option<String>,
         pub width: Option<f64>,
         pub fill: Option<String>,
+        pub opacity: Option<f64>,
+    }
+
+    /// `places.addOverlay`: a picture's file or web address (a file chosen in a
+    /// dialog without one), and a name.
+    pub struct AddOverlay {
+        pub path: Option<String>,
+        pub name: Option<String>,
     }
 
     /// `places.flyTo`

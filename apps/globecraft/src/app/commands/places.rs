@@ -83,6 +83,8 @@ impl App {
                         .first()
                         .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt))
                         .ok_or_else(|| format!("'{name}' has no stops"))?,
+                    PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay)
+                        .ok_or_else(|| format!("'{name}' has no corners"))?,
                     PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
                 };
                 self.fly_to(lat, lon, altitude);
@@ -141,6 +143,7 @@ impl App {
             }
             PlacesCommand::AddPath(p) => self.add_ruler_paths(p.name, false)?,
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
+            PlacesCommand::AddOverlay(p) => self.add_overlay(p)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,
             PlacesCommand::Move(p) => {

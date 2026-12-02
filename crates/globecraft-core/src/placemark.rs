@@ -94,7 +94,9 @@ impl PlacePath {
     }
 }
 
+mod overlay;
 mod tree;
+pub use overlay::{GroundOverlay, KMZ_ENTRY_MARK};
 pub use tree::{PlaceItem, PlaceNode, Places};
 
 #[cfg(test)]

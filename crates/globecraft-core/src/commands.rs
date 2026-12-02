@@ -316,12 +316,20 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Name for the new polygon; with several ruler paths, numbered"}}}"#
     ),
     command!(
+        "places.addOverlay",
+        "places-add-overlay",
+        "raster_layer",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"PNG, JPEG or WebP file, or its web address; omit to choose a file"},"name":{"type":"string","description":"Name for the picture; omit for the file's"}}}"#
+    ),
+    command!(
         "places.editPoints",
         "places-edit-points",
         "vertices",
         Explore,
         View,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"}}}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path, polygon or picture on the ground name (case-insensitive); omit for the selected place"}}}"#
     ),
     command!(
         "places.style",
@@ -329,7 +337,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "symbology",
         Explore,
         View,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path or polygon name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"}}}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path, polygon or picture on the ground name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"},"opacity":{"type":"number","description":"A picture on the ground's opacity, 0..1"}}}"#
     ),
     command!(
         "places.move",

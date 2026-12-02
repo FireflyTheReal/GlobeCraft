@@ -40,6 +40,7 @@ enum Icon {
     Path,
     Polygon,
     Tour,
+    Overlay,
 }
 
 impl Icon {
@@ -50,6 +51,7 @@ impl Icon {
             PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
             PlaceItem::Path(_) => Self::Path,
             PlaceItem::Tour(_) => Self::Tour,
+            PlaceItem::Overlay(_) => Self::Overlay,
         }
     }
 }
@@ -79,6 +81,24 @@ fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke)
                 at(0.5, 0.0),
                 at(1.0, 0.35),
                 at(0.85, 0.95),
+            ],
+            stroke,
+        ));
+    } else if icon == Icon::Overlay {
+        // A picture: its frame with a hill inside.
+        ui.painter().rect_stroke(
+            egui::Rect::from_min_max(at(0.0, 0.1), at(1.0, 0.9)),
+            0.0,
+            stroke,
+            egui::StrokeKind::Middle,
+        );
+        ui.painter().add(egui::Shape::line(
+            vec![
+                at(0.1, 0.8),
+                at(0.4, 0.45),
+                at(0.6, 0.65),
+                at(0.75, 0.5),
+                at(0.9, 0.8),
             ],
             stroke,
         ));
@@ -213,6 +233,7 @@ fn view_of(item: &PlaceItem) -> Option<(f64, f64, f64)> {
             .stops
             .first()
             .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt)),
+        PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay),
         PlaceItem::Folder { .. } => None,
     }
 }
@@ -344,6 +365,7 @@ impl App {
         let units = self.distance_units();
         let mut path_selected = false;
         let mut tour_selected = false;
+        let mut overlay_opacity: Option<f32> = None;
         let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
@@ -354,6 +376,19 @@ impl App {
             if let PlaceItem::Path(path) = &node.item {
                 path_selected = true;
                 style = path_details(ui, path, model, units, lang);
+            }
+            if let PlaceItem::Overlay(overlay) = &node.item {
+                path_selected = true;
+                let mut opacity = overlay.opacity;
+                ui.horizontal(|ui| {
+                    ui.label(lang.text("places-overlay-opacity-label"));
+                    if ui
+                        .add(egui::Slider::new(&mut opacity, 0.0..=1.0).show_value(false))
+                        .changed()
+                    {
+                        overlay_opacity = Some(opacity);
+                    }
+                });
             }
             if let PlaceItem::Tour(tour) = &node.item {
                 tour_selected = true;
@@ -392,6 +427,9 @@ impl App {
         }
         if let Some(params) = style {
             self.run_reporting("places.style", params);
+        }
+        if let Some(opacity) = overlay_opacity {
+            self.run_reporting("places.style", serde_json::json!({"opacity": opacity}));
         }
         match action {
             Some(Action::Delete(id)) => {
