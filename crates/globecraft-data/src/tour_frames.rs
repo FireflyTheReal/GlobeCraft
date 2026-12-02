@@ -7,6 +7,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+mod movie;
+pub use movie::write_movie;
+
 /// Pictures wider than this are scaled down before they are kept (pixels).
 pub const MAX_FRAME_WIDTH_PX: u32 = 1920;
 /// JPEG quality of the kept pictures (1 to 100).
@@ -91,6 +94,7 @@ enum WriterJob {
 
 /// Writes a pre-render's pictures on its own thread.
 pub struct FrameWriter {
+    folder: PathBuf,
     jobs: Option<mpsc::SyncSender<WriterJob>>,
     results: mpsc::Receiver<Result<bool, String>>,
 }
@@ -106,16 +110,17 @@ impl FrameWriter {
         prune(&folder);
         let (jobs, inbox) = mpsc::sync_channel(PICTURES_IN_FLIGHT);
         let (report, results) = mpsc::channel();
+        let into = folder.clone();
         std::thread::Builder::new()
             .name("globecraft-tour-frames".into())
             .spawn(move || {
                 for job in inbox {
                     let result = match job {
                         WriterJob::Picture(index, picture) => {
-                            write_picture(&picture_path(&folder, index), picture).map(|()| false)
+                            write_picture(&picture_path(&into, index), picture).map(|()| false)
                         }
                         WriterJob::Finish(manifest) => {
-                            write_manifest(&folder, &manifest).map(|()| true)
+                            write_manifest(&into, &manifest).map(|()| true)
                         }
                     };
                     let failed = result.is_err();
@@ -128,9 +133,15 @@ impl FrameWriter {
             })
             .map_err(|error| crate::Error::msg(error.to_string()))?;
         Ok(Self {
+            folder,
             jobs: Some(jobs),
             results,
         })
+    }
+
+    /// The folder the pictures go into.
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// Hands picture `index` over; gives it back while the writer is still busy.

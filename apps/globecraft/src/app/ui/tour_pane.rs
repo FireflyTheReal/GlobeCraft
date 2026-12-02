@@ -75,6 +75,7 @@ impl App {
             small(ui, self, "tour.stop", Value::Null);
             small(ui, self, "tour.resume", Value::Null);
             small(ui, self, "tour.prerender", Value::Null);
+            small(ui, self, "tour.exportMovie", Value::Null);
         });
         match self.prerender_progress() {
             Some((tour, done)) if tour == id => {

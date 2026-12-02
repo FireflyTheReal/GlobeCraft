@@ -28,6 +28,9 @@ pub(super) struct PlacesState {
     pub(super) video: Option<super::tour_video::Video>,
     /// The last pre-render looked for (its identity) and whether it was complete.
     pub(super) prerender_known: Option<(u64, bool)>,
+    /// A tour's movie being written, and where one goes once its pre-render is done.
+    pub(super) movie: Option<super::tour_movie::MovieJob>,
+    pub(super) movie_after_prerender: Option<std::path::PathBuf>,
     /// The placemark being dragged on the globe, and where it stood when the drag began.
     pub(super) dragging: Option<(u64, (f64, f64))>,
     /// A tour being recorded, or played (E2).
@@ -111,6 +114,8 @@ impl Default for PlacesState {
             prerender: None,
             video: None,
             prerender_known: None,
+            movie: None,
+            movie_after_prerender: None,
             recording: None,
             resume: None,
             playing: None,

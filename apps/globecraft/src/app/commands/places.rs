@@ -163,6 +163,9 @@ impl App {
                 json!({"stopped": tour || video})
             }
             PlacesCommand::PrerenderTour(p) => self.prerender_tour(p.name.as_deref(), p.fps)?,
+            PlacesCommand::ExportTourMovie(p) => {
+                self.export_tour_movie(p.name.as_deref(), p.path.as_deref(), p.fps)?
+            }
             PlacesCommand::GoToStop(p) => self.go_to_stop(p.name.as_deref(), p.stop)?,
             PlacesCommand::AddStop(p) => self.add_stop(p.name.as_deref(), p.after)?,
             PlacesCommand::UpdateStop(p) => self.update_stop(p.name.as_deref(), p.stop)?,

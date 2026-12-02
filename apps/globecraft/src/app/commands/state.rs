@@ -66,6 +66,15 @@ impl App {
                     .as_ref()
                     .is_some_and(|playing| Some(playing.id) == self.places.selection),
             },
+            "tour.exportMovie" => CommandState {
+                enabled: earth
+                    && self.places.movie.is_none()
+                    && self.places.prerender.is_none()
+                    && self
+                        .selected_tour()
+                        .is_some_and(|tour| !tour.stops.is_empty()),
+                checked: false,
+            },
             "tour.stop" => CommandState {
                 enabled: self.places.playing.is_some(),
                 checked: false,

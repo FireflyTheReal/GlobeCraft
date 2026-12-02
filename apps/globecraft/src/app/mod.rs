@@ -83,6 +83,7 @@ mod textures;
 mod time;
 mod timezones;
 mod tools;
+mod tour_movie;
 mod tour_video;
 mod tours;
 mod traffic;
@@ -809,6 +810,7 @@ impl eframe::App for App {
         self.log_downloads();
         self.poll_screen_capture(&ui.ctx().clone());
         self.poll_prerender(&ui.ctx().clone());
+        self.poll_tour_movie();
         self.poll_still_shot();
         self.follow_ground(ui);
         profile_checkpoint!(watchdog, "ui.slow.globe");

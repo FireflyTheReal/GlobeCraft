@@ -101,7 +101,7 @@ impl App {
     }
 
     /// The finished pre-render of the named or selected tour that still matches it.
-    fn prerendered(&self, name: Option<&str>) -> Option<(u64, PathBuf, Manifest)> {
+    pub(super) fn prerendered(&self, name: Option<&str>) -> Option<(u64, PathBuf, Manifest)> {
         let (id, tour) = self.tour_named(name).ok()?;
         let folder = tour_frames::folder(self.prerender_key(tour));
         let manifest = tour_frames::load(&folder)?;
@@ -222,6 +222,7 @@ impl App {
     /// video, leaving the view where the video was. Whether one ran.
     pub(super) fn stop_tour_video(&mut self) -> bool {
         if self.places.prerender.take().is_some() {
+            self.places.movie_after_prerender = None;
             self.status = self.lang.text("tour-prerender-stopped-status").into();
             return true;
         }
@@ -247,7 +248,7 @@ impl App {
             Ok(true) => {
                 let name = job.name.clone();
                 let seconds = job.manifest.frames.len() as f64 / job.fps;
-                self.places.prerender = None;
+                let done = self.places.prerender.take();
                 self.places.prerender_known = None;
                 self.status = self.lang.format(
                     "tour-prerender-done-status",
@@ -256,10 +257,15 @@ impl App {
                         ("seconds", format!("{seconds:.0}").into()),
                     ],
                 );
+                // `tour.exportMovie` waited for these frames.
+                if let (Some(path), Some(done)) = (self.places.movie_after_prerender.take(), done) {
+                    self.write_tour_movie(done.writer.folder().to_owned(), done.manifest, path);
+                }
                 return;
             }
             Err(error) => {
                 self.places.prerender = None;
+                self.places.movie_after_prerender = None;
                 self.status = globecraft_core::language::Lang::En
                     .format("tour-prerender-error", &[("error", error.into())]);
                 return;
@@ -350,6 +356,7 @@ impl App {
                     let manifest = job.manifest.clone();
                     if let Err(error) = job.writer.finish(manifest) {
                         self.places.prerender = None;
+                        self.places.movie_after_prerender = None;
                         self.status = globecraft_core::language::Lang::En
                             .format("tour-prerender-error", &[("error", error.into())]);
                     }

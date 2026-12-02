@@ -1541,9 +1541,15 @@ fn tours_are_prerendered_and_played_as_video() {
             json!({"stop": 2, "fly_secs": 1.0, "wait_secs": 0.5}),
         )
         .unwrap();
+    // Exporting a movie pre-renders the tour first, then writes the movie from it.
+    let movie = std::path::absolute(dir.join("tour-movie.mov")).expect("movie path");
+    let _ = std::fs::remove_file(&movie);
     let started = h
         .state_mut()
-        .run("tour.prerender", json!({"fps": 10}))
+        .run(
+            "tour.exportMovie",
+            json!({"fps": 10, "path": movie.to_string_lossy()}),
+        )
         .unwrap();
     println!("{started}");
     let begun = Instant::now();
@@ -1578,6 +1584,19 @@ fn tours_are_prerendered_and_played_as_video() {
     // 0.5 s at the first stop, 1 s of flight, 0.5 s at the last: 21 frames at 10 a
     // second, the pauses one picture each.
     assert!((10..=14).contains(&screens), "{screens} pictures");
+    let begun = Instant::now();
+    while h.state().places.movie.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "movie not written"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{}", h.state().status);
+    let bytes = std::fs::read(&movie).expect("the movie");
+    assert_eq!(&bytes[4..8], b"ftyp", "a QuickTime movie");
+    assert!(bytes.len() > 10_000, "{} bytes", bytes.len());
     let end = {
         let tour = h.state().selected_tour().unwrap();
         tour.stops.last().unwrap().cam

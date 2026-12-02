@@ -244,6 +244,13 @@ params! {
         pub fps: Option<f64>,
     }
 
+    /// `tour.exportMovie`: the named or selected tour as a movie file.
+    pub struct ExportTourMovie {
+        pub name: Option<String>,
+        pub path: Option<String>,
+        pub fps: Option<f64>,
+    }
+
     /// `tour.addStop`: the view now, after stop `after` (0: first; none: last).
     pub struct AddTourStop {
         pub after: Option<u64>,

@@ -389,6 +389,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}}}"#
     ),
     command!(
+        "tour.exportMovie",
+        "tour-export-movie",
+        "save_as",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"path":{"type":"string","description":"Movie file to write (.mov is added); a bare name goes into the screenshots folder. Omit for a new name there"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second when the tour is pre-rendered for it, 30 when omitted"}}}"#
+    ),
+    command!(
         "tour.goToStop",
         "tour-go-to-stop",
         "fly",
