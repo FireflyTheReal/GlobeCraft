@@ -51,17 +51,17 @@ impl App {
         Ok(json!({"recording": true}))
     }
 
-    /// `tour.new`: a new tour in Places (the selected folder), recording from the view
-    /// now.
+    /// `tour.new`: a new, empty tour in Places (the selected folder), chosen in the
+    /// Tour panel; Record Tour or Add Stop fill it. It no longer records at once
+    /// (Julien, 2026-12-02): a recording in progress stops.
     pub(super) fn new_tour(&mut self, name: Option<String>) -> Result<Value, String> {
         self.places.recording = None;
         let id = self.add_tour(name);
-        self.start_recording(id);
         let name = self
             .tour_mut(id)
             .map(|tour| tour.name.clone())
             .unwrap_or_default();
-        Ok(json!({"added": name, "recording": true}))
+        Ok(json!({"added": name, "recording": false}))
     }
 
     /// An empty tour in the selected folder (or at the top), selected; its node.

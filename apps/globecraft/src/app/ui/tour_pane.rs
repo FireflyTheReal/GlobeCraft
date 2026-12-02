@@ -2,7 +2,7 @@
 //! into its stops, played, stopped and resumed; each stop editable in place: go to it,
 //! play from it, give it the view now, its flight and pause, earlier or later, remove
 //! it; and a stop added from the view now. Every change is a `tour.*` command.
-use super::widgets::{icon_button, small};
+use super::widgets::{Look, icon_button, small, small_with};
 use crate::app::App;
 use eframe::egui;
 use globecraft_core::placemark::PlaceItem;
@@ -47,6 +47,21 @@ impl App {
                         }
                     }
                 });
+            // The chosen tour is the selected place: removed as Places removes it
+            // (Edit › Undo brings it back).
+            if selected.is_some() {
+                small_with(
+                    ui,
+                    self,
+                    "places.remove",
+                    Value::Null,
+                    Look {
+                        label: Some(lang.text("tour-pane-delete")),
+                        help: Some(lang.text("tour-pane-delete-help")),
+                        ..Look::default()
+                    },
+                );
+            }
         });
         let Some(id) = selected else {
             return;

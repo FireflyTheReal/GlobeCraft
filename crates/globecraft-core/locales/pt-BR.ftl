@@ -110,6 +110,8 @@ layers-search-empty-active = Nenhuma camada está ativada.
 
 wayback-loading-status = Carregando datas disponíveis…
 
+yesterday-older-tooltip = O dia anterior (volta a hora do app um dia)
+yesterday-newer-tooltip = O dia seguinte (avança a hora do app um dia)
 wayback-older-tooltip = Mais antiga
 
 wayback-newer-tooltip = Mais recente
@@ -1095,7 +1097,9 @@ cmd-ui-pane-tour = Tour
 cmd-ui-pane-tour-help = Mostra o painel Tour: grave um tour, reproduza, pare e retome, e edite as suas paradas.
 pane-tour-title = Tour
 tour-pane-choose = Tour
-tour-pane-none = Ainda não há tour: pressione Novo tour e mova a vista; cada vista em que você para vira uma parada.
+tour-pane-delete = Excluir tour
+tour-pane-delete-help = Remove este tour de Lugares (Editar › Desfazer o traz de volta).
+tour-pane-none = Ainda não há tour: pressione Novo tour, depois Gravar tour (cada vista em que você para vira uma parada) ou Adicionar parada.
 tour-pane-recording = Gravando: pare a vista por um instante para guardá-la como parada.
 tour-pane-edit = Editar no painel Tour
 cmd-ui-left-pane = Painel lateral
@@ -1635,7 +1639,7 @@ time-loop-movie-name = Repetição do tempo
 cmd-tour-resume = Retomar tour
 cmd-tour-resume-help = Continua o tour a partir da parada para a qual voava quando parou.
 cmd-tour-new = Novo tour
-cmd-tour-new-help = Cria um novo tour em Lugares e o grava: cada vista em que você para por um instante vira uma parada, mostrada no painel Tour assim que é guardada.
+cmd-tour-new-help = Cria um novo tour vazio em Lugares, escolhido no painel Tour; Gravar tour ou Adicionar parada o preenchem.
 cmd-tour-go-to-stop = Ir para a parada
 cmd-tour-go-to-stop-help = Voa até uma das paradas do tour selecionado, com o seu horário.
 cmd-tour-add-stop = Adicionar parada

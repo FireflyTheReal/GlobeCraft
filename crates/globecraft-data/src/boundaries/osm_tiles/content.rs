@@ -72,8 +72,16 @@ impl TileContent {
             if line.level == 2 && disputed && !disputed_seen.insert(line.points.clone()) {
                 continue;
             }
+            if line.level == compact::COAST_LEVEL {
+                // Stored before the edge's slack: its seams go as the tile is read.
+                for points in compact::without_tile_edges(line.points.clone()) {
+                    content
+                        .coast
+                        .push(Arc::new(points.into_iter().map(to_geo).collect()));
+                }
+                continue;
+            }
             let out = match line.level {
-                compact::COAST_LEVEL => &mut content.coast,
                 2 if disputed => &mut content.disputed,
                 2 => &mut content.country,
                 l if STATE_LEVELS.contains(&l) => &mut content.state,

@@ -188,7 +188,13 @@ impl App {
                     label: lang.text("ribbon-basemap-yesterday"),
                 });
                 choice_big(ui, app, lang.text("cmd-layer-basemap-help"), &choices);
-                if app.settings.layers.basemap == globecraft_data::tiles::Provider::Wayback {
+                // Earth Yesterday covers the basemap: its day, not Wayback's release.
+                let yesterday = app
+                    .command_state("data.source", &json!({"preset": super::topics::YESTERDAY}))
+                    .checked;
+                if yesterday {
+                    col(ui, |ui| app.yesterday_stepper(ui));
+                } else if app.settings.layers.basemap == globecraft_data::tiles::Provider::Wayback {
                     col(ui, |ui| app.wayback_stepper(ui));
                 }
             },

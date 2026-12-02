@@ -1550,22 +1550,46 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
         // A gradient bar over its tick marks.
         // ── GlobeCraft: globe, live layers and application icons ──
         "tour" => {
-            // A route through three stops, the last one playing.
-            p.line(
-                &[
-                    (3.0, 18.0),
-                    (6.0, 11.0),
-                    (10.0, 8.5),
-                    (14.0, 11.0),
-                    (17.0, 14.0),
-                ],
-                1.6,
-                accent,
+            // A film frame with sprocket holes and a play triangle (chosen by Julien, 2026-12-02).
+            p.rect(
+                3.0,
+                5.0,
+                18.0,
+                14.0,
+                Some(p.tint(40)),
+                Some((1.3, ink)),
+                2.0,
             );
-            for (x, y) in [(3.0, 18.0), (10.0, 8.5)] {
-                p.circle(x, y, 2.4, Some(Color32::WHITE), Some((1.2, ink)));
+            for x in [5.5, 9.5, 13.5, 17.5] {
+                p.rect(x - 0.9, 6.3, 1.8, 1.6, Some(ink), None, 0.3);
+                p.rect(x - 0.9, 16.1, 1.8, 1.6, Some(ink), None, 0.3);
             }
-            p.fill(&[(16.0, 9.0), (22.0, 13.5), (16.0, 18.0)], green);
+            p.fill(&[(10.0, 9.0), (15.5, 12.0), (10.0, 15.0)], green);
+        }
+        "top_down" => {
+            // An eye above, its view a cone straight down onto the ground (chosen by Julien,
+            // 2026-12-02).
+            p.fill(
+                &[(6.0, 6.0), (12.0, 2.5), (18.0, 6.0), (12.0, 9.5)],
+                Color32::WHITE,
+            );
+            p.closed(
+                &[(6.0, 6.0), (12.0, 2.5), (18.0, 6.0), (12.0, 9.5)],
+                1.2,
+                ink,
+            );
+            p.circle(12.0, 6.0, 1.8, Some(accent), None);
+            p.line(&[(10.0, 9.0), (4.0, 18.5)], 1.0, ink);
+            p.line(&[(14.0, 9.0), (20.0, 18.5)], 1.0, ink);
+            p.fill(
+                &[(2.0, 19.0), (12.0, 16.5), (22.0, 19.0), (12.0, 21.5)],
+                green.gamma_multiply(0.7),
+            );
+            p.closed(
+                &[(2.0, 19.0), (12.0, 16.5), (22.0, 19.0), (12.0, 21.5)],
+                1.1,
+                ink,
+            );
         }
         "fly" => {
             // A globe and a flight arc ending in an arrowhead.

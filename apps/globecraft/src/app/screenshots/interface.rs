@@ -851,6 +851,7 @@ fn side_pane_screenshots() {
 #[test]
 #[ignore = "writes screenshots; run with GLOBECRAFT_SHOTS=<dir>"]
 fn view_ribbon_and_settings_screenshots() {
+    use egui_kittest::kittest::Queryable;
     let Some(dir) = std::env::var_os("GLOBECRAFT_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
@@ -863,6 +864,24 @@ fn view_ribbon_and_settings_screenshots() {
     // Twice: the group centres its tools from their width the frame before.
     settle(&mut h, 0.2);
     save(&mut h, &dir, "ribbon-view");
+    // Earth Yesterday's day in Map › Imagery (not Wayback's release), its calendar's
+    // years open (egui's submenus open on a pointer the harness does not move).
+    h.state_mut().settings.workspace.ribbon_tab = globecraft_core::commands::Tab::Map;
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "data.source",
+            json!({"preset": crate::app::ui::topics::YESTERDAY, "visible": true}),
+        )
+        .unwrap();
+    settle(&mut h, 0.5);
+    settle(&mut h, 0.2);
+    save(&mut h, &dir, "ribbon-map-yesterday");
+    h.get_by_label("2026-06-20 ⏷").click();
+    settle(&mut h, 0.3);
+    save(&mut h, &dir, "ribbon-map-yesterday-calendar");
     let _ = h.state_mut().run("ui.settings", json!({}));
     settle(&mut h, 0.5);
     save(&mut h, &dir, "settings-general");
@@ -1644,7 +1663,8 @@ fn tours_are_prerendered_and_played_as_video() {
     h.state_mut()
         .run("tour.new", json!({"name": "Pre"}))
         .unwrap();
-    h.state_mut().run("tour.record", Value::Null).unwrap();
+    // A new tour is empty (it no longer records): the view now as its first stop.
+    h.state_mut().run("tour.addStop", Value::Null).unwrap();
     h.state_mut().run("camera.set", view(46.05, 7.8)).unwrap();
     settle(&mut h, 8.0);
     h.state_mut().run("tour.addStop", Value::Null).unwrap();

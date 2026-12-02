@@ -801,16 +801,9 @@ fn block(
                 let on_slope = light.on(normal, up, roof_seen);
                 // A slope this steep is a wall to the eye: the photograph straight down
                 // has almost nothing of it and smeared over it; it takes the walls'
-                // colour and windows instead (Julien, 2026-11-30).
+                // colour instead (Julien, 2026-11-30), without windows: it is still a
+                // roof (a spire's windows on the Bremer Dom, Julien 2026-12-02).
                 if normal.dot(up) < WALL_LIKE_SLOPE_COS {
-                    let horizontal = (normal - up * normal.dot(up)).normalize_or(normal);
-                    let along = up.cross(horizontal).normalize_or(horizontal);
-                    let on_wall = [0, 1, 2].map(|corner| {
-                        [
-                            (world[corner] - world[0]).dot(along) * METRES_PER_RADIUS,
-                            f64::from(shaped.points[at(corner)][2]) * storey_stretch,
-                        ]
-                    });
                     let lit = colour(wall, light.on(normal, up, roof_seen), alpha);
                     face(
                         out,
@@ -819,15 +812,7 @@ fn block(
                         ((world[0] + world[1] + world[2]) / 3.0 - camera).length_squared(),
                         &world,
                         &[0, 1, 2].map(|corner| scratch.roof_on_screen[at(corner)]),
-                        Paint {
-                            colour: lit,
-                            photo: windowed.then_some(Photo {
-                                at: PhotoAt::Wall(&on_wall),
-                                // No storey limit: the windows go on up the slope.
-                                roof: wall_seed & !(MAX_WALL_STOREYS << WALL_STOREYS_SHIFT),
-                                tint: daylight,
-                            }),
-                        },
+                        lit.into(),
                     );
                     continue;
                 }
@@ -896,7 +881,7 @@ fn block(
 }
 
 /// Roof slopes steeper than 70° from level (cosine of the angle between their normal
-/// and up) are drawn as walls.
+/// and up) take the walls' colour (no photograph, no windows).
 const WALL_LIKE_SLOPE_COS: f64 = 0.342;
 
 /// A wall's height is taken as at least this (metres) when splitting it into shade

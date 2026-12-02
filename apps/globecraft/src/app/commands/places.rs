@@ -101,6 +101,22 @@ impl App {
                 let name = self.places.items.find(id).map(|node| node.name().to_owned());
                 self.places
                     .delete(id, self.measure.paths.undo_steps(), false);
+                // A tour removed (Tour panel's Delete Tour, or its folder) stops
+                // playing or recording.
+                let items = &self.places.items;
+                let gone = |tour: u64| items.find(tour).is_none();
+                let recording_gone = self.places.recording.as_ref().is_some_and(|(tour, _)| gone(*tour));
+                let playing_gone = self.places.playing.as_ref().is_some_and(|playing| gone(playing.id));
+                let resume_gone = self.places.resume.is_some_and(|(tour, _)| gone(tour));
+                if recording_gone {
+                    self.places.recording = None;
+                }
+                if playing_gone {
+                    self.stop_tour();
+                }
+                if playing_gone || resume_gone {
+                    self.places.resume = None;
+                }
                 json!({"removed": name})
             }
             PlacesCommand::Open => {

@@ -110,6 +110,8 @@ layers-search-empty-active = No layers are on.
 
 wayback-loading-status = Loading available dates…
 
+yesterday-older-tooltip = The day before (moves the app's time a day back)
+yesterday-newer-tooltip = The day after (moves the app's time a day on)
 wayback-older-tooltip = Older
 
 wayback-newer-tooltip = Newer
@@ -1095,7 +1097,9 @@ cmd-ui-pane-tour = Tour
 cmd-ui-pane-tour-help = Show the Tour panel: record a tour, play, stop and resume it, and edit its stops.
 pane-tour-title = Tour
 tour-pane-choose = Tour
-tour-pane-none = No tour yet: press New Tour and move the view; each view you stop at becomes a stop.
+tour-pane-delete = Delete Tour
+tour-pane-delete-help = Remove this tour from Places (Edit › Undo brings it back).
+tour-pane-none = No tour yet: press New Tour, then Record Tour (each view you stop at becomes a stop) or Add Stop.
 tour-pane-recording = Recording: stop the view a moment to keep it as a stop.
 tour-pane-edit = Edit in Tour Panel
 cmd-ui-left-pane = Side Pane
@@ -1635,7 +1639,7 @@ time-loop-movie-name = Time loop
 cmd-tour-resume = Resume Tour
 cmd-tour-resume-help = Play the tour on from the stop it was flying to when it stopped.
 cmd-tour-new = New Tour
-cmd-tour-new-help = Start a new tour in Places and record it: each view you stop at for a moment becomes a stop, shown in the Tour panel as it is kept.
+cmd-tour-new-help = Start a new, empty tour in Places, chosen in the Tour panel; Record Tour or Add Stop fill it.
 cmd-tour-go-to-stop = Go to Stop
 cmd-tour-go-to-stop-help = Fly to one of the selected tour's stops, with its time.
 cmd-tour-add-stop = Add Stop

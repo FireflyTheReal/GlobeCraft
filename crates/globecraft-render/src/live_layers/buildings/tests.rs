@@ -331,11 +331,12 @@ fn a_gabled_roof_shows_both_slopes_lit_apart_and_its_gable_ends() {
     assert!(gabled.indices.len() > flat.indices.len());
 }
 
-/// A spire's slopes (85°) take windows up the slope like walls, not the frame's
-/// photograph; an ordinary gable's (42°) stay roofs.
+/// A spire's slopes (85°) take the walls' plain colour, neither the frame's photograph
+/// nor windows (Julien 2026-12-02: windows on the Bremer Dom's spires); an ordinary
+/// gable's (42°) stay roofs.
 #[test]
-fn a_slope_steep_as_a_wall_gets_windows() {
-    let slope_windows = |ridge_m: f32| {
+fn a_slope_steep_as_a_wall_takes_the_walls_colour_without_windows() {
+    let mesh = |ridge_m: f32| {
         let mut block = gabled_at(48.0, 11.0);
         if let Some(shaped) = block.shaped.as_mut() {
             for point in &mut shaped.points {
@@ -349,8 +350,10 @@ fn a_slope_steep_as_a_wall_gets_windows() {
         }
         let mut input = view(60.0, 0.0);
         input.buildings = tiles(vec![block]);
-        let mesh = project(&input, None, None);
-        // Walls under the eaves carry their storeys; the slope's corners none.
+        project(&input, None, None)
+    };
+    // Window corners without a storey limit: only a slope's carried those.
+    let slope_windows = |mesh: &BuildingMesh| {
         mesh.gpu
             .iter()
             .filter(|corner| {
@@ -360,8 +363,17 @@ fn a_slope_steep_as_a_wall_gets_windows() {
             })
             .count()
     };
-    assert_eq!(slope_windows(40.0), 0);
-    assert!(slope_windows(300.0) > 0);
+    let windowed = |mesh: &BuildingMesh| {
+        mesh.gpu
+            .iter()
+            .filter(|corner| corner.roof != NO_ROOF && corner.roof >= WALL_FACE)
+            .count()
+    };
+    let (gable, spire) = (mesh(40.0), mesh(300.0));
+    assert_eq!(slope_windows(&spire), 0);
+    // The walls under the eaves keep theirs, as under the gable.
+    assert!(windowed(&spire) > 0);
+    assert_eq!(windowed(&spire), windowed(&gable));
 }
 
 #[test]

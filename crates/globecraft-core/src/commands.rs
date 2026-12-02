@@ -210,7 +210,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     command!(
         "camera.topDown",
         "camera-top-down",
-        "globe_view",
+        "top_down",
         Explore,
         View,
         NO_PARAMS
