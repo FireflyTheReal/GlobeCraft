@@ -138,6 +138,7 @@ const COMMANDS: &[Action] = &[
     item(Add, "places.addAtCenter", Some("menu-add-placemark")),
     item(Add, "places.addFolder", Some("places-add-folder-action")),
     item(Add, "places.addOverlay", None),
+    item(Add, "places.addLink", None),
     toggle(Tools, "ruler.enable", Some("ruler-enable-toggle")),
     item(Tools, "ruler.profile", None),
     toggle(Tools, "ui.explorer", Some("top-explore-action")),

@@ -19,7 +19,9 @@ use std::collections::HashMap;
 
 mod guard;
 mod kmz;
+mod link;
 pub(crate) use kmz::entry as kmz_entry;
+pub use link::MIN_REFRESH_SECS;
 mod overlay;
 mod tour;
 
@@ -78,8 +80,15 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
         PlaceItem::Folder {
             name,
             description,
+            link: Some(link),
+            ..
+        } => Kml::Element(link::encode(name, description, node.visible, link)),
+        PlaceItem::Folder {
+            name,
+            description,
             document,
             children,
+            link: None,
         } => {
             let children = children.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
             if *document {
@@ -503,6 +512,13 @@ fn collect(
         Kml::Element(element) if element.name == "Tour" => {
             out.push(PlaceNode::tour(tour::decode(&element, lg)?));
         }
+        Kml::Element(element) if element.name == "NetworkLink" => {
+            let (name, description, visible, link) =
+                link::decode(&element, lg.text("places-link-fallback-name"))?;
+            let mut node = PlaceNode::link(name, description, link);
+            node.visible = visible;
+            out.push(node);
+        }
         Kml::Element(element) if element.name == "GroundOverlay" => {
             let (picture, visible) =
                 overlay::decode(&element, lg.text("places-overlay-fallback-name"))?;
@@ -626,19 +642,39 @@ pub fn load_kml(path: &str, lg: Lang) -> Result<Places, crate::Error> {
         text_of(std::fs::read(path)?)
     };
     let mut places = parse_tree(&txt, lg)?;
-    // A picture on the ground named relatively is found beside the file or in it.
-    fn resolve(nodes: &mut [PlaceNode], path: &str, kmz: bool) {
-        for node in nodes {
-            match &mut node.item {
-                PlaceItem::Overlay(picture) => {
-                    picture.href = overlay::resolve(&picture.href, path, kmz);
-                }
-                PlaceItem::Folder { children, .. } => resolve(children, path, kmz),
-                _ => {}
+    resolve_relative(&mut places.roots, path, kmz);
+    Ok(places)
+}
+
+/// Pictures on the ground and network links named relatively, found beside `source`
+/// (a file or a web address) or, for a KMZ file, inside it.
+fn resolve_relative(nodes: &mut [PlaceNode], source: &str, kmz: bool) {
+    for node in nodes {
+        match &mut node.item {
+            PlaceItem::Overlay(picture) => {
+                picture.href = overlay::resolve(&picture.href, source, kmz);
             }
+            PlaceItem::Folder {
+                link: Some(link), ..
+            } => link.href = overlay::resolve(&link.href, source, kmz),
+            PlaceItem::Folder { children, .. } => resolve_relative(children, source, kmz),
+            _ => {}
         }
     }
-    resolve(&mut places.roots, path, kmz);
+}
+
+/// What a network link at `href` loaded (KML or KMZ bytes), its relative names
+/// resolved against it.
+pub(crate) fn parse_linked(bytes: Vec<u8>, href: &str, lg: Lang) -> Result<Places, crate::Error> {
+    let kmz = bytes.starts_with(b"PK");
+    let txt = if kmz {
+        kmz::decode_from(std::io::Cursor::new(bytes))?
+    } else {
+        text_of(bytes)
+    };
+    let mut places = parse_tree(&txt, lg)?;
+    // Inside a downloaded KMZ only web addresses can be reached again.
+    resolve_relative(&mut places.roots, href, kmz && !href.starts_with("http"));
     Ok(places)
 }
 

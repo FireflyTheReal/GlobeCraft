@@ -36,7 +36,7 @@ impl App {
                         self.places
                             .items
                             .find_by_name(folder)
-                            .filter(|n| matches!(n.item, PlaceItem::Folder { .. }))
+                            .filter(|n| matches!(n.item, PlaceItem::Folder { link: None, .. }))
                             .map(PlaceNode::id)
                             .ok_or_else(|| format!("no folder named '{folder}'"))?,
                     ),
@@ -144,6 +144,8 @@ impl App {
             PlacesCommand::AddPath(p) => self.add_ruler_paths(p.name, false)?,
             PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
             PlacesCommand::AddOverlay(p) => self.add_overlay(p)?,
+            PlacesCommand::AddLink(p) => self.add_link(p)?,
+            PlacesCommand::RefreshLink(p) => self.refresh_link(p)?,
             PlacesCommand::TransformOverlay(p) => self.transform_overlay(p)?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,

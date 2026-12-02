@@ -332,6 +332,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Picture on the ground name (case-insensitive); omit for the selected one"},"lat":{"type":"number","description":"Latitude to move its centre to"},"lon":{"type":"number","description":"Longitude to move its centre to"},"scale":{"type":"number","description":"Size factor, e.g. 2 for twice as large"},"rotate_deg":{"type":"number","description":"Degrees to turn it counter-clockwise"}}}"#
     ),
     command!(
+        "places.addLink",
+        "places-add-link",
+        "web_data",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"url":{"type":"string","description":"KML or KMZ web address or file; omit to open the Network Link dialog"},"name":{"type":"string"},"refresh_secs":{"type":"number","description":"Seconds between loads; omit to load once"}}}"#
+    ),
+    command!(
+        "places.refreshLink",
+        "places-refresh-link",
+        "loop",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Network link name (case-insensitive); omit for the selected one"}}}"#
+    ),
+    command!(
         "places.editPoints",
         "places-edit-points",
         "vertices",

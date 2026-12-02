@@ -304,6 +304,19 @@ params! {
         pub rotate_deg: Option<f64>,
     }
 
+    /// `places.addLink`: a network link's address (the Network Link dialog without
+    /// one), name and seconds between loads.
+    pub struct AddLink {
+        pub url: Option<String>,
+        pub name: Option<String>,
+        pub refresh_secs: Option<f64>,
+    }
+
+    /// `places.refreshLink`: the named network link, or the selected one.
+    pub struct RefreshLink {
+        pub name: Option<String>,
+    }
+
     /// `places.addOverlay`: a picture's file or web address (a file chosen in a
     /// dialog without one), and a name.
     pub struct AddOverlay {

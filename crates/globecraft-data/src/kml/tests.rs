@@ -319,6 +319,7 @@ fn tree_roundtrip_preserves_distinct_folders_visibility_and_empty_groups() {
         description,
         children,
         document,
+        ..
     } = &tree.roots[0].item
     else {
         panic!("document");

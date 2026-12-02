@@ -116,7 +116,7 @@ impl App {
             self.places
                 .items
                 .find_mut(*id)
-                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
         });
         let existing = self
             .places

@@ -41,11 +41,13 @@ enum Icon {
     Polygon,
     Tour,
     Overlay,
+    Link,
 }
 
 impl Icon {
     fn of(item: &PlaceItem) -> Self {
         match item {
+            PlaceItem::Folder { link: Some(_), .. } => Self::Link,
             PlaceItem::Folder { .. } => Self::Folder,
             PlaceItem::Marker(_) => Self::Marker,
             PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
@@ -100,6 +102,17 @@ fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke)
                 at(0.75, 0.5),
                 at(0.9, 0.8),
             ],
+            stroke,
+        ));
+    } else if icon == Icon::Link {
+        // A network link: a globe with its meridian and equator.
+        let (centre, radius) = (rect.center(), rect.width() * 0.45);
+        ui.painter().circle_stroke(centre, radius, stroke);
+        ui.painter()
+            .line_segment([at(0.05, 0.5), at(0.95, 0.5)], stroke);
+        ui.painter().add(egui::Shape::ellipse_stroke(
+            centre,
+            egui::vec2(radius * 0.45, radius),
             stroke,
         ));
     } else if icon == Icon::Folder {
@@ -167,7 +180,7 @@ fn row(
     lang: Lang,
 ) -> egui::Response {
     let id = node.id();
-    let folder = matches!(node.item, PlaceItem::Folder { .. });
+    let folder = matches!(node.item, PlaceItem::Folder { link: None, .. });
     let icon = Icon::of(&node.item);
     ui.checkbox(&mut node.visible, "")
         .on_hover_text(lang.text("places-visible-help"));
@@ -288,7 +301,7 @@ impl App {
             self.places
                 .items
                 .find_mut(*id)
-                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
         });
         let name = if self.places.new_name.trim().is_empty() {
             lang.text("places-folder-name").into()
@@ -367,6 +380,7 @@ impl App {
         let mut tour_selected = false;
         let mut overlay_opacity: Option<f32> = None;
         let mut stretch = false;
+        let mut link_selected = false;
         let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
@@ -377,6 +391,20 @@ impl App {
             if let PlaceItem::Path(path) = &node.item {
                 path_selected = true;
                 style = path_details(ui, path, model, units, lang);
+            }
+            if let PlaceItem::Folder {
+                link: Some(link), ..
+            } = &node.item
+            {
+                link_selected = true;
+                ui.add(
+                    egui::Label::new(lang.format(
+                        "places-link-address",
+                        &[("href", link.href.as_str().into())],
+                    ))
+                    .truncate(),
+                )
+                .on_hover_text(&link.href);
             }
             if let PlaceItem::Overlay(overlay) = &node.item {
                 let mut opacity = overlay.opacity;
@@ -419,6 +447,9 @@ impl App {
         }
         if path_selected {
             super::widgets::small(ui, self, "places.editPoints", serde_json::Value::Null);
+        }
+        if link_selected {
+            super::widgets::small(ui, self, "places.refreshLink", serde_json::Value::Null);
         }
         if tour_selected {
             ui.horizontal(|ui| {
@@ -465,7 +496,7 @@ fn add_center_placemark(
     let parent = selection.filter(|id| {
         places
             .find_mut(*id)
-            .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+            .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
     });
     let name = if new_name.trim().is_empty() {
         lang.format(

@@ -141,6 +141,12 @@ pub(super) fn resolve(href: &str, source: &str, kmz: bool) -> String {
     {
         return href.to_owned();
     }
+    // Loaded from the web (a network link): against its address.
+    if source.starts_with("http://") || source.starts_with("https://") {
+        return reqwest::Url::parse(source)
+            .and_then(|base| base.join(href))
+            .map_or_else(|_| href.to_owned(), String::from);
+    }
     if kmz {
         return format!("{source}#{href}");
     }

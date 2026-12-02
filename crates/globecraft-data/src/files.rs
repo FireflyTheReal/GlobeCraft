@@ -1,7 +1,9 @@
 //! Ordered, bounded file jobs; native dialogs and applying results stay in app.
 mod export;
 mod images;
+mod link;
 mod overlay;
+pub use link::LinkedPlaces;
 pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture};
 mod screenshot;
 pub use export::{ExportContent, ExportFormat, ExportPath};
@@ -58,6 +60,11 @@ pub enum FileOutcome {
         path: PathBuf,
         settings: Box<crate::settings::Settings>,
     },
+    /// What a network link (E6) loaded, or why it could not be loaded.
+    LinkLoaded {
+        href: String,
+        places: LinkedPlaces,
+    },
     /// A picture on the ground's picture (E5), or why it could not be had.
     OverlayLoaded {
         href: String,
@@ -84,6 +91,7 @@ pub enum FileKind {
     SaveSettings,
     Export,
     Overlay,
+    Link,
 }
 pub struct FileCompletion {
     pub kind: FileKind,
@@ -102,6 +110,7 @@ enum Job {
     SaveSettings(PathBuf, Box<crate::settings::Settings>),
     Export(PathBuf, ExportFormat, ExportContent),
     Overlay(String),
+    Link(String, Lang),
 }
 impl Job {
     fn kind(&self) -> FileKind {
@@ -118,6 +127,7 @@ impl Job {
             Self::SaveSettings(..) => FileKind::SaveSettings,
             Self::Export(..) => FileKind::Export,
             Self::Overlay(..) => FileKind::Overlay,
+            Self::Link(..) => FileKind::Link,
         }
     }
     fn run(self) -> Result<FileOutcome, crate::Error> {
@@ -199,8 +209,8 @@ impl Job {
                     paths,
                 })
             }
-            Self::Overlay(href) => Err(crate::Error::msg(format!(
-                "overlay picture '{href}' is loaded by the file worker's loop"
+            Self::Overlay(href) | Self::Link(href, _) => Err(crate::Error::msg(format!(
+                "'{href}' is loaded by the file worker's loop"
             ))),
         }
     }
@@ -226,6 +236,10 @@ impl FileJobs {
                     // Downloaded without holding a CPU worker.
                     Job::Overlay(href) => Ok(FileOutcome::OverlayLoaded {
                         picture: overlay::load(&href).await,
+                        href,
+                    }),
+                    Job::Link(href, lg) => Ok(FileOutcome::LinkLoaded {
+                        places: link::load(&href, lg).await,
                         href,
                     }),
                     job => crate::cpu::run(crate::cpu::Service::Files, move || job.run()).await,
@@ -286,6 +300,11 @@ impl FileJobs {
     /// web address); it comes back as [`FileOutcome::OverlayLoaded`].
     pub fn load_overlay(&self, href: String) -> Result<(), crate::Error> {
         self.submit(Job::Overlay(href))
+    }
+    /// Loads what a network link points to; it comes back as
+    /// [`FileOutcome::LinkLoaded`].
+    pub fn load_link(&self, href: String, lg: Lang) -> Result<(), crate::Error> {
+        self.submit(Job::Link(href, lg))
     }
     pub fn open_planet(&self, path: PathBuf) -> Result<(), crate::Error> {
         self.submit(Job::OpenPlanet(path))

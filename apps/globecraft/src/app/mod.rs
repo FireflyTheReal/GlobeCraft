@@ -57,6 +57,7 @@ mod measure;
 mod menu;
 mod motion;
 mod navigation;
+mod network_links;
 mod overlay_handles;
 mod overlays;
 mod panes;
@@ -629,6 +630,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(LIVE_SERVICE_HEARTBEAT);
         }
         self.poll_files(ctx);
+        self.refresh_network_links(ctx);
         #[cfg(feature = "assistant")]
         self.poll_assistant();
         self.poll_update_restart(ctx);
@@ -756,6 +758,7 @@ impl eframe::App for App {
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
         self.quit_dialog(ui);
+        self.link_dialog(ui);
         self.follow_edited_path();
         ui::focus::paint_focus_ring(ui.ctx());
         profile_checkpoint!(watchdog, "ui.slow.live_maps");

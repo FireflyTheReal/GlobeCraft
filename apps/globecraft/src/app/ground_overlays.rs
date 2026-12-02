@@ -170,7 +170,7 @@ impl App {
             self.places
                 .items
                 .find(*id)
-                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
         });
         let id = node.id();
         self.places.pictures.fit.push(id);

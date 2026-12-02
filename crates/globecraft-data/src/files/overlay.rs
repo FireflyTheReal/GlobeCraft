@@ -12,29 +12,24 @@ pub const MAX_PICTURE_SIDE_PX: u32 = 4096;
 /// A picture for an overlay, or why it could not be had.
 pub type OverlayPicture = Result<Arc<image::RgbaImage>, crate::Error>;
 
-fn is_web(href: &str) -> bool {
+pub(super) fn is_web(href: &str) -> bool {
     href.starts_with("http://") || href.starts_with("https://")
 }
 
-/// The encoded picture at `href`, a file's path or `archive.kmz#entry`.
-fn read_local(href: &str) -> Result<Vec<u8>, crate::Error> {
+/// The bytes at `href`, a file's path or `archive.kmz#entry`, at most `limit`.
+pub(super) fn read_local(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
     let lower = href.to_ascii_lowercase();
     if let Some(at) = lower.rfind(KMZ_ENTRY_MARK) {
         let split = at + KMZ_ENTRY_MARK.len();
         let archive = &href[..split - 1];
-        return crate::kml::kmz_entry(archive, &href[split..], MAX_PICTURE_BYTES);
+        return crate::kml::kmz_entry(archive, &href[split..], limit);
     }
     let file = std::fs::File::open(href)?;
-    if file.metadata()?.len() > MAX_PICTURE_BYTES {
-        return Err(crate::Error::TooLarge {
-            limit: MAX_PICTURE_BYTES,
-        });
+    if file.metadata()?.len() > limit {
+        return Err(crate::Error::TooLarge { limit });
     }
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut std::io::Read::take(file, MAX_PICTURE_BYTES),
-        &mut bytes,
-    )?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)?;
     Ok(bytes)
 }
 
@@ -58,7 +53,10 @@ pub(super) async fn load(href: &str) -> OverlayPicture {
         crate::http::body(client.get(href), MAX_PICTURE_BYTES).await?
     } else {
         let href = href.to_owned();
-        crate::cpu::run(crate::cpu::Service::Files, move || read_local(&href)).await?
+        crate::cpu::run(crate::cpu::Service::Files, move || {
+            read_local(&href, MAX_PICTURE_BYTES)
+        })
+        .await?
     };
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || decode(&bytes)).await?;
     Ok(Arc::new(picture))
@@ -90,9 +88,9 @@ mod tests {
         std::io::Write::write_all(&mut zip, b"picture").unwrap();
         zip.finish().unwrap();
         let href = format!("{}#files/a.png", archive.display());
-        assert_eq!(read_local(&href).unwrap(), b"picture");
+        assert_eq!(read_local(&href, MAX_PICTURE_BYTES).unwrap(), b"picture");
         let missing = format!("{}#files/b.png", archive.display());
-        assert!(read_local(&missing).is_err());
+        assert!(read_local(&missing, MAX_PICTURE_BYTES).is_err());
         std::fs::remove_file(archive).unwrap();
     }
 }

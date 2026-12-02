@@ -23,6 +23,8 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The pictures of the pictures on the ground shown (E5).
     pub(super) pictures: super::ground_overlays::OverlayPictures,
+    /// The shown network links' clocks and the Network Link dialog (E6).
+    pub(super) links: super::network_links::NetworkLinks,
     /// A drag moving, scaling or turning the selected picture on the ground (E5).
     pub(super) overlay_drag: Option<super::overlay_handles::OverlayDrag>,
     /// The path place whose points the ruler is editing (E4).
@@ -112,6 +114,7 @@ impl Default for PlacesState {
             quit: QuitAsk::Idle,
             pictures: Default::default(),
             overlay_drag: None,
+            links: Default::default(),
             editing: None,
             dragging: None,
             prerender: None,

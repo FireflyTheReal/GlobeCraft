@@ -96,6 +96,15 @@ impl PlacePath {
 
 mod overlay;
 mod tree;
+
+/// A KML `NetworkLink` (E6): where its places are loaded from and how often again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkLink {
+    /// A web address, a file's path, or a KML or KMZ inside a KMZ (`archive.kmz#entry`).
+    pub href: String,
+    /// Seconds between loads (`refreshMode` `onInterval`); `None` loads it once.
+    pub refresh_secs: Option<f64>,
+}
 pub use overlay::{GroundOverlay, KMZ_ENTRY_MARK};
 pub use tree::{PlaceItem, PlaceNode, Places};
 

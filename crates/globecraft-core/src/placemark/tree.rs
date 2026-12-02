@@ -1,5 +1,5 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
-use super::{GroundOverlay, PlacePath, Placemark};
+use super::{GroundOverlay, NetworkLink, PlacePath, Placemark};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -11,6 +11,9 @@ pub enum PlaceItem {
         description: String,
         document: bool,
         children: Vec<PlaceNode>,
+        /// A network link's (E6): its children are what the link last loaded, never
+        /// saved; only the link is.
+        link: Option<NetworkLink>,
     },
     Marker(Placemark),
     /// A path or polygon (E4).
@@ -46,6 +49,17 @@ impl PlaceNode {
             description,
             document,
             children,
+            link: None,
+        })
+    }
+    /// A network link (E6), empty until it loads.
+    pub fn link(name: String, description: String, link: NetworkLink) -> Self {
+        Self::new(PlaceItem::Folder {
+            name,
+            description,
+            document: false,
+            children: Vec::new(),
+            link: Some(link),
         })
     }
     fn new(item: PlaceItem) -> Self {
