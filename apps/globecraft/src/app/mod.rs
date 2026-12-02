@@ -259,6 +259,13 @@ impl App {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .unwrap_or(settings);
+        // Nor its places or pictures: a harness's settings were made before it isolated.
+        #[cfg(test)]
+        let settings = {
+            let mut settings = settings;
+            settings.keep_files_beside_own_settings();
+            settings
+        };
         // Every font family the interface names exists from the first frame; installed system
         // faces replace these once the font worker has loaded them.
         cc.egui_ctx.set_fonts(fonts::base_definitions());

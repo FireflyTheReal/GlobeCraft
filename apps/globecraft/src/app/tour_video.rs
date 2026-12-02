@@ -404,6 +404,7 @@ impl App {
             shown: None,
         });
         self.ctx.request_repaint();
+        globecraft_data::log_line!("Tour video: playing {seconds:.1} s");
         Some(json!({"playing": "pre-rendered", "seconds": seconds}))
     }
 
@@ -418,6 +419,7 @@ impl App {
         let frame = (video.started.elapsed().as_secs_f64() * video.manifest.fps) as usize;
         let Some(&wanted) = video.manifest.frames.get(frame) else {
             // The end: the view stays where the video ended.
+            globecraft_data::log_line!("Tour video: ended after {frame} frames");
             self.stop_tour_video();
             return false;
         };
@@ -467,10 +469,13 @@ impl App {
             );
         }
         ui.ctx().request_repaint();
-        if response.clicked()
-            || response.drag_started()
-            || ui.input(|input| input.key_pressed(egui::Key::Escape))
-        {
+        let escape = ui.input(|input| input.key_pressed(egui::Key::Escape));
+        if response.clicked() || response.drag_started() || escape {
+            globecraft_data::log_line!(
+                "Tour video: stopped at frame {frame} (click {}, drag {}, Escape {escape})",
+                response.clicked(),
+                response.drag_started()
+            );
             self.stop_tour_video();
         }
         true

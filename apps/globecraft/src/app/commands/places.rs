@@ -157,6 +157,9 @@ impl App {
             PlacesCommand::NewTour(p) => self.new_tour(p.name)?,
             PlacesCommand::StopTour => {
                 let (tour, video) = (self.stop_tour(), self.stop_tour_video());
+                if video {
+                    globecraft_data::log_line!("Tour video: stopped by tour.stop");
+                }
                 json!({"stopped": tour || video})
             }
             PlacesCommand::PrerenderTour(p) => self.prerender_tour(p.name.as_deref(), p.fps)?,

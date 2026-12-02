@@ -1506,6 +1506,7 @@ fn close_flat_relief() {
 #[test]
 #[ignore = "manual: runs the app offscreen; see the module documentation"]
 fn tours_are_prerendered_and_played_as_video() {
+    use egui_kittest::kittest::Queryable;
     use std::time::{Duration, Instant};
     let dir = std::path::PathBuf::from(
         std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
@@ -1582,9 +1583,20 @@ fn tours_are_prerendered_and_played_as_video() {
         tour.stops.last().unwrap().cam
     };
     h.state_mut().run("camera.set", view(45.0, 7.0)).unwrap();
-    let playing = h.state_mut().run("tour.play", Value::Null).unwrap();
-    assert_eq!(playing["playing"], "pre-rendered", "{playing}");
-    assert!(h.state().places.video.is_some());
+    // The Tour panel's own Play button, as in the app.
+    if h.state().settings.workspace.right_pane
+        != Some(globecraft_data::settings::workspace::PaneTab::Tour)
+    {
+        h.state_mut().run("ui.pane.tour", Value::Null).unwrap();
+    }
+    settle(&mut h, 0.3);
+    h.query_all_by_label("Play Tour")
+        .next()
+        .expect("the panel's Play button")
+        .click();
+    h.step();
+    println!("after Play: {}", h.state().status);
+    assert!(h.state().places.video.is_some(), "{}", h.state().status);
     std::thread::sleep(Duration::from_millis(900));
     h.step();
     h.step();
@@ -1626,5 +1638,30 @@ fn tours_are_prerendered_and_played_as_video() {
         h.state().places.resume.is_none(),
         "the live tour stopped early at {:?}",
         h.state().cam
+    );
+}
+
+/// A run with settings of its own keeps its places beside them: a test copy of the app
+/// saved over the user's `~/Documents/GlobeCraft/placemarks.kml` (2026-12-02).
+#[test]
+fn a_test_run_saves_its_places_in_its_own_folder() {
+    let mut h = harness(ThemePreference::Light);
+    let user_places = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+        .join("Documents")
+        .join("GlobeCraft");
+    let kml_dir = std::path::PathBuf::from(&h.state().settings.kml_dir);
+    assert!(!kml_dir.starts_with(&user_places), "{}", kml_dir.display());
+    h.state_mut()
+        .run(
+            "places.add",
+            json!({"name": "Isolated", "lat": 1.0, "lon": 2.0}),
+        )
+        .unwrap();
+    h.state_mut().run("places.save", json!({})).unwrap();
+    settle(&mut h, 1.0);
+    assert!(
+        kml_dir.join("placemarks.kml").is_file(),
+        "{}",
+        kml_dir.display()
     );
 }

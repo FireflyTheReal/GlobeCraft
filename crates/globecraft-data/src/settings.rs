@@ -307,6 +307,19 @@ fn settings_file() -> PathBuf {
 const OWN_RULES: [&str; 3] = ["screenshot_dir", "kml_dir", "user_layers"];
 
 impl Settings {
+    /// For a run with settings of its own (tests): a places or pictures folder still at
+    /// the user's own default moves beside those settings, so saving cannot write the
+    /// user's files (a harness's default settings were made before it isolated).
+    pub fn keep_files_beside_own_settings(&mut self) {
+        for (dir, parent) in [
+            (&mut self.kml_dir, "Documents"),
+            (&mut self.screenshot_dir, "Pictures"),
+        ] {
+            if *dir == crate::paths::user_default_out_dir(parent) {
+                *dir = default_out_dir(parent);
+            }
+        }
+    }
     fn apply_json(&mut self, bytes: &[u8]) -> Result<(), crate::Error> {
         let mut value: serde_json::Value = serde_json::from_slice(bytes)?;
         migrate(&mut value);

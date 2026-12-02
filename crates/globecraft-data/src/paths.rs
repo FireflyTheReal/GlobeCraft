@@ -12,6 +12,18 @@ fn env_dir(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The settings folder a run named (`GLOBECRAFT_CONFIG_DIR`) or isolated (a cache
+/// folder named without a config folder, or a test's own folder); None for the user's.
+fn named_config_dir() -> Option<PathBuf> {
+    let var = env_dir;
+    if let Some(dir) = var("GLOBECRAFT_CONFIG_DIR") {
+        return Some(dir);
+    }
+    ((var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none())
+        || ISOLATED.get().is_some())
+    .then(cache_dir)
+}
+
 /// Where the old cache folders were made.
 fn data_base() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
@@ -98,15 +110,10 @@ const CONFIG_FILES: [&str; 5] = [
 /// and no `XDG_CONFIG_HOME` keeps the configuration beside the cache, so a run isolated
 /// that way (as the screenshot tests are) cannot write the user's real settings.
 pub(crate) fn config_dir() -> PathBuf {
-    let var = env_dir;
-    if let Some(dir) = var("GLOBECRAFT_CONFIG_DIR") {
+    if let Some(dir) = named_config_dir() {
         return dir;
     }
-    if (var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none())
-        || ISOLATED.get().is_some()
-    {
-        return cache_dir();
-    }
+    let var = env_dir;
     let base = if cfg!(windows) {
         var("APPDATA")
     } else if cfg!(target_os = "macos") {
@@ -279,6 +286,18 @@ pub(crate) fn user_home() -> PathBuf {
 }
 /// Default output folder: `~/<parent>/GlobeCraft` (e.g. Pictures/GlobeCraft).
 pub(crate) fn default_out_dir(parent: &str) -> String {
+    // A run with settings of its own (tests, probes, a test copy of the app) keeps its
+    // places and pictures beside them: a test app's Save wrote the user's own
+    // `~/Documents/GlobeCraft/placemarks.kml` (2026-12-02).
+    match named_config_dir() {
+        Some(dir) => dir.join(parent).to_string_lossy().into_owned(),
+        None => user_default_out_dir(parent),
+    }
+}
+
+/// The user's own folder for files of a kind (`Documents`, `Pictures`): its GlobeCraft
+/// folder, or the home folder's when there is none of that kind.
+pub(crate) fn user_default_out_dir(parent: &str) -> String {
     let home = user_home();
     let base = if home.join(parent).is_dir() {
         home.join(parent)
@@ -291,6 +310,14 @@ pub(crate) fn default_out_dir(parent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_isolated_run_keeps_its_places_and_pictures_beside_its_settings() {
+        isolate_unless_named();
+        let places = PathBuf::from(default_out_dir("Documents"));
+        assert!(places.starts_with(config_dir()), "{}", places.display());
+        assert_ne!(places, user_home().join("Documents").join("GlobeCraft"));
+    }
 
     #[test]
     fn legacy_data_is_copied_once_and_left_in_place() {
