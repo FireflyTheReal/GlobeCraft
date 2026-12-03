@@ -2,19 +2,27 @@
 //! Each group shows at most one large button and two columns of small ones; its other
 //! tools are in the group's menu (`tools::EXTRAS`). A set of choices is one button.
 use super::widgets::{
-    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, small, small_menu,
-    small_with,
+    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_item_with, small,
+    small_menu, small_with,
 };
 use crate::app::App;
 use eframe::egui::{self, Ui};
 use globecraft_core::{layers::MapLayer, units::RulerUnit};
 use serde_json::{Value, json};
 
-const BASEMAPS: [(&str, &str, &str); 4] = [
+const BASEMAPS: [(&str, &str, &str); 5] = [
     ("satellite", "basemap", "ribbon-basemap-satellite"),
     ("streets", "road", "ribbon-basemap-streets"),
     ("topo", "terrain", "ribbon-basemap-topo"),
     ("wayback", "history", "ribbon-basemap-wayback"),
+    ("plain", "peak", "ribbon-basemap-plain"),
+];
+
+/// The Hazards group's library sources: code, icon, short label.
+const HAZARDS: [(&str, &str, &str); 3] = [
+    ("earthquakes", "earthquake", "ribbon-source-earthquakes"),
+    ("active_fires", "fire", "ribbon-source-fires"),
+    ("gdacs_alerts", "alert", "ribbon-source-gdacs"),
 ];
 
 const WORLDS: [(&str, &str, &str); 3] = [
@@ -38,6 +46,26 @@ impl App {
                 icon: Some(layer.icon()),
                 label: Some(label),
                 help: Some(self.lang.text(layer.label_key())),
+                ..Look::default()
+            },
+        );
+    }
+
+    /// A library source's large button (`data.source`).
+    fn source_big(&mut self, ui: &mut Ui, code: &str, icon: &str, label: &str) {
+        let Some(preset) = globecraft_data::user_data::presets::find(code) else {
+            return;
+        };
+        let lang = self.lang;
+        big_with(
+            ui,
+            self,
+            "data.source",
+            super::topics::source_params(code),
+            Look {
+                icon: Some(icon),
+                label: Some(lang.text(label)),
+                help: Some(lang.text(preset.help_key)),
                 ..Look::default()
             },
         );
@@ -88,6 +116,7 @@ impl App {
                 big(ui, app, "places.addAtCenter", Value::Null);
                 col(ui, |ui| {
                     small(ui, app, "places.addFolder", Value::Null);
+                    small(ui, app, "places.addOverlay", Value::Null);
                     small(ui, app, "places.open", Value::Null);
                 });
             },
@@ -112,14 +141,14 @@ impl App {
             "explore.capture",
             lang.text("ribbon-group-capture"),
             |ui, app| {
-                big(ui, app, "file.screenshot", Value::Null);
-                col(ui, |ui| {
-                    app.screenshot_quality_menu(ui);
-                    // Large screenshots take a while: they can be stopped.
-                    if app.screenshot_running() {
+                app.screenshot_big(ui);
+                big(ui, app, "ui.pane.tour", Value::Null);
+                // Large screenshots take a while: they can be stopped.
+                if app.screenshot_running() {
+                    col(ui, |ui| {
                         small(ui, app, "file.cancelScreenshot", Value::Null);
-                    }
-                });
+                    });
+                }
             },
         );
         group(
@@ -143,7 +172,7 @@ impl App {
             "map.imagery",
             lang.text("ribbon-group-imagery"),
             |ui, app| {
-                let choices: Vec<Choice> = BASEMAPS
+                let mut choices: Vec<Choice> = BASEMAPS
                     .iter()
                     .map(|&(code, icon, key)| Choice {
                         id: "layer.basemap",
@@ -152,8 +181,21 @@ impl App {
                         label: lang.text(key),
                     })
                     .collect();
+                // Earth yesterday, over whichever basemap (`layer.basemap` hides it).
+                choices.push(Choice {
+                    id: "data.source",
+                    params: json!({"preset": super::topics::YESTERDAY, "visible": true}),
+                    icon: "basemap",
+                    label: lang.text("ribbon-basemap-yesterday"),
+                });
                 choice_big(ui, app, lang.text("cmd-layer-basemap-help"), &choices);
-                if app.settings.layers.basemap == globecraft_data::tiles::Provider::Wayback {
+                // Earth Yesterday covers the basemap: its day, not Wayback's release.
+                let yesterday = app
+                    .command_state("data.source", &json!({"preset": super::topics::YESTERDAY}))
+                    .checked;
+                if yesterday {
+                    col(ui, |ui| app.yesterday_stepper(ui));
+                } else if app.settings.layers.basemap == globecraft_data::tiles::Provider::Wayback {
                     col(ui, |ui| app.wayback_stepper(ui));
                 }
             },
@@ -171,16 +213,17 @@ impl App {
                 });
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::PlaceLabels);
-                    app.layer_small(ui, MapLayer::SeaNames);
                     app.layer_small(ui, MapLayer::PointsOfInterest);
+                    app.layer_small(ui, MapLayer::Coastlines);
                 });
             },
         );
+        // Its id stays "map.nature", which the user's pinned tools name.
         group(
             ui,
             self,
             "map.nature",
-            lang.text("ribbon-group-nature"),
+            lang.text("ribbon-group-earth"),
             |ui, app| {
                 app.layer_big(ui, MapLayer::Terrain);
                 col(ui, |ui| {
@@ -193,8 +236,15 @@ impl App {
         group(
             ui,
             self,
+            "map.ocean",
+            lang.text("ribbon-group-ocean"),
+            |ui, app| app.layer_big(ui, MapLayer::SeaNames),
+        );
+        group(
+            ui,
+            self,
             "map.transport",
-            lang.text("sidebar-transport-title"),
+            lang.text("ribbon-group-transport-cities"),
             |ui, app| {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Roads);
@@ -204,6 +254,7 @@ impl App {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Buildings);
                     app.layer_small(ui, MapLayer::Ferries);
+                    app.layer_small(ui, MapLayer::StreetPhotos);
                 });
             },
         );
@@ -245,9 +296,12 @@ impl App {
                 "live.weather",
                 lang.text("sidebar-weather-title"),
                 |ui, app| {
-                    app.layer_big(ui, MapLayer::Radar);
+                    app.rain_big(ui);
                     app.clouds_big(ui);
                     app.layer_big(ui, MapLayer::Aurora);
+                    app.layer_big(ui, MapLayer::Wind);
+                    app.layer_big(ui, MapLayer::Temperature);
+                    app.layer_big(ui, MapLayer::Pressure);
                 },
             );
             group(
@@ -263,6 +317,17 @@ impl App {
                 },
             );
         }
+        group(
+            ui,
+            self,
+            "live.hazards",
+            lang.text("ribbon-group-hazards"),
+            |ui, app| {
+                for (code, icon, label) in HAZARDS {
+                    app.source_big(ui, code, icon, label);
+                }
+            },
+        );
         group(
             ui,
             self,
@@ -360,6 +425,59 @@ impl App {
         );
     }
 
+    /// The Rain Radar's button: a click shows or hides the radar, its label opens the
+    /// other sources of rain (Julien, 2026-11-30): the forecast model's, worldwide,
+    /// and NASA's satellite estimate.
+    fn rain_big(&mut self, ui: &mut Ui) {
+        let layer = MapLayer::Radar;
+        if !Self::offers(layer) {
+            return;
+        }
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "layer.show",
+            json!({"layer": layer.code()}),
+            Look {
+                // The rain cloud stands for all rain sources (Julien, 2 Dec 2026).
+                icon: Some("rain"),
+                label: Some(short_layer_label(lang, layer)),
+                help: Some(lang.text(layer.label_key())),
+                ..Look::default()
+            },
+            |ui, app| {
+                ui.set_min_width(220.0);
+                for layer in [MapLayer::Radar, MapLayer::Precipitation] {
+                    menu_item_with(
+                        ui,
+                        app,
+                        "layer.show",
+                        json!({"layer": layer.code()}),
+                        // Words only: the button above carries the icon (Julien,
+                        // 2 Dec 2026).
+                        Look {
+                            icon: Some(""),
+                            label: Some(lang.text(layer.label_key())),
+                            ..Look::default()
+                        },
+                    );
+                }
+                menu_item_with(
+                    ui,
+                    app,
+                    "data.source",
+                    super::topics::source_params(super::topics::RAIN_FROM_SPACE),
+                    Look {
+                        icon: Some(""),
+                        label: Some(lang.text("preset-imerg")),
+                        ..Look::default()
+                    },
+                );
+            },
+        );
+    }
+
     /// The Clouds layer's button: a click shows or hides them, its label opens the
     /// cloud map's detail (user, 2026-11-19).
     fn clouds_big(&mut self, ui: &mut Ui) {
@@ -394,6 +512,39 @@ impl App {
                         ui.close();
                     }
                 }
+            },
+        );
+    }
+
+    /// The Screenshot button: a click saves one, its label opens the resolution
+    /// (Julien, 2 Dec 2026: "like for the clouds").
+    fn screenshot_big(&mut self, ui: &mut Ui) {
+        use globecraft_data::settings::screenshot::ScreenshotQuality;
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "file.screenshot",
+            Value::Null,
+            Look::default(),
+            |ui, app| {
+                ui.label(egui::RichText::new(lang.text("cmd-file-screenshot-quality")).strong())
+                    .on_hover_text(lang.text("cmd-file-screenshot-quality-help"));
+                for quality in ScreenshotQuality::ALL {
+                    let on = quality == app.settings.screenshot_quality;
+                    if ui
+                        .radio(on, app.screenshot_quality_label(quality))
+                        .clicked()
+                    {
+                        app.run_reporting(
+                            "file.screenshotQuality",
+                            json!({"quality": quality.code()}),
+                        );
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                super::widgets::menu_item(ui, app, "file.poster", Value::Null);
             },
         );
     }
@@ -447,6 +598,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::MilkyWay => "ribbon-layer-milky-way",
         MapLayer::Radar => "ribbon-layer-radar",
         MapLayer::Clouds => "ribbon-layer-clouds",
+        MapLayer::Coastlines => "ribbon-layer-coastlines",
         MapLayer::Aurora => "ribbon-layer-aurora",
         MapLayer::Flights => "ribbon-layer-flights",
         MapLayer::Vessels => "ribbon-layer-vessels",
@@ -463,5 +615,10 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Waters => "ribbon-layer-waters",
         MapLayer::SeaNames => "ribbon-layer-sea-names",
         MapLayer::Parks => "ribbon-layer-parks",
+        MapLayer::StreetPhotos => "ribbon-layer-street-photos",
+        MapLayer::Wind => "ribbon-layer-wind",
+        MapLayer::Temperature => "ribbon-layer-temperature",
+        MapLayer::Pressure => "ribbon-layer-pressure",
+        MapLayer::Precipitation => "ribbon-layer-precipitation",
     })
 }

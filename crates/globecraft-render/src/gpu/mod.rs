@@ -118,6 +118,8 @@ pub(crate) const IMAGERY_MAX_DIFFERENCE: u8 = 16;
 /// Set to accept a software GPU adapter (lavapipe, WARP): for checking parity where
 /// there is no GPU, never faster than the CPU renderer.
 const ALLOW_SOFTWARE_ENV: &str = "GLOBECRAFT_GPU_ALLOW_SOFTWARE";
+/// wgpu's default limit on one storage buffer binding (128 MiB): every device has it.
+const DEFAULT_STORAGE_BYTES: usize = 128 << 20;
 
 impl GpuRenderer {
     #[cfg(test)]
@@ -127,6 +129,11 @@ impl GpuRenderer {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll destroyed device");
     }
+    /// Whether the relief walk has run its check on this device (passed or not).
+    pub(crate) fn relief_checked(&self) -> bool {
+        self.relief.is_some()
+    }
+
     pub(crate) fn supports(request: &RenderRequest) -> bool {
         // The unblended screenshot levels are the CPU's. So is a surface the shader has
         // no kernel for (it has the unit sphere and ellipsoids). Relief is the GPU's
@@ -144,10 +151,15 @@ impl GpuRenderer {
         overview::supported_zoom(request).is_some()
     }
     /// A renderer whose pictures match the CPU's on this adapter (`self_check`).
+    /// Started from inside a frame, the check must not inherit that frame's cancel
+    /// flag: an overtaken frame would cut the CPU picture short and fail the check.
     pub(crate) fn new() -> Result<Self, String> {
-        let mut renderer = pollster::block_on(Self::initialize())?;
-        renderer.self_check()?;
-        Ok(renderer)
+        let unset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::cancel::with_flag(&unset, || {
+            let mut renderer = pollster::block_on(Self::initialize())?;
+            renderer.self_check()?;
+            Ok(renderer)
+        })
     }
     /// The adapter's name and backend.
     pub(crate) fn adapter(&self) -> &str {
@@ -179,10 +191,25 @@ impl GpuRenderer {
         }
         let available = adapter.limits();
         let layers = MAX_ATLAS_LAYERS.min(available.max_texture_array_layers);
+        // Room for the largest frame's buffers where the device has it.
+        let wanted = (overview::MAX_RASTER_PIXELS * relief::PIXEL_BYTES) as u64;
+        let storage = available
+            .max_storage_buffer_binding_size
+            .min(wanted)
+            .max(DEFAULT_STORAGE_BYTES as u64);
         let limits = wgpu::Limits {
             max_texture_array_layers: layers,
+            max_storage_buffer_binding_size: storage,
+            max_buffer_size: available
+                .max_buffer_size
+                .min(wanted)
+                .max(wgpu::Limits::default().max_buffer_size),
             ..Default::default()
         };
+        overview::DEVICE_PIXELS.store(
+            storage as usize / relief::PIXEL_BYTES,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("GlobeCraft compute renderer"),
@@ -299,10 +326,19 @@ impl GpuRenderer {
         let (device, queue) = (&self.device, &self.queue);
         let layers = self.slots.len() as u32;
         let march = self.relief.get_or_insert_with(|| {
+            // Its own error scopes: out of memory for the walk's textures (a phone) or a
+            // shader the driver refuses turns off the walk only. Unscoped, the error
+            // reached the device-wide failure and the CPU then drew every frame, flat
+            // ones too (audit 2026-12-01).
+            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let mut march = relief::ReliefMarch::new(device, layers);
-            match march.self_check(device, queue) {
-                Ok(()) => Some(march),
-                Err(error) => {
+            let checked = march.self_check(device, queue);
+            let refused = pollster::block_on(validation.pop());
+            let short = pollster::block_on(memory.pop());
+            match (checked, refused.or(short).map(|error| error.to_string())) {
+                (Ok(()), None) => Some(march),
+                (Err(error), _) | (Ok(()), Some(error)) => {
                     globecraft_data::log_line!("The CPU marches the relief alone: {error}");
                     None
                 }
@@ -333,6 +369,10 @@ impl GpuRenderer {
                 self.relief_kept_view = walked.kept_view;
                 Ok(relief::helps(&walked.pixels).then_some(walked.pixels))
             }
+            // A device that did not finish the walk in time is hung: its failure, so
+            // it is made again at once. Taken as the walk's, the frame after waited
+            // another 5 s before the device was found failed (audit 2026-12-01).
+            Err(error) if error.starts_with(relief::DEVICE_NOT_FINISHED) => Err(error),
             Err(error) => {
                 globecraft_data::log_line!("The CPU marches the relief alone: {error}");
                 self.relief = Some(None);
@@ -380,27 +420,15 @@ impl GpuRenderer {
             cam,
             basis: cam.basis_for_model(WIDTH as f64 / HEIGHT as f64, Default::default()),
             cfg: crate::RenderCfg {
-                sky: None,
-                provider,
-                terrain: None,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
                 atmo: true,
                 sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-                lod_scale: 1.0,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..crate::RenderCfg::plain(provider)
             },
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -690,4 +718,17 @@ fn binding(buffer: &wgpu::Buffer, size: u64) -> wgpu::BindingResource<'_> {
         offset: 0,
         size: std::num::NonZeroU64::new(size),
     })
+}
+
+/// The view's up and forward axes as the shaders' rays use them
+/// (`right * nx * aspect * tan + up * ny * tan - forward`, `ny` -1 to 1 down this
+/// raster): for a view reaching below the screen (`Basis::extended_below`) they
+/// stretch and tilt so each row's ray is the screen's ray through that row.
+fn screen_axes(basis: &globecraft_core::camera::Basis) -> (glam::DVec3, glam::DVec3) {
+    let rotation = basis.rotation_from_view();
+    let below = basis.below();
+    (
+        rotation.y_axis * (1.0 + below),
+        rotation.z_axis + rotation.y_axis * (globecraft_core::VERTICAL_FOV_HALF_TAN * below),
+    )
 }

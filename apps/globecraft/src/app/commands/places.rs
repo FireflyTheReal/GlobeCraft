@@ -1,6 +1,7 @@
 //! Places commands (`places.*`).
 use super::position;
 use crate::app::App;
+use crate::app::tours::stop_number;
 use globecraft_core::commands::PlacesCommand;
 use globecraft_core::placemark::{PlaceItem, PlaceNode, Placemark};
 use serde_json::{Value, json};
@@ -35,7 +36,7 @@ impl App {
                         self.places
                             .items
                             .find_by_name(folder)
-                            .filter(|n| matches!(n.item, PlaceItem::Folder { .. }))
+                            .filter(|n| matches!(n.item, PlaceItem::Folder { link: None, .. }))
                             .map(PlaceNode::id)
                             .ok_or_else(|| format!("no folder named '{folder}'"))?,
                     ),
@@ -73,23 +74,51 @@ impl App {
                     .items
                     .find_by_name(name)
                     .ok_or_else(|| format!("no place named '{name}'"))?;
-                let PlaceItem::Marker(pm) = &node.item else {
-                    return Err(format!("'{name}' is a folder"));
+                let (lat, lon, altitude) = match &node.item {
+                    PlaceItem::Marker(pm) => (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM),
+                    PlaceItem::Path(path) => crate::app::place_paths::path_view(path)
+                        .ok_or_else(|| format!("'{name}' has no points"))?,
+                    PlaceItem::Tour(tour) => tour
+                        .stops
+                        .first()
+                        .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt))
+                        .ok_or_else(|| format!("'{name}' has no stops"))?,
+                    PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay)
+                        .ok_or_else(|| format!("'{name}' has no corners"))?,
+                    PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
                 };
-                let (lat, lon) = (pm.lat, pm.lon);
-                self.fly_to(lat, lon, PLACE_FLY_ALTITUDE_KM);
+                self.fly_to(lat, lon, altitude);
                 json!({"flying_to": {"lat": lat, "lon": lon}})
             }
             PlacesCommand::Remove(p) => {
-                let name = p.name;
-                let id = self
-                    .places
-                    .items
-                    .find_by_name(&name)
-                    .map(PlaceNode::id)
-                    .ok_or_else(|| format!("no place named '{name}'"))?;
+                let id = match p.name.as_deref().filter(|name| !name.is_empty()) {
+                    Some(name) => self
+                        .places
+                        .items
+                        .find_by_name(name)
+                        .map(PlaceNode::id)
+                        .ok_or_else(|| format!("no place named '{name}'"))?,
+                    None => self.places.selection.ok_or("select a place in Places first")?,
+                };
+                let name = self.places.items.find(id).map(|node| node.name().to_owned());
                 self.places
                     .delete(id, self.measure.paths.undo_steps(), false);
+                // A tour removed (Tour panel's Delete Tour, or its folder) stops
+                // playing or recording.
+                let items = &self.places.items;
+                let gone = |tour: u64| items.find(tour).is_none();
+                let recording_gone = self.places.recording.as_ref().is_some_and(|(tour, _)| gone(*tour));
+                let playing_gone = self.places.playing.as_ref().is_some_and(|playing| gone(playing.id));
+                let resume_gone = self.places.resume.is_some_and(|(tour, _)| gone(tour));
+                if recording_gone {
+                    self.places.recording = None;
+                }
+                if playing_gone {
+                    self.stop_tour();
+                }
+                if playing_gone || resume_gone {
+                    self.places.resume = None;
+                }
                 json!({"removed": name})
             }
             PlacesCommand::Open => {
@@ -112,6 +141,68 @@ impl App {
                 self.clear_places();
                 json!({})
             }
+            PlacesCommand::AddPath(p) => self.add_ruler_paths(p.name, false)?,
+            PlacesCommand::AddPolygon(p) => self.add_ruler_paths(p.name, true)?,
+            PlacesCommand::AddOverlay(p) => self.add_overlay(p)?,
+            PlacesCommand::AddLink(p) => self.add_link(p)?,
+            PlacesCommand::Viewshed(p) => self.toggle_viewshed(p)?,
+            PlacesCommand::RefreshLink(p) => self.refresh_link(p)?,
+            PlacesCommand::TransformOverlay(p) => self.transform_overlay(p)?,
+            PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
+            PlacesCommand::Style(p) => self.style_path(p)?,
+            PlacesCommand::Move(p) => {
+                let (lat, lon) = position(p.lat, p.lon)?;
+                let id = match p.name.as_deref().filter(|name| !name.is_empty()) {
+                    Some(name) => self.places.items.find_by_name(name).map(PlaceNode::id),
+                    None => self.places.selection,
+                }
+                .ok_or("select a placemark in Places first")?;
+                let Some(PlaceNode {
+                    item: PlaceItem::Marker(pm),
+                    ..
+                }) = self.places.items.find_mut(id)
+                else {
+                    return Err("only placemarks move this way; edit a path's points".into());
+                };
+                (pm.lat, pm.lon) = (lat, lon);
+                json!({"moved": pm.name, "lat": lat, "lon": lon})
+            }
+            PlacesCommand::RecordTour(p) => self.record_tour(p.on)?,
+            PlacesCommand::PlayTour(p) => match (p.from, p.live) {
+                // From its start, a tour with an up-to-date pre-render plays it.
+                (None, None | Some(false)) => match self.play_tour_video(p.name.as_deref()) {
+                    Some(playing) => playing,
+                    None => self.play_tour(p.name.as_deref(), None)?,
+                },
+                _ => self.play_tour(p.name.as_deref(), p.from)?,
+            },
+            PlacesCommand::ResumeTour(p) => self.resume_tour(p.name.as_deref())?,
+            PlacesCommand::NewTour(p) => self.new_tour(p.name)?,
+            PlacesCommand::StopTour => {
+                let (tour, video) = (self.stop_tour(), self.stop_tour_video());
+                if video {
+                    globecraft_data::log_line!("Tour video: stopped by tour.stop");
+                }
+                json!({"stopped": tour || video})
+            }
+            PlacesCommand::PrerenderTour(p) => self.prerender_tour(p.name.as_deref(), p.fps)?,
+            PlacesCommand::ExportTourMovie(p) => {
+                self.export_tour_movie(p.name.as_deref(), p.path.as_deref(), p.fps)?
+            }
+            PlacesCommand::GoToStop(p) => self.go_to_stop(p.name.as_deref(), p.stop)?,
+            PlacesCommand::AddStop(p) => self.add_stop(p.name.as_deref(), p.after)?,
+            PlacesCommand::UpdateStop(p) => self.update_stop(p.name.as_deref(), p.stop)?,
+            PlacesCommand::RemoveStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.remove_stop(stop_number(p.stop)).map(|_| json!({"removed": p.stop}))
+            })?,
+            PlacesCommand::MoveStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.move_stop(stop_number(p.stop), stop_number(p.to))
+                    .map(|now| json!({"moved": p.stop, "to": now}))
+            })?,
+            PlacesCommand::TimeStop(p) => self.edit_tour(p.name.as_deref(), |tour| {
+                tour.set_timing(stop_number(p.stop), p.fly_secs, p.wait_secs)
+                    .map(|stop| json!({"stop": p.stop, "fly_secs": stop.fly_secs, "wait_secs": stop.wait_secs}))
+            })?,
         })
     }
 }

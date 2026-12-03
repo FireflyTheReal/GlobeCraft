@@ -10,6 +10,8 @@ mod look;
 // Reject near-zero projection depths and rotation axes; bound pan amplification near poles.
 const PROJECTION_DEPTH_EPSILON: f64 = 1e-9;
 const ROTATION_AXIS_EPSILON: f64 = 1e-13;
+/// Picks across and down the screen for the box around the ground seen.
+const VIEW_BOX_SAMPLES: usize = 9;
 const MIN_PAN_LATITUDE_COSINE: f64 = 0.05;
 /// Pans that start or end closer to a pole than this follow great circles, and
 /// from here to `POLE_HELD_LATITUDE_DEG` north stays up less and less.
@@ -21,7 +23,7 @@ const PROJECTION_NEAR_EARTH_RADII: f64 = MIN_CAMERA_ALTITUDE_KM / EARTH_RADIUS_K
 
 // ───────────────────────────── Camera ─────────────────────────────
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cam {
     /// The ground point at the centre of the view.
     pub lat: f64,
@@ -49,6 +51,9 @@ pub struct Basis {
     world_from_view: DMat3,
     projection: DMat4,
     aspect: f64,
+    /// How far below the screen's view this view reaches, as a share of the screen's
+    /// height (0: the screen's view; `extended_below`).
+    below: f64,
 }
 
 impl Cam {
@@ -102,11 +107,30 @@ impl Cam {
                 PROJECTION_NEAR_EARTH_RADII,
             ),
             aspect,
+            below: 0.0,
         }
     }
 }
 
 impl Basis {
+    /// The same camera seeing on below the screen's bottom edge by `share` of the
+    /// screen's height: drawn into the screen's rectangle grown that much downward, it
+    /// shows every point where the screen's view shows it (a frame whose roofs need
+    /// the ground under them, which a tilted close view shows below the screen).
+    pub fn extended_below(&self, share: f64) -> Basis {
+        Basis {
+            below: share.max(0.0),
+            ..*self
+        }
+    }
+    /// How far below the screen's view this view reaches (share of its height).
+    pub fn below(&self) -> f64 {
+        self.below
+    }
+    /// The screen's part of this view.
+    pub fn screen(&self) -> Basis {
+        self.extended_below(0.0)
+    }
     /// The ground point at the centre of the view.
     pub fn geographic_center(&self) -> (f64, f64) {
         self.center
@@ -123,7 +147,11 @@ impl Basis {
     pub fn aspect_ratio(&self) -> f64 {
         self.aspect
     }
+    /// The ray through `(nx, ny)`, -1 to 1 across this view's picture (`ny` up).
     pub fn dir(&self, nx: f64, ny: f64) -> DVec3 {
+        // The screen's `ny` of the point: its picture runs from the screen's top
+        // (1) to `below` past its bottom.
+        let ny = ny * (1.0 + self.below) - self.below;
         let view_ray = DVec3::new(
             nx * self.aspect * VERTICAL_FOV_HALF_TAN,
             ny * VERTICAL_FOV_HALF_TAN,
@@ -178,6 +206,17 @@ impl Basis {
         let ground = self.surface_position(lat, lon);
         ground + ground.normalize() * (km / crate::EARTH_RADIUS_KM)
     }
+    /// Where `p` lies in the view as shares of its width and height (0 to 1 from its
+    /// left and top) times its depth, and that depth (negative behind the camera).
+    /// Linear in `p`: interpolated across a face and then divided, it gives the exact
+    /// place of each point between, also past the view's edges and behind it.
+    pub fn view_share_homogeneous(&self, p: DVec3) -> DVec3 {
+        let local = self.view_from_world * (p - self.c);
+        let clip = self.projection * local.extend(1.0);
+        // Down the picture, from the screen's top to `below` past its bottom.
+        let down = 0.5 * (clip.w - clip.y) / (1.0 + self.below);
+        DVec3::new(0.5 * (clip.w + clip.x), down, clip.w)
+    }
     /// Any point in front of the camera, in f64 screen points, hidden or not.
     /// How far `p` lies in front of the camera along its view axis (mean Earth
     /// radii): the depth a depth buffer orders by.
@@ -193,9 +232,17 @@ impl Basis {
         }
         let ndc = self.projection.project_point3(local);
         let centre = rect.center();
+        if self.below == 0.0 {
+            return Some(DVec2::new(
+                f64::from(centre.x) + ndc.x * f64::from(rect.width()) * 0.5,
+                f64::from(centre.y) - ndc.y * f64::from(rect.height()) * 0.5,
+            ));
+        }
+        // Down the picture, from the screen's top to `below` past its bottom.
+        let down = 0.5 * (1.0 - ndc.y) / (1.0 + self.below);
         Some(DVec2::new(
             f64::from(centre.x) + ndc.x * f64::from(rect.width()) * 0.5,
-            f64::from(centre.y) - ndc.y * f64::from(rect.height()) * 0.5,
+            f64::from(rect.min.y) + down * f64::from(rect.height()),
         ))
     }
     /// The view ray through screen point `pos`: its unit direction from [`Self::c`].
@@ -219,6 +266,51 @@ impl Basis {
         }
         let t = -b - disc.sqrt();
         Some(v3_to_ll(self.c + d * t))
+    }
+    /// The box (west, south, east, north in degrees) around the ground seen in
+    /// `rect`, from a grid of picks; `None` when no ground shows. A box across the
+    /// antimeridian has its west east of its east; one seeing all longitudes (over a
+    /// pole, or the whole globe) reaches the pole on its side.
+    pub fn view_box(&self, rect: Rect) -> Option<[f64; 4]> {
+        let step = |i: usize| i as f32 / (VIEW_BOX_SAMPLES - 1) as f32;
+        let seen: Vec<(f64, f64)> = (0..VIEW_BOX_SAMPLES * VIEW_BOX_SAMPLES)
+            .filter_map(|i| {
+                let at = rect.min
+                    + emath::vec2(
+                        rect.width() * step(i % VIEW_BOX_SAMPLES),
+                        rect.height() * step(i / VIEW_BOX_SAMPLES),
+                    );
+                self.pick(rect, at)
+            })
+            .collect();
+        if seen.is_empty() {
+            return None;
+        }
+        let lats = seen.iter().map(|(lat, _)| *lat);
+        let mut south = lats.clone().fold(f64::INFINITY, f64::min);
+        let mut north = lats.fold(f64::NEG_INFINITY, f64::max);
+        // Longitudes as they are, and with the western half moved past 180°.
+        let span = |shift: f64| {
+            seen.iter()
+                .map(|(_, lon)| if *lon < 0.0 { lon + shift } else { *lon })
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(w, e), lon| {
+                    (w.min(lon), e.max(lon))
+                })
+        };
+        let ((west, east), (west_across, east_across)) = (span(0.0), span(360.0));
+        let (west, east) = if (east - west).min(east_across - west_across) > 180.0 {
+            if north + south > 0.0 {
+                north = 90.0;
+            } else {
+                south = -90.0;
+            }
+            (-180.0, 180.0)
+        } else if east - west <= east_across - west_across {
+            (west, east)
+        } else {
+            (wrap_lon(west_across), wrap_lon(east_across))
+        };
+        Some([west, south, east, north])
     }
 }
 
@@ -677,6 +769,101 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
     use emath::Vec2;
+
+    #[test]
+    fn the_view_box_holds_the_ground_seen_across_the_antimeridian_too() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let cam = |lat: f64, lon: f64, alt: f64| Cam {
+            lat,
+            lon,
+            heading: 0.0,
+            alt,
+            tilt: 0.0,
+            look_up: 0.0,
+        };
+        let basis = |cam: Cam| cam.basis_for_model(800.0 / 600.0, EarthModel::PerfectSphere);
+        let [west, south, east, north] = basis(cam(46.5, 8.0, 100.0)).view_box(rect).unwrap();
+        assert!(west < 8.0 && 8.0 < east && south < 46.5 && 46.5 < north);
+        assert!(east - west < 5.0 && north - south < 5.0);
+        // Over the antimeridian: west of 180° to east of −180°.
+        let [west, _, east, _] = basis(cam(0.0, 180.0, 100.0)).view_box(rect).unwrap();
+        assert!(west > 170.0 && east < -170.0, "{west} {east}");
+        // Over the pole: every longitude, up to the pole.
+        let [west, _, east, north] = basis(cam(89.0, 0.0, 2000.0)).view_box(rect).unwrap();
+        assert_eq!((west, east, north), (-180.0, 180.0, 90.0));
+        // Looking past the globe at the sky: none.
+        let mut sky = cam(0.0, 0.0, 0.1);
+        sky.tilt = MAX_TILT_DEG;
+        sky.look_up = MAX_LOOK_UP_DEG;
+        let top = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 10.0));
+        assert!(basis(sky).view_box(top).is_none());
+    }
+
+    /// A view reaching below the screen, drawn into the screen's rectangle grown down,
+    /// shows every point where the screen's view shows it; rays agree, and the rows
+    /// below see on down.
+    #[test]
+    fn a_view_extended_below_in_a_rectangle_grown_down_matches_the_screens() {
+        let cam = Cam {
+            lat: 46.5,
+            lon: 8.0,
+            heading: 30.0,
+            alt: 0.2,
+            tilt: 70.0,
+            look_up: 0.0,
+        };
+        let rect = Rect::from_min_size(emath::pos2(10.0, 20.0), Vec2::new(900.0, 600.0));
+        let basis = cam.basis_for_model(1.5, EarthModel::Wgs84);
+        let below = basis.extended_below(0.25);
+        let grown = Rect::from_min_max(rect.min, emath::pos2(rect.max.x, rect.max.y + 150.0));
+        assert_eq!(below.screen(), basis);
+        for at in [rect.center(), rect.min + Vec2::new(100.0, 400.0), rect.max] {
+            let (ray, below_ray) = (basis.ray(rect, at), below.ray(grown, at));
+            assert!((ray - below_ray).length() < 1e-6, "{ray} {below_ray}");
+            if let Some(ground) = basis.model.geometry().intersect(basis.c, ray) {
+                let (a, b) = (
+                    basis.project_precise(ground, rect).unwrap(),
+                    below.project_precise(ground, grown).unwrap(),
+                );
+                assert!((a - b).length() < 1e-3, "{a} {b}");
+                // Its share down the picture: the screen's, over the taller picture.
+                let share = below.view_share_homogeneous(ground);
+                let down = (a.y - f64::from(grown.min.y)) / f64::from(grown.height());
+                assert!((share.y / share.z - down).abs() < 1e-6);
+            }
+        }
+        // Past the screen's bottom the picture sees ground the screen does not.
+        let under = below.ray(grown, emath::pos2(rect.center().x, rect.max.y + 100.0));
+        let ground = basis.model.geometry().intersect(basis.c, under).unwrap();
+        let at = basis.project_precise(ground, rect).unwrap();
+        assert!(at.y > f64::from(rect.max.y) + 90.0, "{at}");
+    }
+
+    #[test]
+    fn homogeneous_view_shares_divide_to_the_projection_and_mark_points_behind() {
+        let cam = Cam {
+            lat: 46.5,
+            lon: 10.7,
+            heading: 30.0,
+            alt: 0.3,
+            tilt: 70.0,
+            look_up: 0.0,
+        };
+        let basis = cam.basis(1.6);
+        let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(1600.0, 1000.0));
+        let ahead = basis.surface_position(46.505, 10.705);
+        let at = basis
+            .project_precise(ahead, rect)
+            .expect("ahead is in view");
+        let share = basis.view_share_homogeneous(ahead);
+        assert!((share.z - basis.view_depth(ahead)).abs() < 1e-15);
+        let (x, y) = (share.x / share.z, share.y / share.z);
+        assert!((10.0 + x * 1600.0 - at.x).abs() < 1e-6, "{x} {at:?}");
+        assert!((20.0 + y * 1000.0 - at.y).abs() < 1e-6, "{y} {at:?}");
+        // Behind the camera its depth is negative.
+        let behind = basis.surface_position(46.49, 10.69);
+        assert!(basis.view_share_homogeneous(behind).z < 0.0);
+    }
 
     #[test]
     fn zooming_far_out_levels_the_view() {

@@ -74,6 +74,25 @@ The border polish pass then landed on the same path:
   costs only its new lines.
 - Late data fades in over 0.6 s instead of popping.
 
+### Tiled layers on one seam (D5, 2026-11-30)
+
+The generic vector-tile stream (`globecraft-data` `vector_tiles`, used since October
+by roads, transport, places of interest, place names, buildings, trees and street
+photos) is migration step 2's seam for every tiled layer:
+
+- `Spec` (the doc's `LayerSpec`): where a set comes from, its zoom range, its tile
+  budget and now the altitude it shows below.
+- `LayerTile`: a tile type and the spec it streams from.
+- `TiledLayer`: streaming (only once first shown), letting go when the layer is off
+  or the camera too high, snapshots (`Snapshot`, the doc's `MapSnapshot`, with
+  per-tile fades), errors and downloads, and a `LayerStatus` for the Layers pane.
+
+A new tiled vector layer is a spec, a decoder and a `LayerTile` impl in data, its
+projection in render and its drawing and one status line in the app. Steps 3–5 are
+done for these layers (per-tile refresh and cross-fade included). Borders and names
+keep their own loader (`boundaries/osm_tiles`: joins and compaction), and the small
+whole-world sets (airports, sea names, time zones) stay whole, as decided above.
+
 ## Problem
 
 The boundary/overlay path grew one feature at a time and now has three

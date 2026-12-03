@@ -11,8 +11,18 @@ impl App {
         Ok(match command {
             LayerCommand::Basemap(p) => {
                 let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap)
-                    .ok_or("unknown basemap; use satellite, wayback, streets or topo")?;
+                    .ok_or("unknown basemap; use satellite, wayback, streets, topo or plain")?;
                 self.settings.layers.basemap = basemap;
+                // The plain basemap is the relief alone: it shows it in 3D.
+                if basemap.source().plain_colour().is_some() {
+                    self.settings
+                        .set_layer_visible(globecraft_core::layers::MapLayer::Terrain, true);
+                }
+                // Earth yesterday (NASA GIBS) is offered beside the basemaps and covers
+                // them: choosing one hides it.
+                if let Some(index) = self.preset_layer(crate::app::ui::topics::YESTERDAY) {
+                    self.settings.user_layers[index].visible = false;
+                }
                 json!({"basemap": basemap.code()})
             }
             LayerCommand::WaybackRelease(p) => {
@@ -45,8 +55,10 @@ impl App {
                             .into(),
                     );
                 }
+                // Toggles what the button shows: compare kept from an earlier Wayback
+                // visit while another basemap shows is off (audit 2026-12-01).
                 let enabled = p.enabled.unwrap_or(
-                    self.wayback.compare.is_none()
+                    self.active_compare().is_none()
                         || p.date.is_some()
                         || p.left_date.is_some()
                         || p.swap.is_some()
@@ -189,7 +201,7 @@ impl App {
                 if body == Body::Custom {
                     self.settings.workspace.open_right(PaneTab::Explorer);
                 }
-                self.touch();
+                self.touch_by_user();
                 json!({"body": p.body})
             }
             WorldCommand::Explorer => {

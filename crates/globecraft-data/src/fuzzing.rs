@@ -6,7 +6,7 @@
 //! an encoding that reads back), it is asserted here.
 //!
 //! Compiled only with the `fuzzing` feature; see `fuzz/README.md`.
-use crate::boundaries::osm_tiles::content::TileKey;
+use crate::tile_grid::TileKey;
 use globecraft_core::language::Lang;
 
 /// Splits a selector byte off the input, for targets that cover several decoders.

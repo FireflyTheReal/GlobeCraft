@@ -8,9 +8,7 @@ use eframe::egui;
 use globecraft_core::language::Lang;
 use globecraft_data::user_data::{
     ArchiveInfo, FeatureFormat, MBTILES_PREFIX, PMTILES_PREFIX, UserLayer, UserSource, WmsLayer,
-    is_url,
-    presets::{self, Longevity},
-    wms_template,
+    is_url, wms_template,
 };
 use std::sync::{Arc, Mutex};
 
@@ -18,16 +16,17 @@ use std::sync::{Arc, Mutex};
 const DIALOG_HEIGHT_POINTS: f32 = 520.0;
 /// The KML row under the page.
 const KML_ROW_HEIGHT_POINTS: f32 = 40.0;
-/// Room for a library row's Add button.
-const ADD_COLUMN_POINTS: f32 = 96.0;
 /// The level a web map's test tile is fetched at.
 const TEST_ZOOM: u8 = 2;
 const DEFAULT_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 176, 0);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
+    /// Every source, with a switch each (`data_sources`).
     #[default]
-    Library,
+    Sources,
+    /// The keys of the services that need one.
+    Keys,
     WebMap,
     Features,
 }
@@ -344,154 +343,12 @@ impl AddDataDialog {
         })
     }
 
-    fn show(
-        &mut self,
-        ctx: &egui::Context,
-        lang: Lang,
-        runtime: &globecraft_data::runtime::ServiceRuntime,
-        added_presets: &[String],
-        advanced: bool,
-    ) -> Action {
+    /// Takes in the answers of the tests running.
+    fn poll(&mut self) {
         self.wms_layers.poll();
         self.web_test.poll();
         self.archive_test.poll();
         self.feature_test.poll();
-        let mut action = Action::None;
-        let (open, _) = super::surface::Surface::dialog(
-            "add_data_window",
-            lang.text("add-data-title"),
-            super::surface::Width::Large,
-        )
-        .height(DIALOG_HEIGHT_POINTS)
-        .show(ctx, lang, |ui| {
-            // Basic (Settings) offers the library; the forms stay reachable
-            // when a command opened one.
-            if advanced || self.tab != Tab::Library {
-                ui.horizontal(|ui| {
-                    for (tab, key) in [
-                        (Tab::Library, "add-data-tab-library"),
-                        (Tab::WebMap, "add-data-tab-web"),
-                        (Tab::Features, "add-data-tab-features"),
-                    ] {
-                        ui.selectable_value(&mut self.tab, tab, lang.text(key));
-                    }
-                });
-            } else {
-                ui.weak(lang.text("add-data-advanced-hint"));
-            }
-            ui.separator();
-            // The page scrolls; the dialog keeps its size whichever tab is shown.
-            egui::ScrollArea::vertical()
-                .id_salt(("add-data-page", self.tab as u8))
-                .auto_shrink([false, false])
-                .max_height(ui.available_height() - KML_ROW_HEIGHT_POINTS)
-                .show(ui, |ui| match self.tab {
-                    Tab::Library => self.library(ui, lang, added_presets, &mut action),
-                    Tab::WebMap => self.web_form(ui, ctx, lang, runtime, &mut action),
-                    Tab::Features => self.feature_form(ui, ctx, lang, runtime, &mut action),
-                });
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.weak(lang.text("add-data-kml-help"));
-                if ui.button(lang.text("add-data-kml-action")).clicked() {
-                    action = Action::OpenKml;
-                }
-            });
-        });
-        if !open {
-            return Action::Close;
-        }
-        action
-    }
-
-    /// The library's sources by category, one row each, the whole width: what it is on
-    /// the left, Add on the right.
-    fn library(&mut self, ui: &mut egui::Ui, lang: Lang, added: &[String], action: &mut Action) {
-        for (index, preset) in presets::PRESETS.iter().enumerate() {
-            let first_of_category =
-                index == 0 || presets::PRESETS[index - 1].category != preset.category;
-            if first_of_category {
-                ui.add_space(if index == 0 { 0.0 } else { 10.0 });
-                ui.label(
-                    egui::RichText::new(lang.text(preset.category.label_key()))
-                        .strong()
-                        .size(13.5),
-                );
-                ui.separator();
-            } else {
-                ui.separator();
-            }
-            ui.horizontal(|ui| {
-                let present = added.iter().any(|code| code == preset.code);
-                let label = if present {
-                    "add-data-added-label"
-                } else {
-                    "add-data-add-action"
-                };
-                let text_width = (ui.available_width() - ADD_COLUMN_POINTS).max(120.0);
-                ui.vertical(|ui| {
-                    ui.set_width(text_width);
-                    ui.label(egui::RichText::new(lang.text(preset.name_key)).strong());
-                    ui.label(lang.text(preset.help_key));
-                    let commercial = if preset.commercial_use {
-                        "add-data-commercial-yes"
-                    } else {
-                        "add-data-commercial-no"
-                    };
-                    let longevity = match preset.longevity {
-                        Longevity::Institutional => "add-data-longevity-institutional",
-                        Longevity::Goodwill => "add-data-longevity-goodwill",
-                    };
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} · {} · {}",
-                            preset.licence,
-                            lang.text(commercial),
-                            lang.text(longevity)
-                        ))
-                        .size(11.0)
-                        .weak(),
-                    );
-                    if let Some(service) = preset.key.and_then(|id| {
-                        globecraft_data::keys::SERVICES
-                            .iter()
-                            .find(|service| service.id == id)
-                    }) {
-                        let note = if globecraft_data::keys::get(service.id).is_some() {
-                            "add-data-key-ready"
-                        } else {
-                            "add-data-key-needed"
-                        };
-                        ui.label(
-                            egui::RichText::new(
-                                lang.format(
-                                    note,
-                                    &[("service", lang.text(service.name_key).into())],
-                                ),
-                            )
-                            .color(egui::Color32::from_rgb(230, 170, 60)),
-                        );
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add_enabled(!present, egui::Button::new(lang.text(label)))
-                        .clicked()
-                    {
-                        *action = Action::Add(UserLayer {
-                            id: 0,
-                            name: lang.text(preset.name_key).to_owned(),
-                            source: preset.source(),
-                            visible: true,
-                            opacity: preset.opacity,
-                            attribution: preset.attribution.to_owned(),
-                            color: preset.color.to_owned(),
-                            preset: Some(preset.code.to_owned()),
-                        });
-                    }
-                });
-            });
-        }
     }
 
     fn web_form(
@@ -849,43 +706,81 @@ impl AddDataDialog {
 }
 
 impl App {
+    /// The Data Sources window (Julien 2026-11-29: in place of adding data): every
+    /// source ready, with a switch, the keys of those that need one, and for advanced
+    /// use the forms for a source of one's own.
     pub(in crate::app) fn add_data_window(&mut self, ctx: &egui::Context) {
-        let Some(dialog) = &mut self.windows.add_data else {
+        let Some(mut dialog) = self.windows.add_data.take() else {
             return;
         };
-        let added: Vec<String> = self
-            .settings
-            .user_layers
-            .iter()
-            .filter_map(|layer| layer.preset.clone())
-            .collect();
+        dialog.poll();
+        let lang = self.lang;
         let advanced = self.settings.experience.is_advanced();
-        match dialog.show(ctx, self.lang, &self.runtime, &added, advanced) {
-            Action::None => {}
-            Action::Close => self.windows.add_data = None,
+        let mut action = Action::None;
+        let (open, _) = super::surface::Surface::dialog(
+            "add_data_window",
+            lang.text("add-data-title"),
+            super::surface::Width::Large,
+        )
+        .height(DIALOG_HEIGHT_POINTS)
+        .show(ctx, lang, |ui| {
+            ui.horizontal(|ui| {
+                let mut tabs = vec![
+                    (Tab::Sources, "add-data-tab-sources"),
+                    (Tab::Keys, "add-data-tab-keys"),
+                ];
+                // A source of one's own: in advanced use, or when a command opened it.
+                if advanced || matches!(dialog.tab, Tab::WebMap | Tab::Features) {
+                    tabs.extend([
+                        (Tab::WebMap, "add-data-tab-web"),
+                        (Tab::Features, "add-data-tab-features"),
+                    ]);
+                }
+                for (tab, key) in tabs {
+                    ui.selectable_value(&mut dialog.tab, tab, lang.text(key));
+                }
+            });
+            ui.separator();
+            let own = matches!(dialog.tab, Tab::WebMap | Tab::Features);
+            // The page scrolls; the dialog keeps its size whichever tab is shown.
+            egui::ScrollArea::vertical()
+                .id_salt(("add-data-page", dialog.tab as u8))
+                .auto_shrink([false, false])
+                .max_height(ui.available_height() - if own { KML_ROW_HEIGHT_POINTS } else { 0.0 })
+                .show(ui, |ui| match dialog.tab {
+                    Tab::Sources => self.data_sources(ui),
+                    Tab::Keys => self.settings_keys(ui),
+                    Tab::WebMap => dialog.web_form(ui, ctx, lang, &self.runtime, &mut action),
+                    Tab::Features => dialog.feature_form(ui, ctx, lang, &self.runtime, &mut action),
+                });
+            if own {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.weak(lang.text("add-data-kml-help"));
+                    if ui.button(lang.text("add-data-kml-action")).clicked() {
+                        action = Action::OpenKml;
+                    }
+                });
+            }
+        });
+        if !open {
+            action = Action::Close;
+        }
+        match action {
+            Action::None => self.windows.add_data = Some(dialog),
+            Action::Close => {}
             Action::Add(layer) => {
                 let name = layer.name.clone();
                 self.add_user_layer(layer);
                 self.status = self
                     .lang
                     .format("add-data-added-status", &[("name", name.into())]);
-                // The library stays open for more; a form is done.
-                if self
-                    .windows
-                    .add_data
-                    .as_ref()
-                    .is_some_and(|d| d.tab != Tab::Library)
-                {
-                    self.windows.add_data = None;
-                }
+                // A form is done.
                 self.settings
                     .workspace
                     .open_right(globecraft_data::settings::workspace::PaneTab::Layers);
             }
-            Action::OpenKml => {
-                self.windows.add_data = None;
-                self.run_reporting("places.open", serde_json::Value::Null);
-            }
+            Action::OpenKml => self.run_reporting("places.open", serde_json::Value::Null),
         }
     }
 }

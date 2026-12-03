@@ -55,7 +55,7 @@ impl App {
                         self.cam.tilt_zooming_out(tilt);
                     }
                 }
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::ClearSearch => {
@@ -81,18 +81,20 @@ impl App {
             CameraCommand::ZoomIn => {
                 self.motion.fly = None;
                 self.zoom(ZOOM_STEP_FACTOR);
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::ZoomOut => {
                 self.motion.fly = None;
                 self.zoom(1.0 / ZOOM_STEP_FACTOR);
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::ResetNorth => {
+                // A flight sets the whole camera each frame: it would undo this.
+                self.motion.fly = None;
                 self.cam.heading = 0.0;
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::Tilt(p) => {
@@ -103,7 +105,7 @@ impl App {
                     (None, None) => return Err("give tilt_deg or step".into()),
                 };
                 self.cam.tilt_view(tilt);
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::LookAround(p) if p.turn_deg.is_none() && p.raise_deg.is_none() => {
@@ -116,12 +118,14 @@ impl App {
                 if !self.look_around(turn, raise) {
                     return Err("the view cannot turn that way from here".into());
                 }
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
+            CameraCommand::Follow(p) => return self.follow_craft(p),
             CameraCommand::TopDown => {
+                self.motion.fly = None;
                 (self.cam.tilt, self.cam.look_up) = (0.0, 0.0);
-                self.touch();
+                self.touch_by_user();
                 self.camera_json()
             }
             CameraCommand::GlobalView => {

@@ -1,5 +1,6 @@
 //! The places' state (roadmap 10.2: one of the feature states split out of `App`).
 use super::files;
+use super::quit::QuitAsk;
 use globecraft_core::placemark::Places;
 
 /// The user's places: the list, the one selected, the name typed for a new one and
@@ -12,6 +13,39 @@ pub(super) struct PlacesState {
     pub(super) new_name: String,
     pub(super) kml_path: String,
     pub(super) kml_session: files::KmlSession,
+    /// What reopening the session would bring back: the places as their files hold
+    /// them (read, or saved). Differing from `items` means unsaved changes (E1).
+    pub(super) saved: Places,
+    /// The tree of each places save not yet finished, oldest first: it becomes `saved`
+    /// when its write lands.
+    pub(super) pending_saves: std::collections::VecDeque<Places>,
+    /// A quit asking about, or saving, unsaved places.
+    pub(super) quit: QuitAsk,
+    /// The pictures of the pictures on the ground shown (E5).
+    pub(super) pictures: super::ground_overlays::OverlayPictures,
+    /// The viewshed shown from a placemark (E8).
+    pub(super) viewshed: Option<super::sight::ViewshedState>,
+    /// The shown network links' clocks and the Network Link dialog (E6).
+    pub(super) links: super::network_links::NetworkLinks,
+    /// A drag moving, scaling or turning the selected picture on the ground (E5).
+    pub(super) overlay_drag: Option<super::overlay_handles::OverlayDrag>,
+    /// The path place whose points the ruler is editing (E4).
+    pub(super) editing: Option<u64>,
+    /// A tour being pre-rendered, and a pre-rendered one playing (`tour_video`).
+    pub(super) prerender: Option<super::tour_video::Prerender>,
+    pub(super) video: Option<super::tour_video::Video>,
+    /// The last pre-render looked for (its identity) and whether it was complete.
+    pub(super) prerender_known: Option<(u64, bool)>,
+    /// The placemark being dragged on the globe, and where it stood when the drag began.
+    pub(super) dragging: Option<(u64, (f64, f64))>,
+    /// A tour being recorded, or played (E2).
+    /// The tour being recorded (its node) and its recorder: the stops go straight
+    /// into the tour, so its editor shows them as they come.
+    pub(super) recording: Option<(u64, globecraft_core::tour::TourRecorder)>,
+    /// Where the tour stopped on its way (its node, the stop it was flying to), for
+    /// `tour.resume`.
+    pub(super) resume: Option<(u64, usize)>,
+    pub(super) playing: Option<super::tours::Playing>,
     /// Deleted places Undo can put back, newest last, each with how many steps the ruler's
     /// own history held then: the one history the user sees runs through both.
     pub(super) undo: Vec<(Deleted, usize)>,
@@ -30,6 +64,10 @@ pub(super) struct Deleted {
 const MAX_PLACE_STEPS: usize = 100;
 
 impl PlacesState {
+    /// Whether the places differ from what their files hold.
+    pub(super) fn unsaved(&self) -> bool {
+        self.items != self.saved
+    }
     /// Removes place or folder `id` (with what is inside it) so that Undo can put it back;
     /// a Redo passes `redo` to keep the steps it can still redo.
     pub(super) fn delete(&mut self, id: u64, ruler_steps: usize, redo: bool) {
@@ -73,8 +111,64 @@ impl Default for PlacesState {
             new_name: String::new(),
             kml_path: "placemarks.kml".into(),
             kml_session: files::KmlSession::default(),
+            saved: Places::default(),
+            pending_saves: Default::default(),
+            quit: QuitAsk::Idle,
+            pictures: Default::default(),
+            overlay_drag: None,
+            links: Default::default(),
+            viewshed: None,
+            editing: None,
+            dragging: None,
+            prerender: None,
+            video: None,
+            prerender_known: None,
+            recording: None,
+            resume: None,
+            playing: None,
             undo: Vec::new(),
             redo: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use globecraft_core::placemark::Placemark;
+
+    fn place(name: &str) -> Placemark {
+        Placemark {
+            name: name.into(),
+            desc: String::new(),
+            lat: 50.98,
+            lon: 11.03,
+            time: None,
+        }
+    }
+
+    #[test]
+    fn places_are_unsaved_until_their_file_holds_them() {
+        let mut places = PlacesState::default();
+        assert!(!places.unsaved(), "nothing yet");
+        places.items.push(place("Erfurt"));
+        assert!(places.unsaved(), "a new place");
+        // What a landed save records (`pending_saves` → `saved`).
+        places.saved = places.items.clone();
+        assert!(!places.unsaved());
+        // Hiding it changes the file (KML keeps visibility), so it counts.
+        let id = places.items.roots[0].id();
+        places.items.find_mut(id).unwrap().visible = false;
+        assert!(places.unsaved());
+        places.saved = places.items.clone();
+        places
+            .items
+            .find_mut(id)
+            .unwrap()
+            .name_mut()
+            .push_str(" Dom");
+        assert!(places.unsaved(), "a renamed place");
+        places.delete(id, 0, false);
+        assert!(places.unsaved(), "a deleted place");
     }
 }

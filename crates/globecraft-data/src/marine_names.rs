@@ -3,8 +3,8 @@
 //! the IHO-IOC GEBCO Gazetteer of Undersea Feature Names for the seafloor, published
 //! into the `map-data` release by `.github/workflows/marine-names.yml`: one point per
 //! place with its size, largest first.
-use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 const MAX_BYTES: u64 = 40_000_000;
 /// The most the file may unpack to.
@@ -84,9 +84,7 @@ impl MarineNames {
 #[derive(Default)]
 pub struct LiveMarineNames {
     names: Option<Arc<MarineNames>>,
-    attempted: Option<Instant>,
-    error: Option<crate::Error>,
-    rx: Option<mpsc::Receiver<Result<MarineNames, crate::Error>>>,
+    fetch: crate::live::Fetch<MarineNames>,
 }
 
 impl LiveMarineNames {
@@ -96,34 +94,11 @@ impl LiveMarineNames {
         wanted: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(names)) => {
-                    self.names = Some(Arc::new(names));
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(error)) => {
-                    self.error = Some(error);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => self.rx = None,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("The sea names download") {
+            self.names = Some(Arc::new(value));
         }
-        if wanted
-            && self.names.is_none()
-            && self.rx.is_none()
-            && self.attempted.is_none_or(|t| t.elapsed() >= RETRY)
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempted = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch
+            .start_when_due(runtime, wanted, (None, RETRY), repaint, download);
     }
 
     pub fn names(&self) -> Option<Arc<MarineNames>> {
@@ -132,13 +107,13 @@ impl LiveMarineNames {
 
     /// Why nothing shows, when the download failed.
     pub fn error(&self) -> Option<String> {
-        self.error.as_ref().map(ToString::to_string)
+        self.fetch.error().map(ToString::to_string)
     }
 
     /// Replaces the names, as a finished download does (tests and screenshots).
     pub fn set(&mut self, names: MarineNames) {
         self.names = Some(Arc::new(names));
-        self.error = None;
+        self.fetch.loaded();
     }
 }
 

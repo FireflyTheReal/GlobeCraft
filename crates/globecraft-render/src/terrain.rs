@@ -1201,10 +1201,19 @@ fn march_near(
                     let texel = 2.0 * PI * anchor.latitude_cosine / (tile.n * tile.size);
                     margin.observe(height - ground, t - start, texel, terrain.exaggeration);
                 }
-                // To the texel's edge, or down to the ground's height here when that
-                // comes first (a steep ray barely crosses texels); a step that ends
-                // below the ground is a hit, refined between the two points.
-                let mut step = block_exit(x - ix as f64, y - iy as f64, 1.0, vx, vy);
+                // To the edge of the heights' bilinear cell (and the texel's where the
+                // coarser level blends in: its cells end there), or down to the
+                // ground's height here when that comes first (a steep ray barely
+                // crosses texels); a step that ends below the ground is a hit, refined
+                // between the two points. The ground bends at the cells' edges (the
+                // texels' middles): steps to the texels' edges passed over ridges
+                // thinner than a texel, teeth over steep towers' silhouettes (Julien's
+                // recording in the Saxon Switzerland, 2026-12-02).
+                let (cx, cy) = (x - 0.5, y - 0.5);
+                let mut step = block_exit(cx - cx.floor(), cy - cy.floor(), 1.0, vx, vy);
+                if blend.is_some() {
+                    step = step.min(block_exit(x - ix as f64, y - iy as f64, 1.0, vx, vy));
+                }
                 if anchor.climb < 0.0 {
                     step = step.min((height - ground) / -anchor.climb);
                 }
@@ -1236,12 +1245,17 @@ fn block_exit(x: f64, y: f64, block: f64, vx: f64, vy: f64) -> f64 {
 }
 
 /// The hit between the last point above the ground and `t` (below it by `-below`),
-/// by secant steps on `clearance`, the height above the ground along the ray.
+/// by secant steps on `clearance`, the height above the ground along the ray. The
+/// Illinois method, as the GPU's walk: an end kept twice in a row counts half, so the
+/// bracket closes from both sides. Plain false position kept the end above on grazing
+/// rays and stopped up to a metre past the ground, a lighter patch on a steep slope
+/// near the camera (Saxon Switzerland, 2026-12-02).
 fn refine(above: Option<(f64, f64)>, t: f64, below: f64, clearance: impl Fn(f64) -> f64) -> f64 {
     let Some((mut t0, mut c0)) = above else {
         return t;
     };
     let (mut t1, mut c1) = (t, below);
+    let mut kept = 0;
     for _ in 0..HIT_REFINEMENTS {
         if c0 - c1 <= 0.0 {
             break;
@@ -1250,8 +1264,16 @@ fn refine(above: Option<(f64, f64)>, t: f64, below: f64, clearance: impl Fn(f64)
         let c = clearance(tm);
         if c > 0.0 {
             (t0, c0) = (tm, c);
+            if kept == 1 {
+                c1 *= 0.5;
+            }
+            kept = 1;
         } else {
             (t1, c1) = (tm, c);
+            if kept == -1 {
+                c0 *= 0.5;
+            }
+            kept = -1;
         }
     }
     t1

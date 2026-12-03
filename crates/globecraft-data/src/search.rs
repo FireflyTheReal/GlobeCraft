@@ -1,7 +1,7 @@
 use globecraft_core::coordinates::{parse_coordinates, validate_coordinates};
 /// Nominatim and Photon replies are a handful of compact JSON records.
 const MAX_SEARCH_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
-const SEARCH_KM_PER_DEGREE: f64 = 111.2;
+use globecraft_core::KM_PER_DEGREE;
 const SEARCH_VIEW_PADDING_RATIO: f64 = 1.6;
 const MIN_SEARCH_ALTITUDE_KM: f64 = 0.5;
 const MAX_SEARCH_ALTITUDE_KM: f64 = 12_000.0;
@@ -71,7 +71,7 @@ pub(crate) fn parse_geocode_response(
             && validate_coordinates(bb[1], bb[3]).is_ok()
         {
             let span = (bb[1] - bb[0]).max((bb[3] - bb[2]) * lat.to_radians().cos().abs());
-            (span * SEARCH_KM_PER_DEGREE * SEARCH_VIEW_PADDING_RATIO)
+            (span * KM_PER_DEGREE * SEARCH_VIEW_PADDING_RATIO)
                 .clamp(MIN_SEARCH_ALTITUDE_KM, MAX_SEARCH_ALTITUDE_KM)
         } else {
             DEFAULT_SEARCH_ALTITUDE_KM
@@ -154,7 +154,7 @@ pub(crate) fn parse_photon_response(v: serde_json::Value) -> Vec<Suggestion> {
             let span = (ex[1] - ex[3])
                 .abs()
                 .max((ex[2] - ex[0]).abs() * lat.to_radians().cos().abs());
-            (span * SEARCH_KM_PER_DEGREE * SEARCH_VIEW_PADDING_RATIO)
+            (span * KM_PER_DEGREE * SEARCH_VIEW_PADDING_RATIO)
                 .clamp(MIN_SEARCH_ALTITUDE_KM, MAX_SEARCH_ALTITUDE_KM)
         } else {
             match pr["type"].as_str().unwrap_or("") {

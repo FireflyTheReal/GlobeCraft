@@ -221,23 +221,10 @@ mod tests {
         }
         .basis(4.0 / 3.0);
         let cfg = RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
-            grid: false,
             grid_step: 10.0,
             atmo: true,
-            sun: None,
-            lod_scale: 1.0,
             level_blend: false,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         };
         (basis, cfg)
     }

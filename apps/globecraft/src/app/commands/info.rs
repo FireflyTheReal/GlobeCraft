@@ -4,6 +4,7 @@ use crate::app::App;
 use globecraft_core::{
     body::Body,
     commands::InfoCommand,
+    earth_model::EarthModel,
     language::Lang,
     layers::MapLayer,
     placemark::{PlaceItem, PlaceNode},
@@ -16,10 +17,11 @@ impl App {
         Ok(match command {
             InfoCommand::View => self.view_json(),
             InfoCommand::Places => {
+                let model = self.active_earth_model();
                 let mut places = Vec::new();
                 self.places
                     .items
-                    .walk(|depth, node| places.push(place_json(depth, node)));
+                    .walk(|depth, node| places.push(place_json(depth, node, model)));
                 json!({"count": self.places.items.len(), "items": places})
             }
             InfoCommand::Ruler => self.ruler_json(),
@@ -115,7 +117,7 @@ impl App {
     }
 }
 
-fn place_json(depth: usize, node: &PlaceNode) -> Value {
+fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
     match &node.item {
         PlaceItem::Folder {
             name, description, ..
@@ -124,6 +126,19 @@ fn place_json(depth: usize, node: &PlaceNode) -> Value {
         PlaceItem::Marker(pm) => json!({"type": "placemark", "name": pm.name,
             "description": pm.desc, "lat": pm.lat, "lon": pm.lon,
             "visible": node.visible, "depth": depth}),
+        PlaceItem::Path(path) => json!({
+            "type": if path.is_polygon() { "polygon" } else { "path" },
+            "name": path.name, "description": path.desc,
+            "points": path.points.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
+            "length_km": path.length_km(model), "area_km2": path.area_km2(model),
+            "visible": node.visible, "depth": depth}),
+        PlaceItem::Tour(tour) => json!({"type": "tour", "name": tour.name,
+            "description": tour.desc, "stops": tour.stops.len(),
+            "seconds": tour.duration_secs(), "depth": depth}),
+        PlaceItem::Overlay(overlay) => json!({"type": "overlay", "name": overlay.name,
+            "description": overlay.desc, "picture": overlay.href,
+            "corners": overlay.corners.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
+            "opacity": overlay.opacity, "visible": node.visible, "depth": depth}),
     }
 }
 

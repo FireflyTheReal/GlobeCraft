@@ -45,7 +45,13 @@ fn hits(app: &App, query: &str) -> Vec<Hit> {
             .get("required")
             .and_then(Value::as_array)
             .is_some_and(|r| !r.is_empty());
-        if needs_values || spec.id.starts_with("info.") || spec.id == "camera.set" {
+        // Nor commands that do nothing here now (zoom with the flat map open): the
+        // palette listed and ran them (audit 2026-12-01).
+        if needs_values
+            || spec.id.starts_with("info.")
+            || spec.id == "camera.set"
+            || !app.command_state(spec.id, &Value::Null).enabled
+        {
             continue;
         }
         let label = lang.text(spec.label);
@@ -251,7 +257,7 @@ impl App {
         }
         if let Some((id, params)) = run {
             keep = false;
-            self.run_reporting(id, params);
+            self.run_checked_reporting(id, params);
         }
         if let Some(question) = ask {
             keep = false;

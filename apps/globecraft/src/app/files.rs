@@ -36,9 +36,19 @@ impl App {
         }
     }
 
+    /// Queues a save of the places to `path`, remembering the tree saved.
+    pub(super) fn submit_kml_save(&mut self, path: PathBuf) -> Result<(), globecraft_data::Error> {
+        self.files.jobs.save_kml(path, &self.places.items)?;
+        self.places.kml_session.submitted();
+        self.places
+            .pending_saves
+            .push_back(self.places.items.clone());
+        Ok(())
+    }
+
     pub(super) fn save_kml_to(&mut self, path: PathBuf) {
-        match self.files.jobs.save_kml(path, &self.places.items) {
-            Ok(()) => self.places.kml_session.submitted(),
+        match self.submit_kml_save(path) {
+            Ok(()) => {}
             Err(error) => {
                 self.status =
                     Lang::En.format("kml-save-error", &[("error", error.to_string().into())])
@@ -175,6 +185,8 @@ impl App {
         self.places.reveal_requested = false;
         self.places.kml_path = "placemarks.kml".into();
         self.places.kml_session.clear();
+        self.places.saved = Default::default();
+        self.places.pending_saves.clear();
         self.saved.writer.kml_paths(&self.places.kml_session.paths);
     }
 
@@ -195,6 +207,7 @@ impl App {
                         match file.result {
                             Ok(places) => {
                                 self.places.kml_path = file.path.to_string_lossy().into_owned();
+                                self.places.saved.extend(places.clone());
                                 self.places.items.extend(places);
                             }
                             Err(error) => {
@@ -214,6 +227,12 @@ impl App {
                 Ok(FileOutcome::ImageLoaded { target, image }) => {
                     self.explorer.image_loaded(target, image, ctx, self.lang);
                 }
+                Ok(FileOutcome::LinkLoaded { href, places }) => {
+                    self.network_link_loaded(href, places);
+                }
+                Ok(FileOutcome::OverlayLoaded { href, picture }) => {
+                    self.overlay_picture_loaded(href, picture);
+                }
                 Ok(FileOutcome::PlanetLoaded { planet }) => {
                     self.explorer.planet_loaded(planet, ctx, self.lang);
                 }
@@ -221,6 +240,10 @@ impl App {
                     self.explorer.planet_saved(path, self.lang);
                 }
                 Ok(FileOutcome::KmlSaved { path }) => {
+                    if let Some(saved) = self.places.pending_saves.pop_front() {
+                        self.places.saved = saved;
+                    }
+                    self.quit_save_landed(Ok(()));
                     // A save contains the whole tree, so reopen that snapshot only.
                     self.places.kml_session.paths = vec![path.clone()];
                     self.saved.writer.kml_paths(&self.places.kml_session.paths);
@@ -256,6 +279,7 @@ impl App {
                             if placemarks.len() == 1 { 3.0 } else { 2000.0 },
                         );
                     }
+                    self.places.saved.extend(placemarks.clone());
                     self.places.items.extend(placemarks);
                 }
                 Ok(FileOutcome::SourcesSaved { path, count }) => {
@@ -317,13 +341,17 @@ impl App {
                 }
                 Ok(FileOutcome::SettingsLoaded { path, settings }) => {
                     // Saved by the next frame's comparison; offline follows there too.
-                    self.settings = *settings;
+                    self.replace_settings(*settings);
                     self.status = self.lang.format(
                         "settings-import-success",
                         &[("path", path.display().to_string().into())],
                     );
                 }
                 Err(error) => {
+                    if matches!(kind, FileKind::SaveKml) {
+                        self.places.pending_saves.pop_front();
+                        self.quit_save_landed(Err(error.to_string()));
+                    }
                     let id = match kind {
                         FileKind::OpenKml | FileKind::RestoreKml => "kml-open-error",
                         FileKind::SaveKml => "kml-save-error",
@@ -332,6 +360,8 @@ impl App {
                         FileKind::OpenSettings => "settings-import-error",
                         FileKind::SaveSettings => "settings-export-error",
                         FileKind::Export => "places-export-error",
+                        FileKind::Overlay => "places-overlay-picture-error",
+                        FileKind::Link => "places-link-error",
                         FileKind::Image(globecraft_data::files::ImageTarget::FlatEarth) => {
                             self.flat_earth.image_failed = true;
                             self.status = format!("Flat Earth artwork failed: {error}");

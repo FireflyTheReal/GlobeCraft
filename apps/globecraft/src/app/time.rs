@@ -172,7 +172,7 @@ impl App {
         // dragged handle drew a sharp frame (~230–320 ms on an M1 with tilted relief), and
         // the timeline moved in steps with the sun cross-faded twice (Julien, 2026-11-26).
         if matches!(command, TimeCommand::Set(_) | TimeCommand::Step(_)) {
-            self.touch();
+            self.touch_by_user();
         }
         match command {
             TimeCommand::Set(p) => match p.time {
@@ -223,6 +223,9 @@ impl App {
                     _ => return Err("give both from and to, or neither to end the loop".into()),
                 };
                 self.time.set_loop(range, wall);
+            }
+            TimeCommand::ExportMovie(p) => {
+                return self.export_time_loop_movie(p.path.as_deref(), p.fps);
             }
             TimeCommand::Range(p) => {
                 if !p.days.is_finite() {

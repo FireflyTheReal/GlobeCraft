@@ -392,6 +392,9 @@ impl TileCache {
         if let Some(tile) = self.ready.get(&key) {
             return Lookup::Ready(tile);
         }
+        if let Some(tile) = self.plain(key) {
+            return Lookup::Ready(tile);
+        }
         match self
             .requests
             .lock()
@@ -510,8 +513,22 @@ impl TileCache {
     pub fn request(&self, key: TileKey) -> bool {
         self.request_under_limit(key, MAX_INFLIGHT)
     }
+    /// A plain source's tile (`Access::Plain`), made and kept at once: nothing to
+    /// download or store. None for every other source.
+    fn plain(&self, key: TileKey) -> Option<Arc<Tile>> {
+        let provider = unkey(key).0;
+        let colour = provider.source().plain_colour()?;
+        let side = usize::from(provider.source().tile_px);
+        Some(
+            self.ready
+                .get_with(key, || Arc::new(Tile::plain(side, colour))),
+        )
+    }
     // Check under the admission lock, so background work cannot race past its limit.
     pub(super) fn request_under_limit(&self, key: TileKey, limit: usize) -> bool {
+        if self.plain(key).is_some() {
+            return false;
+        }
         let mut requests = self
             .requests
             .lock()

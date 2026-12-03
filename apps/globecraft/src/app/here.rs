@@ -108,7 +108,9 @@ pub(super) fn sun_altitude_deg(lat: f64, lon: f64, unix: f64) -> f64 {
 pub(super) enum Card {
     Flight,
     Satellite,
+    Ship,
     Here,
+    Photo,
 }
 
 impl App {
@@ -118,7 +120,9 @@ impl App {
         self.settings.workspace.open_right(match keep {
             Card::Flight => PaneTab::Flight,
             Card::Satellite => PaneTab::Satellite,
+            Card::Ship => PaneTab::Ship,
             Card::Here => PaneTab::Here,
+            Card::Photo => PaneTab::Photo,
         });
         if keep != Card::Flight {
             self.picked.flight.clear();
@@ -127,8 +131,14 @@ impl App {
         if keep != Card::Satellite {
             self.picked.satellite.clear();
         }
+        if keep != Card::Ship {
+            self.picked.vessel.clear();
+        }
         if keep != Card::Here {
             self.pointer.here_card = None;
+        }
+        if keep != Card::Photo {
+            self.map_data.photos.selected = None;
         }
     }
 }
@@ -237,23 +247,49 @@ impl App {
     }
 
     /// The card's state and municipality, looked up again only when the point or the
-    /// border tiles in memory change.
-    fn here_admin(&mut self, card: HereCard) -> AdminAreas {
+    /// border tiles in memory change, on a thread of their own; meanwhile the last
+    /// answer for the point, if any, and whether a lookup is on its way.
+    fn here_admin(&mut self, card: HereCard) -> (AdminAreas, bool) {
         let revision = self.borders.loader.border_tiles_revision();
-        match &self.pointer.here_admin {
-            Some(known) if known.card == card && known.border_revision == revision => {
-                known.areas.clone()
-            }
-            _ => {
-                let areas = self.borders.loader.admin_areas_at(card.lat, card.lon);
-                self.pointer.here_admin = Some(super::pointer::HereAdmin {
-                    card,
-                    border_revision: revision,
-                    areas: areas.clone(),
-                });
-                areas
-            }
+        let wanted = |(at, seen): (HereCard, u64)| at == card && seen == revision;
+        if let Some((at, seen, receiver)) = &self.pointer.here_pending
+            && wanted((*at, *seen))
+            && let Ok(areas) = receiver.try_recv()
+        {
+            self.pointer.here_admin = Some(super::pointer::HereAdmin {
+                card,
+                border_revision: revision,
+                areas,
+            });
+            self.pointer.here_pending = None;
         }
+        if let Some(known) = &self.pointer.here_admin
+            && wanted((known.card, known.border_revision))
+        {
+            return (known.areas.clone(), false);
+        }
+        if !self
+            .pointer
+            .here_pending
+            .as_ref()
+            .is_some_and(|(at, seen, _)| wanted((*at, *seen)))
+        {
+            let receiver = self.borders.loader.admin_areas_later(card.lat, card.lon);
+            self.pointer.here_pending = Some((card, revision, receiver));
+        }
+        let meanwhile = self
+            .pointer
+            .here_admin
+            .as_ref()
+            .filter(|known| known.card == card)
+            .map_or(
+                AdminAreas {
+                    state: AdminLookup::NotLoaded,
+                    municipality: AdminLookup::NotLoaded,
+                },
+                |known| known.areas.clone(),
+            );
+        (meanwhile, true)
     }
 
     /// What's here, in its tab of the side pane, while a point is picked.
@@ -262,9 +298,9 @@ impl App {
             return;
         };
         let lang = self.lang;
-        let admin = self.here_admin(card);
+        let (admin, looking) = self.here_admin(card);
         let info = self.here_info(card.lat, card.lon, admin);
-        if info.elevation_m.is_none() {
+        if info.elevation_m.is_none() || looking {
             ui.ctx().request_repaint_after(ELEVATION_POLL);
         }
         let mut action: Option<(&str, Value)> = None;

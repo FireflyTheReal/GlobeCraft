@@ -34,6 +34,7 @@ impl App {
                 self.measure.paths.set_closed(closed);
                 self.ruler_json()
             }
+            RulerCommand::LineOfSight(p) => self.toggle_line_of_sight(p)?,
             RulerCommand::Profile => {
                 let profile = self
                     .ruler_profile()

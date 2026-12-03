@@ -1,5 +1,5 @@
 //! The map data layers (roadmap 10.2: one of the feature states split out of `App`).
-use super::{buildings, live_layers, roads};
+use super::{buildings, live_layers, roads, street_photos};
 use eframe::egui;
 use globecraft_data::runtime::ServiceRuntime;
 
@@ -17,6 +17,8 @@ pub(super) struct MapDataQuery {
     pub(super) poi: bool,
     pub(super) roads: bool,
     pub(super) buildings: bool,
+    /// Street-level photos show.
+    pub(super) photos: bool,
 }
 
 /// Roads, buildings, transport and places of interest: their tiles around the view and the
@@ -29,6 +31,7 @@ pub(super) struct MapDataState {
     pub(super) poi_shapes: live_layers::PoiShapes,
     pub(super) roads: roads::RoadOverlay,
     pub(super) buildings: buildings::BuildingOverlay,
+    pub(super) photos: street_photos::StreetPhotoState,
 }
 
 impl MapDataState {
@@ -53,14 +56,8 @@ impl MapDataState {
             },
             wake(),
         );
-        self.poi.update(
-            runtime,
-            globecraft_data::poi::PoiQuery {
-                enabled: query.earth && query.poi,
-                view: query.view,
-            },
-            wake(),
-        );
+        self.poi
+            .update(runtime, query.earth && query.poi, query.view, wake());
         let roads = query.earth && query.roads;
         self.roads.tiles.update(runtime, roads, query.view, wake());
         self.roads.current = if roads {
@@ -77,12 +74,28 @@ impl MapDataState {
         } else {
             None
         };
+        self.buildings
+            .trees
+            .update(runtime, buildings, query.view, wake());
+        self.buildings.trees_current = if buildings {
+            self.buildings.trees.shared_snapshot()
+        } else {
+            None
+        };
+        self.photos
+            .update(runtime, ctx, query.earth && query.photos, query.view);
         // Their tiles fade in and out: drawn again until they are done.
+        let now = std::time::Instant::now();
         if self
             .buildings
             .current
             .as_ref()
-            .is_some_and(|snapshot| snapshot.fading(std::time::Instant::now()))
+            .is_some_and(|snapshot| snapshot.fading(now))
+            || self
+                .buildings
+                .trees_current
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.fading(now))
         {
             ctx.request_repaint();
         }

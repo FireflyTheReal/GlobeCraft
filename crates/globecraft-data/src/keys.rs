@@ -24,14 +24,24 @@ pub struct KeyedService {
 }
 
 pub const TOMTOM: &str = "tomtom";
+pub const MAPILLARY: &str = "mapillary";
 
-pub static SERVICES: &[KeyedService] = &[KeyedService {
-    id: TOMTOM,
-    name_key: "keys-tomtom",
-    help_key: "keys-tomtom-help",
-    signup_url: "https://developer.tomtom.com/",
-    hosts: &["api.tomtom.com"],
-}];
+pub static SERVICES: &[KeyedService] = &[
+    KeyedService {
+        id: TOMTOM,
+        name_key: "keys-tomtom",
+        help_key: "keys-tomtom-help",
+        signup_url: "https://developer.tomtom.com/",
+        hosts: &["api.tomtom.com"],
+    },
+    KeyedService {
+        id: MAPILLARY,
+        name_key: "keys-mapillary",
+        help_key: "keys-mapillary-help",
+        signup_url: "https://www.mapillary.com/dashboard/developers",
+        hosts: &["tiles.mapillary.com", "graph.mapillary.com"],
+    },
+];
 
 fn keys_file() -> PathBuf {
     crate::paths::config_dir().join("service-keys.json")
@@ -60,11 +70,11 @@ pub fn from_environment(id: &str) -> bool {
     std::env::var(environment_name(id)).is_ok_and(|key| !key.trim().is_empty())
 }
 
-/// Sets a service's key for this session and returns every saved key, for
-/// [`save`]. An empty key removes it.
-pub fn set(id: &str, key: &str) -> BTreeMap<String, String> {
+/// Sets a service's key for this session; [`save`] writes it. An empty key removes
+/// it.
+pub fn set(id: &str, key: &str) {
     let Ok(mut saved) = SAVED.write() else {
-        return BTreeMap::new();
+        return;
     };
     let key = key.trim();
     if key.is_empty() {
@@ -72,14 +82,23 @@ pub fn set(id: &str, key: &str) -> BTreeMap<String, String> {
     } else {
         saved.insert(id.to_owned(), key.to_owned());
     }
-    saved.clone()
 }
 
-/// Writes the keys file (only the user may read it); an empty map removes it. Runs
-/// on the caller's thread: call it from a background task.
-pub fn save(keys: &BTreeMap<String, String>) -> Result<(), crate::Error> {
-    write_private(&keys_file(), keys)
+/// Writes the keys as they are now (only the user may read them); none removes the
+/// file. Runs on the caller's thread: call it from a background task. Saves started
+/// one per typed letter run one at a time and each writes the newest keys, so a
+/// slower, older save can no longer leave a shortened key (audit 2026-12-01).
+pub fn save() -> Result<(), crate::Error> {
+    let _writing = WRITING
+        .lock()
+        .map_err(|_| crate::Error::msg("key writer poisoned"))?;
+    let keys = SAVED.read().map(|saved| saved.clone()).unwrap_or_default();
+    write_private_locked(&keys_file(), &keys)
 }
+
+/// One write of private keys at a time (service and assistant keys, the keychain
+/// switch): parallel writes shared one temporary file and could leave broken JSON.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// `text` with every `{key:<service>}` replaced by that service's key; an error
 /// naming the service when a key is missing, unknown, or the address is not on one
@@ -103,12 +122,18 @@ pub fn fill(text: &str) -> Result<String, crate::Error> {
             .iter()
             .find(|service| service.id == id)
             .ok_or_else(|| crate::Error::msg(format!("no service named {id} takes a key")))?;
-        if !host
-            .as_deref()
-            .is_some_and(|host| service.hosts.contains(&host))
+        // Over https only: on plain http anyone on the network reads the key (audit
+        // 2026-12-01).
+        let secure = text
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+        if !secure
+            || !host
+                .as_deref()
+                .is_some_and(|host| service.hosts.contains(&host))
         {
             return Err(crate::Error::msg(format!(
-                "a {id} key is only sent to {}; this address names another host",
+                "a {id} key is only sent to {} over https; this address is another",
                 service.hosts.join(", ")
             )));
         }
@@ -179,12 +204,15 @@ pub fn keep_in_keychain(on: bool) {
 /// saved service and assistant keys there or back to their files. Runs on the
 /// caller's thread: call it from a background task.
 pub fn move_to_keychain(on: bool) -> Result<(), crate::Error> {
+    let _writing = WRITING
+        .lock()
+        .map_err(|_| crate::Error::msg("key writer poisoned"))?;
     let files = [keys_file(), crate::settings::assistant::keys_path()];
     let maps: Vec<_> = files.iter().map(|path| read_private(path)).collect();
     let was = crate::secret_store::enabled();
     crate::secret_store::set_enabled(on);
     for (path, map) in files.iter().zip(&maps) {
-        write_private(path, map)?;
+        write_private_locked(path, map)?;
     }
     if was && !crate::secret_store::enabled() {
         for path in &files {
@@ -200,6 +228,14 @@ pub(crate) fn write_private(
     path: &Path,
     keys: &BTreeMap<String, String>,
 ) -> Result<(), crate::Error> {
+    let _writing = WRITING
+        .lock()
+        .map_err(|_| crate::Error::msg("key writer poisoned"))?;
+    write_private_locked(path, keys)
+}
+
+/// [`write_private`] with [`WRITING`] already held.
+fn write_private_locked(path: &Path, keys: &BTreeMap<String, String>) -> Result<(), crate::Error> {
     if crate::secret_store::enabled() {
         let text = (!keys.is_empty())
             .then(|| serde_json::to_string(keys))
@@ -255,6 +291,7 @@ mod tests {
             // The HTTP client reads `\` as `/`: this goes to evil.example.
             "https://evil.example\\@api.tomtom.com/{key:tomtom}",
             "file:///tmp/{key:tomtom}",
+            "http://api.tomtom.com/{key:tomtom}",
             "{key:tomtom}",
         ] {
             let error = fill(address).unwrap_err().to_string();
@@ -262,8 +299,8 @@ mod tests {
         }
         assert!(fill("https://x.example/{key:nobody}").is_err());
         assert!(fill("https://api.tomtom.com/{key:tomtom").is_err());
-        let all = set(TOMTOM, "");
-        assert!(!all.contains_key(TOMTOM));
+        set(TOMTOM, "");
+        assert!(!SAVED.read().unwrap().contains_key(TOMTOM));
         if !from_environment(TOMTOM) {
             let missing = fill("https://api.tomtom.com/{key:tomtom}")
                 .unwrap_err()

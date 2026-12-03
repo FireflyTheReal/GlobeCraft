@@ -89,27 +89,13 @@ impl App {
         );
         let provider = self.effective_provider();
         let cfg = globecraft_render::RenderCfg {
-            sky: None,
-            provider,
-            terrain: None,
             rel: if provider == globecraft_data::tiles::Provider::Wayback {
                 self.wayback.index as u16
             } else {
                 0
             },
-            grid: false,
             grid_step: 10.0,
-            atmo: false,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..globecraft_render::RenderCfg::plain(provider)
         };
         let tiles = globecraft_render::diagnostics::view_tiles(w, h, basis, &cfg, rect);
         let mut counts = [0usize; 4];

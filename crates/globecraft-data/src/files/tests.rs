@@ -87,7 +87,7 @@ fn repeated_screenshots_never_overwrite_and_keep_their_pixels() {
     std::fs::write(&occupied, b"another existing screenshot").unwrap();
     let pixels = [10, 20, 30, 255, 40, 50, 60, 128];
     for suffix in [2, 3] {
-        let mut strips = PngStrips::create(&requested, 2, 1, "Credits").unwrap();
+        let mut strips = ScreenshotStrips::create_as(&requested, 2, 1, "Credits", false).unwrap();
         strips.write_rows(&pixels).unwrap();
         let path = strips.finish().unwrap();
         assert_eq!(
@@ -105,7 +105,7 @@ fn repeated_screenshots_never_overwrite_and_keep_their_pixels() {
     );
     // A file cannot serve as the destination directory; report the I/O failure.
     assert!(matches!(
-        PngStrips::create(&occupied.join("shot.png"), 2, 1, "Credits"),
+        ScreenshotStrips::create_as(&occupied.join("shot.png"), 2, 1, "Credits", false),
         Err(crate::Error::Io(_))
     ));
 }
@@ -306,7 +306,7 @@ fn image_jobs_queue_without_waiting_for_the_file_worker_and_wake_on_failure() {
 fn screenshot_credits_are_written_as_the_source_text() {
     let fixture = fixture();
     let path = fixture.0.join("credited.png");
-    let mut strips = PngStrips::create(&path, 1, 1, crate::sky::CREDIT).unwrap();
+    let mut strips = ScreenshotStrips::create_as(&path, 1, 1, crate::sky::CREDIT, false).unwrap();
     strips.write_rows(&[10, 20, 30, 255]).unwrap();
     strips.finish().unwrap();
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()))
@@ -323,7 +323,7 @@ fn a_png_written_in_strips_reads_back_whole_and_a_dropped_one_is_removed() {
     let path = fixture.0.join("strips.png");
     let (width, height) = (3_u32, 4_u32);
     let pixels: Vec<u8> = (0..width * height * 4).map(|i| i as u8).collect();
-    let mut strips = PngStrips::create(&path, width, height, "Credits").unwrap();
+    let mut strips = ScreenshotStrips::create_as(&path, width, height, "Credits", false).unwrap();
     let row = width as usize * 4;
     strips.write_rows(&pixels[..row * 3]).unwrap();
     strips.write_rows(&pixels[row * 3..]).unwrap();
@@ -337,9 +337,48 @@ fn a_png_written_in_strips_reads_back_whole_and_a_dropped_one_is_removed() {
     assert_eq!(buffer, pixels);
     // The name is taken now, so the next one gets a suffix; dropping it unfinished
     // deletes the partial file.
-    let mut partial = PngStrips::create(&path, width, height, "Credits").unwrap();
+    let mut partial = ScreenshotStrips::create_as(&path, width, height, "Credits", false).unwrap();
     let partial_path = partial.path().to_path_buf();
     assert_ne!(partial_path, path);
+    partial.write_rows(&pixels[..row]).unwrap();
+    drop(partial);
+    assert!(!partial_path.exists());
+    assert!(path.exists());
+}
+
+#[test]
+fn a_screenshot_is_lossless_webp_with_its_credits_where_ffmpeg_can() {
+    if !crate::ffmpeg::has_webp() {
+        println!("skipped: no ffmpeg with WebP here");
+        return;
+    }
+    let fixture = fixture();
+    let requested = fixture.0.join("shot.png");
+    let (width, height) = (5_u32, 3_u32);
+    let pixels: Vec<u8> = (0..width * height * 4)
+        .map(|i| (i * 37 % 251) as u8)
+        .collect();
+    let credits = "Imagery © Esri & <friends>";
+    let mut strips = ScreenshotStrips::create(&requested, width, height, credits).unwrap();
+    let row = width as usize * 4;
+    strips.write_rows(&pixels[..row]).unwrap();
+    strips.write_rows(&pixels[row..]).unwrap();
+    let path = strips.finish().unwrap();
+    assert_eq!(path, requested.with_extension("webp"));
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(
+        &bytes[12..16],
+        b"VP8X",
+        "the extended header metadata needs"
+    );
+    let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    assert_eq!(image.dimensions(), (width, height));
+    assert_eq!(image.as_raw(), &pixels, "lossless, alpha too");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("<dc:source>Imagery © Esri &amp; &lt;friends&gt;</dc:source>"));
+    // Dropped unfinished, the partial picture goes.
+    let mut partial = ScreenshotStrips::create(&requested, width, height, credits).unwrap();
+    let partial_path = partial.path().to_path_buf();
     partial.write_rows(&pixels[..row]).unwrap();
     drop(partial);
     assert!(!partial_path.exists());

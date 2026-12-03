@@ -10,6 +10,8 @@ pub(super) struct PickedState {
     /// The flight, with its track and route.
     pub(super) flight: FlightSelection,
     pub(super) satellite: SatelliteSelection,
+    /// The ship picked on the globe (F1).
+    pub(super) vessel: super::selected_vessel::VesselSelection,
     /// The flights with the picked one's newest position merged in.
     pub(super) snapshot: Option<MergedFlights>,
 }

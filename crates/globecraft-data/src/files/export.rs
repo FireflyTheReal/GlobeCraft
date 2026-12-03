@@ -96,6 +96,7 @@ impl ExportContent {
                         walk(children, folders, out);
                         folders.pop();
                     }
+                    PlaceItem::Path(_) | PlaceItem::Tour(_) | PlaceItem::Overlay(_) => {}
                 }
             }
         }
@@ -104,14 +105,24 @@ impl ExportContent {
         out
     }
 
-    /// The paths that draw something: two points or more.
-    fn lines(&self) -> impl Iterator<Item = &ExportPath> {
-        self.paths.iter().filter(|path| path.points.len() >= 2)
+    /// The lines that draw something (two points or more): the shown path places
+    /// (E4) in tree order, then the ruler's paths.
+    fn lines(&self) -> Vec<ExportPath> {
+        self.places
+            .paths(true)
+            .map(|(_, path)| ExportPath {
+                name: path.name.clone(),
+                points: path.points.clone(),
+                closed: path.closed,
+            })
+            .chain(self.paths.iter().cloned())
+            .filter(|path| path.points.len() >= 2)
+            .collect()
     }
 
     /// How many places and paths an export writes.
     pub fn counts(&self) -> (usize, usize) {
-        (self.located().len(), self.lines().count())
+        (self.located().len(), self.lines().len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -126,7 +137,7 @@ impl ExportContent {
                 located.place.lon,
             )?;
         }
-        for path in self.lines() {
+        for path in &self.lines() {
             for &(lat, lon) in &path.points {
                 globecraft_core::coordinates::validate_coordinates(lat, lon)?;
             }
@@ -162,7 +173,7 @@ impl ExportContent {
                 },
             }));
         }
-        for path in self.lines() {
+        for path in &self.lines() {
             let mut ring: Vec<(f64, f64)> = path.points.clone();
             let shape = path.closed && ring.len() >= 3;
             let geometry = if shape {
@@ -223,7 +234,7 @@ impl ExportContent {
                             Ok(())
                         })?;
                 }
-                for path in self.lines() {
+                for path in &self.lines() {
                     writer.create_element("rte").write_inner_content(|writer| {
                         text_element(writer, "name", &path.name)?;
                         let closing =
@@ -434,6 +445,38 @@ mod tests {
         // The shape's route ends back at its first point.
         assert_eq!(read.lines[1].len(), 5);
         assert_eq!(read.lines[1][0], read.lines[1][4]);
+    }
+
+    #[test]
+    fn path_places_are_exported_with_the_ruler_paths_hidden_ones_left_out() {
+        use globecraft_core::placemark::{PathStyle, PlacePath};
+        let path = |name: &str, closed: bool| {
+            PlaceNode::path(PlacePath {
+                name: name.into(),
+                desc: String::new(),
+                points: vec![(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)],
+                closed,
+                style: PathStyle::default(),
+            })
+        };
+        let mut hidden = path("Hidden", false);
+        hidden.visible = false;
+        let content = ExportContent {
+            places: Places {
+                roots: vec![path("Walk", false), path("Field", true), hidden],
+            },
+            paths: Vec::new(),
+        };
+        assert_eq!(content.counts(), (0, 2));
+        let json: serde_json::Value =
+            serde_json::from_slice(&content.encode(ExportFormat::GeoJson).unwrap()).unwrap();
+        let kinds: Vec<&str> = json["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|feature| feature["geometry"]["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["LineString", "Polygon"]);
     }
 
     #[test]

@@ -113,6 +113,8 @@ impl App {
             ui.separator();
             menu_item(ui, self, "ui.addData", Value::Null);
             menu_item(ui, self, "file.screenshot", Value::Null);
+            menu_item(ui, self, "tour.exportMovie", Value::Null);
+            menu_item(ui, self, "time.exportMovie", Value::Null);
             menu_item(ui, self, "view.copyLink", Value::Null);
             ui.separator();
             menu_item(ui, self, "ui.settings", Value::Null);
@@ -267,27 +269,7 @@ impl App {
         ui.add_space(14.0);
         ui.label(egui::RichText::new(lang.text("ribbon-imagery-date")).size(11.0));
         ui.horizontal(|ui| {
-            let loaded = !self.wayback.releases.is_empty();
-            if ui
-                .add_enabled(loaded, egui::Button::new("◀").small())
-                .on_hover_text(lang.text("wayback-older-tooltip"))
-                .clicked()
-            {
-                self.run_reporting("layer.waybackRelease", json!({"step": 1}));
-            }
-            if let Some(index) =
-                self.wayback_date_menu(ui, "ribbon_wayback_date", self.wayback.index)
-            {
-                let date = self.wayback.releases[index].date.clone();
-                self.run_reporting("layer.waybackRelease", json!({"date": date}));
-            }
-            if ui
-                .add_enabled(loaded, egui::Button::new("▶").small())
-                .on_hover_text(lang.text("wayback-newer-tooltip"))
-                .clicked()
-            {
-                self.run_reporting("layer.waybackRelease", json!({"step": -1}));
-            }
+            self.wayback_release_buttons(ui, "ribbon_wayback_date");
             let comparing = self.active_compare().is_some();
             if ui
                 .add_enabled(
@@ -300,6 +282,31 @@ impl App {
                 self.run_reporting("layer.waybackCompare", json!({"enabled": !comparing}));
             }
         });
+    }
+
+    /// ◀, the release date's drop-down and ▶, which step and pick the Wayback release
+    /// (the ribbon's and the Layers pane's, both by `layer.waybackRelease`).
+    pub(in crate::app) fn wayback_release_buttons(&mut self, ui: &mut Ui, id: &str) {
+        let lang = self.lang;
+        let loaded = !self.wayback.releases.is_empty();
+        if ui
+            .add_enabled(loaded, egui::Button::new("◀").small())
+            .on_hover_text(lang.text("wayback-older-tooltip"))
+            .clicked()
+        {
+            self.run_reporting("layer.waybackRelease", json!({"step": 1}));
+        }
+        if let Some(index) = self.wayback_date_menu(ui, id, self.wayback.index) {
+            let date = self.wayback.releases[index].date.clone();
+            self.run_reporting("layer.waybackRelease", json!({"date": date}));
+        }
+        if ui
+            .add_enabled(loaded, egui::Button::new("▶").small())
+            .on_hover_text(lang.text("wayback-newer-tooltip"))
+            .clicked()
+        {
+            self.run_reporting("layer.waybackRelease", json!({"step": -1}));
+        }
     }
 
     /// A drop-down of the Wayback release dates: a menu of years, each opening its own
@@ -434,31 +441,3 @@ fn scroll_buttons<R>(
 
 /// The year list of the Wayback date drop-down scrolls beyond this height.
 const WAYBACK_MENU_MAX_HEIGHT_POINTS: f32 = 360.0;
-
-impl App {
-    /// The screenshot quality drop-down beside the capture button.
-    pub(super) fn screenshot_quality_menu(&mut self, ui: &mut Ui) {
-        use globecraft_data::settings::screenshot::ScreenshotQuality;
-        let current = self.settings.screenshot_quality;
-        let mut chosen = None;
-        ui.add_space(4.0);
-        let label =
-            egui::RichText::new(format!("{} ⏷", self.screenshot_quality_label(current))).size(11.5);
-        ui.menu_button(label, |ui| {
-            for quality in ScreenshotQuality::ALL {
-                if ui
-                    .selectable_label(quality == current, self.screenshot_quality_label(quality))
-                    .clicked()
-                {
-                    chosen = Some(quality);
-                    ui.close();
-                }
-            }
-        })
-        .response
-        .on_hover_text(self.lang.text("cmd-file-screenshot-quality-help"));
-        if let Some(quality) = chosen {
-            self.run_reporting("file.screenshotQuality", json!({"quality": quality.code()}));
-        }
-    }
-}

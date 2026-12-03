@@ -267,7 +267,9 @@ impl App {
                 ("days", format!("{age_days:.1}").into()),
             ],
         );
-        super::selected_flight::details_heading(ui, &satellite.name, None);
+        let name = satellite.name.clone();
+        super::selected_flight::details_heading(ui, &name, None);
+        super::ui::widgets::small(ui, self, "camera.follow", serde_json::Value::Null);
         for line in &lines {
             ui.label(line);
         }

@@ -83,6 +83,9 @@ fn client() -> Result<reqwest::Client, reqwest::Error> {
         .user_agent(crate::network::ASSISTANT_USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
+        // A redirect would carry `x-api-key` / `x-goog-api-key` to the new host (only
+        // `Authorization` is dropped there); model APIs need none (audit 2026-12-01).
+        .redirect(reqwest::redirect::Policy::none())
         .build()?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }

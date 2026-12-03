@@ -208,9 +208,17 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"turn_deg":{"type":"number","description":"Degrees to turn the view to the right (negative: left), about the camera. Without either angle the command switches look-around dragging on or off"},"raise_deg":{"type":"number","description":"Degrees to raise the view (negative: lower it), about the camera: past the horizon toward the sky"}}}"#
     ),
     command!(
+        "camera.follow",
+        "camera-follow",
+        "fly",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"target":{"type":"string","enum":["flight","vessel","satellite"],"description":"Omit for the selected plane, else ship, else satellite"},"view":{"type":"string","enum":["behind","cockpit"],"description":"Behind the craft (default) or from a plane's cockpit or a ship's bridge"}}}"#
+    ),
+    command!(
         "camera.topDown",
         "camera-top-down",
-        "globe_view",
+        "top_down",
         Explore,
         View,
         NO_PARAMS
@@ -269,9 +277,9 @@ pub const COMMANDS: &[CommandSpec] = &[
         "places-remove",
         "delete",
         Explore,
-        // No undo (Edit › Undo covers the ruler only): the placemark and its folder are gone.
+        // Edit › Undo brings it back, but the assistant still asks first.
         Destructive,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name"}},"required":["name"]}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name; omit for the selected place"}}}"#
     ),
     command!("places.open", "places-open", "open", File, Files, NO_PARAMS),
     command!("places.save", "places-save", "save", File, Files, NO_PARAMS),
@@ -298,6 +306,191 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         Destructive,
         NO_PARAMS
+    ),
+    command!(
+        "places.addPath",
+        "places-add-path",
+        "measure",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Name for the new path; with several ruler paths, numbered"}}}"#
+    ),
+    command!(
+        "places.addPolygon",
+        "places-add-polygon",
+        "shape",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Name for the new polygon; with several ruler paths, numbered"}}}"#
+    ),
+    command!(
+        "places.addOverlay",
+        "places-add-overlay",
+        "raster_layer",
+        Explore,
+        Files,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"PNG, JPEG or WebP file, or its web address; omit to choose a file"},"name":{"type":"string","description":"Name for the picture; omit for the file's"}}}"#
+    ),
+    command!(
+        "places.transformOverlay",
+        "places-transform-overlay",
+        "raster_layer",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Picture on the ground name (case-insensitive); omit for the selected one"},"lat":{"type":"number","description":"Latitude to move its centre to"},"lon":{"type":"number","description":"Longitude to move its centre to"},"scale":{"type":"number","description":"Size factor, e.g. 2 for twice as large"},"rotate_deg":{"type":"number","description":"Degrees to turn it counter-clockwise"}}}"#
+    ),
+    command!(
+        "places.addLink",
+        "places-add-link",
+        "web_data",
+        Explore,
+        Network,
+        r#"{"type":"object","properties":{"url":{"type":"string","description":"KML or KMZ web address or file; omit to open the Network Link dialog"},"name":{"type":"string"},"refresh_secs":{"type":"number","description":"Seconds between loads; omit to load once"}}}"#
+    ),
+    command!(
+        "places.refreshLink",
+        "places-refresh-link",
+        "loop",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Network link name (case-insensitive); omit for the selected one"}}}"#
+    ),
+    command!(
+        "places.viewshed",
+        "places-viewshed",
+        "eye",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark name (case-insensitive); omit for the selected one"},"eye_m":{"type":"number","description":"Eye height over the ground in metres (default 2)"},"radius_km":{"type":"number","description":"How far to look, 0.5 to 100 km (default 20)"}}}"#
+    ),
+    command!(
+        "places.editPoints",
+        "places-edit-points",
+        "vertices",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path, polygon or picture on the ground name (case-insensitive); omit for the selected place"}}}"#
+    ),
+    command!(
+        "places.style",
+        "places-style",
+        "symbology",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path, polygon or picture on the ground name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"},"opacity":{"type":"number","description":"A picture on the ground's opacity, 0..1"}}}"#
+    ),
+    command!(
+        "places.move",
+        "places-move",
+        "pin",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"},"name":{"type":"string","description":"Placemark name (case-insensitive); omit for the selected placemark"}},"required":["lat","lon"]}"#
+    ),
+    // Tours (E2).
+    command!(
+        "tour.record",
+        "tour-record",
+        "camera",
+        Explore,
+        View,
+        TOGGLE
+    ),
+    command!(
+        "tour.play",
+        "tour-play",
+        "run",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"from":{"type":"integer","minimum":1,"description":"Stop number to play from; omit for the first"},"live":{"type":"boolean","description":"Draw it live even when it is pre-rendered"}}}"#
+    ),
+    command!(
+        "tour.resume",
+        "tour-resume",
+        "run",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}}}"#
+    ),
+    command!(
+        "tour.new",
+        "tour-new",
+        "tour",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"The new tour's name; omit for a numbered one"}}}"#
+    ),
+    command!(
+        "tour.stop",
+        "tour-stop",
+        "time_pause",
+        Explore,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "tour.prerender",
+        "tour-prerender",
+        "export",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}}}"#
+    ),
+    command!(
+        "tour.exportMovie",
+        "tour-export-movie",
+        "save_as",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"},"path":{"type":"string","description":"Movie file to write (.mp4 is added); a bare name goes into the screenshots folder. Omit for a new name there"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}}}"#
+    ),
+    command!(
+        "tour.goToStop",
+        "tour-go-to-stop",
+        "fly",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.addStop",
+        "tour-add-stop",
+        "pin_add",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"after":{"type":"integer","minimum":0,"description":"Stop number to add it after (0: first); omit for last"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}}}"#
+    ),
+    command!(
+        "tour.updateStop",
+        "tour-update-stop",
+        "camera",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.removeStop",
+        "tour-remove-stop",
+        "delete",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
+    ),
+    command!(
+        "tour.moveStop",
+        "tour-move-stop",
+        "up",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"to":{"type":"integer","minimum":1,"description":"Its new number"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop","to"]}"#
+    ),
+    command!(
+        "tour.timeStop",
+        "tour-time-stop",
+        "time_slider",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"stop":{"type":"integer","minimum":1,"description":"Stop number, from 1"},"fly_secs":{"type":"number","minimum":0.5,"maximum":30,"description":"Seconds of flight to the stop"},"wait_secs":{"type":"number","minimum":0,"maximum":10,"description":"Seconds of pause there"},"name":{"type":"string","description":"Tour name (case-insensitive); omit for the selected tour"}},"required":["stop"]}"#
     ),
     // Measuring.
     command!(
@@ -331,6 +524,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         View,
         TOGGLE
+    ),
+    command!(
+        "ruler.lineOfSight",
+        "ruler-line-of-sight",
+        "eye",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"eye_m":{"type":"number","description":"Eye height over the ruler's first point in metres (default 2); omit to switch off"}}}"#
     ),
     command!(
         "ruler.profile",
@@ -383,6 +584,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"quality":{"type":"string","enum":["normal","plus","pro","pro_max"],"description":"normal: screen size once every tile has loaded; plus: twice the size, one zoom level deeper; pro: four times the size, two levels deeper; pro_max: eight times the size, three levels deeper. Default: the chosen quality"}}}"#
     ),
     command!(
+        "file.poster",
+        "file-poster",
+        "export",
+        Explore,
+        Files,
+        r#"{"type":"object","properties":{"title":{"type":"string","description":"The poster's title; omit to open the Poster dialog"},"format":{"type":"string","enum":["png","pdf"],"description":"Default png"},"quality":{"type":"string","enum":["normal","plus","pro"],"description":"Normal takes the screen; Plus and Pro render at two and four times its size. Default normal"}}}"#
+    ),
+    command!(
         "file.screenshotQuality",
         "file-screenshot-quality",
         "camera",
@@ -414,6 +623,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         Network,
         r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
+    ),
+    command!(
+        "data.source",
+        "data-source",
+        "web_data",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","gibs_true_colour","ozone","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
     ),
     command!(
         "data.search",
@@ -471,7 +688,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "basemap",
         Map,
         View,
-        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo"]}},"required":["basemap"]}"#
+        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo","plain"],"description":"plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
     ),
     command!(
         "layer.waybackRelease",
@@ -495,7 +712,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "eye",
         Map,
         View,
-        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
         "layer.cloudResolution",
@@ -605,6 +822,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "ui.pane.tour",
+        "ui-pane-tour",
+        "tour",
+        View,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
         "ui.pane.measure",
         "ui-pane-measure",
         "measure",
@@ -634,7 +859,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "pane",
         View,
         Interface,
-        r#"{"type":"object","properties":{"tab":{"type":"string","enum":["assistant","measure","legend","explorer","layers","places","flight","satellite","here"]},"to":{"type":"integer","minimum":0,"description":"The tab's new position, 0 first"}},"required":["tab","to"]}"#
+        r#"{"type":"object","properties":{"tab":{"type":"string","enum":["assistant","measure","legend","explorer","layers","places","flight","satellite","here","tour"]},"to":{"type":"integer","minimum":0,"description":"The tab's new position, 0 first"}},"required":["tab","to"]}"#
     ),
     command!(
         "ui.navigationControls",
@@ -693,12 +918,45 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "vessel.select",
+        "vessel-select",
+        "ship",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"mmsi":{"type":"string","description":"The ship's MMSI, 9 digits"}},"required":["mmsi"]}"#
+    ),
+    command!(
+        "vessel.clear",
+        "vessel-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
         "flight.clear",
         "flight-clear",
         "close",
         Live,
         View,
         NO_PARAMS
+    ),
+    command!(
+        "photo.select",
+        "photo-select",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
+    ),
+    command!("photo.clear", "photo-clear", "close", Map, View, NO_PARAMS),
+    command!(
+        "photo.large",
+        "photo-large",
+        "camera",
+        Map,
+        Interface,
+        TOGGLE
     ),
     command!(
         "time.set",
@@ -763,6 +1021,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Live,
         View,
         r#"{"type":"object","properties":{"from":{"description":"The loop's start: an ISO 8601 date or seconds since 1970"},"to":{"description":"The loop's end"}},"description":"While playing, the time goes round from 'from' to 'to'; without both, the loop ends"}"#
+    ),
+    command!(
+        "time.exportMovie",
+        "time-export-movie",
+        "save_as",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"Movie file to write (.mp4 is added); a bare name goes into the screenshots folder. Omit for a new name there"},"fps":{"type":"number","minimum":10,"maximum":60,"description":"Frames a second, 30 when omitted"}},"description":"The timeline's loop at the view now, as long as it takes to play at the timeline's speed (at most 10 minutes)"}"#
     ),
     command!(
         "ui.tileDiagnostics",
@@ -1008,7 +1274,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "close",
         File,
         Destructive,
-        NO_PARAMS
+        r#"{"type":"object","properties":{"places":{"type":"string","enum":["save","discard"],"description":"When places have unsaved changes: save them to their file first, or quit without them. Omit to ask the user"}}}"#
     ),
     // Read-only views for the assistant.
     command!(

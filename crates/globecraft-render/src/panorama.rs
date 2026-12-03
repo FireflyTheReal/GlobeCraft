@@ -1,0 +1,210 @@
+//! A 360° photo seen from inside (D4, Julien 2026-11-29: "look around for 360 ones"):
+//! its equirectangular picture laid on a sphere around the camera, as a mesh of
+//! screen points with their place in the picture. The app draws the mesh with the
+//! picture as its texture.
+use emath::{Pos2, Rect};
+use glam::DVec3;
+
+/// The narrowest and widest views (degrees, from top to bottom of the view).
+pub const MIN_FIELD_DEG: f64 = 25.0;
+pub const MAX_FIELD_DEG: f64 = 100.0;
+/// Looking up or down stops this far short of straight up or down (degrees).
+const MAX_PITCH_DEG: f64 = 89.0;
+/// The sphere's cells across the picture and down it: small enough that drawing each
+/// straight on screen does not bend the picture.
+const COLUMNS: usize = 128;
+const ROWS: usize = 64;
+/// Cells reaching nearer than this to the side of the camera (the cosine of their
+/// angle to the view's axis) are left out: they lie far outside the view.
+const MIN_FORWARD: f64 = 0.05;
+
+/// Where the camera looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Turned right from the picture's middle (degrees).
+    pub yaw_deg: f64,
+    /// Up from the horizon (degrees).
+    pub pitch_deg: f64,
+    /// The view's height (degrees).
+    pub field_deg: f64,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            yaw_deg: 0.0,
+            pitch_deg: 0.0,
+            field_deg: 75.0,
+        }
+    }
+}
+
+impl Look {
+    /// Turned by a drag of `dx`, `dy` points in a view `height` points tall: the
+    /// picture follows the pointer.
+    pub fn dragged(self, dx: f32, dy: f32, height: f32) -> Self {
+        let degrees_per_point = self.field_deg / f64::from(height.max(1.0));
+        Self {
+            yaw_deg: (self.yaw_deg - f64::from(dx) * degrees_per_point).rem_euclid(360.0),
+            pitch_deg: (self.pitch_deg + f64::from(dy) * degrees_per_point)
+                .clamp(-MAX_PITCH_DEG, MAX_PITCH_DEG),
+            ..self
+        }
+    }
+
+    /// Zoomed in by `factor` (above one) or out (below one).
+    pub fn zoomed(self, factor: f64) -> Self {
+        Self {
+            field_deg: (self.field_deg / factor.max(1e-3)).clamp(MIN_FIELD_DEG, MAX_FIELD_DEG),
+            ..self
+        }
+    }
+
+    /// The view's axes in the sphere's frame (x east of the picture's middle, y up,
+    /// z toward the middle): right, up, forward.
+    fn axes(self) -> (DVec3, DVec3, DVec3) {
+        let (yaw, pitch) = (self.yaw_deg.to_radians(), self.pitch_deg.to_radians());
+        let forward = DVec3::new(
+            pitch.cos() * yaw.sin(),
+            pitch.sin(),
+            pitch.cos() * yaw.cos(),
+        );
+        let right = DVec3::new(yaw.cos(), 0.0, -yaw.sin());
+        (right, forward.cross(right), forward)
+    }
+}
+
+/// The direction of a point of an equirectangular picture (`u` 0 to 1 left to right,
+/// from 180° left of its middle; `v` 0 to 1 top to bottom).
+fn direction(u: f64, v: f64) -> DVec3 {
+    let longitude = (u - 0.5) * std::f64::consts::TAU;
+    let latitude = (0.5 - v) * std::f64::consts::PI;
+    DVec3::new(
+        latitude.cos() * longitude.sin(),
+        latitude.sin(),
+        latitude.cos() * longitude.cos(),
+    )
+}
+
+/// The sphere as seen with `look` in `rect`: corners (screen point, place in the
+/// picture) and triangles over them. Only cells in front of the camera are kept.
+pub fn mesh(look: Look, rect: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u32>) {
+    let (right, up, forward) = look.axes();
+    let focal = f64::from(rect.height()) / 2.0 / (look.field_deg.to_radians() / 2.0).tan();
+    let centre = rect.center();
+    let mut corners = Vec::with_capacity((COLUMNS + 1) * (ROWS + 1));
+    let mut ahead = Vec::with_capacity(corners.capacity());
+    for row in 0..=ROWS {
+        let v = row as f64 / ROWS as f64;
+        for column in 0..=COLUMNS {
+            let u = column as f64 / COLUMNS as f64;
+            let toward = direction(u, v);
+            let depth = toward.dot(forward);
+            ahead.push(depth >= MIN_FORWARD);
+            let scale = focal / depth.max(MIN_FORWARD);
+            corners.push((
+                Pos2::new(
+                    centre.x + (toward.dot(right) * scale) as f32,
+                    centre.y - (toward.dot(up) * scale) as f32,
+                ),
+                [u as f32, v as f32],
+            ));
+        }
+    }
+    let index = |row: usize, column: usize| row * (COLUMNS + 1) + column;
+    let mut triangles = Vec::new();
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let cell = [
+                index(row, column),
+                index(row, column + 1),
+                index(row + 1, column + 1),
+                index(row + 1, column),
+            ];
+            if !cell.iter().all(|&corner| ahead[corner]) {
+                continue;
+            }
+            let (mut low, mut high) =
+                (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN));
+            for &corner in &cell {
+                low = low.min(corners[corner].0);
+                high = high.max(corners[corner].0);
+            }
+            if !Rect::from_min_max(low, high).intersects(rect) {
+                continue;
+            }
+            let [a, b, c, d] = cell.map(|corner| corner as u32);
+            triangles.extend([a, b, c, a, c, d]);
+        }
+    }
+    (corners, triangles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use emath::Vec2;
+
+    fn rect() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))
+    }
+
+    /// The picture's place shown at `at`: the triangle under it, interpolated.
+    fn shown_at(look: Look, at: Pos2) -> Option<[f32; 2]> {
+        let (corners, triangles) = mesh(look, rect());
+        triangles.chunks(3).find_map(|triangle| {
+            let [a, b, c] = [0, 1, 2].map(|i| corners[triangle[i] as usize]);
+            let (v0, v1, v2) = (b.0 - a.0, c.0 - a.0, at - a.0);
+            let denominator = v0.x * v1.y - v1.x * v0.y;
+            let s = (v2.x * v1.y - v1.x * v2.y) / denominator;
+            let t = (v0.x * v2.y - v2.x * v0.y) / denominator;
+            (s >= 0.0 && t >= 0.0 && s + t <= 1.0).then(|| {
+                [0, 1].map(|axis| {
+                    a.1[axis] + s * (b.1[axis] - a.1[axis]) + t * (c.1[axis] - a.1[axis])
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn the_view_shows_the_picture_where_it_looks() {
+        // Straight ahead: the picture's middle in the view's middle.
+        let middle = shown_at(Look::default(), rect().center()).unwrap();
+        assert!((middle[0] - 0.5).abs() < 1e-3 && (middle[1] - 0.5).abs() < 1e-3);
+        // Turned right a quarter: three quarters across; up 30°: a sixth higher.
+        let turned = Look {
+            yaw_deg: 90.0,
+            pitch_deg: 30.0,
+            ..Look::default()
+        };
+        let seen = shown_at(turned, rect().center()).unwrap();
+        assert!((seen[0] - 0.75).abs() < 1e-3, "{seen:?}");
+        assert!((seen[1] - (0.5 - 30.0 / 180.0)).abs() < 2e-3, "{seen:?}");
+        // The view's top edge is half its field above the middle.
+        let top = shown_at(Look::default(), Pos2::new(400.0, 0.5)).unwrap();
+        assert!((top[1] - (0.5 - 37.5 / 180.0)).abs() < 2e-3, "{top:?}");
+        // Behind the camera is left out: few cells, all in front.
+        let (corners, triangles) = mesh(Look::default(), rect());
+        assert!(triangles.len() < COLUMNS * ROWS * 6 / 2);
+        assert!(triangles.iter().all(|&corner| {
+            direction(
+                f64::from(corners[corner as usize].1[0]),
+                f64::from(corners[corner as usize].1[1]),
+            )
+            .z >= MIN_FORWARD
+        }));
+    }
+
+    #[test]
+    fn dragging_and_zooming_turn_the_view_within_its_limits() {
+        let look = Look::default();
+        // Dragging the picture left turns the view right, by the view's own scale.
+        let turned = look.dragged(-300.0, 0.0, 600.0);
+        assert!((turned.yaw_deg - 37.5).abs() < 1e-9);
+        let around = look.dragged(300.0, 0.0, 600.0);
+        assert!((around.yaw_deg - 322.5).abs() < 1e-9);
+        assert_eq!(look.dragged(0.0, 1e6, 600.0).pitch_deg, MAX_PITCH_DEG);
+        assert_eq!(look.zoomed(100.0).field_deg, MIN_FIELD_DEG);
+        assert_eq!(look.zoomed(0.01).field_deg, MAX_FIELD_DEG);
+    }
+}

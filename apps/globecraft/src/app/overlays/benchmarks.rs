@@ -104,6 +104,7 @@ fn overlay_projection_and_label_occupancy_time() {
     };
     let style = OverlayStyle {
         layers: OverlayLayers {
+            coastlines: false,
             countries: true,
             states: false,
             cities: false,

@@ -274,15 +274,20 @@ pub(in crate::app) struct Choice<'a> {
 
 /// The option of `choices` in effect, or the first.
 fn current_choice<'c, 'a>(app: &App, choices: &'c [Choice<'a>]) -> Option<&'c Choice<'a>> {
+    // The last one in effect: a choice offered after the others covers them (Earth
+    // yesterday over the basemaps).
     choices
         .iter()
-        .find(|c| app.command_state(c.id, &c.params).checked)
+        .rfind(|c| app.command_state(c.id, &c.params).checked)
         .or_else(|| choices.first())
 }
 
 /// The menu of a choice: every option, the one in effect marked.
 fn choice_menu(ui: &mut Ui, app: &mut App, choices: &[Choice]) {
     ui.set_min_width(200.0);
+    // One option marked: the one in effect (Earth yesterday covers the basemap under
+    // it, which stays chosen but is not what shows).
+    let current = current_choice(app, choices).map(|c| c as *const Choice);
     for choice in choices {
         menu_item_with(
             ui,
@@ -292,6 +297,7 @@ fn choice_menu(ui: &mut Ui, app: &mut App, choices: &[Choice]) {
             Look {
                 icon: Some(choice.icon),
                 label: Some(choice.label),
+                checked: Some(current == Some(choice as *const Choice)),
                 ..Look::default()
             },
         );
@@ -574,7 +580,9 @@ pub(in crate::app) fn group(
         start.y + CONTENT_H + LABEL_H / 2.0 - 1.0 - label.size().y / 2.0,
     );
     // A group of one tool has nothing more to show, unless it has side menus.
-    if rows.len() < 2 && !super::ribbon_side::has_side_menus(id) {
+    // A group whose topic has more sources lists them in its menu (`topics`).
+    let has_sources = super::topics::of_group(id).is_some_and(|topic| !topic.menu.is_empty());
+    if rows.len() < 2 && !super::ribbon_side::has_side_menus(id) && !has_sources {
         ui.painter().galley(label_pos, label, t.group_label);
     } else {
         // The title is a button: hovered, it is filled like the tools above it.
@@ -637,7 +645,8 @@ fn compact_group(
         app.group_extras(ui, id);
     });
     let rows = app.chrome.ribbon_tools.end();
-    if rows.len() >= 2 || super::ribbon_side::has_side_menus(id) {
+    let has_sources = super::topics::of_group(id).is_some_and(|topic| !topic.menu.is_empty());
+    if rows.len() >= 2 || super::ribbon_side::has_side_menus(id) || has_sources {
         let more = app
             .lang
             .format("ribbon-group-more", &[("group", title.into())]);

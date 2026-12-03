@@ -146,6 +146,50 @@ impl App {
                 }
             });
         }
+        self.group_sources(ui, group);
+    }
+
+    /// The library sources a group's menu offers beside its buttons (`topics`): those
+    /// pinned are drawn as small buttons at the group's end, the others only listed.
+    fn group_sources(&mut self, ui: &mut Ui, group: &'static str) {
+        let Some(topic) = super::topics::of_group(group) else {
+            return;
+        };
+        let (pinned, listed): (Vec<&str>, Vec<&str>) = topic.menu.iter().partition(|code| {
+            let params = super::topics::source_params(code);
+            self.tool_pinned(group, &tool_key("data.source", &params))
+        });
+        for chunk in pinned.chunks(COLUMN_ROWS) {
+            super::widgets::col(ui, |ui| {
+                for code in chunk {
+                    self.source_small(ui, code);
+                }
+            });
+        }
+        // Not drawn: only listed in the menu.
+        for code in listed {
+            self.source_small(ui, code);
+        }
+    }
+
+    /// A library source's small ribbon button (`data.source`).
+    pub(super) fn source_small(&mut self, ui: &mut Ui, code: &str) {
+        let Some(preset) = globecraft_data::user_data::presets::find(code) else {
+            return;
+        };
+        let lang = self.lang;
+        super::widgets::small_with(
+            ui,
+            self,
+            "data.source",
+            super::topics::source_params(code),
+            super::widgets::Look {
+                icon: Some("web_data"),
+                label: Some(lang.text(preset.name_key)),
+                help: Some(lang.text(preset.help_key)),
+                ..super::widgets::Look::default()
+            },
+        );
     }
 
     /// A group menu: the tools on the ribbon in their ribbon order, then, after a
@@ -417,6 +461,13 @@ pub(in crate::app) fn tool_name(app: &App, key: &str) -> String {
         && let Some(layer) = globecraft_core::layers::MapLayer::from_code(code)
     {
         return lang.text(layer.label_key()).to_string();
+    }
+    if let Some(preset) = params
+        .get("preset")
+        .and_then(Value::as_str)
+        .and_then(globecraft_data::user_data::presets::find)
+    {
+        return lang.text(preset.name_key).to_string();
     }
     match params
         .as_object()

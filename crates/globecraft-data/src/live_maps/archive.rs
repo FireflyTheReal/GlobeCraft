@@ -50,6 +50,9 @@ pub(super) fn shown(slot: i64) -> String {
         .unwrap_or_default()
 }
 
+/// How long after a moment its clouds may still be on their way (seconds).
+const UNPUBLISHED_FOR_SECS: f64 = 86_400.0;
+
 /// The clouds of `slot` (white on black: their opacity), from this week's maps or a
 /// week's archive, whichever is likelier to hold it first. Where none was kept (before
 /// the archive began, or a missed week), a map without levels: no clouds show, and the
@@ -76,6 +79,13 @@ pub(super) async fn download(slot: i64, now: f64) -> Result<super::CloudMap, cra
         }
     };
     let Some(bytes) = found else {
+        // A recent moment may not be published yet: an error, asked for again in a
+        // minute. Kept as "none", it showed no clouds for hours (audit 2026-12-01).
+        if now - (((slot + 1) * SLOT_SECS) as f64) < UNPUBLISHED_FOR_SECS {
+            return Err(crate::Error::msg(
+                "the clouds of this moment are not published yet",
+            ));
+        }
         return Ok(none_kept());
     };
     tokio::task::spawn_blocking(move || {

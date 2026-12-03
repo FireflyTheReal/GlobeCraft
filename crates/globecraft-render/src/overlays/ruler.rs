@@ -19,14 +19,23 @@ pub fn project_ruler(
     points: &Ruler,
     ground: Option<&dyn Ground>,
 ) -> Vec<RulerLeg> {
+    project_legs(basis, rect, &points.legs(), ground)
+}
+
+/// Great-circle legs between (lat, lon) points on screen, raised onto `ground` when
+/// relief is drawn: the ruler's, and the path places' (E4).
+pub fn project_legs(
+    basis: &Basis,
+    rect: Rect,
+    legs: &[[(f64, f64); 2]],
+    ground: Option<&dyn Ground>,
+) -> Vec<RulerLeg> {
     let geometry = basis.model.geometry();
     let raised = |point: glam::DVec3| {
         let (lat, lon) = geometry.coordinates(point);
         ground_position(basis, ground, lat, lon)
     };
-    points
-        .legs()
-        .iter()
+    legs.iter()
         .map(|pair| {
             let projected: Vec<_> = basis
                 .model

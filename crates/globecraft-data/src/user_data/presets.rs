@@ -160,6 +160,20 @@ fn gibs_true_colour() -> UserSource {
     }
 }
 
+/// NASA's estimate of the rain and snow falling (IMERG, from the GPM satellites),
+/// its newest picture: a few hours behind, worldwide between 60° north and south.
+fn gibs_imerg() -> UserSource {
+    UserSource::Tiles {
+        template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
+                   IMERG_Precipitation_Rate/default/default/\
+                   GoogleMapsCompatible_Level6/{z}/{y}/{x}.png"
+            .into(),
+        min_zoom: 0,
+        max_zoom: 6,
+        tile_px: 256,
+    }
+}
+
 /// The ozone layer's thickness (Dobson units) from the OMPS instrument on Suomi NPP:
 /// the data comes in a few days to weeks late, so it is not matched to the app's
 /// time. `default` stands for the day before GIBS's newest, which often holds only a
@@ -395,6 +409,20 @@ pub static PRESETS: &[Preset] = &[
         key: None,
         color: "#ffffff",
         source: gibs_true_colour,
+    },
+    Preset {
+        code: "gibs_imerg",
+        name_key: "preset-imerg",
+        help_key: "preset-imerg-help",
+        category: Category::Earth,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NASA EOSDIS GIBS, GPM IMERG",
+        opacity: 0.8,
+        key: None,
+        color: "#4090ff",
+        source: gibs_imerg,
     },
     Preset {
         code: "ozone",

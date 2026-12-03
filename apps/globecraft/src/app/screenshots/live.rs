@@ -115,6 +115,66 @@ fn selected_flight_screenshot() {
         .expect("camera");
     settle(&mut h, 3.0);
     save(&mut h, &dir, "29-selected-flight-tilted");
+    // E9: followed from behind, then from its cockpit; a drag and Escape leave.
+    let following = h
+        .state_mut()
+        .run("camera.follow", json!({}))
+        .expect("follow");
+    assert_eq!(following["following"], true);
+    settle(&mut h, 1.0);
+    let cam = h.state().cam;
+    assert!(h.state().following());
+    assert!(
+        (cam.lat - last.lat).abs() < 0.5 && (cam.lon - last.lon).abs() < 0.5,
+        "{cam:?}"
+    );
+    assert!(
+        (cam.heading - heading).abs() < 2.0,
+        "{} {heading}",
+        cam.heading
+    );
+    assert!(
+        (cam.alt - 37_000.0 * 0.000_304_8 * 3.0).abs() < 1.0,
+        "{}",
+        cam.alt
+    );
+    save(&mut h, &dir, "e9-follow-behind");
+    h.state_mut()
+        .run("camera.follow", json!({"view": "cockpit"}))
+        .expect("cockpit");
+    settle(&mut h, 1.0);
+    let cam = h.state().cam;
+    assert_eq!(cam.tilt, 80.0);
+    assert!((cam.alt - 37_000.0 * 0.000_304_8 / 80f64.to_radians().cos()).abs() < 1.0);
+    save(&mut h, &dir, "e9-follow-cockpit");
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let from = rect.center();
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    h.event(button(from, true));
+    h.step();
+    for step in 1..=4 {
+        h.event(egui::Event::PointerMoved(
+            from + egui::vec2(20.0 * step as f32, 0.0),
+        ));
+        h.step();
+    }
+    h.event(button(from + egui::vec2(80.0, 0.0), false));
+    h.step();
+    assert!(!h.state().following(), "a drag leaves");
+    h.state_mut()
+        .run("camera.follow", json!({}))
+        .expect("follow");
+    h.step();
+    h.key_press(egui::Key::Escape);
+    h.step();
+    assert!(!h.state().following(), "Escape leaves");
     let selected = h.state_mut().run("flight.clear", json!({})).expect("clear");
     assert_eq!(selected["selected"], Value::Null);
     assert!(
@@ -521,4 +581,69 @@ fn aircraft_are_replayed_from_the_session() {
         .expect("time");
     assert!(h.state().aircraft_replay_time().is_none());
     assert!(h.state().time_dim(MapLayer::Flights) < 1.0);
+}
+
+/// F1: a ship picked (here by its command), its Ship tab, and followed from behind
+/// and from its bridge. Manual.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn selected_ship_is_followed() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.set_layer_visible(globecraft_core::layers::MapLayer::Vessels, true);
+    let mut h = harness_with(settings);
+    let now = globecraft_core::math::now_unix();
+    h.state_mut()
+        .live
+        .vessels
+        .show_recorded(vec![globecraft_data::vessels::Vessel {
+            mmsi: "211234560".into(),
+            name: "NORDLICHT".into(),
+            lat: 53.9,
+            lon: 8.3,
+            course: 300.0,
+            speed_knots: Some(14.0),
+            ship_type: Some(70),
+            destination: Some("ROTTERDAM".into()),
+            eta: Some("12-05 06:00".into()),
+            draught_m: Some(9.1),
+            length_m: Some(180.0),
+            beam_m: Some(28.0),
+            observed_unix: now - 120.0,
+        }]);
+    let app = h.state_mut();
+    app.run(
+        "camera.set",
+        json!({"lat": 53.9, "lon": 8.3, "altitude_km": 60.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+    )
+    .unwrap();
+    app.run("vessel.select", json!({"mmsi": "211234560"}))
+        .unwrap();
+    settle(&mut h, 1.0);
+    assert!(h.state().settings.workspace.right_is_open(PaneTab::Ship));
+    save(&mut h, &dir, "f1-ship-selected");
+    let following = h.state_mut().run("camera.follow", json!({})).unwrap();
+    assert_eq!(following["following"], true);
+    settle(&mut h, 1.0);
+    let cam = h.state().cam;
+    assert!((cam.heading - 300.0).abs() < 1.0, "{}", cam.heading);
+    assert!(
+        (cam.lat - 53.9).abs() < 0.2 && (cam.lon - 8.3).abs() < 0.3,
+        "{cam:?}"
+    );
+    save(&mut h, &dir, "f1-ship-followed");
+    h.state_mut()
+        .run("camera.follow", json!({"view": "cockpit"}))
+        .unwrap();
+    settle(&mut h, 1.0);
+    assert_eq!(h.state().cam.tilt, 80.0);
+    save(&mut h, &dir, "f1-ship-bridge");
+    h.state_mut().run("vessel.clear", json!({})).unwrap();
+    settle(&mut h, 0.5);
+    assert!(!h.state().following(), "the ship gone, following ends");
+    assert!(!h.state().settings.workspace.right_is_open(PaneTab::Ship));
 }

@@ -11,9 +11,11 @@ mod cpu;
 pub mod download_stats;
 mod error;
 mod features;
+mod ffmpeg;
 pub mod files;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
+pub mod gfs;
 mod http;
 mod json_fields;
 pub mod keys;
@@ -40,20 +42,27 @@ pub mod search;
 pub mod secret_store;
 pub mod settings;
 pub mod sky;
+pub mod street_photos;
+pub mod surface_weather;
 #[cfg(test)]
 mod test_inputs;
+mod tile_grid;
 pub mod tiles;
 pub mod timezones;
+pub mod tour_frames;
 pub mod traffic;
 pub mod transport;
+pub mod trees;
 pub mod updater;
 pub mod user_data;
 pub mod vector_tiles;
 pub mod vessels;
 pub mod view_query;
 pub mod wayback;
+pub mod wind;
 pub use error::Error;
 pub use paths::{
-    gpu_start_marker, migrate_cache, migrate_config, migrate_legacy_data, remove_retired_caches,
+    gpu_start_marker, isolate_unless_named, migrate_cache, migrate_config, migrate_legacy_data,
+    remove_retired_caches,
 };
 pub use view_query::ViewQuery;

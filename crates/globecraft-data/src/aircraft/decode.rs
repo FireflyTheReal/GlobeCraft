@@ -93,6 +93,13 @@ pub(super) async fn download_local(
 }
 
 pub(crate) fn parse_opensky(json: &serde_json::Value, now: f64) -> Vec<Aircraft> {
+    // Times on OpenSky's clock, moved onto this computer's: measured against the local
+    // clock, a clock 10 s slow dropped the newest positions and one 2 min slow emptied
+    // the layer (audit 2026-12-01).
+    let shift = json
+        .get("time")
+        .and_then(serde_json::Value::as_f64)
+        .map_or(0.0, |server| now - server);
     json.get("states")
         .and_then(|v| v.as_array())
         .into_iter()
@@ -108,7 +115,7 @@ pub(crate) fn parse_opensky(json: &serde_json::Value, now: f64) -> Vec<Aircraft>
                 number(f.get(5))?,
             )
             .ok()?;
-            let observed = number(f.get(3)).or_else(|| number(f.get(4)))?;
+            let observed = number(f.get(3)).or_else(|| number(f.get(4)))? + shift;
             if !(0.0..=MAX_POSITION_AGE_SECS).contains(&(now - observed)) {
                 return None;
             }
@@ -278,6 +285,12 @@ mod tests {
         assert!((flights[0].altitude_feet.unwrap() - 32808.4).abs() < 0.1);
         assert_eq!(flights[0].class, AircraftClass::Unknown);
         assert_eq!(flights[1].class, AircraftClass::Helicopter);
+        // This computer's clock 60 s slow: the positions are kept, aged by OpenSky's.
+        let mut late = data.clone();
+        late["time"] = serde_json::json!(1060);
+        let flights = parse_opensky(&late, now);
+        assert_eq!(flights.len(), 2);
+        assert_eq!(flights[0].observed_unix, 930.0);
     }
     #[test]
     fn parses_adsb_position_and_rejects_ground_and_stale_records() {

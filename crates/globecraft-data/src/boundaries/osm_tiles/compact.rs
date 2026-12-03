@@ -12,6 +12,9 @@ pub(super) const EXTENT: i32 = 4096;
 /// Bumped when the stored layout changes; rows of other versions are ignored.
 /// 4: coast lines; state names keep their class on disk.
 pub(super) const FORMAT_VERSION: u8 = 4;
+/// How close to a tile's edge (tile units, of `EXTENT`) a coast segment along it is
+/// taken as the edge: the polygon's cut, not the coast.
+const EDGE_SLACK_UNITS: i32 = 2;
 /// `FilteredLine::level` of a coast line: the outline of the `water` layer's ocean,
 /// without the tile's edges. Administrative levels start at 1.
 pub(super) const COAST_LEVEL: u8 = 0;
@@ -335,10 +338,15 @@ fn text(value: &str, out: &mut Vec<u8>) {
 /// points lie exactly on the edge (0 or `EXTENT`), so a line crossing into the next
 /// tile ends where that tile's copy starts (up to the tiles' separate simplification).
 /// Splits a clipped ring outline where it runs along the tile's edge: there the
-/// polygon was cut, not the coast.
-fn without_tile_edges(points: Vec<(i32, i32)>) -> Vec<Vec<(i32, i32)>> {
+/// polygon was cut, not the coast. Within `EDGE_SLACK_UNITS` of it counts: the world
+/// tile's ocean is cut at the antimeridian one unit inside its edge, which was drawn
+/// as a coast from Antarctica past New Zealand (Julien's recording, 2026-12-02). Also
+/// run on stored tiles as they are read (`TileContent::from_filtered`).
+pub(super) fn without_tile_edges(points: Vec<(i32, i32)>) -> Vec<Vec<(i32, i32)>> {
+    let near = |v: i32| v <= EDGE_SLACK_UNITS || v >= EXTENT - EDGE_SLACK_UNITS;
     let on_edge = |a: (i32, i32), b: (i32, i32)| {
-        (a.0 == b.0 && (a.0 <= 0 || a.0 >= EXTENT)) || (a.1 == b.1 && (a.1 <= 0 || a.1 >= EXTENT))
+        (near(a.0) && near(b.0) && (a.0 - b.0).abs() <= EDGE_SLACK_UNITS)
+            || (near(a.1) && near(b.1) && (a.1 - b.1).abs() <= EDGE_SLACK_UNITS)
     };
     let mut runs: Vec<Vec<(i32, i32)>> = Vec::new();
     let mut run: Vec<(i32, i32)> = Vec::new();
@@ -363,7 +371,7 @@ fn without_tile_edges(points: Vec<(i32, i32)>) -> Vec<Vec<(i32, i32)>> {
 
 fn clip_to_tile(line: &[(f64, f64)]) -> Vec<Vec<(i32, i32)>> {
     let max = f64::from(EXTENT);
-    let bounds = super::content::TileBounds {
+    let bounds = crate::tile_grid::TileBounds {
         south: 0.0,
         north: max,
         west: 0.0,
@@ -371,7 +379,7 @@ fn clip_to_tile(line: &[(f64, f64)]) -> Vec<Vec<(i32, i32)>> {
     };
     // `clip` works on (lat, lon); tile units are (x, y), so swap in and out.
     let swapped: Vec<(f64, f64)> = line.iter().map(|&(x, y)| (y, x)).collect();
-    super::content::clip(&swapped, bounds)
+    crate::tile_grid::clip(&swapped, bounds)
         .into_iter()
         .map(|part| {
             let mut points: Vec<(i32, i32)> = part
@@ -533,6 +541,20 @@ mod tests {
         );
         let restored = Filtered::decode(&filtered.encode()).unwrap();
         assert_eq!(restored.places[0].class, PlaceClass::State);
+    }
+
+    /// The world tile's ocean is cut at the antimeridian a unit inside the tile's edge
+    /// (OpenMapTiles, zoom 0: (1, 4054) → (0, 2239)): that seam is no coast.
+    #[test]
+    fn an_ocean_cut_just_inside_the_tile_edge_is_no_coast() {
+        let ring = vec![(1, 4054), (0, 2239), (300, 2000), (600, 2400)];
+        assert_eq!(
+            without_tile_edges(ring),
+            [vec![(0, 2239), (300, 2000), (600, 2400)]]
+        );
+        // A coast that only touches the edge stays whole.
+        let coast = vec![(0, 100), (40, 900), (1, 1700)];
+        assert_eq!(without_tile_edges(coast.clone()), [coast]);
     }
 
     /// The close-up place set's classes are kept, and survive the cache format, after

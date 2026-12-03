@@ -2,6 +2,7 @@
 //! tessellated meshes, so a still view costs nothing per frame.
 use super::fade::{TiledShapes, styled_line};
 use eframe::egui::{self, Align2, Color32, Rect, Shape, Stroke, Vec2};
+use globecraft_core::held::Held;
 use globecraft_data::settings::map_style::{DashStyle, LineType, MapStyle};
 use globecraft_data::transport::LineKind;
 use globecraft_data::vector_tiles::TileFade;
@@ -40,10 +41,18 @@ fn line_type(kind: LineKind) -> LineType {
 #[derive(Default)]
 pub(in crate::app) struct TransportShapes {
     /// What the lines were built from: the projected geometry, scale and style.
-    key: Option<(usize, u32, MapStyle)>,
+    key: Option<(
+        Held<globecraft_render::live_layers::ProjectedTransport>,
+        u32,
+        MapStyle,
+    )>,
     /// What the airports were placed for: the same, and the room names of higher
     /// priority took.
-    airports_key: Option<(usize, u32, LabelSpaceKey)>,
+    airports_key: Option<(
+        Held<globecraft_render::live_layers::ProjectedTransport>,
+        u32,
+        LabelSpaceKey,
+    )>,
     lines: TiledShapes,
     airports: TiledShapes,
     /// The room the airport markers and names take.
@@ -67,9 +76,9 @@ impl TransportShapes {
         style: &MapStyle,
         taken: &LabelSpace,
     ) {
-        let source = Arc::as_ptr(&geometry.transport) as usize;
+        let source = Held::of(&geometry.transport);
         let scale = geometry.input.view.map_scale.to_bits();
-        let airports_key = (source, scale, taken.key());
+        let airports_key = (source.clone(), scale, taken.key());
         if self.airports_key.as_ref() != Some(&airports_key) {
             let (shapes, rects) = airports(painter, geometry, taken);
             self.airports = TiledShapes::build(painter, shapes);

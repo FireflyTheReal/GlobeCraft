@@ -8,15 +8,17 @@
 //! folder, as downloaded, under the limit `set_disk_cache_limit` sets (the border tile
 //! cache's, in Settings -> Cache). A tile on disk shows at once; one of an older
 //! build of the set shows too and is downloaded again.
-use crate::boundaries::osm_tiles::content::TileKey;
-use crate::boundaries::osm_tiles::pick::{
-    KM_PER_DEGREE, around, far_corners_disc, ideal_zoom, seen_disc,
-};
+use crate::boundaries::osm_tiles::pick::{around, far_corners_disc, ideal_zoom, seen_disc};
 use crate::boundaries::osm_tiles::store::DiskStore;
+use crate::tile_grid::TileKey;
+use globecraft_core::KM_PER_DEGREE;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod layer;
+pub use layer::{LayerStatus, LayerTile, TiledLayer};
 
 /// What the disk rows hold: a vector tile, gzip-compressed (rows of another format are
 /// ignored, so a change of storage starts the files afresh).
@@ -32,7 +34,17 @@ pub fn set_disk_cache_limit(bytes: u64) {
 }
 
 /// The vector sets cached on disk.
-const DISK_SETS: [&str; 5] = ["transport", "roads", "poi", "places", "buildings"];
+const DISK_SETS: [&str; 9] = [
+    "transport",
+    "roads",
+    "poi",
+    "places",
+    "buildings",
+    "trees",
+    "photos-panoramax",
+    "photos-panoramax-fine",
+    "photos-mapillary",
+];
 
 fn disk_path(set: &str) -> std::path::PathBuf {
     crate::paths::cache_dir().join(format!("map_data_{set}.sqlite"))
@@ -71,10 +83,31 @@ pub(crate) enum Source {
     Manifest,
     /// Overture Maps' newest published tiles of this theme (`crate::buildings::overture`).
     Overture(&'static str),
+    /// A web service's tiles at this address (`{z}`, `{x}`, `{y}`, and `{key:<id>}`
+    /// filled in when a tile is asked for: `crate::keys`). Kept on disk for
+    /// [`WEB_TILE_DAYS`] (the week's number joins the address as a fragment, which no
+    /// request sends), then asked for again while the kept tile shows.
+    Web(&'static str),
+}
+
+/// How long a web service's tile is kept before it is asked for again (days): new
+/// street-level photos appear within a week.
+pub(crate) const WEB_TILE_DAYS: u64 = 7;
+const SECONDS_PER_DAY: u64 = 86_400;
+/// The most one web tile may hold.
+const MAX_WEB_TILE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// A web source's address this week: the fragment changes once a week, so tiles
+/// stored under last week's address are shown and fetched again.
+fn web_template(address: &str, unix_seconds: u64) -> String {
+    format!(
+        "{address}#{}",
+        unix_seconds / (WEB_TILE_DAYS * SECONDS_PER_DAY)
+    )
 }
 
 /// How one set is streamed.
-pub(crate) struct Spec<T> {
+pub struct Spec<T> {
     /// The manifest entry, and the name of the set's disk cache.
     pub(crate) set: &'static str,
     pub(crate) source: Source,
@@ -84,6 +117,8 @@ pub(crate) struct Spec<T> {
     /// The coarsest and finest levels fetched.
     pub(crate) min_zoom: u8,
     pub(crate) max_zoom: u8,
+    /// Above this camera altitude the layer shows nothing and fetches nothing.
+    pub(crate) max_altitude_km: f64,
     /// A level never fetched (the next finer one is used): one with nothing the
     /// finer one lacks, or whose data is too thinned out to show.
     pub(crate) skip_zoom: Option<u8>,
@@ -317,6 +352,12 @@ impl<T: Send + Sync + 'static> TileStream<T> {
                             crate::map_data::banded_template(spec.set, spec.bands).await
                         }
                         Source::Overture(theme) => crate::buildings::overture(theme).await,
+                        Source::Web(address) => Ok(web_template(
+                            address,
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |since| since.as_secs()),
+                        )),
                     };
                     // Offline, the set last read still shows what the disk holds.
                     let result = match result {
@@ -708,6 +749,9 @@ async fn fetch_many_stored<T: Send + 'static>(
     keys: &[TileKey],
     template: &str,
 ) -> Result<Vec<(TileKey, Result<(T, Vec<u8>), crate::Error>)>, crate::Error> {
+    if let Source::Web(_) = spec.source {
+        return fetch_web(spec, keys, template).await;
+    }
     let archives = template
         .strip_prefix(crate::map_data::PMTILES_PREFIX)
         .ok_or_else(|| crate::Error::msg("map data tiles need GlobeCraft's archives"))?
@@ -741,6 +785,72 @@ async fn fetch_many_stored<T: Send + 'static>(
     .await
 }
 
+/// A web source's tiles, asked for at once. An answer without content (204, or 404
+/// where a service has nothing there) is an empty tile.
+async fn fetch_web<T: Send + 'static>(
+    spec: &'static Spec<T>,
+    keys: &[TileKey],
+    template: &str,
+) -> Result<Vec<(TileKey, Result<(T, Vec<u8>), crate::Error>)>, crate::Error> {
+    let client = crate::http::client(crate::http::Policy::StreetPhotos)?;
+    let address = template.split('#').next().unwrap_or(template);
+    let mut jobs = tokio::task::JoinSet::new();
+    for (index, key) in keys.iter().enumerate() {
+        let tile = address
+            .replace("{z}", &key.z.to_string())
+            .replace("{x}", &key.x.to_string())
+            .replace("{y}", &key.y.to_string());
+        let client = client.clone();
+        jobs.spawn(async move {
+            let result = async {
+                let address = crate::keys::fill(&tile)?;
+                let response = client.get(&address).send().await?;
+                let status = response.status();
+                if status == reqwest::StatusCode::NO_CONTENT
+                    || status == reqwest::StatusCode::NOT_FOUND
+                {
+                    return Ok(Vec::new());
+                }
+                crate::http::read_limited(response.error_for_status()?, MAX_WEB_TILE_BYTES).await
+            }
+            .await
+            .map_err(crate::keys::redact_error);
+            (index, result)
+        });
+    }
+    let mut bodies: Vec<Option<Result<Vec<u8>, crate::Error>>> =
+        keys.iter().map(|_| None).collect();
+    while let Some(done) = jobs.join_next().await {
+        if let Ok((index, result)) = done {
+            bodies[index] = Some(result);
+        }
+    }
+    let keys = keys.to_vec();
+    crate::cpu::run(crate::cpu::Service::Features, move || {
+        Ok::<_, crate::Error>(
+            keys.into_iter()
+                .zip(bodies)
+                .map(|(key, body)| {
+                    let result = (|| {
+                        let body =
+                            body.ok_or_else(|| crate::Error::msg("tile request ended"))??;
+                        let bytes = crate::map_data::gunzip_if_needed(body)?;
+                        let tile = (spec.decode)(key, &bytes).ok_or_else(|| {
+                            crate::Error::msg(format!(
+                                "malformed {} tile {}/{}/{}",
+                                spec.set, key.z, key.x, key.y
+                            ))
+                        })?;
+                        Ok((tile, gzip(&bytes)?))
+                    })();
+                    (key, result)
+                })
+                .collect(),
+        )
+    })
+    .await
+}
+
 fn gzip(bytes: &[u8]) -> Result<Vec<u8>, crate::Error> {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(
@@ -754,6 +864,21 @@ fn gzip(bytes: &[u8]) -> Result<Vec<u8>, crate::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_tiles_are_asked_for_again_each_week() {
+        let week = WEB_TILE_DAYS * SECONDS_PER_DAY;
+        let address = "https://example.com/{z}/{x}/{y}.mvt";
+        assert_eq!(
+            web_template(address, 3 * week),
+            web_template(address, 4 * week - 1)
+        );
+        assert_ne!(
+            web_template(address, 3 * week),
+            web_template(address, 4 * week)
+        );
+        assert!(web_template(address, 0).starts_with(address));
+    }
 
     fn cached(used: Instant, bytes: usize) -> Cached<()> {
         Cached {
@@ -770,6 +895,7 @@ mod tests {
         bands: &[],
         min_zoom: 4,
         max_zoom: 10,
+        max_altitude_km: f64::INFINITY,
         skip_zoom: None,
         tiles_across_view: 3.0,
         min_radius_km: 0.0,

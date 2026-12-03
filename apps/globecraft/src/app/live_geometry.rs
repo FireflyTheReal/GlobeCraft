@@ -122,6 +122,7 @@ impl App {
             },
             roads: self.map_data.roads.current.clone(),
             buildings: self.map_data.buildings.current.clone(),
+            trees: self.map_data.buildings.trees_current.clone(),
             sun: self
                 .layer(globecraft_core::layers::MapLayer::Sunlight)
                 .then(|| {
@@ -159,14 +160,7 @@ impl App {
             poi_layers: self.poi_layers(),
             poi_shown: Some(self.map_data.poi_shapes.shown()),
             // The displayed frame's drawn ground, when these layers are for its view.
-            depth: self.frame.renderer.displayed_depth.clone().filter(|_| {
-                self.frame.renderer.displayed_rect() == Some(rect)
-                    && self
-                        .frame
-                        .renderer
-                        .displayed_view()
-                        .is_some_and(|(_, shown)| shown == basis)
-            }),
+            depth: self.frame.renderer.depth_for(&basis, rect),
             unix_secs: now_unix(),
             scene_offset_secs: self.scene_offset_secs(),
             now: std::time::Instant::now(),
@@ -237,6 +231,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: None,
@@ -305,6 +300,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: None,

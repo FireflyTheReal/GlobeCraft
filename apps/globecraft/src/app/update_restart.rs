@@ -123,8 +123,7 @@ impl App {
         };
         let result = (|| -> Result<(), globecraft_data::Error> {
             if let Some(path) = &kml {
-                self.files.jobs.save_kml(path.clone(), &self.places.items)?;
-                self.places.kml_session.submitted();
+                self.submit_kml_save(path.clone())?;
             }
             if let Some(path) = &planet {
                 self.files
@@ -156,7 +155,7 @@ impl App {
             && self.updates.restart.planet.is_none()
             && !self.files.jobs.is_busy()
         {
-            self.saved.writer.settings(&self.settings);
+            self.saved.writer.settings(&self.settings_to_save());
             *self
                 .updates
                 .restart

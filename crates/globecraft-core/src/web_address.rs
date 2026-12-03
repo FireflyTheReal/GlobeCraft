@@ -1,22 +1,53 @@
 //! Web addresses as policy checks see them: the host an address names, and whether that
 //! host is this computer or the local network. Parsing only; no network I/O.
 
-/// The lower-case host of an HTTP(S) address (no port, no user, no brackets), or `None`.
-pub fn host(url: &str) -> Option<String> {
-    let url = url.trim();
-    let lower = url.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))?;
-    let authority = &rest[..rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len())];
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
-        &bracketed[..bracketed.find(']')?]
-    } else {
-        host_port.split(':').next().unwrap_or(host_port)
+/// An HTTP(S) address as the HTTP client reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebAddress {
+    pub https: bool,
+    /// Lower case, without port, user or brackets; numeric hosts as plain addresses.
+    pub host: String,
+    /// Whether it names a user or password (`http://localhost@evil.example`).
+    pub credentials: bool,
+}
+
+/// An HTTP(S) address, read by the same URL parser the HTTP client uses: written by
+/// hand it read `127.0.0.%31` as a name where the client decodes it to 127.0.0.1
+/// (audit 2026-12-01). Numeric hosts come out as plain addresses (`2130706433` →
+/// `127.0.0.1`). Template placeholders (`{s}`, `{z}`) are read as a letter.
+pub fn parse(url: &str) -> Option<WebAddress> {
+    let mut plain = String::with_capacity(url.len());
+    let mut rest = url.trim();
+    while let Some(start) = rest.find('{') {
+        let Some(length) = rest[start..].find('}') else {
+            break;
+        };
+        plain.push_str(&rest[..start]);
+        plain.push('x');
+        rest = &rest[start + length + 1..];
+    }
+    plain.push_str(rest);
+    let parsed = url::Url::parse(&plain).ok()?;
+    let https = match parsed.scheme() {
+        "https" => true,
+        "http" => false,
+        _ => return None,
     };
-    let host = host.trim_end_matches('.');
-    (!host.is_empty()).then(|| host.to_owned())
+    let host = match parsed.host()? {
+        url::Host::Domain(name) => name.trim_end_matches('.').to_owned(),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => ip.to_string(),
+    };
+    (!host.is_empty()).then(|| WebAddress {
+        https,
+        host,
+        credentials: !parsed.username().is_empty() || parsed.password().is_some(),
+    })
+}
+
+/// The lower-case host of an HTTP(S) address (`parse`), or `None`.
+pub fn host(url: &str) -> Option<String> {
+    parse(url).map(|address| address.host)
 }
 
 /// Whether a host is this computer or the local network: names such as `localhost` and
@@ -87,7 +118,14 @@ mod tests {
             Some("evil.example")
         );
         assert_eq!(host("file:///etc/passwd"), None);
-        assert_eq!(host("https:///path"), None);
+        // Read as the client reads them: decoded, and numbers as addresses.
+        assert_eq!(host("http://127.0.0.%31/").as_deref(), Some("127.0.0.1"));
+        assert_eq!(host("http://2130706433/").as_deref(), Some("127.0.0.1"));
+        assert_eq!(
+            host("https://{s}.tile.example/{z}/{x}/{y}.png").as_deref(),
+            Some("x.tile.example")
+        );
+        assert!(is_local_host(&host("http://0x7f.1:8080/admin").unwrap()));
     }
 
     #[test]

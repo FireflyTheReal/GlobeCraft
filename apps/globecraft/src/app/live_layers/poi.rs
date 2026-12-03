@@ -3,6 +3,7 @@
 use super::fade::{TiledShapes, styled_line};
 use super::poi_memory::PoiMemory;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Shape, Vec2};
+use globecraft_core::held::Held;
 use globecraft_data::poi::{PoiLineKind, PointKind};
 use globecraft_data::settings::map_style::{LineType, MapStyle};
 use globecraft_data::vector_tiles::TileFade;
@@ -27,12 +28,24 @@ const CANAL_NAME_MAX_ALTITUDE_KM: f64 = 20.0;
 #[derive(Default)]
 pub(in crate::app) struct PoiShapes {
     /// What the lines were built from: the projected geometry, scale and style.
-    key: Option<(usize, u32, MapStyle)>,
+    key: Option<(
+        Held<globecraft_render::live_layers::ProjectedPoi>,
+        u32,
+        MapStyle,
+    )>,
     /// What the names already on screen were placed for: the projected geometry,
     /// scale and the room names of higher priority took.
-    shown_key: Option<(usize, u32, LabelSpaceKey)>,
+    shown_key: Option<(
+        Held<globecraft_render::live_layers::ProjectedPoi>,
+        u32,
+        LabelSpaceKey,
+    )>,
     /// The same for the names newly shown.
-    labels_key: Option<(usize, u32, LabelSpaceKey)>,
+    labels_key: Option<(
+        Held<globecraft_render::live_layers::ProjectedPoi>,
+        u32,
+        LabelSpaceKey,
+    )>,
     lines: TiledShapes,
     /// Names already on screen: placed before the street names, so a name once
     /// drawn is not pushed out by one that appears later.
@@ -85,7 +98,7 @@ impl PoiShapes {
         geometry: &LiveGeometry,
         taken: &LabelSpace,
     ) {
-        let source = Arc::as_ptr(&geometry.poi) as usize;
+        let source = Held::of(&geometry.poi);
         let scale = geometry.input.view.map_scale;
         let key = (source, scale.to_bits(), taken.key());
         if self.shown_key.as_ref() == Some(&key) {
@@ -145,10 +158,10 @@ impl PoiShapes {
         style: &MapStyle,
         taken: &LabelSpace,
     ) {
-        let source = Arc::as_ptr(&geometry.poi) as usize;
+        let source = Held::of(&geometry.poi);
         let scale_bits = geometry.input.view.map_scale.to_bits();
         let scale = geometry.input.view.map_scale;
-        let labels_key = (source, scale_bits, taken.key());
+        let labels_key = (source.clone(), scale_bits, taken.key());
         if self.labels_key.as_ref() != Some(&labels_key) {
             let (shapes, rects) =
                 river_names(painter, geometry, scale, taken, &mut self.river_memory);
@@ -451,6 +464,7 @@ pub(in crate::app) fn river_scene(rect: Rect) -> Arc<LiveGeometry> {
         },
         roads: None,
         buildings: None,
+        trees: None,
         sun: None,
         imagery: None,
         vessels: None,

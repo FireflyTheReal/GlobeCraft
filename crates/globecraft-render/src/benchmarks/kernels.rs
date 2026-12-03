@@ -36,23 +36,11 @@ fn views(model: EarthModel) -> Vec<RayCaster> {
 #[ignore = "manual ray/surface microbenchmark; run alone with --ignored --nocapture"]
 fn earth_model_kernel_time() {
     let cfg = RenderCfg {
-        sky: None,
-        provider: Provider::Satellite,
-        terrain: None,
-        rel: 0,
         grid: true,
         grid_step: 10.0,
         atmo: true,
         sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(Provider::Satellite)
     };
     for model in EarthModel::ALL {
         let views = views(model);
@@ -153,23 +141,11 @@ fn earth_model_raster_capture() {
             .basis_for_model(127.0 / 95.0, model);
             for (provider, cfg_provider) in Provider::basemaps().enumerate() {
                 let cfg = RenderCfg {
-                    sky: None,
-                    provider: cfg_provider,
-                    terrain: None,
-                    rel: 0,
                     grid: true,
                     grid_step: 10.0,
                     atmo: true,
                     sun: Some(globecraft_core::math::ll_to_v3(20.0, 45.0)),
-                    lod_scale: 1.0,
-                    level_blend: true,
-                    fixed_level: None,
-                    night_lights: None,
-                    stars: None,
-                    sky_behind: false,
-                    clouds: None,
-                    glint: None,
-                    aurora: None,
+                    ..RenderCfg::plain(cfg_provider)
                 };
                 let (pixels, _) =
                     render_pixels(127, 95, &basis, &cfg, &|_| Lookup::Ready(tile.clone()));

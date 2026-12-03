@@ -33,6 +33,25 @@ fn restored(visible: LayerSet, before: LayerSet) -> LayerSet {
 }
 
 impl App {
+    /// The settings as they are saved: while a layer is soloed, with the layers shown
+    /// before it. Saved as soloed, a quit kept only the soloed layer for good (audit
+    /// 2026-12-01).
+    pub(super) fn settings_to_save(
+        &self,
+    ) -> std::borrow::Cow<'_, globecraft_data::settings::Settings> {
+        let Some(solo) = self.solo else {
+            return std::borrow::Cow::Borrowed(&self.settings);
+        };
+        let mut settings = self.settings.clone();
+        let back = restored(settings.visible_layers(), solo.before);
+        for layer in MapLayer::ALL {
+            if settings.layer_visible(layer) != back.contains(layer) {
+                settings.set_layer_visible(layer, back.contains(layer));
+            }
+        }
+        std::borrow::Cow::Owned(settings)
+    }
+
     /// `layer.solo`: shows only `layer`; the same layer again, or none, shows what
     /// was visible before.
     pub(super) fn solo_layer(&mut self, layer: Option<String>) -> Result<Value, String> {

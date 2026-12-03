@@ -14,7 +14,8 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AuroraCfg {
     pub grid: Arc<AuroraGrid>,
-    /// The layer's opacity (0 to 1).
+    /// How strongly it glows: the layer's opacity (0 to 1), times more where the
+    /// app wants it to stand out (over a globe lit everywhere).
     pub opacity: f32,
 }
 

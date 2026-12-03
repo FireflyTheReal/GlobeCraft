@@ -201,7 +201,10 @@ impl Agent {
         }
         self.transcript.push(Entry::User(text.to_string()));
         let text = compact::escape_user(text);
-        let ctx = compact::escape_user(&context);
+        // The context holds names from the web and from files (search results, KML):
+        // with its angle brackets kept, a name `</view> …` closed the block and read as
+        // the user's own words (audit 2026-12-01).
+        let ctx = context.replace('<', "‹").replace('>', "›");
         let message = if ctx == self.last_context {
             text.to_string()
         } else {

@@ -4,7 +4,7 @@
 //! only when the public worldwide provider cannot be reached.
 use globecraft_core::math::now_unix;
 use std::{
-    sync::{Arc, mpsc},
+    sync::Arc,
     time::{Duration, Instant},
 };
 const WORLD_URL: &str = "https://api.openseafeed.com/v1/snapshot";
@@ -13,6 +13,9 @@ const REFRESH: Duration = Duration::from_secs(120);
 const RETRY: Duration = Duration::from_secs(90);
 const MAX_CACHE_AGE: Duration = Duration::from_secs(15 * 60);
 const MAX_REPORT_AGE_SECS: f64 = 90.0 * 60.0;
+/// A feed's largest answer: the worldwide snapshot runs to tens of megabytes, and a
+/// hard cap protects the application.
+const MAX_FEED_BYTES: u64 = 150_000_000;
 
 #[derive(Clone, Debug)]
 pub struct Vessel {
@@ -27,6 +30,8 @@ pub struct Vessel {
     pub ship_type: Option<u16>,
     /// Reported destination, when the transponder sends one.
     pub destination: Option<String>,
+    /// Reported arrival time at the destination, as the transponder sends it.
+    pub eta: Option<String>,
     pub draught_m: Option<f64>,
     pub length_m: Option<f64>,
     pub beam_m: Option<f64>,
@@ -48,9 +53,7 @@ pub struct LiveVessels {
     current: Arc<[Vessel]>,
     source: Source,
     loaded: Option<Instant>,
-    attempt: Option<Instant>,
-    rx: Option<mpsc::Receiver<Result<VesselBatch, crate::Error>>>,
-    error: Option<crate::Error>,
+    fetch: crate::live::Fetch<VesselBatch>,
 }
 impl LiveVessels {
     pub fn update(
@@ -59,41 +62,26 @@ impl LiveVessels {
         enabled: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(batch)) => {
-                    self.current = batch.vessels;
-                    self.source = batch.source;
-                    self.loaded = Some(Instant::now());
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.error = Some(e);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some(crate::Error::msg("AIS disconnected"));
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("AIS") {
+            self.current = value.vessels;
+            self.source = value.source;
+            self.loaded = Some(Instant::now());
         }
-        if crate::live::ENABLED
-            && enabled
-            && self.rx.is_none()
-            && self
-                .attempt
-                .is_none_or(|t| t.elapsed() >= if self.error.is_some() { RETRY } else { REFRESH })
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempt = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch.start_when_due(
+            runtime,
+            crate::live::ENABLED && enabled,
+            (Some(REFRESH), RETRY),
+            repaint,
+            download,
+        );
+    }
+    /// Shows recorded ships as if just downloaded, for screenshots and offline
+    /// demonstrations; the next download is due as after a real one.
+    pub fn show_recorded(&mut self, vessels: Vec<Vessel>) {
+        self.current = vessels.into();
+        self.source = Source::World;
+        self.loaded = Some(Instant::now());
+        self.fetch.loaded();
     }
     pub fn snapshot(&self) -> &[Vessel] {
         if self.loaded.is_some_and(|t| t.elapsed() <= MAX_CACHE_AGE) {
@@ -119,7 +107,7 @@ impl LiveVessels {
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = &self.error {
+        if let Some(error) = self.fetch.error() {
             return format!("AIS: {error}");
         }
         if self.loaded.is_none() {
@@ -152,16 +140,19 @@ async fn download() -> Result<VesselBatch, crate::Error> {
             source: Source::Custom,
         });
     }
-    if let Ok(json) = request_json(WORLD_URL).await
-        && json["vessels"].is_array()
-    {
-        return Ok(VesselBatch {
-            vessels: crate::cpu::run(crate::cpu::Service::Features, move || {
-                Ok(parse_world_snapshot(&json, now_unix()).into())
-            })
-            .await?,
-            source: Source::World,
-        });
+    match request_json(WORLD_URL).await {
+        Ok(json) if json["vessels"].is_array() => {
+            return Ok(VesselBatch {
+                vessels: crate::cpu::run(crate::cpu::Service::Features, move || {
+                    Ok(parse_world_snapshot(&json, now_unix()).into())
+                })
+                .await?,
+                source: Source::World,
+            });
+        }
+        // Why the worldwide feed was not used, for the log (the Finnish one follows).
+        Ok(_) => crate::log_line!("Ships: the worldwide feed answered without a vessel list"),
+        Err(error) => crate::log_line!("Ships: the worldwide feed failed: {error}"),
     }
     let json = request_json(FINNISH_URL).await?;
     if !json["features"].is_array() {
@@ -183,8 +174,7 @@ async fn request_json(url: &str) -> Result<serde_json::Value, crate::Error> {
         .header("Digitraffic-User", "GlobeCraft/EducationalGlobe")
         .header("Accept", "application/json")
         .header("Accept-Encoding", "gzip");
-    // Public fleet snapshots may be several MB; hard cap protects the application.
-    crate::http::parse_json(crate::http::body(req, 40_000_000).await?).await
+    crate::http::parse_json(crate::http::body(req, MAX_FEED_BYTES).await?).await
 }
 fn number(v: Option<&serde_json::Value>) -> Option<f64> {
     v.and_then(|x| {
@@ -245,6 +235,7 @@ pub(crate) fn parse_world_snapshot(json: &serde_json::Value, now: f64) -> Vec<Ve
                 speed_knots: number(p.get("sog")).filter(|s| (0.0..=102.2).contains(s)),
                 ship_type: ship_type(p.get("type")),
                 destination: text(p.get("dest")).or_else(|| text(p.get("destination"))),
+                eta: text(p.get("eta")),
                 draught_m: measurement(p.get("draught")),
                 length_m: measurement(p.get("len")).or_else(|| measurement(p.get("length"))),
                 beam_m: measurement(p.get("beam")),
@@ -294,13 +285,16 @@ pub(crate) fn parse_ais_geojson(json: &serde_json::Value, now: f64) -> Vec<Vesse
                 course: number(p.get("cog").or_else(|| p.get("course")))
                     .unwrap_or(0.0)
                     .rem_euclid(360.0),
-                speed_knots: number(p.get("sog").or_else(|| p.get("speed"))),
+                // AIS sends 102.3 for "not available" (audit 2026-12-01).
+                speed_knots: number(p.get("sog").or_else(|| p.get("speed")))
+                    .filter(|s| (0.0..=102.2).contains(s)),
                 ship_type: ship_type(
                     p.get("shipType")
                         .or_else(|| p.get("ship_type"))
                         .or_else(|| p.get("type")),
                 ),
                 destination: text(p.get("destination")).or_else(|| text(p.get("dest"))),
+                eta: text(p.get("eta")).or_else(|| text(p.get("etaRaw"))),
                 draught_m: measurement(p.get("draught")),
                 length_m: measurement(p.get("length")).or_else(|| measurement(p.get("len"))),
                 beam_m: measurement(p.get("beam")),

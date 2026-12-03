@@ -292,6 +292,32 @@ fn credit(ui: &mut Ui, text: &str, url: &str) {
 }
 
 impl App {
+    /// A tiled vector layer's line (D5): too high (`zoom_key`, with the altitude it
+    /// shows from), its error, loading, or once ready `ready_key`'s text, if any.
+    fn tiled_status(
+        &self,
+        status: globecraft_data::vector_tiles::LayerStatus,
+        zoom_key: &str,
+        ready_key: Option<&str>,
+    ) -> Option<String> {
+        use globecraft_data::vector_tiles::LayerStatus;
+        let lang = self.lang;
+        match status {
+            LayerStatus::TooHigh { max_altitude_km } => Some(lang.format(
+                zoom_key,
+                &[(
+                    "altitude",
+                    self.distance_units().altitude(max_altitude_km).into(),
+                )],
+            )),
+            LayerStatus::Failed(error) => {
+                Some(lang.format("transport-error-status", &[("error", error.into())]))
+            }
+            LayerStatus::Loading => Some(lang.text("transport-loading-status").into()),
+            LayerStatus::Ready => ready_key.map(|key| lang.text(key).into()),
+        }
+    }
+
     /// The search field and active-state filter above the Layers list.
     pub(in crate::app) fn layers_search(&mut self, ui: &mut Ui) {
         let lang = self.lang;
@@ -656,38 +682,9 @@ impl App {
                 loading_note(ui, t, lang.text("wayback-loading-status"));
             } else {
                 let n = self.wayback.releases.len();
-                let mut idx = self.wayback.index;
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT);
-                    if ui
-                        .small_button("◀")
-                        .on_hover_text(lang.text("wayback-older-tooltip"))
-                        .clicked()
-                        && idx + 1 < n
-                    {
-                        idx += 1;
-                    }
-                    let combo = egui::ComboBox::from_id_salt("wayback_date")
-                        .selected_text(self.wayback.releases[idx].date.clone())
-                        .height(320.0)
-                        .show_ui(ui, |ui| {
-                            super::selection::size_menu(
-                                ui,
-                                self.wayback.releases.iter().map(|r| r.date.as_str()),
-                            );
-                            for (i, r) in self.wayback.releases.iter().enumerate() {
-                                super::selection::full_width_value(ui, &mut idx, i, &r.date);
-                            }
-                        });
-                    super::widgets::name_widget(&combo.response, lang.text("wayback-date-name"));
-                    if ui
-                        .small_button("▶")
-                        .on_hover_text(lang.text("wayback-newer-tooltip"))
-                        .clicked()
-                        && idx > 0
-                    {
-                        idx -= 1;
-                    }
+                    self.wayback_release_buttons(ui, "pane_wayback_date");
                 });
                 let compare = self.active_compare();
                 ui.horizontal(|ui| {
@@ -717,7 +714,6 @@ impl App {
                     ),
                 );
                 note(ui, t, lang.text("wayback-fallback-help"));
-                self.set_wayback(idx);
             }
             if let Some(e) = &self.wayback.error {
                 ui.colored_label(t.red, e);
@@ -756,43 +752,18 @@ impl App {
             MapLayer::Terrain => {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT + 46.0);
-                    let mut value = self.settings.layers.terrain_exaggeration;
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut value, 0.5..=3.0)
-                                .step_by(0.1)
-                                .suffix("×")
-                                .text(lang.text("layers-terrain-exaggeration")),
-                        )
-                        .changed()
-                    {
-                        self.settings.layers.terrain_exaggeration = value;
-                    }
+                    self.exaggeration_slider(
+                        ui,
+                        true,
+                        Some(lang.text("layers-terrain-exaggeration")),
+                    );
                 });
                 note(ui, t, lang.text("layers-terrain-help"));
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {
-                let status = if self.cam.alt > globecraft_data::poi::MAX_ALTITUDE_KM {
-                    Some(
-                        lang.format(
-                            "transport-zoom-help",
-                            &[(
-                                "altitude",
-                                self.distance_units()
-                                    .altitude(globecraft_data::poi::MAX_ALTITUDE_KM)
-                                    .into(),
-                            )],
-                        ),
-                    )
-                } else if let Some(error) = self.map_data.poi.error() {
-                    Some(lang.format("transport-error-status", &[("error", error.into())]))
-                } else if self.map_data.poi.loading() {
-                    Some(lang.text("transport-loading-status").into())
-                } else {
-                    None
-                };
-                if let Some(status) = status {
+                let status = self.map_data.poi.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(status, "transport-zoom-help", None) {
                     note(ui, t, &status);
                 }
                 credit(
@@ -802,26 +773,8 @@ impl App {
                 );
             }
             MapLayer::Railways | MapLayer::Ferries | MapLayer::Airports => {
-                let status = if self.cam.alt > globecraft_data::transport::MAX_ALTITUDE_KM {
-                    Some(
-                        lang.format(
-                            "transport-zoom-help",
-                            &[(
-                                "altitude",
-                                self.distance_units()
-                                    .altitude(globecraft_data::transport::MAX_ALTITUDE_KM)
-                                    .into(),
-                            )],
-                        ),
-                    )
-                } else if let Some(error) = self.map_data.transport.error() {
-                    Some(lang.format("transport-error-status", &[("error", error.into())]))
-                } else if self.map_data.transport.loading() {
-                    Some(lang.text("transport-loading-status").into())
-                } else {
-                    None
-                };
-                if let Some(status) = status {
+                let status = self.map_data.transport.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(status, "transport-zoom-help", None) {
                     note(ui, t, &status);
                 }
                 credit(
@@ -831,24 +784,10 @@ impl App {
                 );
             }
             MapLayer::Roads => {
-                let status = if self.cam.alt > globecraft_data::roads::MAX_ALTITUDE_KM {
-                    lang.format(
-                        "roads-zoom-help",
-                        &[(
-                            "altitude",
-                            self.distance_units()
-                                .altitude(globecraft_data::roads::MAX_ALTITUDE_KM)
-                                .into(),
-                        )],
-                    )
-                } else if let Some(error) = self.map_data.roads.tiles.error() {
-                    lang.format("transport-error-status", &[("error", error.into())])
-                } else if self.map_data.roads.tiles.loading() {
-                    lang.text("transport-loading-status").into()
-                } else {
-                    lang.text("roads-legend").into()
-                };
-                if !status.is_empty() {
+                let status = self.map_data.roads.tiles.status(self.cam.alt);
+                if let Some(status) =
+                    self.tiled_status(status, "roads-zoom-help", Some("roads-legend"))
+                {
                     note(ui, t, &status);
                 }
                 credit(
@@ -858,21 +797,10 @@ impl App {
                 );
             }
             MapLayer::Buildings => {
-                let max_km = globecraft_data::buildings::MAX_ALTITUDE_KM;
-                let tiles = &self.map_data.buildings.tiles;
-                let status = if self.cam.alt > max_km {
-                    lang.format(
-                        "buildings-zoom-help",
-                        &[("altitude", self.distance_units().altitude(max_km).into())],
-                    )
-                } else if let Some(error) = tiles.error() {
-                    lang.format("transport-error-status", &[("error", error.into())])
-                } else if tiles.loading() {
-                    lang.text("transport-loading-status").into()
-                } else {
-                    lang.text("buildings-legend").into()
-                };
-                if !status.is_empty() {
+                let status = self.map_data.buildings.tiles.status(self.cam.alt);
+                if let Some(status) =
+                    self.tiled_status(status, "buildings-zoom-help", Some("buildings-legend"))
+                {
                     note(ui, t, &status);
                 }
                 credit(
@@ -880,6 +808,33 @@ impl App {
                     crate::app::globe::BUILDINGS_CREDIT,
                     "https://docs.overturemaps.org/attribution/",
                 );
+            }
+            MapLayer::StreetPhotos => {
+                let status = self.map_data.photos.tiles.status(self.cam.alt);
+                if let Some(status) = self.tiled_status(
+                    status,
+                    "street-photos-zoom-help",
+                    Some("street-photos-help"),
+                ) {
+                    note(ui, t, &status);
+                }
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(
+                                self.keys.edit(globecraft_data::keys::MAPILLARY),
+                            )
+                            .password(true)
+                            .hint_text(lang.text("layers-street-photos-key")),
+                        )
+                        .changed()
+                    {
+                        self.store_key(globecraft_data::keys::MAPILLARY);
+                    }
+                });
+                credit(ui, "Panoramax", "https://panoramax.fr/");
+                credit(ui, "Mapillary", "https://www.mapillary.com/");
             }
             MapLayer::Traffic => {
                 ui.horizontal(|ui| {
@@ -970,6 +925,38 @@ impl App {
                     ui,
                     lang.text("aurora-source"),
                     "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast",
+                );
+            }
+            MapLayer::Wind => {
+                note(ui, t, &self.live.wind.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
+            MapLayer::Temperature => {
+                note(ui, t, &self.live.temperature.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
+            MapLayer::Precipitation => {
+                note(ui, t, &self.live.precipitation.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
+                );
+            }
+            MapLayer::Pressure => {
+                note(ui, t, &self.live.pressure.status(lang));
+                credit(
+                    ui,
+                    lang.text("wind-source"),
+                    "https://registry.opendata.aws/noaa-gfs-bdp-pds/",
                 );
             }
             MapLayer::Satellites => {

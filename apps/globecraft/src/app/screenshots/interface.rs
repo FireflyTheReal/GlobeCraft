@@ -388,7 +388,7 @@ fn surfaces_screenshots() {
             .run("ui.legend", json!({"on": true}))
             .expect("legend");
         h.state_mut()
-            .run("layer.show", json!({"layer": "flights", "on": true}))
+            .run("layer.show", json!({"layer": "flights", "visible": true}))
             .expect("flights");
         settle(&mut h, 0.5);
         save(&mut h, &dir, &format!("surface-legend-pane-{name}"));
@@ -457,7 +457,7 @@ fn keyboard_navigation_screenshot() {
     assert_eq!(focused(&h), Some(pane_tab_id(pane)), "Shift+F6 goes back");
 }
 
-/// Side menus in the group drop-downs: Nature ▾ › Exaggeration ▸, My data ▾ ›
+/// Side menus in the group drop-downs: Earth ▾ › Exaggeration ▸, My data ▾ ›
 /// Ocean ▸ (the sources that were the Data pane), View › Window ▾ › Theme ▸.
 #[test]
 #[ignore = "writes screenshots; run with GLOBECRAFT_SHOTS=<dir>"]
@@ -470,7 +470,7 @@ fn side_menus_screenshot() {
     let mut h = harness(ThemePreference::Light);
     settle(&mut h, 0.5);
     for (tab, group, side, name) in [
-        (Tab::Map, "Nature", "Exaggeration", "side-exaggeration"),
+        (Tab::Map, "Earth", "Exaggeration", "side-exaggeration"),
         (Tab::Map, "My data", "Ocean", "side-library-ocean"),
         (Tab::View, "Window", "Theme", "side-theme"),
     ] {
@@ -851,6 +851,7 @@ fn side_pane_screenshots() {
 #[test]
 #[ignore = "writes screenshots; run with GLOBECRAFT_SHOTS=<dir>"]
 fn view_ribbon_and_settings_screenshots() {
+    use egui_kittest::kittest::Queryable;
     let Some(dir) = std::env::var_os("GLOBECRAFT_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
@@ -863,6 +864,24 @@ fn view_ribbon_and_settings_screenshots() {
     // Twice: the group centres its tools from their width the frame before.
     settle(&mut h, 0.2);
     save(&mut h, &dir, "ribbon-view");
+    // Earth Yesterday's day in Map › Imagery (not Wayback's release), its calendar's
+    // years open (egui's submenus open on a pointer the harness does not move).
+    h.state_mut().settings.workspace.ribbon_tab = globecraft_core::commands::Tab::Map;
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "data.source",
+            json!({"preset": crate::app::ui::topics::YESTERDAY, "visible": true}),
+        )
+        .unwrap();
+    settle(&mut h, 0.5);
+    settle(&mut h, 0.2);
+    save(&mut h, &dir, "ribbon-map-yesterday");
+    h.get_by_label("2026-06-20 ⏷").click();
+    settle(&mut h, 0.3);
+    save(&mut h, &dir, "ribbon-map-yesterday-calendar");
     let _ = h.state_mut().run("ui.settings", json!({}));
     settle(&mut h, 0.5);
     save(&mut h, &dir, "settings-general");
@@ -1027,5 +1046,762 @@ fn an_own_monochrome_colour_is_the_accent_everywhere() {
     assert!(
         accent.b() > accent.g(),
         "back to the system's blue: {accent:?}"
+    );
+}
+
+/// E1: the question before quitting with unsaved places, then its Save button
+/// writing them to their file and the app closing once it landed.
+#[test]
+#[ignore = "manual: renders the quit question offscreen; see the module documentation"]
+fn quit_with_unsaved_places() {
+    use super::super::quit::QuitAsk;
+    use egui_kittest::kittest::Queryable;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let places_dir = dir.join("quit-places");
+    std::fs::create_dir_all(&places_dir).expect("places folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.kml_dir = places_dir.to_string_lossy().into_owned();
+    let mut h = harness_with(settings);
+    settle(&mut h, 2.0);
+    let _ = h.state_mut().run(
+        "places.add",
+        json!({"lat": 50.98, "lon": 11.03, "name": "Erfurt"}),
+    );
+    assert!(h.state().places.unsaved());
+    // The window's close request is not fed back by the harness: ask as it would.
+    h.state_mut().places.quit = QuitAsk::Asking { error: None };
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "quit-places-en");
+    h.get_by_label("Save").click();
+    for _ in 0..20 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if h.state().places.quit == QuitAsk::Leaving {
+            break;
+        }
+    }
+    assert_eq!(h.state().places.quit, QuitAsk::Leaving);
+    assert!(!h.state().places.unsaved());
+    assert!(places_dir.join("placemarks.kml").is_file());
+}
+
+/// E4: the ruler's line and shape kept as a path and a polygon, drawn on the globe;
+/// their points edited with the ruler; styled; written to KML and read back.
+#[test]
+#[ignore = "manual: renders paths and polygons offscreen; see the module documentation"]
+fn paths_and_polygons_as_places() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.kml_dir = dir.to_string_lossy().into_owned();
+    let mut h = harness_with(settings);
+    settle(&mut h, 2.0);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 47.0, "lon": 8.3, "altitude_km": 900.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+    );
+    for (lat, lon) in [(46.2, 6.1), (46.9, 7.4), (47.4, 8.5)] {
+        app.run("ruler.addPoint", json!({"lat": lat, "lon": lon}))
+            .unwrap();
+    }
+    let added = app
+        .run("places.addPath", json!({"name": "Geneva–Zürich"}))
+        .unwrap();
+    assert_eq!(added["added"][0], "Geneva–Zürich");
+    assert_eq!(app.measure.paths.point_count(), 0, "the ruler is cleared");
+    for (lat, lon) in [(46.0, 9.0), (46.0, 10.0), (46.8, 10.4), (47.0, 9.4)] {
+        app.run("ruler.addPoint", json!({"lat": lat, "lon": lon}))
+            .unwrap();
+    }
+    app.run("places.addPolygon", Value::Null).unwrap();
+    app.run(
+        "places.style",
+        json!({"fill": "#2080ff60", "line": "#2080ff", "width": 2}),
+    )
+    .unwrap();
+    settle(&mut h, 1.0);
+    save(&mut h, &dir, "e4-paths-polygon");
+
+    // Edit the polygon's points: the place follows the ruler.
+    let app = h.state_mut();
+    app.run("places.editPoints", Value::Null).unwrap();
+    assert_eq!(app.measure.paths.point_count(), 4);
+    app.run("ruler.addPoint", json!({"lat": 45.8, "lon": 9.6}))
+        .unwrap();
+    h.step();
+    let polygon = |app: &App| {
+        app.places
+            .items
+            .paths(false)
+            .find(|(_, path)| path.closed)
+            .map(|(_, path)| path.points.len())
+    };
+    assert_eq!(polygon(h.state()), Some(5));
+    // Run again: the editing ends and the ruler is cleared.
+    h.state_mut().run("places.editPoints", Value::Null).unwrap();
+    h.step();
+    assert!(h.state().places.editing.is_none());
+    assert_eq!(h.state().measure.paths.point_count(), 0);
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "e4-polygon-edited");
+
+    // Written as KML LineString and Polygon, and read back the same.
+    let file = dir.join("e4-paths.kml");
+    globecraft_data::kml::save_kml(file.to_str().unwrap(), &h.state().places.items).unwrap();
+    let back = globecraft_data::kml::load_kml(file.to_str().unwrap(), h.state().lang).unwrap();
+    let kinds: Vec<bool> = back.paths(false).map(|(_, path)| path.closed).collect();
+    assert_eq!(kinds, [false, true]);
+    assert_eq!(back.markers(false).count(), 0);
+}
+
+/// A placemark dragged on the globe moves over the ground (`places.move`) and the
+/// view stays put; a drag beside it still turns the globe.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn placemarks_drag_on_the_globe() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 48.0, "lon": 2.0, "altitude_km": 2000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("places.addAtCenter", json!({"name": "Dragged"}))
+        .unwrap();
+    settle(&mut h, 1.0);
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let start = rect.center();
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |h: &mut Harness<'_, App>, from: egui::Pos2, by: egui::Vec2| {
+        h.event(egui::Event::PointerMoved(from));
+        h.step();
+        h.event(button(from, true));
+        h.step();
+        for step in 1..=6 {
+            h.event(egui::Event::PointerMoved(from + by * (step as f32 / 6.0)));
+            h.step();
+        }
+        h.event(button(from + by, false));
+        h.step();
+    };
+    drag(&mut h, start, egui::vec2(120.0, 0.0));
+    settle(&mut h, 0.5);
+    let marker = |h: &Harness<'_, App>| {
+        h.state()
+            .places
+            .items
+            .marker_nodes(false)
+            .find(|(_, pm)| pm.name == "Dragged")
+            .map(|(_, pm)| (pm.lat, pm.lon))
+            .expect("placemark kept")
+    };
+    let (lat, lon) = marker(&h);
+    let cam = h.state().cam;
+    println!(
+        "moved to {lat:.3}, {lon:.3}; camera {:.3}, {:.3}",
+        cam.lat, cam.lon
+    );
+    assert!(
+        (cam.lat - 48.0).abs() < 1e-6 && (cam.lon - 2.0).abs() < 1e-6,
+        "the view moved"
+    );
+    assert!(
+        lon > 4.0 && (lat - 48.0).abs() < 1.5,
+        "placemark at {lat}, {lon}"
+    );
+    assert!(h.state().places.dragging.is_none());
+    save(&mut h, &dir, "placemark-dragged");
+    // Beside the placemark the same gesture turns the globe.
+    drag(
+        &mut h,
+        start + egui::vec2(-150.0, 80.0),
+        egui::vec2(-80.0, 0.0),
+    );
+    settle(&mut h, 1.0);
+    assert!(
+        (h.state().cam.lon - 2.0).abs() > 0.1,
+        "the globe did not turn"
+    );
+    assert_eq!(marker(&h), (lat, lon));
+    // Dragged into the bin at the globe's top, it is removed; Undo brings it back
+    // where the drag began (Julien, 2026-12-02).
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": lat, "lon": lon, "altitude_km": 2000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    settle(&mut h, 1.0);
+    let bin = egui::pos2(rect.center().x, rect.top() + 56.0);
+    let from = rect.center();
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    h.event(button(from, true));
+    h.step();
+    for step in 1..=6 {
+        h.event(egui::Event::PointerMoved(
+            from + (bin - from) * (step as f32 / 6.0),
+        ));
+        h.step();
+    }
+    save(&mut h, &dir, "placemark-over-bin");
+    h.event(button(bin, false));
+    h.step();
+    settle(&mut h, 0.5);
+    let kept = |h: &Harness<'_, App>| {
+        h.state()
+            .places
+            .items
+            .marker_nodes(false)
+            .any(|(_, pm)| pm.name == "Dragged")
+    };
+    assert!(!kept(&h), "the placemark dropped in the bin is still there");
+    assert!(h.state().places.dragging.is_none());
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    settle(&mut h, 0.5);
+    assert_eq!(marker(&h), (lat, lon));
+}
+
+/// A tour's stops are listed in Places and edited there: added from the view now,
+/// timed, moved, given the view now, removed, and flown to.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tour_stops_are_edited_in_places() {
+    use egui_kittest::kittest::Queryable;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 800.0, "tilt_deg": 20.0, "heading_deg": 0.0});
+    let run = |h: &mut Harness<'static, App>, id: &str, params: Value| {
+        let done = h
+            .state_mut()
+            .run(id, params)
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+        h.step();
+        done
+    };
+    run(&mut h, "camera.set", view(48.0, 2.0));
+    run(&mut h, "tour.record", Value::Null);
+    run(&mut h, "tour.record", Value::Null);
+    for lon in [8.0, 13.0] {
+        run(&mut h, "camera.set", view(50.0, lon));
+        run(&mut h, "tour.addStop", Value::Null);
+    }
+    let lons = |h: &Harness<'static, App>| {
+        h.state()
+            .selected_tour()
+            .expect("tour selected")
+            .stops
+            .iter()
+            .map(|s| s.cam.lon.round())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lons(&h), [2.0, 8.0, 13.0]);
+    run(&mut h, "camera.set", view(45.0, 5.0));
+    run(&mut h, "tour.addStop", json!({"after": 1}));
+    assert_eq!(lons(&h), [2.0, 5.0, 8.0, 13.0]);
+    let timed = run(
+        &mut h,
+        "tour.timeStop",
+        json!({"stop": 2, "fly_secs": 7, "wait_secs": 2.5}),
+    );
+    assert_eq!(
+        (timed["fly_secs"].as_f64(), timed["wait_secs"].as_f64()),
+        (Some(7.0), Some(2.5))
+    );
+    run(&mut h, "tour.moveStop", json!({"stop": 4, "to": 1}));
+    assert_eq!(lons(&h), [13.0, 2.0, 5.0, 8.0]);
+    run(&mut h, "camera.set", view(41.0, 12.0));
+    run(&mut h, "tour.updateStop", json!({"stop": 4}));
+    run(&mut h, "tour.removeStop", json!({"stop": 2}));
+    assert_eq!(lons(&h), [13.0, 5.0, 12.0]);
+    assert!(
+        h.state_mut()
+            .run("tour.removeStop", json!({"stop": 9}))
+            .is_err()
+    );
+    // A new tour brings the Tour panel forward (it showed Places, 2026-12-02).
+    assert_eq!(
+        h.state().settings.workspace.right_pane,
+        Some(globecraft_data::settings::workspace::PaneTab::Tour)
+    );
+    settle(&mut h, 0.5);
+    save(&mut h, &dir, "tour-stops");
+    // The panel's own buttons: stop 1 one later.
+    h.query_all_by_label("Move later")
+        .next()
+        .expect("a Move later button")
+        .click();
+    settle(&mut h, 0.3);
+    assert_eq!(lons(&h), [5.0, 13.0, 12.0]);
+    run(&mut h, "tour.goToStop", json!({"stop": 3}));
+    settle(&mut h, 6.0);
+    let cam = h.state().cam;
+    assert!(
+        (cam.lat - 41.0).abs() < 0.01 && (cam.lon - 12.0).abs() < 0.01,
+        "at {}, {}",
+        cam.lat,
+        cam.lon
+    );
+}
+
+/// E2: a tour recorded from two rested views and a time change, kept in Places,
+/// played back to its last stop with the time, and stopped by a move of the view.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tours_record_and_play() {
+    use globecraft_core::placemark::PlaceItem;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64, alt: f64| json!({"lat": lat, "lon": lon, "altitude_km": alt, "tilt_deg": 30.0, "heading_deg": 0.0});
+    h.state_mut()
+        .run("camera.set", view(48.0, 2.0, 800.0))
+        .unwrap();
+    h.state_mut().run("tour.record", Value::Null).unwrap();
+    for _ in 0..10 {
+        h.step();
+    }
+    h.state_mut()
+        .run("camera.set", view(50.0, 8.0, 600.0))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    for _ in 0..12 {
+        h.step();
+    }
+    assert_eq!(h.state().recorded_stops(), Some(2));
+    h.state_mut()
+        .run("camera.set", view(52.0, 13.0, 400.0))
+        .unwrap();
+    for _ in 0..12 {
+        h.step();
+    }
+    let done = h.state_mut().run("tour.record", Value::Null).unwrap();
+    assert_eq!(done["stops"], 3, "{done}");
+    settle(&mut h, 0.3);
+    save(&mut h, &dir, "e2-tour-recorded");
+    let tour = match &h
+        .state()
+        .places
+        .items
+        .find(h.state().places.selection.unwrap())
+        .unwrap()
+        .item
+    {
+        PlaceItem::Tour(tour) => tour.clone(),
+        _ => panic!("the tour is selected"),
+    };
+    assert!(tour.stops[1].time.is_some());
+
+    // Play from elsewhere: it ends at the last stop with its time.
+    h.state_mut()
+        .run("camera.set", view(0.0, 0.0, 9_000.0))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "now"}))
+        .unwrap();
+    h.state_mut().run("tour.play", Value::Null).unwrap();
+    let mut steps = 0;
+    while h.state().places.playing.is_some() && steps < 400 {
+        h.step();
+        steps += 1;
+    }
+    let app = h.state();
+    assert!(app.places.playing.is_none(), "the tour ended");
+    assert!((app.cam.lat - 52.0).abs() < 1e-6 && (app.cam.lon - 13.0).abs() < 1e-6);
+    assert!(!app.time.is_live(), "the time rode along");
+    // A move of the view stops a tour playing.
+    h.state_mut().run("tour.play", Value::Null).unwrap();
+    h.step();
+    h.state_mut()
+        .run("camera.set", view(10.0, 10.0, 5_000.0))
+        .unwrap();
+    h.step();
+    assert!(h.state().places.playing.is_none());
+    // Resumed, it flies on to where it was going and ends at the last stop.
+    let resumed = h.state_mut().run("tour.resume", Value::Null).unwrap();
+    assert_eq!(resumed["from"], 1, "{resumed}");
+    let mut steps = 0;
+    while h.state().places.playing.is_some() && steps < 400 {
+        h.step();
+        steps += 1;
+    }
+    let app = h.state();
+    assert!((app.cam.lat - 52.0).abs() < 1e-6 && (app.cam.lon - 13.0).abs() < 1e-6);
+    assert!(
+        h.state_mut().run("tour.resume", Value::Null).is_err(),
+        "nothing left to resume"
+    );
+}
+
+/// Julien 1 Dec 19:01: flat land near Bremen at 35 m, tilted 65°, with 3D terrain:
+/// jagged imagery from the GPU's quarter-metre heights. Renders it by day for a look
+/// (GLOBECRAFT_RENDERER picks the renderer, GLOBECRAFT_SHOT_NAME the file).
+#[test]
+#[ignore = "manual: renders a close relief view offscreen"]
+fn close_flat_relief() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 1.0);
+    // GLOBECRAFT_PROBE_TERRAIN=0: the same view without the relief.
+    let terrain = std::env::var("GLOBECRAFT_PROBE_TERRAIN").map_or(true, |v| v != "0");
+    let _ = h.state_mut().run(
+        "layer.show",
+        json!({"layer": "terrain", "visible": terrain}),
+    );
+    // By day, as in the recording.
+    let _ = h
+        .state_mut()
+        .run("time.set", json!({"time": "2026-07-01T10:00:00Z"}));
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 53.18555, "lon": 8.62089, "altitude_km": 0.035, "tilt_deg": 65.0, "heading_deg": 65.0}),
+    );
+    settle(&mut h, 25.0);
+    let name = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "close-flat-relief".into());
+    save(&mut h, &dir, &name);
+    // GLOBECRAFT_PROBE_DUMP_DEM=<dir>: the elevation tiles the app holds, as raw f32
+    // heights (`z-x-y.f32`), for the GPU test to walk the same set.
+    if let Ok(out) = std::env::var("GLOBECRAFT_PROBE_DUMP_DEM") {
+        std::fs::create_dir_all(&out).expect("dump folder");
+        let tiles = h
+            .state()
+            .tiles
+            .cache
+            .ready_tiles(globecraft_data::tiles::Provider::TerrainDem, 0);
+        for (key, tile) in &tiles {
+            let (_, z, x, y, _) = globecraft_data::tiles::unkey(*key);
+            if let Some(elevation) = tile.elevation() {
+                let bytes: Vec<u8> = elevation
+                    .heights()
+                    .iter()
+                    .flat_map(|h| h.to_le_bytes())
+                    .collect();
+                std::fs::write(
+                    std::path::Path::new(&out).join(format!("{z}-{x}-{y}.f32")),
+                    bytes,
+                )
+                .expect("dump");
+            }
+        }
+        println!("dumped {} elevation tiles", tiles.len());
+    }
+}
+
+/// E3: the timeline's loop at the view now becomes a movie of one picture per frame,
+/// as long as the loop takes at the timeline's speed, ending a step before the loop's
+/// end.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn a_time_loop_becomes_a_movie() {
+    use std::time::{Duration, Instant};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 1.0);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 30.0, "lon": 10.0, "altitude_km": 9000.0}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T03:00:00Z"}))
+        .unwrap();
+    assert!(
+        h.state_mut().run("time.exportMovie", Value::Null).is_err(),
+        "no loop yet"
+    );
+    // Six hours at six hours a second: one second, 10 frames at 10 a second.
+    h.state_mut()
+        .run(
+            "time.loop",
+            json!({"from": "2026-06-21T03:00:00Z", "to": "2026-06-21T09:00:00Z"}),
+        )
+        .unwrap();
+    h.state_mut()
+        .run("time.speed", json!({"hours_per_second": 6.0}))
+        .unwrap();
+    settle(&mut h, 4.0);
+    let prerenders = || {
+        let root = globecraft_data::tour_frames::folder(0);
+        std::fs::read_dir(root.parent().expect("frames folder"))
+            .map(|folders| folders.count())
+            .unwrap_or(0)
+    };
+    let prerenders_before = prerenders();
+    let movie = std::path::absolute(dir.join("time-loop.mp4")).expect("movie path");
+    let _ = std::fs::remove_file(&movie);
+    let started = h
+        .state_mut()
+        .run(
+            "time.exportMovie",
+            json!({"fps": 10, "path": movie.to_string_lossy()}),
+        )
+        .unwrap();
+    println!("{started}");
+    let begun = Instant::now();
+    let mut screens = 0;
+    let mut first = None;
+    while h.state().places.prerender.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(300),
+            "loop movie stuck: {}",
+            h.state().status
+        );
+        h.step();
+        if h.state().prerender_asks_screen() {
+            let image = h.render().expect("render");
+            if first.is_none() {
+                first = Some(image.clone());
+            }
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                image.as_raw(),
+            );
+            h.event(egui::Event::Screenshot {
+                viewport_id: egui::ViewportId::ROOT,
+                user_data: Default::default(),
+                image: Arc::new(image),
+            });
+            screens += 1;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{} after {screens} pictures", h.state().status);
+    assert_eq!(screens, 10, "one picture a frame");
+    let bytes = std::fs::read(&movie).expect("the movie");
+    assert_eq!(&bytes[4..8], b"ftyp", "an MP4 movie");
+    assert_eq!(
+        prerenders(),
+        prerenders_before,
+        "a movie keeps nothing in the cache"
+    );
+    // The last frame is a step before the loop's end, and the view stayed.
+    let end = globecraft_core::time::parse_iso("2026-06-21T09:00:00Z").unwrap();
+    let shown = h.state().scene_unix();
+    assert!(
+        (shown - (end - 2_160.0)).abs() < 1.0,
+        "{shown} against {}",
+        end - 2_160.0
+    );
+    assert!((h.state().cam.lat - 30.0).abs() < 1e-6);
+    // Dawn moves across the globe between the first and the last picture.
+    let last = h.render().expect("render");
+    let first = first.expect("a picture");
+    let differing = first
+        .pixels()
+        .zip(last.pixels())
+        .filter(|(a, b)| {
+            a.0[..3]
+                .iter()
+                .zip(&b.0[..3])
+                .any(|(x, y)| x.abs_diff(*y) > 40)
+        })
+        .count();
+    assert!(differing > 10_000, "{differing} pixels changed");
+}
+
+/// A tour pre-rendered into the cache and played back as a video (Julien,
+/// 2026-12-02): every frame is kept once its view is still and loaded, a pause keeps
+/// one picture, Play shows the pictures without drawing the globe, and the view ends
+/// where the video ends. The harness answers the screen requests with its own picture.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn tours_are_prerendered_and_played_as_video() {
+    use egui_kittest::kittest::Queryable;
+    use std::time::{Duration, Instant};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Light);
+    // Over the Alps with the relief: following the ground nudges the camera under
+    // each view, which must not stop the pre-render (it did on the M1, 2026-12-02).
+    h.state_mut()
+        .settings
+        .set_layer_visible(globecraft_core::layers::MapLayer::Terrain, true);
+    settle(&mut h, 1.0);
+    let view = |lat: f64, lon: f64| json!({"lat": lat, "lon": lon, "altitude_km": 12.0, "tilt_deg": 60.0, "heading_deg": 0.0});
+    h.state_mut().run("camera.set", view(46.0, 7.7)).unwrap();
+    settle(&mut h, 8.0);
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T12:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run("tour.new", json!({"name": "Pre"}))
+        .unwrap();
+    // A new tour is empty (it no longer records): the view now as its first stop.
+    h.state_mut().run("tour.addStop", Value::Null).unwrap();
+    h.state_mut().run("camera.set", view(46.05, 7.8)).unwrap();
+    settle(&mut h, 8.0);
+    h.state_mut().run("tour.addStop", Value::Null).unwrap();
+    h.state_mut()
+        .run("tour.timeStop", json!({"stop": 1, "wait_secs": 0.5}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "tour.timeStop",
+            json!({"stop": 2, "fly_secs": 1.0, "wait_secs": 0.5}),
+        )
+        .unwrap();
+    let started = h
+        .state_mut()
+        .run("tour.prerender", json!({"fps": 10}))
+        .unwrap();
+    println!("{started}");
+    let begun = Instant::now();
+    let mut screens = 0;
+    while h.state().places.prerender.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(300),
+            "pre-render stuck"
+        );
+        h.step();
+        if h.state().prerender_asks_screen() {
+            let image = h.render().expect("render");
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [image.width() as usize, image.height() as usize],
+                image.as_raw(),
+            );
+            h.event(egui::Event::Screenshot {
+                viewport_id: egui::ViewportId::ROOT,
+                user_data: Default::default(),
+                image: Arc::new(image),
+            });
+            screens += 1;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("{} after {screens} pictures", h.state().status);
+    assert!(
+        h.state_mut().selected_tour_prerendered(),
+        "{}",
+        h.state().status
+    );
+    // 0.5 s at the first stop, 1 s of flight, 0.5 s at the last: 21 frames at 10 a
+    // second, the pauses one picture each.
+    assert!((10..=14).contains(&screens), "{screens} pictures");
+    let end = {
+        let tour = h.state().selected_tour().unwrap();
+        tour.stops.last().unwrap().cam
+    };
+    h.state_mut().run("camera.set", view(45.0, 7.0)).unwrap();
+    // The Tour panel's own Play button, as in the app.
+    if h.state().settings.workspace.right_pane
+        != Some(globecraft_data::settings::workspace::PaneTab::Tour)
+    {
+        h.state_mut().run("ui.pane.tour", Value::Null).unwrap();
+    }
+    settle(&mut h, 0.3);
+    h.query_all_by_label("Play Tour")
+        .next()
+        .expect("the panel's Play button")
+        .click();
+    h.step();
+    println!("after Play: {}", h.state().status);
+    assert!(h.state().places.video.is_some(), "{}", h.state().status);
+    std::thread::sleep(Duration::from_millis(900));
+    h.step();
+    h.step();
+    save(&mut h, &dir, "tour-video-playing");
+    let begun = Instant::now();
+    while h.state().places.video.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(10),
+            "video did not end"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let cam = h.state().cam;
+    assert!(
+        // Within a few metres: the relief may settle the looked-at point after it.
+        (cam.lat - end.lat).abs() < 1e-4 && (cam.lon - end.lon).abs() < 1e-4,
+        "the view stays where the video ended: {cam:?}"
+    );
+    // Live, it draws the globe again.
+    let live = h
+        .state_mut()
+        .run("tour.play", json!({"live": true}))
+        .unwrap();
+    assert_ne!(live["playing"], "pre-rendered");
+    assert!(h.state().places.playing.is_some());
+    // Live over the relief it plays to the end: following the ground is no move.
+    let begun = Instant::now();
+    while h.state().places.playing.is_some() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "live tour did not end"
+        );
+        h.step();
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    // A tour stopped early keeps where to resume; one played to its end does not.
+    assert!(
+        h.state().places.resume.is_none(),
+        "the live tour stopped early at {:?}",
+        h.state().cam
+    );
+}
+
+/// A run with settings of its own keeps its places beside them: a test copy of the app
+/// saved over the user's `~/Documents/GlobeCraft/placemarks.kml` (2026-12-02). Manual:
+/// on the Windows runner the test process crashed (access violation) in about half the
+/// runs while this test ran; `an_isolated_run_keeps_its_places_and_pictures_beside_its_
+/// settings` checks the same folders without starting the app.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn a_test_run_saves_its_places_in_its_own_folder() {
+    let mut h = harness(ThemePreference::Light);
+    let user_places = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+        .join("Documents")
+        .join("GlobeCraft");
+    let kml_dir = std::path::PathBuf::from(&h.state().settings.kml_dir);
+    assert!(!kml_dir.starts_with(&user_places), "{}", kml_dir.display());
+    h.state_mut()
+        .run(
+            "places.add",
+            json!({"name": "Isolated", "lat": 1.0, "lon": 2.0}),
+        )
+        .unwrap();
+    h.state_mut().run("places.save", json!({})).unwrap();
+    settle(&mut h, 1.0);
+    assert!(
+        kml_dir.join("placemarks.kml").is_file(),
+        "{}",
+        kml_dir.display()
     );
 }

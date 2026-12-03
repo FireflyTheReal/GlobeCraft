@@ -5,6 +5,8 @@
 #[derive(Default)]
 pub(super) struct MotionState {
     pub(super) fly: Option<globecraft_core::flight::Flight>,
+    /// The craft the camera rides with (E9).
+    pub(super) follow: Option<super::follow::Following>,
     pub(super) auto_rotate: bool,
     /// A scripted tour sets the looked-at point's ground itself (screenshot tours):
     /// following the ground under it as well moved the target every frame and the

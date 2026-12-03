@@ -30,14 +30,25 @@ fn consume_shortcut(ctx: &egui::Context) -> Option<HistoryCommand> {
     if ctx.egui_wants_keyboard_input() {
         return None;
     }
+    // The keys Undo and Redo have now (the user may have given them others: the fixed
+    // ⌘Z went on undoing while the menu showed the new keys; audit 2026-12-01). ⌘Y
+    // redoes too, as on Windows.
+    let (undo, redo) = (
+        crate::app::commands::shortcut("edit.undo"),
+        crate::app::commands::shortcut("edit.redo"),
+    );
     ctx.input_mut(|input| {
-        if input.consume_shortcut(&egui::KeyboardShortcut::new(
-            Modifiers::COMMAND | Modifiers::SHIFT,
-            Key::Z,
-        )) || input.consume_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Y))
+        let mut take = |keys: Option<egui::KeyboardShortcut>| {
+            keys.is_some_and(|keys| input.consume_shortcut(&keys))
+        };
+        if take(redo)
+            || take(Some(egui::KeyboardShortcut::new(
+                Modifiers::COMMAND,
+                Key::Y,
+            )))
         {
             Some(HistoryCommand::Redo)
-        } else if input.consume_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z)) {
+        } else if take(undo) {
             Some(HistoryCommand::Undo)
         } else {
             None

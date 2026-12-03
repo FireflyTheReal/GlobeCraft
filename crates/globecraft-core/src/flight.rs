@@ -9,6 +9,8 @@ const FLY_DISTANCE_SCALE_KM: f64 = 8000.0;
 const FLY_DURATION_SCALE_SECS: f64 = 2.0;
 const MIN_FLY_DURATION_SECS: f64 = 1.0;
 const MAX_FLY_DURATION_SECS: f64 = 3.5;
+/// A set duration is never shorter (a division by it follows).
+const MIN_TOUR_FLY_SECS: f64 = 0.01;
 
 pub struct Flight {
     a: Cam,
@@ -97,6 +99,17 @@ impl Flight {
             self.b.set_tilt(tilt);
         }
         self
+    }
+    /// Takes `secs` (at least a frame's worth), instead of the time its distance asks:
+    /// a tour's recorded flights (E2).
+    pub fn with_duration(mut self, secs: f64) -> Self {
+        self.dur = secs.max(MIN_TOUR_FLY_SECS);
+        self
+    }
+    /// How far along it is, eased as the view moves (0 at the start, 1 at the end).
+    pub fn progress(&self) -> f64 {
+        let t = self.t.min(1.0);
+        t * t * (3.0 - 2.0 * t)
     }
     /// Where the flight ends.
     pub fn destination(&self) -> Cam {

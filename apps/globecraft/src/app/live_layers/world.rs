@@ -354,7 +354,7 @@ fn build_vessels(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Shape>
     }
     shapes
 }
-pub(super) fn vessel_tooltip(lang: Lang, ship: &Vessel, units: DistanceUnits) -> String {
+pub(in crate::app) fn vessel_tooltip(lang: Lang, ship: &Vessel, units: DistanceUnits) -> String {
     let name = if ship.name.is_empty() {
         lang.text("vessels-unnamed")
     } else {
@@ -589,6 +589,7 @@ mod tests {
             speed_knots: None,
             ship_type: Some(70),
             destination: Some("RIO".into()),
+            eta: None,
             draught_m: Some(8.4),
             length_m: Some(200.0),
             beam_m: Some(32.0),
@@ -611,6 +612,7 @@ mod tests {
         let unnamed = Vessel {
             name: String::new(),
             destination: None,
+            eta: None,
             length_m: None,
             beam_m: None,
             draught_m: None,
@@ -660,6 +662,7 @@ mod tests {
             speed_knots: None,
             ship_type: None,
             destination: None,
+            eta: None,
             draught_m: None,
             length_m: None,
             beam_m: None,
@@ -686,6 +689,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            trees: None,
             sun: None,
             imagery: None,
             vessels: Some(vec![ship; 100].into()),

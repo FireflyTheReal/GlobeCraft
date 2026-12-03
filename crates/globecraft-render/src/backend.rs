@@ -1,6 +1,10 @@
 //! Backend selection owned by the background frame coordinator.
 use crate::{RenderedView, worker::RenderRequest};
 use globecraft_data::tiles::TileCache;
+#[cfg(feature = "gpu")]
+mod relief_timing;
+#[cfg(feature = "gpu")]
+use relief_timing::*;
 // Complete 512x384 GPU/CPU frames were tied on the baseline adapter; avoid
 // GPU synchronization overhead for small rasters while retaining forced tests.
 #[cfg(feature = "gpu")]
@@ -132,181 +136,6 @@ pub struct FrameRenderer {
     /// The last relief frame's drawn ground (`take_depth`).
     #[cfg(feature = "gpu")]
     depth: Option<std::sync::Arc<crate::overlays::DepthMap>>,
-}
-
-/// Whether the GPU's relief walk (`gpu::relief`) makes relief frames faster here:
-/// it costs the GPU what it saves the CPU, and only the hardware and the view say
-/// which is more. The walk's frames cost about the same whatever the view, the CPU's
-/// change with it: on a PowerVR phone at 270×601 the walk's frames took 35–60 ms
-/// everywhere, the CPU's 11–22 ms over flat land and 73–224 ms over tilted mountains
-/// (2026-11-26; a rule that turned the walk off for good after flat checks left the
-/// mountains at 5–9 frames a second). So the last frame with the walk stands for its
-/// cost at that size, and the CPU marches alone only while it beats that: every
-/// `RELIEF_CHECK_EVERY`th frame tries the CPU (the third relief frame first), and once
-/// it is faster the CPU draws until one of its frames is slower than the walk's, after
-/// which the next walks; every `RELIEF_CHECK_EVERY`th it also tries the walk, unless
-/// that took `RELIEF_DECISIVE_WIN` times the CPU's time (a software adapter, ten
-/// times the CPU's whole frame, 2026-11-23, stays with the CPU). A walk that ran but
-/// did not help counts with the CPU's frame after it: that is what trying it cost. The first walked frame is never timed: it
-/// carries the walk's setup (its pipelines, Metal compiling them after a fresh build,
-/// the self-check, the first tiles; 1238 against 580 ms per megapixel on an M1 once
-/// turned the walk off for a session, 2026-11-24). Frames are only set against frames
-/// of their size (a motion frame and a sharp one): a frame's fixed costs weigh more
-/// per pixel in a small one. Where the walk wins `RELIEF_SETTLED_WINS` checks in a row
-/// clearly (the CPU taking `RELIEF_CLEAR_WIN` times as long or longer), or one by
-/// `RELIEF_DECISIVE_WIN`, the checks stop: on an M1 a check frame took 4–6 times as
-/// long (about 0.6–1 s at 1920×1200 against 0.14–0.18 s), a hitch every 20 relief
-/// frames (2026-11-24).
-#[cfg(feature = "gpu")]
-#[derive(Default)]
-struct ReliefTiming {
-    frames: u32,
-    /// Frames drawn with the walk.
-    walked: u32,
-    /// The last frame with the walk at each recent size: its pixels, and seconds per
-    /// megapixel (at most `TIMED_SIZES`).
-    walk_costs: Vec<(usize, f64)>,
-    wins: u32,
-    /// The walk won clearly often enough: no more frames without it.
-    settled: bool,
-    /// The CPU marches alone for now.
-    cpu_for_now: bool,
-    /// While `cpu_for_now`: its last frame's pixels and seconds per megapixel.
-    last_cpu: Option<(usize, f64)>,
-}
-/// Frame sizes whose walk costs are kept: the motion and the sharp frame's, and a
-/// window's last few sizes.
-#[cfg(feature = "gpu")]
-const TIMED_SIZES: usize = 4;
-#[cfg(feature = "gpu")]
-const RELIEF_CHECK_EVERY: u32 = 20;
-
-/// With `GLOBECRAFT_FRAME_TIMES` set: one log line per relief frame, its size, who
-/// drew it, the walk's time (and the elevation tiles it uploaded first) and the whole
-/// frame's, to find where a slow frame's time goes; for the GPU's, also its colour
-/// passes' time on the device with the readback, and the CPU's repair after them.
-#[cfg(feature = "gpu")]
-fn log_relief_frame(
-    request: &RenderRequest,
-    drawn_by: &str,
-    walk: std::time::Duration,
-    total: std::time::Duration,
-    (uploads, kept_view): (usize, bool),
-    draw: Option<(
-        (usize, std::time::Duration, std::time::Duration, usize),
-        f32,
-    )>,
-) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var_os("GLOBECRAFT_FRAME_TIMES").is_some()) {
-        let ms = |time: std::time::Duration| time.as_secs_f64() * 1000.0;
-        let pixels = (request.width * request.height).max(1);
-        let draw = draw.map_or_else(
-            String::new,
-            |((passes, device, repair, repaired), sun_unknown)| {
-                format!(
-                    " (colour: {passes} pass(es), {:.1} ms on the device with the readback, {:.1} ms CPU repair of {repaired} pixels, {:.1} %; the walk's sun unknown at {:.0} % of its grounds)",
-                    ms(device),
-                    ms(repair),
-                    100.0 * repaired as f64 / pixels as f64,
-                    100.0 * sun_unknown
-                )
-            },
-        );
-        globecraft_data::log_line!(
-            "RELIEF FRAME {}x{} by the {drawn_by}: walk {:.1} ms ({uploads} tiles uploaded{}), whole {:.1} ms{draw}",
-            request.width,
-            request.height,
-            ms(walk),
-            if kept_view {
-                ", the view's walk kept"
-            } else {
-                ""
-            },
-            ms(total)
-        );
-    }
-}
-#[cfg(feature = "gpu")]
-const RELIEF_SETTLED_WINS: u32 = 3;
-#[cfg(feature = "gpu")]
-const RELIEF_CLEAR_WIN: f64 = 1.5;
-/// A win this clear (the frame without the walk taking this many times as long or
-/// longer) settles it at once: each check is a frame drawn without the walk, on an M1
-/// 106–124 ms at 616×386 against 23–46 with it, and its overlays without the drawn
-/// ground 53–68 ms more (2026-11-26).
-#[cfg(feature = "gpu")]
-const RELIEF_DECISIVE_WIN: f64 = 3.0;
-
-#[cfg(feature = "gpu")]
-impl ReliefTiming {
-    fn walk_cost(&self, pixels: usize) -> Option<f64> {
-        self.walk_costs
-            .iter()
-            .find(|(size, _)| *size == pixels)
-            .map(|(_, cost)| *cost)
-    }
-    /// Whether the next relief frame, of `pixels`, takes the walk.
-    fn walks(&self, pixels: usize) -> bool {
-        if self.settled {
-            return true;
-        }
-        if self.cpu_for_now {
-            let Some(walk) = self.walk_cost(pixels) else {
-                return true;
-            };
-            let check = (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY);
-            return self
-                .last_cpu
-                .filter(|(size, _)| *size == pixels)
-                .is_some_and(|(_, cpu)| cpu > walk || (check && walk < cpu * RELIEF_DECISIVE_WIN));
-        }
-        !(self.frames == 2 || (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY))
-    }
-    fn note(&mut self, walked: bool, seconds_per_megapixel: f64, pixels: usize) {
-        self.frames += 1;
-        if walked {
-            self.walked += 1;
-            if self.walked > 1 {
-                self.walk_costs.retain(|(size, _)| *size != pixels);
-                self.walk_costs.insert(0, (pixels, seconds_per_megapixel));
-                self.walk_costs.truncate(TIMED_SIZES);
-            }
-            let beats_cpu = self
-                .last_cpu
-                .is_some_and(|(size, cpu)| size == pixels && seconds_per_megapixel < cpu);
-            if self.cpu_for_now && beats_cpu {
-                (self.cpu_for_now, self.last_cpu) = (false, None);
-                globecraft_data::log_line!(
-                    "The GPU's relief walk is faster again here ({:.0} ms per megapixel); it walks",
-                    seconds_per_megapixel * 1000.0
-                );
-            }
-            return;
-        }
-        let Some(walk) = self.walk_cost(pixels) else {
-            return;
-        };
-        if self.cpu_for_now {
-            self.last_cpu = Some((pixels, seconds_per_megapixel));
-            return;
-        }
-        self.wins = if seconds_per_megapixel >= walk * RELIEF_CLEAR_WIN {
-            self.wins + 1
-        } else {
-            0
-        };
-        self.settled =
-            self.wins >= RELIEF_SETTLED_WINS || seconds_per_megapixel >= walk * RELIEF_DECISIVE_WIN;
-        if seconds_per_megapixel < walk {
-            (self.cpu_for_now, self.last_cpu) = (true, Some((pixels, seconds_per_megapixel)));
-            globecraft_data::log_line!(
-                "The CPU alone made relief frames faster here ({:.0} against {:.0} ms per megapixel with the walk); it marches alone while it stays faster",
-                seconds_per_megapixel * 1000.0,
-                walk * 1000.0
-            );
-        }
-    }
 }
 
 impl FrameRenderer {
@@ -457,7 +286,10 @@ impl FrameRenderer {
             &mut frame.pixels,
             request.width,
             request.height,
-            request.cfg.lod_scale,
+            // A frame reaching below the screen samples its rows more finely than the
+            // screen's (`RenderCfg::lod_scale`); it is still a motion frame if its
+            // screen part is.
+            request.cfg.lod_scale / (1.0 + request.basis.below()) as f32,
         );
         frame
     }
@@ -499,6 +331,20 @@ impl FrameRenderer {
                 };
             let walked = starts.is_some();
             let walk_took = started.elapsed();
+            // A walk that finished is the device working: the start marker goes, also in
+            // a session of relief frames only (it stayed, and the next start kept to the
+            // CPU, 2026-11-26 audit).
+            // So is the walk's own check run to its end, passed or failed: a session
+            // whose walk never ran (refused, or no elevation offline) kept the marker,
+            // and the next start the CPU (audit 2026-12-01).
+            if walks
+                && self
+                    .gpu
+                    .as_ref()
+                    .is_some_and(|gpu| gpu.relief_ran || gpu.relief_checked())
+            {
+                self.clear_start_marker();
+            }
             // A gesture overtook this frame during its walk: nobody will see it.
             if crate::cancel::cancelled() {
                 return RenderedView {
@@ -514,6 +360,7 @@ impl FrameRenderer {
                     .and_then(|planes| {
                         crate::overlays::DepthMap::new(request.width, request.height, planes)
                     })
+                    .map(|map| map.reaching_below(request.basis.below()))
                     .map(std::sync::Arc::new)
             };
             // The GPU draws the frame from its walk where it can (roadmap D8, G4), the
@@ -529,13 +376,16 @@ impl FrameRenderer {
                     .unwrap_or_else(|error| Err((error, Vec::new(), true)))
                 {
                     Ok((frame, held)) => {
-                        gpu.relief_frame_held(held);
                         let pixels = request.width * request.height;
                         let megapixels = pixels as f64 / 1e6;
-                        // An abandoned frame's time says nothing about the walk.
+                        // An abandoned frame's time says nothing about the walk, and the
+                        // tiles it held are only those of the part it drew.
                         if !crate::cancel::cancelled() {
+                            gpu.relief_frame_held(held);
                             self.relief_timing.note(
                                 true,
+                                false,
+                                gpu.relief_kept_view,
                                 started.elapsed().as_secs_f64() / megapixels.max(1e-6),
                                 pixels,
                             );
@@ -593,7 +443,10 @@ impl FrameRenderer {
                 }),
                 None,
             );
-            if let Some(gpu) = &mut self.gpu {
+            if let Some(gpu) = self.gpu.as_mut().filter(|_| !crate::cancel::cancelled()) {
+                // An abandoned frame held only the tiles of the part it drew: the walk
+                // keeps its set (the gesture's first frame walked without the rest and
+                // fell to the CPU, 2026-11-26 audit).
                 gpu.relief_frame_held(held);
                 // A walk that ran but did not help (more than half its rays without
                 // the tiles they needed) is what trying the walk cost here: the CPU
@@ -602,11 +455,13 @@ impl FrameRenderer {
                 // before 60–110 ms of CPU, and uncounted, the walk was tried every
                 // frame (2026-11-26). Frames before the walk had tiles say nothing.
                 let tried = walked || (walks && gpu.relief_ran);
-                if (tried || !walks) && !crate::cancel::cancelled() {
+                if tried || !walks {
                     let pixels = request.width * request.height;
                     let megapixels = pixels as f64 / 1e6;
                     self.relief_timing.note(
                         tried,
+                        tried && !walked,
+                        walked && gpu.relief_kept_view,
                         started.elapsed().as_secs_f64() / megapixels.max(1e-6),
                         pixels,
                     );
@@ -656,108 +511,6 @@ impl FrameRenderer {
             }
         }
         cpu(buffer)
-    }
-}
-
-#[cfg(all(test, feature = "gpu"))]
-mod relief_timing_tests {
-    use super::*;
-
-    const PIXELS: usize = 1920 * 1200;
-
-    /// Draws `frames` relief frames of `pixels` the way `timing` says, each taking
-    /// `with` or `without` seconds per megapixel.
-    fn drive(timing: &mut ReliefTiming, with: f64, without: f64, frames: u32, pixels: usize) {
-        for _ in 0..frames {
-            let walks = timing.walks(pixels);
-            timing.note(walks, if walks { with } else { without }, pixels);
-        }
-    }
-
-    /// The CPU marches alone while it beats the walk's last frame, and the frame after
-    /// one of its frames is slower walks again (a PowerVR phone, 2026-11-26: the walk's
-    /// frames 245 ms per megapixel everywhere, the CPU's 75 over flat land, 450–1000
-    /// over mountains).
-    #[test]
-    fn the_cheaper_way_draws_as_the_view_changes() {
-        let mut timing = ReliefTiming::default();
-        drive(&mut timing, 0.245, 0.075, 3, PIXELS);
-        assert!(timing.cpu_for_now && !timing.settled);
-        let walked = timing.walked;
-        drive(&mut timing, 0.245, 0.075, 10 * RELIEF_CHECK_EVERY, PIXELS);
-        assert_eq!(
-            timing.walked, walked,
-            "no walk three times the CPU's is tried"
-        );
-        // Mountains: one CPU frame, then the walk.
-        drive(&mut timing, 0.245, 0.7, 1, PIXELS);
-        assert!(timing.cpu_for_now && timing.walks(PIXELS));
-        drive(&mut timing, 0.245, 0.7, 1, PIXELS);
-        assert!(!timing.cpu_for_now);
-        // Each check over mountains costs one CPU frame; three clear ones settle it.
-        let walked = timing.walked;
-        drive(&mut timing, 0.245, 0.7, 3 * RELIEF_CHECK_EVERY, PIXELS);
-        assert!(timing.settled && timing.walked - walked >= 3 * RELIEF_CHECK_EVERY - 3);
-        drive(&mut timing, 0.245, 0.075, 10 * RELIEF_CHECK_EVERY, PIXELS);
-        assert!(!timing.cpu_for_now);
-    }
-
-    /// Close mountains with tiles arriving (a PowerVR phone, 2026-11-26): trying the
-    /// walk cost more than the CPU alone, so the CPU draws; every `RELIEF_CHECK_EVERY`th
-    /// frame tries the walk again, and once it got cheaper than the CPU, it walks.
-    #[test]
-    fn a_walk_that_got_cheaper_is_found() {
-        let mut timing = ReliefTiming::default();
-        drive(&mut timing, 0.45, 0.35, 3, PIXELS);
-        assert!(timing.cpu_for_now);
-        let walked = timing.walked;
-        drive(&mut timing, 0.45, 0.35, 5 * RELIEF_CHECK_EVERY, PIXELS);
-        assert!(timing.cpu_for_now);
-        assert_eq!(timing.walked - walked, 5, "one tried walk in each check");
-        drive(&mut timing, 0.2, 0.35, RELIEF_CHECK_EVERY, PIXELS);
-        assert!(!timing.cpu_for_now && timing.walks(PIXELS));
-    }
-
-    /// Where the walk pays everywhere (an M1), one decisive check settles it; a narrow
-    /// win keeps the checks going; a software adapter's walk is tried twice, then the
-    /// CPU keeps the frames.
-    #[test]
-    fn the_relief_walk_stays_where_it_pays() {
-        let mut decisive = ReliefTiming::default();
-        drive(&mut decisive, 0.1, 0.35, 3, PIXELS);
-        assert!(decisive.settled && decisive.walks(PIXELS));
-        let mut narrow = ReliefTiming::default();
-        drive(&mut narrow, 0.1, 0.12, 5 * RELIEF_CHECK_EVERY, PIXELS);
-        assert!(!narrow.settled && !narrow.cpu_for_now && narrow.wins == 0);
-        let mut software = ReliefTiming::default();
-        drive(&mut software, 13.0, 0.3, 10 * RELIEF_CHECK_EVERY, PIXELS);
-        assert!(software.cpu_for_now && software.walked == 2);
-    }
-
-    /// The first walked frame (the walk's setup) is not timed, nor is a frame set
-    /// against the walk at another size; a size without a timed walk walks to learn
-    /// it, without leaving the CPU.
-    #[test]
-    fn the_walks_setup_and_other_sizes_are_not_compared() {
-        // M1, 2026-11-24: the first walked frame 1238 ms per megapixel with the setup,
-        // the frame without the walk 580; the walk itself 4–6 times faster after it.
-        let mut fresh = ReliefTiming::default();
-        fresh.note(true, 1.238, PIXELS);
-        assert!(fresh.walks(PIXELS) && fresh.walk_cost(PIXELS).is_none());
-        fresh.note(true, 0.12, PIXELS);
-        assert!(!fresh.walks(PIXELS));
-        fresh.note(false, 0.58, PIXELS);
-        assert!(!fresh.cpu_for_now && fresh.wins == 1);
-        let small = 616 * 386;
-        let mut sizes = ReliefTiming::default();
-        sizes.note(true, 0.2, PIXELS);
-        sizes.note(true, 0.2, PIXELS);
-        sizes.note(false, 0.05, small);
-        assert!(!sizes.cpu_for_now && sizes.wins == 0);
-        sizes.note(false, 0.05, PIXELS);
-        assert!(sizes.cpu_for_now && sizes.walks(small));
-        sizes.note(true, 0.3, small);
-        assert!(sizes.cpu_for_now && !sizes.walks(PIXELS));
     }
 }
 
@@ -948,27 +701,14 @@ mod native_fallback_tests {
             cam,
             basis: cam.basis(65.0 / 49.0),
             cfg: crate::RenderCfg {
-                sky: None,
-                provider: globecraft_data::tiles::Provider::Satellite,
-                terrain: None,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
                 atmo: true,
-                sun: None,
-                lod_scale: 1.0,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..crate::RenderCfg::plain(globecraft_data::tiles::Provider::Satellite)
             },
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };

@@ -2,11 +2,12 @@
 #[cfg(test)]
 mod tests;
 use super::{ProjectedFlight, project_flights};
+use crate::latest_worker::LatestWorker;
 use crate::motion;
 use emath::Rect;
 use globecraft_core::camera::Basis;
 use globecraft_data::aircraft::AircraftSnapshot;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 
 const LABEL_MAX_ALTITUDE_KM: f64 = 650.0;
 const LABEL_MIN_SEPARATION_POINTS: f32 = 46.0;
@@ -139,93 +140,25 @@ impl AircraftPreparer {
     }
 }
 
-#[derive(Default)]
-struct Mailbox {
-    pending: Option<ProjectionInput>,
-    completed: Option<Arc<AircraftGeometry>>,
-    stopped: bool,
-}
-#[derive(Default)]
-struct Shared {
-    mailbox: Mutex<Mailbox>,
-    wake: Condvar,
-}
+/// Projects the planes for a view on a thread of its own.
 pub struct AircraftWorker {
-    shared: Arc<Shared>,
+    worker: LatestWorker<ProjectionInput, Arc<AircraftGeometry>>,
 }
 impl AircraftWorker {
     pub fn new(repaint: impl Fn() + Send + 'static) -> std::io::Result<Self> {
-        let shared = Arc::new(Shared::default());
-        let worker = shared.clone();
-        std::thread::Builder::new()
-            .name("globecraft-aircraft".into())
-            .spawn(move || {
-                let mut preparer = AircraftPreparer::default();
-                loop {
-                    let input = {
-                        let mut state = worker
-                            .mailbox
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        while state.pending.is_none() && !state.stopped {
-                            state = worker
-                                .wake
-                                .wait(state)
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        }
-                        if state.stopped {
-                            return;
-                        }
-                        state.pending.take().unwrap()
-                    };
-                    let geometry = preparer.prepare(input);
-                    let mut state = worker
-                        .mailbox
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if state.stopped {
-                        return;
-                    }
-                    let previous = state.completed.replace(geometry);
-                    drop(state);
-                    drop(previous);
-                    repaint();
-                }
-            })?;
-        Ok(Self { shared })
+        let mut preparer = AircraftPreparer::default();
+        Ok(Self {
+            worker: LatestWorker::new(
+                "globecraft-aircraft",
+                move |input| preparer.prepare(input),
+                repaint,
+            )?,
+        })
     }
     pub fn submit(&self, input: ProjectionInput) {
-        let previous = self
-            .shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending
-            .replace(input);
-        drop(previous);
-        self.shared.wake.notify_one();
+        self.worker.submit(input);
     }
     pub fn take_completed(&self) -> Option<Arc<AircraftGeometry>> {
-        self.shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .completed
-            .take()
-    }
-}
-impl Drop for AircraftWorker {
-    fn drop(&mut self) {
-        let mut state = self
-            .shared
-            .mailbox
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.stopped = true;
-        let pending = state.pending.take();
-        let completed = state.completed.take();
-        drop(state);
-        self.shared.wake.notify_one();
-        drop((pending, completed));
+        self.worker.take_completed()
     }
 }

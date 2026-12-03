@@ -10,6 +10,7 @@ pub mod controller;
 pub mod coordinates;
 pub mod earth_model;
 pub mod flight;
+pub mod held;
 pub mod language;
 pub mod layers;
 mod localization;
@@ -22,6 +23,7 @@ pub mod ruler;
 #[cfg(test)]
 mod test_inputs;
 pub mod time;
+pub mod tour;
 pub mod units;
 pub mod view_link;
 pub mod web_address;
@@ -30,6 +32,10 @@ pub mod web_address;
 pub const EARTH_RADIUS_KM: f64 = 6371.0088;
 pub const METERS_PER_KM: f64 = 1000.0;
 pub const EARTH_RADIUS_M: f64 = EARTH_RADIUS_KM * METERS_PER_KM;
+/// A degree of a great circle on the mean sphere (111.195 km). Each module had its own,
+/// 111.32 or 111.195, and its own radius (audit 2026-12-01).
+pub const KM_PER_DEGREE: f64 = EARTH_RADIUS_KM * std::f64::consts::PI / 180.0;
+pub const METERS_PER_DEGREE: f64 = KM_PER_DEGREE * METERS_PER_KM;
 /// Tangent of half the 45-degree vertical field of view: tan(22.5 degrees).
 pub const VERTICAL_FOV_HALF_TAN: f64 = 0.414_213_562_373_095_1;
 /// Close enough to stand among the buildings (150 m until 2026-11-16).

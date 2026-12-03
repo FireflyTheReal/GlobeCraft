@@ -13,7 +13,7 @@ use super::App;
 use eframe::egui;
 use globecraft_core::language::Lang;
 use globecraft_core::math::now_unix;
-use globecraft_data::files::PngStrips;
+use globecraft_data::files::ScreenshotStrips;
 use globecraft_data::settings::screenshot::ScreenshotQuality;
 use globecraft_render::still::{StillEnd, StillProgress};
 use std::path::PathBuf;
@@ -32,6 +32,15 @@ pub(super) struct ScreenCapture {
     path: PathBuf,
     started: std::time::Instant,
     asked: bool,
+    /// A poster's title and file type (E10): laid out over the globe, then taken.
+    pub(super) poster: Option<super::poster::PosterSpec>,
+}
+
+/// Where an off-screen picture goes: a screenshot's PNG with its credits, or a
+/// poster with its layout.
+enum StillTarget {
+    Png(String),
+    Poster(super::poster::PosterSpec, super::poster_large::PosterLayer),
 }
 
 enum StillMessage {
@@ -47,7 +56,7 @@ pub(super) struct StillShot {
     cancel: Arc<AtomicBool>,
 }
 
-fn quality_label(lang: Lang, quality: ScreenshotQuality) -> &'static str {
+pub(super) fn quality_label(lang: Lang, quality: ScreenshotQuality) -> &'static str {
     lang.text(match quality {
         ScreenshotQuality::Normal => "screenshot-quality-normal",
         ScreenshotQuality::Plus => "screenshot-quality-plus",
@@ -62,6 +71,9 @@ impl App {
         if self.screenshot_running() {
             return Err("A screenshot is still being made.".into());
         }
+        if self.tour_video_running() {
+            return Err("A tour is being pre-rendered or played; stop it first.".into());
+        }
         let Some(frame) = self.frame.image.as_ref() else {
             return Err("The globe has not finished drawing yet.".into());
         };
@@ -75,6 +87,7 @@ impl App {
                 path,
                 started: std::time::Instant::now(),
                 asked: false,
+                poster: None,
             });
             self.show_still_progress(
                 quality,
@@ -87,7 +100,21 @@ impl App {
             return Ok(());
         }
         let scale = quality.render_scale();
-        let (width, height) = (frame.width * scale, frame.height * scale);
+        let (width, height) = (frame.width * scale, frame.screen_height() * scale);
+        let credits = self.frame.renderer.displayed_credits.clone();
+        self.render_still_shot(quality, path, width, height, StillTarget::Png(credits))
+    }
+
+    /// Renders the view off screen at `width` × `height` on a thread of its own into
+    /// `target` at `path`.
+    fn render_still_shot(
+        &mut self,
+        quality: ScreenshotQuality,
+        path: PathBuf,
+        width: usize,
+        height: usize,
+        target: StillTarget,
+    ) -> Result<(), String> {
         let aspect = width as f64 / height.max(1) as f64;
         let basis = self.view_basis(aspect);
         let cfg = globecraft_render::RenderCfg {
@@ -95,7 +122,6 @@ impl App {
             sky_behind: true,
             ..self.frame_config(width, height, 1.0)
         };
-        let credits = self.frame.renderer.displayed_credits.clone();
         let (sender, receiver) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
@@ -104,35 +130,74 @@ impl App {
         std::thread::Builder::new()
             .name("globecraft-still".into())
             .spawn(move || {
-                let message = match PngStrips::create(&path, width as u32, height as u32, &credits)
-                {
-                    Err(error) => StillMessage::Failed(error.to_string()),
-                    Ok(mut png) => {
-                        let mut last = None;
-                        let end = globecraft_render::still::render_still(
-                            width,
-                            height,
-                            &basis,
-                            &cfg,
-                            &cache,
-                            STILL_STALL,
-                            &stop,
-                            |progress| {
-                                // Whole percents and tile counts: a message per change.
-                                let shown = ((progress.done * 100.0) as u32, progress.missing);
-                                if last.replace(shown) != Some(shown) {
-                                    let _ = sender.send(StillMessage::Progress(progress));
-                                    ctx.request_repaint();
+                let mut last = None;
+                let progress = |progress: StillProgress| {
+                    // Whole percents and tile counts: a message per change.
+                    let shown = ((progress.done * 100.0) as u32, progress.missing);
+                    if last.replace(shown) != Some(shown) {
+                        let _ = sender.send(StillMessage::Progress(progress));
+                        ctx.request_repaint();
+                    }
+                };
+                let render = |sink: &mut dyn FnMut(&[u8]) -> Result<(), globecraft_data::Error>| {
+                    globecraft_render::still::render_still(
+                        width,
+                        height,
+                        &basis,
+                        &cfg,
+                        &cache,
+                        STILL_STALL,
+                        &stop,
+                        progress,
+                        sink,
+                    )
+                };
+                let message = match target {
+                    StillTarget::Png(credits) => {
+                        match ScreenshotStrips::create(&path, width as u32, height as u32, &credits)
+                        {
+                            Err(error) => StillMessage::Failed(error.to_string()),
+                            Ok(mut png) => {
+                                match render(&mut |rows| png.write_rows(rows)) {
+                                    Ok(StillEnd::Finished { missing }) => match png.finish() {
+                                        Ok(path) => StillMessage::Saved { path, missing },
+                                        Err(error) => StillMessage::Failed(error.to_string()),
+                                    },
+                                    // Dropping the unfinished file deletes it.
+                                    Ok(StillEnd::Cancelled) => StillMessage::Cancelled,
+                                    Err(error) => StillMessage::Failed(error.to_string()),
                                 }
-                            },
-                            |rows| png.write_rows(rows),
-                        );
+                            }
+                        }
+                    }
+                    StillTarget::Poster(spec, layer) => {
+                        // RGB, the poster's layout drawn over each strip as it comes.
+                        let mut rgb = Vec::with_capacity(width * height * 3);
+                        let mut first_row = 0;
+                        let end = render(&mut |rows| {
+                            let start = rgb.len();
+                            rgb.extend(
+                                rows.chunks_exact(4)
+                                    .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]),
+                            );
+                            layer.draw(&mut rgb[start..], width, first_row);
+                            first_row += rows.len() / (width * 4);
+                            Ok(())
+                        });
                         match end {
-                            Ok(StillEnd::Finished { missing }) => match png.finish() {
-                                Ok(path) => StillMessage::Saved { path, missing },
-                                Err(error) => StillMessage::Failed(error.to_string()),
-                            },
-                            // Dropping the unfinished file deletes it.
+                            Ok(StillEnd::Finished { missing }) => {
+                                match globecraft_data::files::poster::write_poster(
+                                    &path,
+                                    width as u32,
+                                    height as u32,
+                                    &rgb,
+                                    &spec.title,
+                                    spec.format,
+                                ) {
+                                    Ok(path) => StillMessage::Saved { path, missing },
+                                    Err(error) => StillMessage::Failed(error.to_string()),
+                                }
+                            }
                             Ok(StillEnd::Cancelled) => StillMessage::Cancelled,
                             Err(error) => StillMessage::Failed(error.to_string()),
                         }
@@ -157,6 +222,56 @@ impl App {
         Ok(())
     }
 
+    /// A poster: the globe taken from the screen as a Normal screenshot is, with the
+    /// poster's layout over it, or at Plus and Pro size rendered off screen with the
+    /// layout drawn over it.
+    pub(super) fn take_poster(&mut self, spec: super::poster::PosterSpec) -> Result<(), String> {
+        if self.screenshot_running() {
+            return Err("A screenshot is still being made.".into());
+        }
+        if self.tour_video_running() {
+            return Err("A tour is being pre-rendered or played; stop it first.".into());
+        }
+        let Some(frame) = self.frame.image.as_ref() else {
+            return Err("The globe has not finished drawing yet.".into());
+        };
+        let path = PathBuf::from(&self.settings.screenshot_dir).join(format!(
+            "globecraft_poster_{}.{}",
+            now_unix() as u64,
+            spec.format.extension()
+        ));
+        if spec.quality != ScreenshotQuality::Normal {
+            let scale = spec.quality.render_scale();
+            let (width, height) = (frame.width * scale, frame.screen_height() * scale);
+            let viewport =
+                super::ui::surface::globe_rect(&self.ctx).ok_or("The globe is not shown.")?;
+            let layer = self.poster_layer(viewport, width, &spec);
+            let quality = spec.quality;
+            return self.render_still_shot(
+                quality,
+                path,
+                width,
+                height,
+                StillTarget::Poster(spec, layer),
+            );
+        }
+        self.frame.capture = Some(ScreenCapture {
+            path,
+            started: std::time::Instant::now(),
+            asked: false,
+            poster: Some(spec),
+        });
+        self.show_still_progress(
+            ScreenshotQuality::Normal,
+            StillProgress {
+                done: 0.0,
+                missing: self.tiles.cache.inflight(),
+            },
+        );
+        self.ctx.request_repaint();
+        Ok(())
+    }
+
     /// Whether a screenshot is being made.
     pub(super) fn screenshot_running(&self) -> bool {
         self.frame.still_shot.is_some() || self.frame.capture.is_some()
@@ -165,7 +280,7 @@ impl App {
     /// Whether the globe is being captured for a Normal screenshot: its controls are
     /// left out meanwhile.
     pub(super) fn capturing_globe(&self) -> bool {
-        self.frame.capture.is_some()
+        self.frame.capture.is_some() || self.tour_video_running()
     }
 
     /// Follows a Normal screenshot: asks for the screen once the view's tiles are in,
@@ -182,6 +297,7 @@ impl App {
         });
         if let Some(image) = image {
             let path = capture.path.clone();
+            let poster = capture.poster.take();
             self.frame.capture = None;
             let Some(rect) = super::ui::surface::globe_rect(ctx) else {
                 self.status = Lang::En.format(
@@ -191,7 +307,7 @@ impl App {
                 return;
             };
             let credits = self.frame.renderer.displayed_credits.clone();
-            self.write_capture(&image, rect, ctx.pixels_per_point(), path, credits);
+            self.write_capture(&image, rect, ctx.pixels_per_point(), path, credits, poster);
             return;
         }
         if capture.asked {
@@ -216,6 +332,7 @@ impl App {
         pixels_per_point: f32,
         path: PathBuf,
         credits: String,
+        poster: Option<super::poster::PosterSpec>,
     ) {
         let [image_w, image_h] = image.size;
         let to = |value: f32, most: usize| {
@@ -224,10 +341,12 @@ impl App {
         let (left, right) = (to(rect.left(), image_w), to(rect.right(), image_w));
         let (top, bottom) = (to(rect.top(), image_h), to(rect.bottom(), image_h));
         let (width, height) = (right.saturating_sub(left), bottom.saturating_sub(top));
-        let mut rgba = Vec::with_capacity(width * height * 4);
+        // A poster is written without alpha.
+        let channels = if poster.is_some() { 3 } else { 4 };
+        let mut rgba = Vec::with_capacity(width * height * channels);
         for row in top..bottom {
             for pixel in &image.pixels[row * image_w + left..row * image_w + right] {
-                rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255]);
+                rgba.extend_from_slice(&[pixel.r(), pixel.g(), pixel.b(), 255][..channels]);
             }
         }
         let (sender, receiver) = mpsc::channel();
@@ -235,11 +354,22 @@ impl App {
         let written = std::thread::Builder::new()
             .name("globecraft-capture".into())
             .spawn(move || {
-                let message = match PngStrips::create(&path, width as u32, height as u32, &credits)
-                    .and_then(|mut png| {
-                        png.write_rows(&rgba)?;
-                        png.finish()
-                    }) {
+                let written = match &poster {
+                    Some(poster) => globecraft_data::files::poster::write_poster(
+                        &path,
+                        width as u32,
+                        height as u32,
+                        &rgba,
+                        &poster.title,
+                        poster.format,
+                    ),
+                    None => ScreenshotStrips::create(&path, width as u32, height as u32, &credits)
+                        .and_then(|mut png| {
+                            png.write_rows(&rgba)?;
+                            png.finish()
+                        }),
+                };
+                let message = match written {
                     Ok(path) => StillMessage::Saved { path, missing: 0 },
                     Err(error) => StillMessage::Failed(error.to_string()),
                 };

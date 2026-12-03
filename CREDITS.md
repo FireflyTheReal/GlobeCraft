@@ -42,6 +42,8 @@ the app shows the matching attribution on screen while a source is in use.
 | [Natural Earth](https://www.naturalearthdata.com/) | Countries and major cities (1:110m, bundled), shown before the first tile arrives and used to find the country under the camera; Antarctica's land and ice shelves (1:50m), which the time zone workflow divides into the continent's time sectors | Public domain |
 | [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) | Time zones (from OpenStreetMap), simplified by the time zone workflow | ODbL |
 | [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) buildings: OpenStreetMap contributors, Microsoft ML Building Footprints, Google Open Buildings, Esri Community Maps and national sources | The Buildings layer: outlines, heights and floor counts, streamed from Overture's PMTiles | ODbL; attribution shown in the app |
+| [Panoramax](https://panoramax.fr/) contributors | The Street-level photos layer: where photos were taken, and a picked photo | Mostly CC BY-SA 4.0 (each photo's licence and producers are shown with it) |
+| [Mapillary](https://www.mapillary.com/) contributors | The same layer, with the user's key | CC BY-SA 4.0; Mapillary's terms |
 
 ## Search
 

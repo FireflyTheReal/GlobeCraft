@@ -25,6 +25,8 @@ struct PreparedFrame {
     live_layers: Option<Arc<globecraft_render::live_layers::LiveGeometry>>,
     /// The frame's drawn ground (relief frames the GPU's walk went through).
     depth: Option<Arc<globecraft_render::overlays::DepthMap>>,
+    /// The pictures over the frame (`screen_rasters`), for its view.
+    rasters: Vec<globecraft_render::screen_raster::ScreenRaster>,
 }
 
 /// The compare release's raster, handed from the render step to the prepare step of
@@ -36,6 +38,10 @@ type DepthSlot = Arc<std::sync::Mutex<Option<Arc<globecraft_render::overlays::De
 pub(super) struct Renderer {
     worker: RenderWorker<PreparedFrame>,
     displayed: Option<(Cam, Basis)>,
+    /// The displayed frame's view key (`RasterView::keys`' presentation), and whether
+    /// it is a still frame at full size, not a moving one: what a pre-rendered tour
+    /// waits for before it keeps a frame.
+    displayed_view_key: Option<(u64, bool)>,
     displayed_rect: Option<egui::Rect>,
     displayed_grid_step: Option<f64>,
     /// The displayed frame's drawn ground (`overlays::DepthMap`): layers projected for
@@ -60,6 +66,8 @@ pub(super) struct Renderer {
     submitted_still: bool,
     /// Which of `view::MOTION_STEPS` moving relief frames are drawn at.
     pub(super) motion_step: usize,
+    /// The pictures over the frame on screen.
+    pub(super) rasters: super::screen_rasters::ScreenRasters,
 }
 
 impl Renderer {
@@ -98,6 +106,7 @@ impl Renderer {
         let depth_out = depth_slot.clone();
         let render_us = Arc::new(AtomicU64::new(0));
         let render_timing = render_us.clone();
+        let rasters = super::screen_rasters::ScreenRasters::new(ctx.clone());
         Self {
             worker: RenderWorker::with_prepare(
                 move |request, buffer| {
@@ -137,6 +146,7 @@ impl Renderer {
                             overlays: None,
                             aircraft: None,
                             live_layers: None,
+                            rasters: Vec::new(),
                             compare: None,
                             presentation: request.presentation,
                         };
@@ -224,6 +234,10 @@ impl Renderer {
                             aircraft_preparer.prepare(input)
                         }),
                         depth,
+                        rasters: globecraft_render::screen_raster::project_all(
+                            &request.rasters,
+                            &request.basis.screen(),
+                        ),
                     };
                     log_prepare(request, overlays_took, prepare_started.elapsed());
                     prepared
@@ -231,6 +245,7 @@ impl Renderer {
             )
             .expect("start frame renderer"),
             displayed: None,
+            displayed_view_key: None,
             displayed_depth: None,
             displayed_rect: None,
             displayed_grid_step: None,
@@ -244,6 +259,7 @@ impl Renderer {
             render_us,
             submitted_still: false,
             motion_step: 0,
+            rasters,
         }
     }
     pub(super) fn tiles_changed(&self, cache: &globecraft_data::tiles::TileCache) -> bool {
@@ -273,6 +289,10 @@ impl Renderer {
     pub(super) fn is_idle(&self) -> bool {
         self.worker.is_idle()
     }
+    /// Whether the displayed frame is the still frame of the view with key `view`.
+    pub(super) fn shows_still(&self, view: u64) -> bool {
+        self.displayed_view_key == Some((view, true))
+    }
     pub(super) fn picking_basis(&self, fallback: Basis) -> Basis {
         displayed_basis(self.displayed, fallback)
     }
@@ -291,6 +311,17 @@ impl Renderer {
     }
     pub(super) fn displayed_view(&self) -> Option<(Cam, Basis)> {
         self.displayed
+    }
+    /// The displayed frame's drawn ground, when it is the frame of this view.
+    pub(super) fn depth_for(
+        &self,
+        basis: &Basis,
+        rect: egui::Rect,
+    ) -> Option<Arc<globecraft_render::overlays::DepthMap>> {
+        self.displayed_depth.clone().filter(|_| {
+            self.displayed_rect == Some(rect)
+                && self.displayed.is_some_and(|(_, shown)| shown == *basis)
+        })
     }
 }
 
@@ -343,7 +374,6 @@ impl App {
         };
         RenderCfg {
             sky,
-            provider: prov,
             terrain: self.terrain_active().then(|| {
                 let smooth = self.settings.smooth_relief;
                 let relief = globecraft_render::TerrainCfg::new(
@@ -362,8 +392,6 @@ impl App {
             atmo: self.layer(MapLayer::Atmosphere),
             sun,
             lod_scale,
-            level_blend: true,
-            fixed_level: None,
             night_lights: (self.layer(MapLayer::NightLights) && self.explorer.on_earth())
                 .then(|| self.night_lights_edition()),
             stars: self
@@ -375,7 +403,25 @@ impl App {
             clouds: self.frame_clouds(),
             glint: sun.and_then(|_| self.live.maps.water_map()),
             aurora: self.frame_aurora(),
+            polar_day: self.polar_day(),
+            map_texel_px: self.ctx.pixels_per_point(),
+            ..RenderCfg::plain(prov)
         }
+    }
+
+    /// Under Earth Yesterday, the day it shows (the day before the app's,
+    /// `user_data::day_before`), for the polar caps (`RenderCfg::polar_day`).
+    pub(super) fn polar_day(&self) -> Option<u16> {
+        self.command_state(
+            "data.source",
+            &serde_json::json!({"preset": super::ui::topics::YESTERDAY}),
+        )
+        .checked
+        .then(|| {
+            globecraft_data::tiles::source::daily_edition(
+                self.scene_unix() - globecraft_core::time::DAY_SECS,
+            )
+        })
     }
 
     pub(super) fn request_render(
@@ -387,7 +433,7 @@ impl App {
         pixels_per_point: f32,
     ) {
         let basis = self.view_basis(aspect);
-        let cfg = self.frame_config(size.width, size.height, size.lod_scale);
+        let mut cfg = self.frame_config(size.width, size.height, size.lod_scale);
         let grid_step = cfg.grid_step;
         // While the camera moves the compare side renders at a lower resolution, so it
         // costs a quarter of the main frame; at rest it is full size.
@@ -404,6 +450,15 @@ impl App {
         if compare.is_none() {
             self.wayback.compare_texture = None;
         }
+        // The frame reaches below the screen where the roofs need it, sampled as
+        // finely as the screen's part.
+        let below = if compare.is_none() {
+            self.roofs_below(&basis)
+        } else {
+            0.0
+        };
+        cfg.lod_scale *= (1.0 + below) as f32;
+        let frame_height = ((size.height as f64 * (1.0 + below)).round() as usize).max(1);
         // The first moving frame after a still one does not wait for it: a still frame
         // of a tilted relief view takes a few hundred milliseconds, and a gesture that
         // began meanwhile caught up only after it (Julien, 2026-11-26).
@@ -417,13 +472,15 @@ impl App {
                 worker.submit(request);
             }
         };
+        let rasters = self.raster_jobs(rect, pixels_per_point);
+        let rasters = self.frame.renderer.rasters.needed(rasters, &basis);
         submit(
             &self.frame.renderer.worker,
             RenderRequest {
                 width: size.width,
-                height: size.height,
+                height: frame_height,
                 cam: self.cam,
-                basis,
+                basis: basis.extended_below(below),
                 cfg,
                 compare,
                 presentation,
@@ -436,6 +493,7 @@ impl App {
                     || self.layer(MapLayer::Satellites)
                     || self.map_data_shown())
                 .then(|| self.live_layer_input(basis, rect, self.cam, pixels_per_point)),
+                rasters,
                 overlays: Some(globecraft_render::overlays::OverlayInput {
                     view: globecraft_render::overlays::OverlayView {
                         basis,
@@ -463,7 +521,10 @@ impl App {
             return;
         };
         // Moving relief frames follow their time (`view::next_motion_step`).
-        if frame.request.cfg.terrain.is_some() && frame.request.cfg.lod_scale < 1.0 {
+        let below = frame.request.basis.below();
+        if frame.request.cfg.terrain.is_some()
+            && f64::from(frame.request.cfg.lod_scale) / (1.0 + below) < 1.0
+        {
             let took = std::time::Duration::from_micros(
                 self.frame.renderer.render_us.load(Ordering::Relaxed),
             );
@@ -492,8 +553,10 @@ impl App {
             aircraft,
             live_layers,
             depth,
+            rasters,
         } = frame.prepared;
         self.frame.renderer.displayed_depth = depth;
+        self.frame.renderer.rasters.accept(ctx, rasters);
         if let Some(geometry) = live_layers {
             self.live.geometry.accept(geometry);
         }
@@ -551,7 +614,8 @@ impl App {
         let sun_moved = shown_sun
             .zip(frame.request.cfg.sun)
             .is_some_and(|(shown, now)| shown.angle_between(now) > SUN_STEP_UNFADED.to_radians());
-        let same_view = !playing && same_place && !sun_moved;
+        // A pre-rendered tour keeps each frame as it is: a fade under way would be in it.
+        let same_view = !playing && same_place && !sun_moved && self.places.prerender.is_none();
         let fading = self.frame.fade_from.is_some()
             && self
                 .frame
@@ -576,6 +640,10 @@ impl App {
             );
             self.frame.playback_frames = Some((now, interval));
             std::mem::swap(&mut self.frame.texture, &mut self.frame.fade_from);
+            std::mem::swap(
+                &mut self.frame.texture_screen,
+                &mut self.frame.fade_from_screen,
+            );
             self.frame.fade_started = Some(now);
             self.frame.fade_length = playback_fade(interval);
         } else if same_view && fading {
@@ -585,6 +653,10 @@ impl App {
             // second, each one popped in (user, 2026-11-16).
         } else if same_view {
             std::mem::swap(&mut self.frame.texture, &mut self.frame.fade_from);
+            std::mem::swap(
+                &mut self.frame.texture_screen,
+                &mut self.frame.fade_from_screen,
+            );
             self.frame.fade_started = Some(std::time::Instant::now());
             self.frame.fade_length = super::globe::FRAME_FADE;
         } else {
@@ -600,10 +672,13 @@ impl App {
                     Some(ctx.load_texture("globe", img, egui::TextureOptions::LINEAR))
             }
         }
+        let screen = (1.0 / (1.0 + below)) as f32;
+        self.frame.texture_screen = screen;
         if let Some(previous) = self.frame.image.replace(super::frame::Frame {
             width: w,
             height: h,
             pixels: Arc::new(buf),
+            screen,
         }) && let Ok(previous) = Arc::try_unwrap(previous.pixels)
         {
             self.frame.renderer.worker.recycle(previous);
@@ -630,7 +705,7 @@ impl App {
         let cfg = &frame.request.cfg;
         self.frame.renderer.displayed_sky_behind =
             cfg.sky_behind.then(|| super::sky_layer::SkyBehind {
-                basis: frame.request.basis,
+                basis: frame.request.basis.screen(),
                 backdrop: cfg.sky.clone(),
                 stars: cfg.stars,
             });
@@ -661,9 +736,58 @@ impl App {
                 .displayed_credits
                 .push_str("; https://svs.gsfc.nasa.gov/4851/; GlobeCraft SDR derivative");
         }
-        self.frame.renderer.displayed = Some((frame.request.cam, frame.request.basis));
+        self.frame.renderer.displayed = Some((frame.request.cam, frame.request.basis.screen()));
+        self.frame.renderer.displayed_view_key = Some((
+            frame.request.presentation,
+            f64::from(frame.request.cfg.lod_scale) / (1.0 + below) >= 1.0,
+        ));
+    }
+
+    /// How far below the screen a frame of the view `basis` reaches (share of the
+    /// screen's height): with buildings shown close by in a view tilted past the
+    /// screen's lower edge, the ground under the roofs nearest that edge lies below
+    /// it, and a roof shows the frame's picture of that ground. The lower the camera,
+    /// the farther below it lies.
+    fn roofs_below(&self, basis: &Basis) -> f64 {
+        let shown = self.layer(MapLayer::Buildings)
+            && self.explorer.on_earth()
+            && self.cam.alt <= globecraft_data::buildings::MAX_ALTITUDE_KM
+            // Below this tilt the point under the camera is on screen, and every block
+            // leans away from it: toward the screen's edges, past its ground.
+            && basis.tilt_deg > globecraft_core::VERTICAL_FOV_HALF_TAN.atan().to_degrees();
+        if !shown {
+            return 0.0;
+        }
+        let above_ground_m = (self.eye_height_km() - self.motion.ground_km).max(0.0)
+            * globecraft_core::METERS_PER_KM;
+        roof_ground_below(above_ground_m)
     }
 }
+
+/// How far below the screen the frame reaches for a camera `above_ground_m` over the
+/// ground, in steps (`ROOF_GROUND_STEPS`): a frame of a new height on every step of a
+/// zoom left the blocks behind the ground, as their pass waits for the frame's picture
+/// at its new size (Julien, 2026-11-30).
+fn roof_ground_below(above_ground_m: f64) -> f64 {
+    let steps = (ROOF_GROUND_REACH_M / above_ground_m.max(1.0)).min(MAX_ROOF_GROUND_BELOW)
+        * ROOF_GROUND_STEPS;
+    // Less than half a step (higher than about 280 m) is not worth a taller frame.
+    if steps < 0.5 {
+        return 0.0;
+    }
+    steps.ceil() / ROOF_GROUND_STEPS
+}
+
+/// How far below the screen the ground under near roofs reaches, times the camera's
+/// height above the ground (metres): a block about 20 m tall leans past its ground
+/// by about 0.43 of its height over the camera's, as a share of the screen's height.
+const ROOF_GROUND_REACH_M: f64 = 8.7;
+/// The most a frame reaches below the screen for the roofs (share of the screen's
+/// height): its cost grows with it, and blocks the camera is that close to fill
+/// the view.
+const MAX_ROOF_GROUND_BELOW: f64 = 0.5;
+/// The steps of a frame's reach below the screen (a sixteenth of the screen's height).
+const ROOF_GROUND_STEPS: f64 = 16.0;
 
 /// The least the sun moves between two frames of a view for the newer one to replace
 /// the older unfaded (degrees): a dragged timeline lands on whole minutes (0.25°); the
@@ -733,6 +857,25 @@ fn log_prepare(request: &RenderRequest, overlays: std::time::Duration, whole: st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zoom changes the frame's height only at a few altitudes, and never below
+    /// what the roofs need.
+    #[test]
+    fn the_reach_below_the_screen_changes_in_steps() {
+        let sixteenths: std::collections::BTreeSet<u64> = (10..=2000)
+            .map(|metres| (roof_ground_below(f64::from(metres)) * 16.0) as u64)
+            .collect();
+        assert_eq!(
+            sixteenths.into_iter().collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        );
+        assert_eq!(roof_ground_below(300.0), 0.0);
+        for metres in [10.0, 40.0, 131.0, 270.0] {
+            let reach = roof_ground_below(metres);
+            assert!(reach >= (ROOF_GROUND_REACH_M / metres).min(MAX_ROOF_GROUND_BELOW));
+            assert!(reach <= MAX_ROOF_GROUND_BELOW);
+        }
+    }
     #[test]
     fn picking_tracks_displayed_camera_while_new_view_is_pending() {
         let shown = Cam {

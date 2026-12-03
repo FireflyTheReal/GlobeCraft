@@ -49,23 +49,11 @@ fn raster_matches_regression_fixtures() {
     }
     .basis(w as f64 / h as f64);
     let config = |grid, atmo, sun| RenderCfg {
-        sky: None,
-        provider: Provider::Satellite,
-        terrain: None,
-        rel: 0,
         grid,
         grid_step: 10.0,
         atmo,
         sun,
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(Provider::Satellite)
     };
     let sun = Some(ll_to_v3(20.0, 45.0));
     let scenarios = [
@@ -249,23 +237,12 @@ fn batch_references() -> [BatchReference; 6] {
 }
 pub(crate) fn batch_reference_config(provider: Provider) -> RenderCfg {
     RenderCfg {
-        sky: None,
-        provider,
-        terrain: None,
         rel: 7,
         grid: true,
         grid_step: 10.0,
         atmo: true,
         sun: Some(ll_to_v3(20.0, 45.0)),
-        lod_scale: 1.0,
-        level_blend: true,
-        fixed_level: None,
-        night_lights: None,
-        stars: None,
-        sky_behind: false,
-        clouds: None,
-        glint: None,
-        aurora: None,
+        ..RenderCfg::plain(provider)
     }
 }
 
@@ -995,5 +972,62 @@ fn an_abandoned_frame_skips_its_rows() {
         cancel::with_flag(&flag, draw)
             .iter()
             .all(|&channel| channel == 0)
+    );
+}
+
+/// Under Earth Yesterday (`RenderCfg::polar_day`) the cap past the Mercator limit
+/// asks for that day's MODIS in the polar projection, over any basemap, and no Blue
+/// Marble: the stretched Mercator pole showed there (Julien, 2026-12-02 19:19).
+#[test]
+fn earth_yesterdays_day_fills_the_polar_cap() {
+    use globecraft_data::tiles::unkey;
+    let (w, h) = (48, 48);
+    let basis = Cam {
+        lat: 89.0,
+        lon: 0.0,
+        heading: 0.0,
+        alt: 300.0,
+        tilt: 0.0,
+        look_up: 0.0,
+    }
+    .basis(1.0);
+    let asked = |cfg: &RenderCfg| {
+        let keys = std::sync::Mutex::new(std::collections::HashSet::new());
+        let lookup = |key: TileKey| {
+            keys.lock().unwrap().insert(key);
+            Lookup::Absent
+        };
+        render_pixels_with(w, h, 0..h, &basis, cfg, &lookup, Vec::new(), None);
+        keys.into_inner().unwrap()
+    };
+    let day = 9_812;
+    for base in [Provider::Satellite, Provider::Streets] {
+        let keys = asked(&RenderCfg {
+            polar_day: Some(day),
+            ..RenderCfg::plain(base)
+        });
+        let polar: Vec<_> = keys
+            .iter()
+            .map(|key| unkey(*key))
+            .filter(|(provider, ..)| {
+                matches!(
+                    *provider,
+                    Provider::PolarNorth | Provider::PolarNorthDay | Provider::PolarSouthDay
+                )
+            })
+            .collect();
+        assert!(!polar.is_empty(), "{base:?}");
+        assert!(
+            polar
+                .iter()
+                .all(|(provider, .., rel)| *provider == Provider::PolarNorthDay && *rel == day),
+            "{polar:?}"
+        );
+    }
+    // Without it, no day's tiles: Satellite keeps Blue Marble's cap.
+    let keys = asked(&RenderCfg::plain(Provider::Satellite));
+    assert!(
+        keys.iter()
+            .all(|key| unkey(*key).0 != Provider::PolarNorthDay)
     );
 }

@@ -106,9 +106,47 @@ pub struct RenderCfg {
     pub glint: Option<Arc<image::GrayImage>>,
     /// The aurora, glowing in the air.
     pub aurora: Option<aurora::AuroraCfg>,
+    /// Under Earth Yesterday, its day (`tiles::source::daily_edition`): the caps past
+    /// the Mercator limit show MODIS of that day in their projection, not the
+    /// satellite imagery's (Julien, 2 Dec 2026: "polar imagery exclusive for satellite
+    /// and wayback"; then the stretched Mercator pole showed in their place).
+    pub polar_day: Option<u16>,
+    /// Displayed pixels per tile pixel of a map with its names drawn in (Streets,
+    /// Topographic): the screen's pixels per point, so the names show at the size they
+    /// were drawn for, not half of it on a Retina screen (Julien, 2 Dec 2026). The
+    /// imagery's level only; 1 for photographs.
+    pub map_texel_px: f32,
 }
 
 impl RenderCfg {
+    /// The bare globe of `provider`'s imagery: no relief, grid, air, sun, sky or
+    /// layers, full resolution, levels blended. Frames and tests set what they add
+    /// (`RenderCfg { atmo: true, ..RenderCfg::plain(provider) }`); the whole literal
+    /// was copied some twenty times (audit 2026-12-01).
+    pub fn plain(provider: Provider) -> Self {
+        Self {
+            sky: None,
+            provider,
+            terrain: None,
+            rel: 0,
+            grid: false,
+            grid_step: 0.0,
+            atmo: false,
+            sun: None,
+            lod_scale: 1.0,
+            level_blend: true,
+            fixed_level: None,
+            night_lights: None,
+            stars: None,
+            sky_behind: false,
+            clouds: None,
+            glint: None,
+            aurora: None,
+            polar_day: None,
+            map_texel_px: 1.0,
+        }
+    }
+
     /// Night lights without the sun: the whole globe is drawn as the night side is
     /// with it, dark ground and air. It used to show the lights over a lit globe
     /// under evenly lit air, unlike the night side (user, 2026-11-18).
@@ -348,11 +386,18 @@ fn with_polar_cap(
     surface: &Surface,
     col: Vec4,
 ) -> Vec4 {
-    let weight = polar::cap_weight(surface.lat);
-    if weight <= 0.0 || !polar::under(cfg.provider) {
+    // Earth Yesterday's own tiles cover the globe to the Mercator limit, over any
+    // basemap: its day takes over from there only.
+    let weight = match cfg.polar_day {
+        Some(_) => f32::from(surface.lat.abs() >= polar::CAP_FULL_DEG),
+        None if polar::under(cfg.provider) => polar::cap_weight(surface.lat),
+        None => 0.0,
+    };
+    if weight <= 0.0 {
         return col;
     }
-    polar::sample(loc, surface).map_or(col, |polar| col.lerp_monotonic(polar, weight))
+    polar::sample(loc, surface, cfg.polar_day)
+        .map_or(col, |polar| col.lerp_monotonic(polar, weight))
 }
 
 /// The single imagery level nearest a pixel's detail: its band, or the next one
@@ -1122,12 +1167,20 @@ mod benchmarks;
 pub mod aircraft;
 pub mod aurora;
 pub mod clouds;
+pub mod ground_overlays;
+mod latest_worker;
 pub mod planet;
 pub mod scale_bar;
+pub mod screen_raster;
+pub mod sight;
 pub mod weather;
 
+pub mod panorama;
 pub mod still;
+pub mod street_photos;
+pub mod surface_weather;
 pub mod view;
+pub mod wind;
 
 pub mod live_layers;
 pub mod motion;

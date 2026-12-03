@@ -15,6 +15,12 @@ pub(super) struct PointerState {
     /// The card's state and municipality (the lookup reads lines, so it is not repeated
     /// every frame).
     pub(super) here_admin: Option<HereAdmin>,
+    /// A lookup running for a card at a border revision.
+    pub(super) here_pending: Option<(
+        here::HereCard,
+        u64,
+        std::sync::mpsc::Receiver<globecraft_data::boundaries::AdminAreas>,
+    )>,
 }
 
 /// The What's here? card's state and municipality, with what they were looked up for.

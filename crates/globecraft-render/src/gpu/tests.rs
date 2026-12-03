@@ -111,26 +111,19 @@ fn gpu_overview_matches_cpu() {
                             )
                             .unwrap()
                         }),
-                        provider,
-                        terrain: None,
                         rel: 7,
-                        grid: false,
                         grid_step: 10.0,
                         atmo: enabled,
                         sun: enabled.then(|| ll_to_v3(20.0, 45.0)),
-                        lod_scale: 1.0,
-                        level_blend: true,
-                        fixed_level: None,
                         night_lights: lights.then_some(LIGHTS_EDITION),
-                        stars: None,
-                        sky_behind: false,
-                        clouds: None,
                         glint: enabled.then(|| water.clone()),
                         aurora: lights.then(|| aurora.clone()),
+                        ..crate::RenderCfg::plain(provider)
                     },
                     overlays: None,
                     aircraft: None,
                     live_layers: None,
+                    rasters: Vec::new(),
                     compare: None,
                     presentation: 0,
                 };
@@ -280,27 +273,14 @@ fn unsupported_views_choose_precision_instead_of_truncating_gpu_work() {
         cam,
         basis: cam.basis(2000.0 / 1488.0),
         cfg: crate::RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
-            grid: false,
             grid_step: 10.0,
             atmo: true,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..crate::RenderCfg::plain(Provider::Satellite)
         },
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -352,27 +332,15 @@ fn motion_and_idle_frames_choose_the_same_level() {
         cam,
         basis: cam.basis(width as f64 / height as f64),
         cfg: crate::RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
-            grid: false,
             grid_step: 10.0,
             atmo: true,
-            sun: None,
             lod_scale,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..crate::RenderCfg::plain(Provider::Satellite)
         },
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -473,6 +441,7 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -570,6 +539,7 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             compare: None,
             ..request
         };
@@ -856,6 +826,7 @@ fn gpu_close_overview_matches_cpu() {
                     overlays: None,
                     aircraft: None,
                     live_layers: None,
+                    rasters: Vec::new(),
                     compare: None,
                     presentation: 0,
                 };
@@ -1016,6 +987,7 @@ fn gpu_relief_view_matches_cpu() {
                 overlays: None,
                 aircraft: None,
                 live_layers: None,
+                rasters: Vec::new(),
                 presentation: 0,
                 compare: None,
             };
@@ -1212,6 +1184,7 @@ fn gpu_relief_walk_timing() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         };
@@ -1330,6 +1303,7 @@ fn a_level_not_held_yet_is_stood_in_for_over_the_open_air() {
         overlays: None,
         aircraft: None,
         live_layers: None,
+        rasters: Vec::new(),
         presentation: 0,
         compare: None,
     };
@@ -1513,6 +1487,7 @@ fn a_kept_view_walks_toward_the_sun_as_a_whole_walk_does() {
             overlays: None,
             aircraft: None,
             live_layers: None,
+            rasters: Vec::new(),
             presentation: 0,
             compare: None,
         }
@@ -1574,4 +1549,302 @@ fn a_kept_view_walks_toward_the_sun_as_a_whole_walk_does() {
             .all(|(a, b)| a.to_bits() == b.to_bits()),
         "the kept view's planes differ from a whole walk's"
     );
+}
+
+/// A GPU started inside an abandoned frame still passes its self-check.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn a_gpu_started_in_an_abandoned_frame_passes_its_check() {
+    let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    crate::cancel::with_flag(&abandoned, GpuRenderer::new).expect("self-check passes");
+}
+
+/// Julien's close view over flat land (Bremen at 35 m, tilted 65°, 1 Dec) on the real
+/// heights: the elevation tiles in `GLOBECRAFT_DEM_DIR` (`z-x-y.webp`, Mapterhorn's),
+/// 24.5 m where none is given; sharp test imagery, so ground a fraction of a texel off
+/// shows; the view orbits the ground raised to the relief, as the app's. Saves the
+/// GPU's and the CPU's pictures and their difference in `GLOBECRAFT_SHOTS`, prints the
+/// walk's planes and how far its grounds lie from the CPU's march.
+#[test]
+#[ignore = "needs a native GPU adapter and GLOBECRAFT_DEM_DIR"]
+fn gpu_close_flat_relief_matches_cpu() {
+    use std::sync::Mutex;
+    const FLAT_M: f32 = 24.5;
+    let dir =
+        std::path::PathBuf::from(std::env::var("GLOBECRAFT_DEM_DIR").expect("GLOBECRAFT_DEM_DIR"));
+    let shots = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&shots).expect("screenshot folder");
+    // `GLOBECRAFT_CLOSE_VARIANT`: the walk with a change, to find what a GPU gets wrong.
+    let variant = std::env::var("GLOBECRAFT_CLOSE_VARIANT").unwrap_or_else(|_| "base".into());
+    let patch = |from: &str, to: &str| (from.to_string(), to.to_string());
+    *relief::SHADER_PATCH.lock().unwrap() = match variant.as_str() {
+        "base" => vec![],
+        // Three times the refinements of the met ground.
+        "refine12" => vec![patch(
+            "const HIT_REFINEMENTS: i32 = 2;",
+            "const HIT_REFINEMENTS: i32 = 12;",
+        )],
+        // Heights from the absolute position again.
+        "farheight" => vec![patch("if dot(d, d) >= relief.near_frac.z {", "if true {")],
+        other => panic!("unknown variant {other}"),
+    };
+    let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    // As the app: as many layers as the atlas has slots.
+    let layers = gpu.slots.len() as u32;
+    println!(
+        "variant {variant}, adapter: {}, {layers} layers",
+        gpu.adapter()
+    );
+    let tiles: Mutex<HashMap<TileKey, Arc<Tile>>> = Mutex::new(HashMap::new());
+    let asked: Mutex<std::collections::HashSet<TileKey>> = Mutex::new(Default::default());
+    let lookup = |key: TileKey| {
+        let (provider, z, x, y, _) = globecraft_data::tiles::unkey(key);
+        if provider != Provider::TerrainDem {
+            asked.lock().unwrap().insert(key);
+        }
+        let mut tiles = tiles.lock().unwrap();
+        Lookup::Ready(Arc::clone(tiles.entry(key).or_insert_with(|| {
+            if provider != Provider::TerrainDem {
+                return smooth_tile(provider, z, x, y);
+            }
+            if let Ok(bytes) = std::fs::read(dir.join(format!("{z}-{x}-{y}.f32"))) {
+                let heights: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .collect();
+                let size = (heights.len() as f64).sqrt() as usize;
+                return Arc::new(Tile::from_elevation(
+                    globecraft_data::tiles::Elevation::from_heights(size, heights),
+                ));
+            }
+            match std::fs::read(dir.join(format!("{z}-{x}-{y}.webp"))) {
+                Ok(bytes) => Arc::new(Tile::decode_elevation(&bytes).expect("elevation tile")),
+                Err(_) => Arc::new(Tile::from_elevation(
+                    globecraft_data::tiles::Elevation::from_heights(512, vec![FLAT_M; 512 * 512]),
+                )),
+            }
+        })))
+    };
+    // GLOBECRAFT_CLOSE_SIZE=<w>x<h>: the frame's size (the app's globe area).
+    let (width, height) = std::env::var("GLOBECRAFT_CLOSE_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (w, h) = size.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((480, 300));
+    println!("{width}×{height}");
+    // GLOBECRAFT_CLOSE_VIEW=<lat>,<lon>,<alt km>,<heading>,<tilt>,<ground m>: another
+    // view (Bremen's flat land by default).
+    let view: Vec<f64> = std::env::var("GLOBECRAFT_CLOSE_VIEW")
+        .ok()
+        .map(|view| {
+            view.split(',')
+                .filter_map(|v| v.trim().parse().ok())
+                .collect()
+        })
+        .unwrap_or_else(|| vec![53.18555, 8.62089, 0.035, 65.0, 65.0, f64::from(FLAT_M)]);
+    assert_eq!(view.len(), 6, "GLOBECRAFT_CLOSE_VIEW needs six numbers");
+    let cam = Cam {
+        lat: view[0],
+        lon: view[1],
+        heading: view[3],
+        alt: view[2],
+        tilt: view[4],
+        look_up: 0.0,
+    };
+    let ground_m = view[5];
+    let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
+    cfg.grid = false;
+    cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+    // The sun of 1 July 10:00 UTC, as the probe's.
+    cfg.sun = Some(globecraft_core::math::ll_to_v3(23.1, 29.0));
+    cfg.sky_behind = true;
+    let request = RenderRequest {
+        width,
+        height,
+        cam,
+        // As the app: the view orbits the ground point raised to the relief there.
+        basis: cam.basis_over_ground(
+            width as f64 / height as f64,
+            globecraft_core::earth_model::EarthModel::Wgs84,
+            ground_m / 1000.0,
+        ),
+        cfg,
+        overlays: None,
+        aircraft: None,
+        live_layers: None,
+        rasters: Vec::new(),
+        presentation: 0,
+        compare: None,
+    };
+    assert!(GpuRenderer::supports(&request));
+    let render = |starts: Option<&[f32]>| {
+        crate::render_pixels_with(
+            width,
+            height,
+            0..height,
+            &request.basis,
+            &request.cfg,
+            &lookup,
+            Vec::new(),
+            starts,
+        )
+    };
+    let plain = render(None);
+    let mut held = plain.relief_tiles;
+    let march = gpu
+        .relief
+        .get_or_insert_with(|| Some(relief::ReliefMarch::new(&gpu.device, layers)))
+        .as_mut()
+        .unwrap();
+    let mut planes = Vec::new();
+    for _ in 0..4 {
+        let grown = relief::grown_tiles(&held, lookup, std::time::Instant::now());
+        let walked = march
+            .starts(&gpu.device, &gpu.queue, &request, &grown)
+            .expect("relief march");
+        held = relief::next_tiles(render(Some(&walked.pixels)).relief_tiles, &walked.read);
+        planes = walked.pixels;
+    }
+    let n = width * height;
+    let (hits, taken, unknown) = (
+        planes[n..2 * n].iter().filter(|t| **t >= 0.0).count(),
+        planes[3 * n..4 * n].iter().filter(|f| **f == 1.0).count(),
+        planes[3 * n..4 * n].iter().filter(|f| **f < 0.0).count(),
+    );
+    let sunless = planes[2 * n..3 * n].iter().filter(|s| **s < 0.0).count();
+    println!(
+        "walk: {hits} of {n} rays met the ground, {taken} taken as the CPU's, {unknown} without an answer, {sunless} without the sun's share"
+    );
+    // The CPU from the walk's starts only (its grounds not taken): which part is off.
+    let mut starts_only = planes.clone();
+    starts_only[n..2 * n].fill(-1.0);
+    starts_only[3 * n..4 * n].fill(0.0);
+    let from_starts = render(Some(&starts_only)).pixels;
+    let off_starts = from_starts
+        .chunks(4)
+        .zip(plain.pixels.chunks(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+        .count();
+    println!("the CPU from the walk's starts only against the CPU alone: {off_starts}");
+    asked.lock().unwrap().clear();
+    let cpu = render(Some(&planes)).pixels;
+    let used: Vec<_> = {
+        let asked = asked.lock().unwrap();
+        let tiles = tiles.lock().unwrap();
+        asked.iter().map(|key| (*key, tiles[key].clone())).collect()
+    };
+    let mut used = used;
+    let mut frame = None;
+    for _ in 0..4 {
+        let slots = gpu.upload(&used).expect("the view's tiles fit the atlas");
+        let march = gpu.relief.as_ref().unwrap().as_ref().unwrap();
+        let drawn = gpu
+            .overview
+            .render(
+                overview::Context {
+                    device: &gpu.device,
+                    queue: &gpu.queue,
+                    atlas: &gpu.view,
+                    means: &gpu.means,
+                    walk: Some((march.output(), &planes)),
+                },
+                &request,
+                &slots,
+                &lookup,
+                Vec::new(),
+            )
+            .unwrap_or_else(|(error, _, _)| panic!("{error}"));
+        let more: Vec<_> = drawn
+            .view
+            .waiting
+            .iter()
+            .filter(|key| !used.iter().any(|(held, _)| held == *key))
+            .filter_map(|key| match lookup(*key) {
+                Lookup::Ready(tile) => Some((*key, tile)),
+                _ => None,
+            })
+            .collect();
+        frame = Some(drawn);
+        if more.is_empty() {
+            break;
+        }
+        used.extend(more);
+    }
+    let frame = frame.expect("a frame");
+    // Where the two CPU pictures disagree: the walk's ground against the CPU's march.
+    {
+        let r = globecraft_core::EARTH_RADIUS_M;
+        let hits = crate::relief_hits(
+            width,
+            height,
+            &request.basis,
+            &request.cfg,
+            &lookup,
+            crate::HitMarch::Frame,
+        );
+        let mut deltas: Vec<f64> = Vec::new();
+        for (index, (a, b)) in cpu.chunks(4).zip(plain.pixels.chunks(4)).enumerate() {
+            if (0..3).any(|i| a[i].abs_diff(b[i]) > 8) && hits[index].0.is_finite() {
+                deltas.push((f64::from(planes[n + index]) - hits[index].0) * r);
+            }
+        }
+        deltas.sort_by(f64::total_cmp);
+        if !deltas.is_empty() {
+            let at = |q: f64| deltas[((deltas.len() - 1) as f64 * q) as usize];
+            println!(
+                "differing pixels: walk minus the CPU's march, m: min {:.2}, 10% {:.2}, median {:.2}, 90% {:.2}, max {:.2}",
+                at(0.0),
+                at(0.1),
+                at(0.5),
+                at(0.9),
+                at(1.0)
+            );
+        }
+    }
+    let save = |name: &str, pixels: &[u8]| {
+        image::RgbaImage::from_raw(width as u32, height as u32, pixels.to_vec())
+            .expect("frame size")
+            .save(shots.join(format!("{name}.png")))
+            .expect("save");
+    };
+    let tag = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "close".into());
+    save(&format!("{tag}-gpu"), &frame.view.pixels);
+    save(&format!("{tag}-cpu"), &cpu);
+    save(&format!("{tag}-plain-cpu"), &plain.pixels);
+    let diff: Vec<u8> = frame
+        .view
+        .pixels
+        .chunks(4)
+        .zip(cpu.chunks(4))
+        .flat_map(|(g, c)| {
+            let d = (0..3).map(|i| g[i].abs_diff(c[i])).max().unwrap_or(0);
+            let v = if d > 8 { 255 } else { 0 };
+            [v, v, v, 255]
+        })
+        .collect();
+    save(&format!("{tag}-diff"), &diff);
+    let off = diff.chunks(4).filter(|p| p[0] == 255).count();
+    let plain_off = plain
+        .pixels
+        .chunks(4)
+        .zip(cpu.chunks(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 8))
+        .count();
+    println!(
+        "GPU against the CPU from the walk: {off} of {n} pixels over 8 levels ({:.2} %), parity {:?}; the CPU alone against it: {plain_off}; the CPU's part {} pixels",
+        100.0 * off as f64 / n as f64,
+        parity(&frame.view.pixels, &cpu),
+        frame.repaired
+    );
+    // The walk's grounds as the CPU's own march finds them: 4,880 pixels of 144,000
+    // apart with three plain false-position steps, 341 with two Illinois steps.
+    assert!(
+        plain_off * 100 < n,
+        "{plain_off} of {n} pixels off the CPU's own"
+    );
+    assert!(parity(&frame.view.pixels, &cpu).is_ok());
 }

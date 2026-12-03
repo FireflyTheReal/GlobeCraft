@@ -360,7 +360,7 @@ impl App {
                     ui.label(lang.text("settings-reset-confirm"));
                     ui.horizontal(|ui| {
                         if ui.button(lang.text("settings-confirm-action")).clicked() {
-                            self.settings = Settings::default();
+                            self.replace_settings(Settings::default());
                             self.windows.ui_scale_edit = self.settings.ui_scale;
                             state.confirm_reset = false;
                         }

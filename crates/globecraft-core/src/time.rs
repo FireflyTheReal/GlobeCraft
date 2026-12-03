@@ -47,7 +47,7 @@ impl AppTime {
                     Some((from, to)) if self.speed != 0.0 => {
                         from + (time - from).rem_euclid(to - from)
                     }
-                    _ => time,
+                    _ => time.clamp(-MAX_SCENE_SECS, MAX_SCENE_SECS),
                 }
             }
         }
@@ -67,9 +67,12 @@ impl AppTime {
             self.set(now, wall);
         }
     }
-    /// Shows the moment `unix`, keeping the speed.
+    /// Shows the moment `unix`, keeping the speed; held within ten thousand years of
+    /// 1970. A step of 1e308 hours made the time infinite and the sun not a number,
+    /// and the calendar's day count overflowed (audit 2026-12-01).
     pub fn set(&mut self, unix: f64, wall: f64) {
-        self.fixed = Some(unix);
+        let unix = if unix.is_nan() { wall } else { unix };
+        self.fixed = Some(unix.clamp(-MAX_SCENE_SECS, MAX_SCENE_SECS));
         self.anchor_wall = wall;
     }
     /// Moves the scene time by `secs` (from live, from the real time).
@@ -116,6 +119,9 @@ impl AppTime {
         }
     }
 }
+
+/// The farthest the scene time goes from 1970: ten thousand years (seconds).
+pub const MAX_SCENE_SECS: f64 = 10_000.0 * 365.25 * 86_400.0;
 
 /// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's algorithm).
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -323,6 +329,12 @@ mod tests {
         assert_eq!(time.now(WALL + 1_000.0), WALL - DAY_SECS + 10.0 * HOUR_SECS);
         time.go_live();
         assert_eq!((time.now(WALL), time.speed()), (WALL, 0.0));
+        // Steps past any calendar stop at ten thousand years, and the date still reads.
+        time.step(1e308 * HOUR_SECS, WALL);
+        assert_eq!(time.now(WALL), MAX_SCENE_SECS);
+        time.set(f64::NAN, WALL);
+        assert_eq!(time.now(WALL), WALL);
+        let _ = civil_from_days((-MAX_SCENE_SECS / DAY_SECS).floor() as i64);
     }
 
     #[test]

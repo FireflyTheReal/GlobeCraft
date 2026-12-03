@@ -37,6 +37,15 @@ impl BoundaryLoader {
         self.osm_tiles.admin_areas_at(lat, lon)
     }
 
+    /// The same looked up on a thread of its own: the answer arrives in the receiver.
+    pub fn admin_areas_later(
+        &self,
+        lat: f64,
+        lon: f64,
+    ) -> std::sync::mpsc::Receiver<super::AdminAreas> {
+        self.osm_tiles.admin_areas_later(lat, lon)
+    }
+
     /// Changes whenever the border tiles in memory change, so a caller can keep
     /// `admin_areas_at`'s answer until then.
     pub fn border_tiles_revision(&self) -> u64 {
