@@ -276,20 +276,27 @@ impl Mbtiles {
             .await
     }
 }
+/// A cached tile's last use is written again after this long (an hour, nanoseconds):
+/// enough for the least-recently-used order of a cache of days.
+const TOUCH_EVERY_NANOS: i64 = 3_600_000_000_000;
+
 fn touch(db: &rusqlite::Connection, address: &Address) -> Result<(), crate::Error> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos()
         .min(i64::MAX as u128) as i64;
+    // Written only when the last use is older than `TOUCH_EVERY_NANOS`: a commit on
+    // every read of a cached tile synced the file each time (audit 2026-12-01).
     db.execute(
-        "INSERT OR REPLACE INTO tile_cache.earthcraft_access VALUES (?1,?2,?3,?4,?5)",
+        "INSERT INTO tile_cache.earthcraft_access VALUES (?1,?2,?3,?4,?5) ON CONFLICT(zoom_level,tile_column,tile_row) DO UPDATE SET last_used=excluded.last_used,overview=excluded.overview WHERE earthcraft_access.last_used < excluded.last_used - ?6",
         params![
             address.zoom,
             address.column,
             address.row,
             timestamp,
-            address.overview
+            address.overview,
+            TOUCH_EVERY_NANOS
         ],
     )?;
     Ok(())

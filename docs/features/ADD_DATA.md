@@ -1,25 +1,27 @@
-# Add Data
+# Data Sources (formerly Add Data)
 
-Layers the user adds: web maps and points and lines, next to GlobeCraft's own layers.
-Roadmap 2.1–2.4.
+Every source GlobeCraft can show, ready to switch on, and the layers the user adds:
+web maps and points and lines, next to GlobeCraft's own layers. Roadmap 2.1–2.4;
+reworked 2026-11-29 (Julien: adding data is not needed, have it ready).
 
 ## Opening it
 
-- Ribbon → Layers → My data → **Add Data**, File → **Add Data…**, Command Search, or
-  Layers pane → My data → **Add Data…** (`ui.addData`).
+- Ribbon → Layers → My data → **Data Sources**, File → **Data Sources…**, Command
+  Search, or Layers pane → My data (`ui.addData`, id kept for saved shortcuts).
 - The assistant uses `data.add` with a library `preset`, or a `url` and its `kind`
   (`tiles`, `wms`, `features`). Commands take web addresses only; files on this computer
   are added through the window.
 
 ## The window
 
-| Tab | What it adds | Notes |
+| Tab | What it holds | Notes |
 | --- | --- | --- |
-| Library | Checked keyless sources (`user_data/presets.rs`) | Licence, commercial use and longevity under each. `data-sources.yml` fetches a sample from each |
-| Web map | XYZ or WMTS REST tiles; a WMS | Template placeholders: `{z}`, `{x}`, `{y}`, `{-y}` (TMS), `{bbox}` (EPSG:3857 metres, for WMS), `{date}` (yesterday, UTC). WMS: Load layers reads GetCapabilities. Test fetches the tile under 0°, 0° at level 2 |
-| Points and lines | GeoJSON, GPX, CSV from a file or URL | CSV finds `lat`/`latitude`/`y` and `lon`/`lng`/`longitude`/`x` columns and `,` `;` tab or `|`. A URL can reload every N minutes. Test reads it and counts points and lines |
+| Sources | The built-in layers that download their data (terrain, buildings, street-level photos, roads, traffic, the live feeds), then the library (`user_data/presets.rs`) by category | One switch each. A built-in source's switch is its layer's (`layer.show`); a library source's adds its layer the first time (`data.add`), then shows or hides it (`data.show`). Licence, commercial use and longevity under each library source; a source that takes a key (traffic: TomTom; street photos: Mapillary, optional) has its key field in its row. `data-sources.yml` fetches a sample from each library source |
+| Keys | Every service that takes a key | The same page as Settings → Keys |
+| Web map (advanced) | XYZ or WMTS REST tiles; a WMS | Template placeholders: `{z}`, `{x}`, `{y}`, `{-y}` (TMS), `{bbox}` (EPSG:3857 metres, for WMS), `{date}` (yesterday, UTC). WMS: Load layers reads GetCapabilities. Test fetches the tile under 0°, 0° at level 2 |
+| Points and lines (advanced) | GeoJSON, GPX, CSV from a file or URL | CSV finds `lat`/`latitude`/`y` and `lon`/`lng`/`longitude`/`x` columns and `,` `;` tab or `|`. A URL can reload every N minutes. Test reads it and counts points and lines |
 
-KML and KMZ open into My Places (Open KML…).
+KML and KMZ open into My Places (Open KML…, under the two forms).
 
 ## Layers pane
 

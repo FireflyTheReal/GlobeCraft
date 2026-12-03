@@ -15,10 +15,14 @@ use std::sync::Arc;
 
 #[cfg(feature = "assistant")]
 mod assistant;
+mod ground_overlays;
 mod interface;
 mod live;
 mod map_layers;
+mod network_links;
 mod performance;
+mod poster;
+mod sight;
 mod tools;
 mod tour;
 mod user_data;
@@ -34,6 +38,7 @@ fn harness(theme: ThemePreference) -> Harness<'static, App> {
 /// The harness with `settings` from its first frame (a pane's width, say, which egui
 /// keeps once it has drawn the pane).
 fn harness_with(settings: Settings) -> Harness<'static, App> {
+    hold_the_harness_lock();
     // GLOBECRAFT_SHOT_SIZE ("1190x775") and _PPP reproduce a user's window.
     let size = std::env::var("GLOBECRAFT_SHOT_SIZE")
         .ok()
@@ -52,6 +57,29 @@ fn harness_with(settings: Settings) -> Harness<'static, App> {
         .with_step_dt(0.1)
         .renderer(WgpuTestRenderer::new())
         .build_eframe(move |cc| App::new(cc, settings, Arc::new(RestartRequest::default())))
+}
+
+/// One app under test at a time: several at once (each with its own GPU device and
+/// workers) crashed the Windows runner's test process with an access violation, and
+/// shared state let them disturb each other. Held by the test's thread until it ends.
+static HARNESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+thread_local! {
+    static HARNESS_GUARD: std::cell::RefCell<Option<std::sync::MutexGuard<'static, ()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn hold_the_harness_lock() {
+    HARNESS_GUARD.with(|guard| {
+        let mut guard = guard.borrow_mut();
+        if guard.is_none() {
+            *guard = Some(
+                HARNESS_LOCK
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        }
+    });
 }
 
 /// How many polls in a row the application must be idle before [`settle`] returns.

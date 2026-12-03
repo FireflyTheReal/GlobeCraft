@@ -5,7 +5,7 @@ pub(crate) mod decode;
 use decode::parse_omm;
 use globecraft_core::math::now_unix;
 use std::{
-    sync::{Arc, mpsc},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -25,7 +25,7 @@ pub const MAX_EPOCH_AGE_SECS: f64 = 14.0 * SECONDS_PER_DAY;
 /// 2000-01-01 12:00 UTC (J2000), in Unix seconds.
 const J2000_UNIX_SECS: f64 = 946_728_000.0;
 const SECONDS_PER_JULIAN_YEAR: f64 = 365.25 * SECONDS_PER_DAY;
-const MEAN_EARTH_RADIUS_KM: f64 = 6_371.0;
+const MEAN_EARTH_RADIUS_KM: f64 = globecraft_core::EARTH_RADIUS_KM;
 /// The Earth's gravitational parameter (WGS 84), km³/s².
 const EARTH_GM_KM3_S2: f64 = 398_600.441_8;
 
@@ -240,9 +240,7 @@ impl Satellite {
 pub struct LiveSatellites {
     satellites: Arc<[Satellite]>,
     loaded: Option<Instant>,
-    attempted: Option<Instant>,
-    error: Option<crate::Error>,
-    rx: Option<mpsc::Receiver<Result<Arc<[Satellite]>, crate::Error>>>,
+    fetch: crate::live::Fetch<Arc<[Satellite]>>,
 }
 impl LiveSatellites {
     pub fn update(
@@ -251,40 +249,17 @@ impl LiveSatellites {
         enabled: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(s)) => {
-                    self.satellites = s;
-                    self.loaded = Some(Instant::now());
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.error = Some(e);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some(crate::Error::msg("CelesTrak disconnected"));
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("CelesTrak") {
+            self.satellites = value;
+            self.loaded = Some(Instant::now());
         }
-        if crate::live::ENABLED
-            && enabled
-            && self.rx.is_none()
-            && self
-                .attempted
-                .is_none_or(|t| t.elapsed() >= if self.error.is_some() { RETRY } else { REFRESH })
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempted = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch.start_when_due(
+            runtime,
+            crate::live::ENABLED && enabled,
+            (Some(REFRESH), RETRY),
+            repaint,
+            download,
+        );
     }
     pub fn snapshot(&self) -> &[Satellite] {
         &self.satellites
@@ -301,14 +276,13 @@ impl LiveSatellites {
                 .map(|(group, json)| parse_omm(json, now, *group)),
         );
         self.loaded = Some(Instant::now());
-        self.attempted = Some(Instant::now());
-        self.error = None;
+        self.fetch.loaded();
     }
     pub fn shared_snapshot(&self) -> Option<Arc<[Satellite]>> {
         (!self.satellites.is_empty()).then(|| self.satellites.clone())
     }
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = &self.error {
+        if let Some(error) = self.fetch.error() {
             return format!("CelesTrak: {error}");
         }
         if self.loaded.is_none() {

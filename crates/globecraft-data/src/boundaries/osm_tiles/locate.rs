@@ -8,8 +8,9 @@
 //! Nothing is downloaded: the lookup uses the tiles the view loaded, and says when the
 //! tiles it needs are not in memory.
 use super::super::{LabelKind, Line, MapLabel, PLACE_VILLAGE_RANK};
-use super::content::{TileContent, TileKey};
+use super::content::TileContent;
 use super::{MUNICIPAL_MIN_ZOOM, pick};
+use crate::tile_grid::TileKey;
 use globecraft_core::math::haversine_km;
 use std::collections::HashMap;
 use std::sync::Arc;

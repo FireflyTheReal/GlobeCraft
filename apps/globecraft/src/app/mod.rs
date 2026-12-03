@@ -35,10 +35,12 @@ mod diagnostics;
 mod explorer;
 mod files;
 mod flat_earth;
+mod follow;
 mod fonts;
 mod frame;
 mod frame_timing;
 mod globe;
+mod ground_overlays;
 mod here;
 mod keys;
 mod layer_solo;
@@ -56,11 +58,17 @@ mod measure;
 mod menu;
 mod motion;
 mod navigation;
+mod network_links;
+mod overlay_handles;
 mod overlays;
 mod panes;
 mod picked;
+mod place_paths;
 mod places;
 mod pointer;
+mod poster;
+mod poster_large;
+mod quit;
 mod render_wake;
 mod rendering;
 mod road_names;
@@ -68,21 +76,31 @@ mod roads;
 mod ruler_history;
 mod ruler_profile;
 mod saved;
+mod screen_rasters;
 mod search;
 mod selected_flight;
 mod selected_satellite;
+mod selected_vessel;
+mod sight;
 mod sky_layer;
 mod still_shot;
+mod street_photos;
+mod surface_weather;
 mod system_access;
+mod textures;
 mod time;
 mod timezones;
 mod tools;
+mod tour_movie;
+mod tour_video;
+mod tours;
 mod traffic;
 mod ui;
 mod update_restart;
 mod user_layers;
 mod view_links;
 mod wayback;
+mod wind;
 mod windows;
 pub(crate) use update_restart::RestartRequest;
 
@@ -202,6 +220,7 @@ impl App {
             || self.layer(MapLayer::StateBorders)
             || self.layer(MapLayer::MunicipalBorders)
             || self.layer(MapLayer::PlaceLabels)
+            || self.layer(MapLayer::Coastlines)
     }
     /// Whether a shown web data layer reloads on a timer (its refresh is checked
     /// only when the interface runs).
@@ -241,12 +260,26 @@ impl App {
         settings: Settings,
         restart: Arc<RestartRequest>,
     ) -> Self {
+        // Tests never write the developer's own settings or cache (audit 2026-12-01).
+        #[cfg(test)]
+        globecraft_data::isolate_unless_named();
         let settings = restart
             .settings
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .unwrap_or(settings);
+        // Nor its places or pictures: a harness's settings were made before it isolated.
+        #[cfg(test)]
+        let settings = {
+            let mut settings = settings;
+            settings.keep_files_beside_own_settings();
+            settings
+        };
+        // Pre-renders last one session (Julien 2 Dec: "delete with restart"). Not in
+        // tests: harnesses in one process share a cache.
+        #[cfg(not(test))]
+        globecraft_data::tour_frames::clear_at_start();
         // Every font family the interface names exists from the first frame; installed system
         // faces replace these once the font worker has loaded them.
         cc.egui_ctx.set_fonts(fonts::base_definitions());
@@ -411,7 +444,7 @@ impl App {
         if self.settings != self.saved.settings {
             // However the setting changed (a command, Settings, an import), requests follow.
             globecraft_data::network::set_offline(self.settings.offline);
-            self.saved.writer.settings(&self.settings);
+            self.saved.writer.settings(&self.settings_to_save());
             self.saved.settings = self.settings.clone();
         }
     }
@@ -538,6 +571,11 @@ impl eframe::App for App {
                 vessels: self.layer(MapLayer::Vessels),
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
+                wind: self.layer(MapLayer::Wind),
+                temperature: self.layer(MapLayer::Temperature),
+                pressure: self.layer(MapLayer::Pressure),
+                precipitation: self.layer(MapLayer::Precipitation),
+                scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()
@@ -559,6 +597,7 @@ impl eframe::App for App {
                 poi: self.poi_layers().any(),
                 roads: self.layer(MapLayer::Roads),
                 buildings: self.layer(MapLayer::Buildings),
+                photos: self.layer(MapLayer::StreetPhotos),
             },
         );
         let scene = self.imagery_time();
@@ -596,6 +635,9 @@ impl eframe::App for App {
             ctx.request_repaint_after(LIVE_SERVICE_HEARTBEAT);
         }
         self.poll_files(ctx);
+        self.refresh_network_links(ctx);
+        self.update_viewshed(ctx);
+        self.update_follow(ctx);
         #[cfg(feature = "assistant")]
         self.poll_assistant();
         self.poll_update_restart(ctx);
@@ -627,6 +669,7 @@ impl eframe::App for App {
         let atlas_fill = ui.ctx().fonts(|fonts| fonts.font_atlas_fill_ratio());
         if atlas_fill < self.chrome.font_atlas_fill {
             self.borders.overlay_cache.font_atlas_reset();
+            self.forget_laid_out_text();
         }
         self.chrome.font_atlas_fill = atlas_fill;
         ui.set_theme(egui_theme(self.settings.appearance.theme));
@@ -689,12 +732,19 @@ impl eframe::App for App {
         } else {
             #[cfg(target_os = "macos")]
             self.poll_native_menu(ui);
-            self.command_shortcuts(ui);
-            self.ruler_shortcuts(ui);
-            self.flat_earth_shortcuts(ui.ctx());
+            // The shortcut dialog takes the next keys, bound ones too: Ctrl+Q there quit
+            // the app instead of becoming the shortcut (audit 2026-12-01).
+            if self.chrome.ribbon_tools.capture.is_none() {
+                self.command_shortcuts(ui);
+                self.ruler_shortcuts(ui);
+                self.flat_earth_shortcuts(ui.ctx());
+            }
             self.handle_dropped_files(ui);
         }
+        // The window's close button and ⌘Q: asked first while places are unsaved.
+        self.guard_close(ui.ctx());
         self.step_fly(dt);
+        self.step_tour(dt);
         if self.motion.fly.is_some() {
             ui.request_repaint();
         }
@@ -711,8 +761,13 @@ impl eframe::App for App {
         self.menu_windows(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
+        self.photo_window(ui);
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
+        self.quit_dialog(ui);
+        self.link_dialog(ui);
+        self.poster_dialog(ui);
+        self.follow_edited_path();
         ui::focus::paint_focus_ring(ui.ctx());
         profile_checkpoint!(watchdog, "ui.slow.live_maps");
         self.live.maps.update(
@@ -772,6 +827,7 @@ impl eframe::App for App {
         }
         self.log_downloads();
         self.poll_screen_capture(&ui.ctx().clone());
+        self.poll_prerender(&ui.ctx().clone());
         self.poll_still_shot();
         self.follow_ground(ui);
         profile_checkpoint!(watchdog, "ui.slow.globe");

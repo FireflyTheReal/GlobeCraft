@@ -162,6 +162,185 @@ fn poi_zoom_stability() {
     );
 }
 
+/// The wind (D6) over a made-up storm: a low west of Ireland, the wind turning
+/// around it and strongest on its southern side. Manual.
+#[test]
+#[ignore = "manual: renders wind particles around a storm"]
+fn wind_screenshot() {
+    use globecraft_data::wind::{LATITUDES, LONGITUDES, WindField};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let (mut east, mut north) = (Vec::new(), Vec::new());
+    for row in 0..LATITUDES {
+        let lat = 90.0 - row as f64;
+        for column in 0..LONGITUDES {
+            let lon = column as f64;
+            // Degrees from the low (55° N, 20° W), east and north.
+            let dx = ((lon + 20.0 + 180.0).rem_euclid(360.0) - 180.0) * lat.to_radians().cos();
+            let dy = lat - 55.0;
+            let distance = dx.hypot(dy).max(0.5);
+            // Around it counter-clockwise, strongest 8° out, a westerly elsewhere.
+            let strength = 28.0 * (distance / 8.0) * (-(distance / 8.0 - 1.0)).exp();
+            east.push((-dy / distance * strength + 6.0) as f32);
+            north.push((dx / distance * strength) as f32);
+        }
+    }
+    let field = WindField::new(0.0, east, north).expect("wind sample");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.live.wind.set_field(field);
+    app.run("layer.show", json!({"layer": "wind", "visible": true}))
+        .expect("wind");
+    app.run(
+        "camera.set",
+        json!({"lat": 52.0, "lon": -18.0, "altitude_km": 5000.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "60-wind-storm");
+}
+
+/// The temperature and the pressure (`WTH-11`) of the newest GFS run over the North
+/// Atlantic and Europe, then the pressure alone tilted over the Alps. Manual: downloads
+/// from NOAA.
+#[test]
+#[ignore = "manual: needs network; downloads NOAA GFS"]
+fn surface_weather_screenshot() {
+    use globecraft_data::surface_weather::{Pressure, Temperature};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let now = globecraft_core::math::now_unix();
+    let runtime = globecraft_data::runtime::ServiceRuntime::new().expect("runtime");
+    let (temperature, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<Temperature>(now, None))
+        .expect("temperature");
+    let (pressure, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<Pressure>(now, None))
+        .expect("pressure");
+    let (wind, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<
+            globecraft_data::wind::WindField,
+        >(now, None))
+        .expect("wind");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.live.temperature.set_field((*temperature).clone());
+    app.live.pressure.set_field((*pressure).clone());
+    for layer in ["temperature", "pressure"] {
+        app.run("layer.show", json!({"layer": layer, "visible": true}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 50.0, "lon": -15.0, "altitude_km": 7000.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "62-temperature-pressure");
+    let app = h.state_mut();
+    app.run(
+        "layer.show",
+        json!({"layer": "temperature", "visible": false}),
+    )
+    .expect("temperature");
+    app.run(
+        "camera.set",
+        json!({"lat": 46.5, "lon": 9.0, "altitude_km": 400.0, "tilt_deg": 60.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 6.0);
+    save(&mut h, &dir, "62-pressure-tilted");
+    // The wind alone over the North Pacific, as NOAA's weatherView shows it.
+    let app = h.state_mut();
+    app.live.wind.set_field((*wind).clone());
+    for (layer, visible) in [("pressure", false), ("wind", true)] {
+        app.run("layer.show", json!({"layer": layer, "visible": visible}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 48.3, "lon": 178.4, "altitude_km": 6300.0, "tilt_deg": 0.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 6.0);
+    save(&mut h, &dir, "62-wind-pacific");
+    // The model's precipitation over the North Atlantic's storms.
+    let (precipitation, _) = runtime
+        .handle()
+        .block_on(globecraft_data::gfs::download::<
+            globecraft_data::surface_weather::Precipitation,
+        >(now, None))
+        .expect("precipitation");
+    let app = h.state_mut();
+    app.live.precipitation.set_field((*precipitation).clone());
+    for (layer, visible) in [("wind", false), ("precipitation", true)] {
+        app.run("layer.show", json!({"layer": layer, "visible": visible}))
+            .expect(layer);
+    }
+    app.run(
+        "camera.set",
+        json!({"lat": 45.0, "lon": -30.0, "altitude_km": 9000.0, "tilt_deg": 0.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "62-precipitation");
+}
+
+/// A 360° street-level photo in the large view (D4): a made-up panorama, sky over
+/// ground with a line every 30° and a red post straight ahead, looked at level and
+/// then turned and tilted. Manual.
+#[test]
+#[ignore = "manual: renders the large view of a 360° photo"]
+fn street_photo_large_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let (width, height) = (2048, 1024);
+    let pixels = (0..width * height)
+        .map(|index| {
+            let (column, row) = (index % width, index / width);
+            let yaw = column as f32 / width as f32 * 360.0 - 180.0;
+            let pitch = 90.0 - row as f32 / height as f32 * 180.0;
+            let line = |degrees: f32| (degrees / 30.0 - (degrees / 30.0).round()).abs() < 0.006;
+            if yaw.abs() < 1.0 && pitch < 10.0 && pitch > -30.0 {
+                egui::Color32::RED
+            } else if line(yaw) || line(pitch) {
+                egui::Color32::WHITE
+            } else if pitch > 0.0 {
+                egui::Color32::from_rgb(90, 140, 200)
+            } else {
+                egui::Color32::from_rgb(70, 110, 60)
+            }
+        })
+        .collect();
+    let picture = egui::ColorImage::new([width, height], pixels);
+    let photo = globecraft_data::street_photos::Photo {
+        source: globecraft_data::street_photos::PhotoSource::Panoramax,
+        id: "sample".into(),
+        lat: 50.98,
+        lon: 11.03,
+        heading_deg: Some(0.0),
+        panorama: true,
+        taken_ms: None,
+    };
+    let mut h = harness(ThemePreference::Dark);
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .map_data
+        .photos
+        .show_large(&ctx, photo, picture);
+    settle(&mut h, 2.0);
+    save(&mut h, &dir, "61-street-photo-360");
+}
+
 /// The aurora layer (roadmap 5, `HAZ-01`) with a forecast of the usual shape: a ring
 /// about 20° around each geomagnetic pole, strongest on its night side. Manual.
 #[test]
@@ -1308,9 +1487,14 @@ fn timeline_playback_frames() {
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(1.0);
-    h.state_mut()
-        .run("time.play", json!({"hours_per_second": speed}))
-        .expect("play");
+    // PROBE_SCRUB=1: the time moved step by step as the timeline's handle is dragged
+    // (each interface step `time.step` by the speed's share), not played.
+    let scrub = std::env::var("PROBE_SCRUB").is_ok_and(|v| v == "1");
+    if !scrub {
+        h.state_mut()
+            .run("time.play", json!({"hours_per_second": speed}))
+            .expect("play");
+    }
     let started_at = h.state().scene_unix();
     let shown_ptr = |h: &Harness<'static, App>| {
         h.state()
@@ -1324,6 +1508,11 @@ fn timeline_playback_frames() {
     let started = std::time::Instant::now();
     let (mut last_at, mut gaps, mut sizes) = (0.0, Vec::new(), std::collections::BTreeMap::new());
     for _ in 0..120 {
+        if scrub {
+            h.state_mut()
+                .run("time.step", json!({"hours": speed * 0.016}))
+                .expect("step");
+        }
         h.step();
         let shown = shown_ptr(&h);
         if shown != last {
@@ -1880,4 +2069,99 @@ fn bing_sun_comparison() {
         settle(&mut h, 45.0);
         save(&mut h, &dir, &format!("bing-{name}"));
     }
+}
+
+/// The plain basemap: the relief and buildings in one colour, lit by the sun and
+/// shaded (Julien, 2026-12-02). Over the Alps tilted, with the sun and without; then
+/// close over Bremen's houses. Needs network for the heights and blocks; manual.
+#[test]
+#[ignore = "manual: needs network; renders the plain basemap over the Alps"]
+fn plain_basemap_screenshot() {
+    use globecraft_core::layers::MapLayer;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run("layer.basemap", json!({"basemap": "plain"}))
+        .unwrap();
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T15:00:00Z"}))
+        .unwrap();
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 46.0, "lon": 7.75, "altitude_km": 16.0, "tilt_deg": 65.0, "heading_deg": 20.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    save(&mut h, &dir, "plain-alps-sun");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Sunlight, false);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "plain-alps-no-sun");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Sunlight, true);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Buildings, true);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 53.0758, "lon": 8.8072, "altitude_km": 0.4, "tilt_deg": 60.0, "heading_deg": 30.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    save(&mut h, &dir, "plain-bremen-buildings");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 40.0, "lon": 10.0, "altitude_km": 9000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    settle(&mut h, 10.0);
+    save(&mut h, &dir, "plain-globe");
+}
+
+/// A jump from mountains to lowland (camera.set, a search, a link) brings the
+/// looked-at point down onto the low ground: it stayed at the mountains' height in
+/// the air, and the camera that far too high (found 2 Dec: Bremen at 0.4 km after the
+/// Alps showed 3.2 km). Needs network for the heights; manual.
+#[test]
+#[ignore = "manual: needs network for the heights"]
+fn a_jump_down_from_mountains_lands_on_the_low_ground() {
+    use globecraft_core::layers::MapLayer;
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Terrain, true);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 46.0, "lon": 7.75, "altitude_km": 16.0, "tilt_deg": 65.0, "heading_deg": 20.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    let alps = h.state().motion.ground_km;
+    assert!(alps > 1.5, "the Alps' ground under the view: {alps} km");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 53.0758, "lon": 8.8072, "altitude_km": 0.4, "tilt_deg": 60.0, "heading_deg": 30.0}),
+        )
+        .unwrap();
+    settle(&mut h, 20.0);
+    let bremen = h.state().motion.ground_km;
+    assert!(
+        bremen < 0.1,
+        "the looked-at point stayed in the air at {bremen} km"
+    );
+    assert!(
+        (h.state().cam.alt - 0.4).abs() < 0.05,
+        "{}",
+        h.state().cam.alt
+    );
 }

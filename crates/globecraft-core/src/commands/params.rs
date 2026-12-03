@@ -217,12 +217,142 @@ params! {
         pub folder: Option<String>,
     }
 
-    /// `places.addFolder`
+    /// `places.addFolder`, `places.addPath`, `places.addPolygon` and `places.editPoints`:
+    /// a name, optional.
     pub struct AddFolder {
         pub name: Option<String>,
     }
 
-    /// `places.flyTo` and `places.remove`
+    /// `tour.goToStop`, `tour.updateStop`, `tour.removeStop`: a stop (from 1) of the
+    /// named or selected tour.
+    pub struct TourStopRef {
+        pub stop: u64,
+        pub name: Option<String>,
+    }
+
+    /// `tour.play`: the named or selected tour, from its first stop or stop `from`;
+    /// from the start its pre-render plays when it has one, unless `live`.
+    pub struct PlayTour {
+        pub name: Option<String>,
+        pub from: Option<u64>,
+        pub live: Option<bool>,
+    }
+
+    /// `tour.prerender`: the named or selected tour at `fps` frames a second.
+    pub struct PrerenderTour {
+        pub name: Option<String>,
+        pub fps: Option<f64>,
+    }
+
+    /// `tour.exportMovie`: the named or selected tour as a movie file.
+    pub struct ExportTourMovie {
+        pub name: Option<String>,
+        pub path: Option<String>,
+        pub fps: Option<f64>,
+    }
+
+    /// `tour.addStop`: the view now, after stop `after` (0: first; none: last).
+    pub struct AddTourStop {
+        pub after: Option<u64>,
+        pub name: Option<String>,
+    }
+
+    /// `tour.moveStop`
+    pub struct MoveTourStop {
+        pub stop: u64,
+        pub to: u64,
+        pub name: Option<String>,
+    }
+
+    /// `tour.timeStop`: the flight to a stop and the pause there (seconds).
+    pub struct TimeTourStop {
+        pub stop: u64,
+        pub fly_secs: Option<f64>,
+        pub wait_secs: Option<f64>,
+        pub name: Option<String>,
+    }
+
+    /// `places.remove`: a place or folder; the selected one without a name.
+    pub struct RemovePlace {
+        pub name: Option<String>,
+    }
+
+    /// `places.move`: a placemark to a new place; the selected one without a name.
+    pub struct MovePlace {
+        pub lat: f64,
+        pub lon: f64,
+        pub name: Option<String>,
+    }
+
+    /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`; a picture
+    /// on the ground's opacity (0 … 1).
+    pub struct PlaceStyle {
+        pub name: Option<String>,
+        pub line: Option<String>,
+        pub width: Option<f64>,
+        pub fill: Option<String>,
+        pub opacity: Option<f64>,
+    }
+
+    /// `places.transformOverlay`: a picture on the ground moved (its centre to `lat`,
+    /// `lon`), made `scale` times as large and turned `rotate_deg` counter-clockwise.
+    pub struct TransformOverlay {
+        pub name: Option<String>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub scale: Option<f64>,
+        pub rotate_deg: Option<f64>,
+    }
+
+    /// `file.poster`: a poster's title (the Poster dialog without one), file type
+    /// (`png` or `pdf`) and size (`normal`, `plus` or `pro`).
+    pub struct Poster {
+        pub title: Option<String>,
+        pub format: Option<String>,
+        pub quality: Option<String>,
+    }
+
+    /// `camera.follow`: the craft (`flight` or `satellite`; the selected plane first)
+    /// and the view (`behind`, or `cockpit` for a plane).
+    pub struct Follow {
+        pub target: Option<String>,
+        pub view: Option<String>,
+    }
+
+    /// `ruler.lineOfSight`: an eye this high over the ruler's first point (metres).
+    pub struct LineOfSight {
+        pub eye_m: Option<f64>,
+    }
+
+    /// `places.viewshed`: what an eye this high over the named or selected placemark
+    /// sees, out to a radius.
+    pub struct ViewshedParams {
+        pub name: Option<String>,
+        pub eye_m: Option<f64>,
+        pub radius_km: Option<f64>,
+    }
+
+    /// `places.addLink`: a network link's address (the Network Link dialog without
+    /// one), name and seconds between loads.
+    pub struct AddLink {
+        pub url: Option<String>,
+        pub name: Option<String>,
+        pub refresh_secs: Option<f64>,
+    }
+
+    /// `places.refreshLink`: the named network link, or the selected one.
+    pub struct RefreshLink {
+        pub name: Option<String>,
+    }
+
+    /// `places.addOverlay`: a picture's file or web address (a file chosen in a
+    /// dialog without one), and a name.
+    pub struct AddOverlay {
+        pub path: Option<String>,
+        pub name: Option<String>,
+    }
+
+    /// `places.flyTo`
     pub struct PlaceName {
         pub name: String,
     }
@@ -277,6 +407,12 @@ params! {
     /// `data.search`
     pub struct DataSearch {
         pub query: Option<String>,
+    }
+
+    /// `data.source`
+    pub struct ShowSource {
+        pub preset: String,
+        pub visible: Option<bool>,
     }
 
     /// `data.show`
@@ -381,6 +517,17 @@ params! {
         pub norad: Identifier,
     }
 
+    /// `vessel.select`: a ship by its MMSI.
+    pub struct SelectVessel {
+        pub mmsi: Identifier,
+    }
+
+    /// `photo.select`
+    pub struct SelectPhoto {
+        pub source: String,
+        pub id: String,
+    }
+
     /// `time.set`
     pub struct SetTime {
         pub time: TimeValue,
@@ -390,6 +537,12 @@ params! {
     pub struct TimeLoop {
         pub from: Option<TimeValue>,
         pub to: Option<TimeValue>,
+    }
+
+    /// `time.exportMovie`: the timeline's loop as a movie file.
+    pub struct ExportTimeMovie {
+        pub path: Option<String>,
+        pub fps: Option<f64>,
     }
 
     /// `time.step` and `time.window`
@@ -450,6 +603,11 @@ params! {
     pub struct SetShortcut {
         pub tool: String,
         pub keys: Option<String>,
+    }
+
+    /// `app.quit`: what happens to unsaved places; asked when not given.
+    pub struct QuitChoice {
+        pub places: Option<String>,
     }
 
     /// `ui.theme`

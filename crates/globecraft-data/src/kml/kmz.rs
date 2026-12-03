@@ -33,13 +33,36 @@ pub(super) fn decode_from(source: impl Read + std::io::Seek) -> Result<String, c
     Err(crate::Error::msg("KMZ archive contains no KML document"))
 }
 
-pub(super) fn encode(xml: &[u8]) -> Result<Vec<u8>, crate::Error> {
+/// The entry `name` of the KMZ at `path` (a picture an overlay shows), at most
+/// `limit` bytes inflated.
+pub(crate) fn entry(path: &str, name: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
+    let mut archive = ZipArchive::new(std::fs::File::open(path)?)?;
+    let name = name.replace('\\', "/");
+    let entry = archive.by_name(&name)?;
+    let mut bytes = Vec::new();
+    entry.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(crate::Error::TooLarge { limit });
+    }
+    Ok(bytes)
+}
+
+/// A KMZ holding the document `xml` and `pictures` (entry name, bytes), stored as
+/// they are: pictures come compressed.
+pub(super) fn encode(xml: &[u8], pictures: &[(&str, &[u8])]) -> Result<Vec<u8>, crate::Error> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     archive.start_file(
         "doc.kml",
         SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
     )?;
     archive.write_all(xml)?;
+    for (name, bytes) in pictures {
+        archive.start_file(
+            *name,
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+        )?;
+        archive.write_all(bytes)?;
+    }
     Ok(archive.finish()?.into_inner())
 }
 
@@ -155,6 +178,62 @@ mod tests {
         std::fs::remove_file(&kmz).unwrap();
         assert!(matches!(load_kml(kmz.to_str().unwrap(), Lang::En),
             Err(crate::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound));
+    }
+
+    #[test]
+    fn kmz_export_packs_the_pictures_of_its_overlays() {
+        use globecraft_core::placemark::{GroundOverlay, PlaceNode, Places};
+        let fixture = Fixture::new();
+        let picture = fixture.0.join("map.png");
+        std::fs::write(&picture, b"picture").unwrap();
+        let overlay = |name: &str, href: String| {
+            PlaceNode::overlay(GroundOverlay {
+                name: name.into(),
+                desc: String::new(),
+                href,
+                corners: [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)],
+                opacity: 1.0,
+            })
+        };
+        let href = picture.to_string_lossy().into_owned();
+        let places = Places {
+            roots: vec![
+                overlay("A", href.clone()),
+                // The same picture again: one entry.
+                overlay("B", href.clone()),
+                overlay("Web", "https://example.org/a.png".into()),
+                overlay(
+                    "Lost",
+                    fixture.0.join("lost.png").to_string_lossy().into_owned(),
+                ),
+            ],
+        };
+        let kmz = fixture.0.join("export.kmz");
+        save_kml(kmz.to_str().unwrap(), &places).unwrap();
+        let mut archive = ZipArchive::new(File::open(&kmz).unwrap()).unwrap();
+        assert_eq!(archive.len(), 2);
+        let mut bytes = Vec::new();
+        archive
+            .by_name("files/1_map.png")
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        assert_eq!(bytes, b"picture");
+        // Read back, the overlays point into the archive; the others stay.
+        std::fs::remove_file(&picture).unwrap();
+        let loaded = load_kml(kmz.to_str().unwrap(), Lang::En).unwrap();
+        let hrefs: Vec<_> = loaded
+            .overlays(false)
+            .map(|(_, o)| o.href.clone())
+            .collect();
+        let inside = format!("{}#files/1_map.png", kmz.to_string_lossy());
+        assert_eq!(
+            hrefs[..3],
+            [inside.clone(), inside, "https://example.org/a.png".into()]
+        );
+        assert!(hrefs[3].ends_with("lost.png"));
+        // The original places are left as they were.
+        assert_eq!(places.overlays(false).next().unwrap().1.href, href);
     }
 
     #[test]

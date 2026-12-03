@@ -168,7 +168,10 @@ pub(super) async fn download_radar(wanted: Option<i64>) -> Result<RadarFrame, cr
             "RainViewer radar tiles unavailable (check network/coverage)",
         ));
     }
-    Ok(RadarFrame { image, time })
+    Ok(RadarFrame {
+        image: std::sync::Arc::new(image),
+        time,
+    })
 }
 
 // The API only delivers Universal Blue as of 2026. Map its RGB palette to an

@@ -24,6 +24,7 @@ fn scene() -> (OverlayView, OverlayStyle, BoundaryData) {
     };
     let style = OverlayStyle {
         layers: OverlayLayers {
+            coastlines: false,
             countries: true,
             states: true,
             cities: false,
@@ -556,6 +557,7 @@ fn worker_meshes_tinted_on_the_ui_match_the_triangles_egui_would_draw() {
                 state_visible_max_km: view.state_max_km,
                 grid_step_deg: None,
                 layers: OverlayLayers {
+                    coastlines: false,
                     countries: true,
                     states: true,
                     cities: false,

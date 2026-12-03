@@ -15,4 +15,6 @@ pub(super) struct MeasureState {
     pub(super) point_editor: Option<ui::ruler::PointEditor>,
     /// The point of the ruler's elevation profile under the pointer, marked on the globe.
     pub(super) profile_hover: Option<(f64, f64)>,
+    /// The line of sight's eye height over the ruler's first point (E8), while shown.
+    pub(super) sight: Option<f64>,
 }

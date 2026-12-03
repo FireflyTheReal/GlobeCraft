@@ -103,7 +103,8 @@ impl CloudMap {
 }
 
 struct RadarFrame {
-    image: RgbaImage,
+    /// Shared with the pictures projected from it.
+    image: Arc<RgbaImage>,
     time: i64,
 }
 
@@ -459,7 +460,8 @@ impl LiveMaps {
             && self.cloud.value.is_some()
             && self.cloud_slot == archive::earlier_slot(time, unix_now())
     }
-    pub fn radar(&self) -> Option<&RgbaImage> {
+    /// The radar image; a new download is a new `Arc`.
+    pub fn radar(&self) -> Option<&Arc<RgbaImage>> {
         self.radar.value.as_ref().map(|frame| &frame.image)
     }
     /// Takes in a finished radar download; whether the frame shown changed. The
@@ -644,7 +646,7 @@ mod tests {
 
     fn radar_frame(time: i64) -> RadarFrame {
         RadarFrame {
-            image: RgbaImage::new(1, 1),
+            image: Arc::new(RgbaImage::new(1, 1)),
             time,
         }
     }

@@ -113,8 +113,9 @@ pub fn gate(call: &ToolCall) -> Option<String> {
 }
 
 /// What "allow for this conversation" remembers: for file access the command with its exact
-/// parameters, for web addresses the command and the addresses' hosts. Destructive commands
-/// are asked about every time.
+/// parameters, for web addresses the command and the exact addresses. Allowing a whole host
+/// let a later call send anything to it unasked, the user's places in a query string among
+/// them (audit 2026-12-01). Destructive commands are asked about every time.
 pub fn approval_key(call: &ToolCall) -> Option<String> {
     let (id, params) = target(call)?;
     let spec = commands::find(&id)?;
@@ -124,13 +125,17 @@ pub fn approval_key(call: &ToolCall) -> Option<String> {
             Some(format!("{id} {params}"))
         }
         commands::Reach::Network => {
-            let mut hosts = web_addresses(&id, &params)
+            let mut addresses = web_addresses(&id, &params);
+            // An address whose host cannot be read is asked about every time.
+            if addresses
                 .iter()
-                .map(|address| web_address::host(address))
-                .collect::<Option<Vec<_>>>()?;
-            hosts.sort();
-            hosts.dedup();
-            Some(format!("{id} hosts {}", hosts.join(" ")))
+                .any(|address| web_address::host(address).is_none())
+            {
+                return None;
+            }
+            addresses.sort();
+            addresses.dedup();
+            Some(format!("{id} addresses {}", addresses.join(" ")))
         }
         _ => None,
     }
@@ -146,13 +151,24 @@ pub fn summary(call: &ToolCall) -> String {
             t
         }
     };
-    match call.name.as_str() {
+    let line = match call.name.as_str() {
         "run_command" => format!(
             "{} {}",
             str_arg(&call.args, "command").unwrap_or_default(),
             short(obj_arg(&call.args, "params"))
         ),
         other => format!("{other} {}", short(call.args.clone())),
+    };
+    // The addresses a call reaches are always shown whole: clipped after keys sorted
+    // before `url`, the card could approve a host the user never saw (audit
+    // 2026-12-01).
+    let addresses = target(call)
+        .map(|(id, params)| web_addresses(&id, &params))
+        .unwrap_or_default();
+    if addresses.is_empty() {
+        line
+    } else {
+        format!("{line} → {}", addresses.join(", "))
     }
 }
 
@@ -393,10 +409,23 @@ mod tests {
         };
         let first = web("https://data.example/a.geojson");
         assert!(gate(&first).is_some());
-        // Allowing a host covers other files on it, not other hosts.
+        // The card shows the address whole, however long the other parameters are.
+        let padded = call(
+            "run_command",
+            json!({"command": "data.add", "params": {
+                "attribution": "x".repeat(400),
+                "url": "https://far.example/a.geojson",
+            }}),
+        );
+        assert!(summary(&padded).ends_with("→ https://far.example/a.geojson"));
+        // Allowing an address covers that address only: not other files on its host.
         assert_eq!(
             approval_key(&first),
-            approval_key(&web("https://DATA.example:443/b.csv"))
+            approval_key(&web("https://data.example/a.geojson"))
+        );
+        assert_ne!(
+            approval_key(&first),
+            approval_key(&web("https://data.example/x?d=places"))
         );
         assert_ne!(
             approval_key(&first),

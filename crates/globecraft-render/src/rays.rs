@@ -16,6 +16,9 @@ pub(super) struct RayCaster {
     pub(super) camera_len_squared: f64,
     width: f64,
     height: f64,
+    /// The screen's height in pixels: the raster's, less the rows its view reaches
+    /// below the screen (`Basis::extended_below`), so `ny` is the screen's.
+    screen_height: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -68,6 +71,7 @@ impl RayCaster {
             },
             width: width as f64,
             height: height as f64,
+            screen_height: height as f64 / (1.0 + basis.below()),
         }
     }
 
@@ -82,7 +86,7 @@ impl RayCaster {
     /// The unit view direction through pixel `(x, y)`'s centre.
     pub(super) fn direction(&self, x: usize, y: usize) -> DVec3 {
         let nx = (x as f64 + 0.5) / self.width * 2.0 - 1.0;
-        let ny = 1.0 - (y as f64 + 0.5) / self.height * 2.0;
+        let ny = 1.0 - (y as f64 + 0.5) / self.screen_height * 2.0;
         let view = DVec3::new(
             nx * self.aspect * VERTICAL_FOV_HALF_TAN,
             ny * VERTICAL_FOV_HALF_TAN,
@@ -98,7 +102,7 @@ impl RayCaster {
     ) -> [RaySample; RAY_LANES] {
         let nx = f64x4::new(std::array::from_fn(|lane| (first_x + lane) as f64));
         let nx = (nx + 0.5) / self.width * 2.0 - 1.0;
-        let ny = 1.0 - (y as f64 + 0.5) / self.height * 2.0;
+        let ny = 1.0 - (y as f64 + 0.5) / self.screen_height * 2.0;
         let vx = nx * self.aspect * VERTICAL_FOV_HALF_TAN;
         let vy = ny * VERTICAL_FOV_HALF_TAN;
         let m = self.rotation;
@@ -291,7 +295,8 @@ mod tests {
                         tilt: 0.0,
                         look_up: 0.0,
                     }
-                    .basis(width as f64 / height as f64);
+                    .basis(width as f64 / height as f64)
+                    .extended_below(if alt < 1.0 { 0.3 } else { 0.0 });
                     let caster = RayCaster::new(width, height, &basis);
                     for y in 0..height {
                         for first_x in (0..width).step_by(RAY_LANES) {

@@ -4,6 +4,7 @@ use super::meshes::PreparedOverlay;
 use super::place_memory::PlaceNameMemory;
 use super::projected;
 use eframe::egui::{self, Rect, Shape, emath::TSTransform};
+use globecraft_core::held::Held;
 use globecraft_core::{camera::Basis, language::Lang};
 use globecraft_data::boundaries::BoundaryData;
 use globecraft_data::settings::map_style::MapStyle;
@@ -67,6 +68,16 @@ struct DrawKey {
     style: OverlayStyle,
 }
 
+/// What the remembered names were placed for: the geometry, the style, the room
+/// taken, the place memory's revision and whether new names may come.
+type RememberedKey = (
+    Option<Held<globecraft_render::overlays::OverlayGeometry>>,
+    OverlayStyle,
+    LabelSpaceKey,
+    u64,
+    bool,
+);
+
 pub(in crate::app) struct OverlayCache {
     key: Option<DrawKey>,
     shapes: Vec<Shape>,
@@ -77,7 +88,7 @@ pub(in crate::app) struct OverlayCache {
     geometry: Option<PreparedOverlay>,
     /// The border set being exchanged out, prepared with the same frame as `geometry`.
     fading_out: Option<PreparedOverlay>,
-    requested: Option<(globecraft_render::overlays::OverlayView, usize)>,
+    requested: Option<(globecraft_render::overlays::OverlayView, Held<BoundaryData>)>,
     worker: OverlayWorker<PreparedOverlay>,
     galleys: LabelGalleys,
     /// The current shapes lack names that had no layout budget left.
@@ -89,7 +100,7 @@ pub(in crate::app) struct OverlayCache {
     /// The room the remembered place names take before the places of interest are
     /// placed, for the current view, style and room already taken.
     remembered: PlacedLabels,
-    remembered_key: Option<(usize, OverlayStyle, LabelSpaceKey, u64, bool)>,
+    remembered_key: Option<RememberedKey>,
     /// `prepare` decided `shapes` belong on screen this frame.
     show: bool,
     /// The room taken before these names when `shapes` were built.
@@ -273,7 +284,7 @@ impl OverlayCache {
         let key = (
             self.geometry
                 .as_ref()
-                .map_or(0, |prepared| Arc::as_ptr(&prepared.geometry) as usize),
+                .map(|prepared| Held::of(&prepared.geometry)),
             style,
             taken.key(),
             revision,
@@ -387,8 +398,8 @@ impl OverlayCache {
                     return true;
                 }
                 self.key = None;
-                let request = (geometry_view, Arc::as_ptr(boundaries) as usize);
-                if self.requested != Some(request) {
+                let request = (geometry_view, Held::of(boundaries));
+                if self.requested.as_ref() != Some(&request) {
                     self.worker.submit(geometry_view, boundaries.clone());
                     self.requested = Some(request);
                 }
@@ -400,8 +411,8 @@ impl OverlayCache {
                     .request_repaint_after(std::time::Duration::from_millis(100));
                 return true;
             } else {
-                let request = (geometry_view, Arc::as_ptr(boundaries) as usize);
-                if self.requested != Some(request) {
+                let request = (geometry_view, Held::of(boundaries));
+                if self.requested.as_ref() != Some(&request) {
                     self.worker.submit(geometry_view, boundaries.clone());
                     self.requested = Some(request);
                 }

@@ -102,6 +102,15 @@ impl LayerArrivals {
 impl App {
     pub(super) fn invalidate_font_layout(&mut self) {
         self.borders.overlay_cache.invalidate();
+        self.forget_laid_out_text();
+    }
+
+    /// Drops every text laid out against the font atlas outside the border cache: after
+    /// the atlas is rebuilt their glyphs point at others. Only the border names were
+    /// laid out again before; point names and ship, satellite and aircraft labels
+    /// showed wrong glyphs (audit 2026-12-01).
+    pub(super) fn forget_laid_out_text(&mut self) {
+        self.user_layers.forget_names();
         self.live.aircraft_overlay.invalidate_text();
         self.live.world_shapes = super::live_layers::WorldShapes::default();
         self.map_data.roads.invalidate_text();
@@ -119,6 +128,7 @@ impl App {
                 let time = (self.scene_unix() / interval).floor() * interval;
                 globecraft_core::math::subsolar(time)
             }),
+            coastlines: self.layer(MapLayer::Coastlines),
         }
     }
 
@@ -138,7 +148,7 @@ impl App {
 
     /// The loader's boundaries with the close-up place names on show.
     fn with_place_names(&mut self) -> Arc<BoundaryData> {
-        let places = self.borders.place_names.snapshot();
+        let places = self.borders.place_names.shared_snapshot();
         self.borders.place_names_shown = places.clone();
         match places {
             Some(places) => Arc::new(self.borders.source.with_place_names(Some(&places))),
@@ -148,7 +158,7 @@ impl App {
 
     /// Rebuilds the drawn boundaries when the close-up place names change.
     pub(super) fn refresh_place_names(&mut self) {
-        let current = self.borders.place_names.snapshot();
+        let current = self.borders.place_names.shared_snapshot();
         let unchanged = match (&current, &self.borders.place_names_shown) {
             (Some(current), Some(shown)) => Arc::ptr_eq(current, shown),
             (None, None) => true,
@@ -249,6 +259,9 @@ impl App {
         let on_ground = |lat: f64, lon: f64| {
             globecraft_render::overlays::ground_position(basis, ground, lat, lon)
         };
+        // Paths and polygons kept as places, under the ruler.
+        self.draw_place_paths(painter, basis, rect, ground);
+        self.draw_overlay_handles(painter, basis, rect, ground);
         // ruler
         let stroke = Stroke::new(2.5_f32, Color32::from_rgb(255, 80, 80));
         for leg in globecraft_render::overlays::ruler::project_ruler(
@@ -283,6 +296,7 @@ impl App {
                 );
             }
         }
+        self.draw_line_of_sight(painter, basis, rect, ground);
         for p in self.measure.paths.points() {
             if let Some(s) = basis.project(on_ground(p.0, p.1), rect) {
                 painter.circle_filled(s, 4.0, Color32::WHITE);

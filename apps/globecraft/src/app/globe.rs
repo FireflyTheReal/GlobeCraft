@@ -12,6 +12,8 @@ use globecraft_core::math::{now_unix, wrap_lon};
 use globecraft_data::tiles::Provider;
 use globecraft_render::overlays::LabelSpace;
 use std::time::{Duration, Instant};
+pub(super) mod drop_bin;
+mod place_input;
 mod ruler_input;
 
 /// A new frame of the view on screen fades in over the old one for this long
@@ -21,6 +23,11 @@ const RELIEF_FADE_STEP: Duration = Duration::from_millis(40);
 /// A window resize is over once the size has held still this long: then one frame of
 /// the new size is rendered.
 const WINDOW_RESIZE_SETTLE: Duration = Duration::from_millis(120);
+/// While the window is resized, without the screen's size: frames this many times as
+/// wide as the globe's area.
+const RESIZE_RENDER_WIDTH: f32 = 2.0;
+/// The shown frame covers the globe's area when it falls short by no more than this.
+const COVERED_SLACK_POINTS: f32 = 0.5;
 pub(super) const FRAME_FADE: Duration = Duration::from_millis(250);
 const DRAG_HEADING_DEG_PER_POINT: f64 = 0.3;
 /// Right-drag or Shift+drag up and down tilts the view.
@@ -64,6 +71,10 @@ impl App {
     }
 
     pub(super) fn globe_view(&mut self, ui: &mut egui::Ui) {
+        // A pre-rendered tour playing takes the globe's place: nothing is drawn under it.
+        if self.draw_tour_video(ui) {
+            return;
+        }
         let lg = self.lang;
         let viewport = ui.available_rect_before_wrap();
         let rect = shown_rect(self.frame.renderer.displayed_rect(), viewport);
@@ -71,7 +82,14 @@ impl App {
         let ppp = ui.pixels_per_point();
         let aspect = (rect.width() / rect.height()) as f64;
 
-        let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect);
+        // A ruler handle first, then a placemark, then the selected picture on the
+        // ground: each holds the pointer.
+        let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect)
+            || self.drag_placemark(ui, &resp, rect, aspect)
+            || self.drag_overlay(ui, &resp, rect, aspect);
+        if !ruler_captured {
+            self.delete_hovered_place(ui, &resp, rect, aspect);
+        }
 
         // ── input
         // Press and hold opens "What's here?"; once it has, the press neither pans nor
@@ -92,25 +110,20 @@ impl App {
         // fixed, so that one frame is exact for every narrower width, and the slide
         // or the drag needs no new frame (user, 2026-11-21: a new frame came too late
         // for a 0.2 s slide, and black bars showed until it did).
-        let render_rect = if self.frame.pane_moving {
-            let full = ui.ctx().content_rect().width().max(viewport.width());
-            Rect::from_center_size(viewport.center(), egui::vec2(full, viewport.height()))
-        } else {
-            viewport
-        };
-        let resized = render_rect.size() != self.frame.last_viewport;
-        if resized && !self.frame.pane_moving && self.frame.texture.is_some() {
+        let window_resized =
+            viewport.size() != self.frame.last_globe_size && !self.frame.pane_moving;
+        self.frame.last_globe_size = viewport.size();
+        if window_resized && self.frame.texture.is_some() {
             self.frame.window_resized_at = Some(Instant::now());
         }
-        self.frame.last_viewport = render_rect.size();
-        if interacting || resp.dragged() || resized {
-            self.touch();
-        }
-        // While the window is being resized no frame is rendered: the last one is
-        // shown scaled to the new size (`shown_rect`), and one frame follows once the
-        // size holds still. A frame for every step of the resize (each a new size,
-        // read back from the graphics card and uploaded again) made the resize lag
-        // (user, 2026-11-21).
+        // While the window is being resized the last frame is shown scaled to the new
+        // size (`shown_rect`), and one frame of the new size follows once the size
+        // holds still. A frame for every step of the resize (each a new size, read
+        // back from the graphics card and uploaded again) made the resize lag (user,
+        // 2026-11-21). A window growing wider then showed black at the sides until
+        // that frame came (Julien, 2026-11-26: laggy "mostly when expanding"): a frame
+        // as wide as the screen is drawn when the shown one no longer covers the
+        // globe, and the window grows into it as into the pane's.
         let window_resizing = self
             .frame
             .window_resized_at
@@ -119,6 +132,30 @@ impl App {
         if window_resizing.is_none() {
             self.frame.window_resized_at = None;
         }
+        let render_rect = if self.frame.pane_moving {
+            let full = ui.ctx().content_rect().width().max(viewport.width());
+            Rect::from_center_size(viewport.center(), egui::vec2(full, viewport.height()))
+        } else if window_resizing.is_some() {
+            let screen = ui
+                .ctx()
+                .input(|input| input.viewport().monitor_size)
+                .map_or(viewport.width() * RESIZE_RENDER_WIDTH, |size| size.x);
+            let wide = screen.max(viewport.width());
+            Rect::from_center_size(viewport.center(), egui::vec2(wide, viewport.height()))
+        } else {
+            viewport
+        };
+        let resized = render_rect.size() != self.frame.last_viewport;
+        self.frame.last_viewport = render_rect.size();
+        if interacting || resp.dragged() {
+            self.touch_by_user();
+        } else if resized {
+            self.touch();
+        }
+        // The shown frame covers the globe's area across: a resize waits for the size
+        // to hold still.
+        let covered = rect.min.x <= viewport.min.x + COVERED_SLACK_POINTS
+            && rect.max.x >= viewport.max.x - COVERED_SLACK_POINTS;
 
         let basis = self.view_basis(aspect);
         // ── rendering
@@ -166,6 +203,7 @@ impl App {
             relief,
             motion_scale,
         );
+        self.frame.raster_scale = (w as f32 / (render_rect.width() * ppp).max(1.0)).min(1.0);
         let keys = globecraft_render::view::RasterView {
             camera: self.cam,
             model: self.active_earth_model(),
@@ -201,6 +239,7 @@ impl App {
             aurora: self
                 .frame_aurora()
                 .map(|aurora| (aurora.opacity.to_bits(), aurora.grid.forecast.to_bits())),
+            polar_day: self.polar_day(),
         }
         // The app's time, not the clock's: moved on the timeline or played, the sun,
         // the night and the clouds change with it while the camera holds (they changed
@@ -209,6 +248,7 @@ impl App {
         let state = keys.state.wrapping_add(relief_step);
         let generation = self.tiles.cache.generation();
         let presentation = keys.presentation;
+        self.frame.view_key = presentation;
         self.poll_render(presentation, ui);
         let rect = shown_rect(self.frame.renderer.displayed_rect(), viewport);
 
@@ -252,6 +292,17 @@ impl App {
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
+            && self.layer(MapLayer::Vessels)
+            && let Some(mmsi) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.picked.vessel.at(p, self.settings.map_scale))
+                .map(str::to_owned)
+        {
+            self.run_reporting("vessel.select", serde_json::json!({"mmsi": mmsi}));
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
             && self.layer(MapLayer::Flights)
             && let Some(plane) = resp
                 .interact_pointer_pos()
@@ -265,15 +316,36 @@ impl App {
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
-            && (self.picked.flight.selected().is_some()
-                || self.picked.satellite.selected().is_some())
+            && let Some(photo) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.street_photo_at(p))
         {
-            // A click beside the planes and satellites closes what was selected.
+            let params = serde_json::json!({
+                "source": photo.source.name().to_ascii_lowercase(),
+                "id": &*photo.id,
+            });
+            self.run_reporting("photo.select", params);
+        } else if !ruler_captured
+            && resp.clicked()
+            && (!self.measure.on || self.places.editing.is_some())
+            && resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .is_some_and(|at| self.click_places(rect, aspect, at))
+        {
+            // A path or polygon was picked: its points are being edited.
+        } else if !ruler_captured && resp.clicked() && !self.measure.on {
+            // A click beside the planes, ships and satellites closes what was selected
+            // (the places' selection was cleared above).
             if self.picked.flight.selected().is_some() {
                 self.run_reporting("flight.clear", serde_json::json!({}));
             }
             if self.picked.satellite.selected().is_some() {
                 self.run_reporting("satellite.clear", serde_json::json!({}));
+            }
+            if self.picked.vessel.selected().is_some() {
+                self.run_reporting("vessel.clear", serde_json::json!({}));
             }
         } else if !ruler_captured
             && resp.clicked()
@@ -314,7 +386,9 @@ impl App {
             Some(self.frame.last_render.elapsed()),
         );
         let outcome = match (outcome, window_resizing) {
-            (WakeOutcome::Submit, Some(since)) => WakeOutcome::Defer(WINDOW_RESIZE_SETTLE - since),
+            (WakeOutcome::Submit, Some(since)) if covered => {
+                WakeOutcome::Defer(WINDOW_RESIZE_SETTLE - since)
+            }
             (outcome, _) => outcome,
         };
         match outcome {
@@ -370,7 +444,7 @@ impl App {
             backdrop.image(
                 tex.id(),
                 Rect::from_center_size(viewport.center(), rect.size() * cover),
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, self.frame.texture_screen)),
                 Color32::WHITE,
             );
         }
@@ -391,6 +465,13 @@ impl App {
             self.frame.sky_layer.draw(ui.ctx(), &painter, rect, sky);
         }
         let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        // The screen's part of a frame: its upper rows, where it reaches below the
+        // screen (`roofs_below`).
+        let screen_of = |share: f32| Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, share));
+        let (shown, faded) = (
+            screen_of(self.frame.texture_screen),
+            screen_of(self.frame.fade_from_screen),
+        );
         if let (Some(progress), Some(from)) = (fade, &self.frame.fade_from) {
             ui.ctx().request_repaint();
             if let Some(tex) = &self.frame.texture {
@@ -404,21 +485,21 @@ impl App {
                 painter.image(
                     from.id(),
                     rect,
-                    whole,
+                    faded,
                     Color32::from_rgba_premultiplied(old, old, old, 255),
                 );
                 // Alpha 0: added on top, it hides nothing.
                 painter.image(
                     tex.id(),
                     rect,
-                    whole,
+                    shown,
                     Color32::from_rgba_premultiplied(new, new, new, 0),
                 );
             } else {
-                painter.image(from.id(), rect, whole, Color32::WHITE);
+                painter.image(from.id(), rect, faded, Color32::WHITE);
             }
         } else if let Some(tex) = &self.frame.texture {
-            painter.image(tex.id(), rect, whole, Color32::WHITE);
+            painter.image(tex.id(), rect, shown, Color32::WHITE);
         }
         // The swipe compare: the compare release's frame, right of the split.
         if let (Some(compare), Some((texture, _))) = (
@@ -474,7 +555,7 @@ impl App {
         // Google Earth style navigation controls (rotate / move / zoom)
         let dt_nav = super::frame_timing::navigation_delta_secs(ui);
         if !self.capturing_globe() && self.nav_controls(ui, viewport, dt_nav) {
-            self.touch();
+            self.touch_by_user();
             ui.request_repaint();
         }
         // The controls on the globe (timeline, scale bar, note, credits, navigator)
@@ -504,6 +585,7 @@ impl App {
         self.compare_split(ui, &painter, rect);
         let credits = self.map_credits(lg, &display_basis, rect);
         self.paint_credits(&controls, above, &credits);
+        self.paint_poster(ui, viewport);
 
         self.globe_context_menu(ui, &resp, menu_suppressed);
 
@@ -837,10 +919,8 @@ impl App {
     ) {
         // Layers with an opacity (roadmap 6.1) draw through a faded painter.
         let opacity = self.settings.layers.opacity;
-        // Traffic has only the present, the radar its last two hours: dimmed while
-        // another time is shown that they do not have.
+        // Traffic has only the present: dimmed while another time is shown.
         let traffic_dim = self.time_dim(MapLayer::Traffic);
-        let radar_dim = self.time_dim(MapLayer::Radar);
         let faded = |layer: MapLayer| {
             let mut faded = painter.clone();
             let dim = if layer == MapLayer::Traffic {
@@ -857,13 +937,10 @@ impl App {
             rect,
             self.layer(MapLayer::Clouds)
                 .then(|| opacity.get(MapLayer::Clouds)),
-            self.layer(MapLayer::Radar)
-                .then(|| opacity.get(MapLayer::Radar) * radar_dim),
             self.cloud_light(),
-            self.frame.last_interact.elapsed() <= IDLE_RENDER_DELAY,
+            self.frame.raster_scale,
         );
-        self.user_layers
-            .draw_rasters(painter, &display_basis, rect, &self.settings.user_layers);
+        self.paint_screen_rasters(painter, &display_basis, rect);
         let live_geometry = if self.layer(MapLayer::Roads)
             || self.layer(MapLayer::Buildings)
             || self.layer(MapLayer::Traffic)
@@ -943,9 +1020,23 @@ impl App {
         if self.layer(MapLayer::Buildings)
             && let Some(geometry) = &live_geometry
         {
+            // The frame on screen, whose photograph the roofs show.
+            let frame = self
+                .frame
+                .texture
+                .as_ref()
+                .zip(self.frame.image.as_ref())
+                .map(|(texture, image)| super::buildings::ShownFrame {
+                    texture: texture.id(),
+                    pixels: image.pixels.clone(),
+                    size: [image.width as u32, image.height as u32],
+                    screen_rows: image.screen,
+                });
             self.map_data
                 .buildings
-                .draw(painter, &geometry.buildings, &geometry.input.view);
+                .draw(painter, &geometry.buildings, &geometry.input.view, frame);
+        } else if !self.layer(MapLayer::Buildings) || !self.explorer.on_earth() {
+            self.map_data.buildings.release();
         }
         if self.layer(MapLayer::Traffic)
             && let Some(geometry) = &live_geometry
@@ -972,6 +1063,9 @@ impl App {
         }
         self.user_layers.paint_features(painter);
         self.user_layers.hover(painter, rect, self.lang);
+        self.paint_pressure(painter, &display_basis, rect);
+        self.paint_wind(painter, &display_basis, rect);
+        self.paint_street_photos(painter, &display_basis, rect);
         self.draw_live_layers(
             painter,
             &display_basis,
@@ -1015,7 +1109,7 @@ impl App {
 
     /// The scale bar at the bottom left of `area`, measured on the frame shown in
     /// `rect`.
-    fn paint_scale_bar(
+    pub(super) fn paint_scale_bar(
         &mut self,
         painter: &egui::Painter,
         rect: Rect,

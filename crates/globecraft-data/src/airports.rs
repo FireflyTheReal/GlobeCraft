@@ -3,8 +3,8 @@
 //! `.github/workflows/airports.yml` (public domain). Found by IATA or ICAO code, for
 //! the search box and the airports of a selected flight's route.
 use std::collections::HashMap;
-use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// The file is about 300 KB compressed.
 const MAX_BYTES: u64 = 8_000_000;
@@ -160,9 +160,7 @@ impl Airports {
 #[derive(Default)]
 pub struct LiveAirports {
     airports: Option<Arc<Airports>>,
-    attempted: Option<Instant>,
-    error: Option<crate::Error>,
-    rx: Option<mpsc::Receiver<Result<Airports, crate::Error>>>,
+    fetch: crate::live::Fetch<Airports>,
 }
 
 impl LiveAirports {
@@ -172,34 +170,11 @@ impl LiveAirports {
         wanted: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(airports)) => {
-                    self.airports = Some(Arc::new(airports));
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(error)) => {
-                    self.error = Some(error);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => self.rx = None,
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("The airports download") {
+            self.airports = Some(Arc::new(value));
         }
-        if wanted
-            && self.airports.is_none()
-            && self.rx.is_none()
-            && self.attempted.is_none_or(|t| t.elapsed() >= RETRY)
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempted = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch
+            .start_when_due(runtime, wanted, (None, RETRY), repaint, download);
     }
 
     pub fn airports(&self) -> Option<Arc<Airports>> {
@@ -207,13 +182,13 @@ impl LiveAirports {
     }
 
     pub fn error(&self) -> Option<String> {
-        self.error.as_ref().map(ToString::to_string)
+        self.fetch.error().map(ToString::to_string)
     }
 
     /// Replaces the list, as a finished download does (tests and screenshots).
     pub fn set(&mut self, airports: Airports) {
         self.airports = Some(Arc::new(airports));
-        self.error = None;
+        self.fetch.loaded();
     }
 }
 

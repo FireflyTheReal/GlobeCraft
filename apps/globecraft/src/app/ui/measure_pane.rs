@@ -14,6 +14,7 @@ impl App {
             small(ui, self, "ruler.enable", Value::Null);
             small(ui, self, "ruler.editPoints", Value::Null);
             small(ui, self, "ruler.closeShape", Value::Null);
+            small(ui, self, "ruler.lineOfSight", Value::Null);
         });
         self.ruler_points_section(ui);
         let selected =
@@ -81,6 +82,11 @@ impl App {
             small(ui, self, "edit.undo", Value::Null);
             small(ui, self, "edit.redo", Value::Null);
             small(ui, self, "ruler.clear", Value::Null);
+        });
+        // Keep what the ruler drew as a place (E4).
+        ui.horizontal(|ui| {
+            small(ui, self, "places.addPath", Value::Null);
+            small(ui, self, "places.addPolygon", Value::Null);
         });
         ui.add_space(6.0);
         section_heading(ui, lg.text("measure-how-title"));

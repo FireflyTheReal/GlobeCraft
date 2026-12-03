@@ -12,6 +12,18 @@ fn env_dir(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The settings folder a run named (`GLOBECRAFT_CONFIG_DIR`) or isolated (a cache
+/// folder named without a config folder, or a test's own folder); None for the user's.
+fn named_config_dir() -> Option<PathBuf> {
+    let var = env_dir;
+    if let Some(dir) = var("GLOBECRAFT_CONFIG_DIR") {
+        return Some(dir);
+    }
+    ((var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none())
+        || ISOLATED.get().is_some())
+    .then(cache_dir)
+}
+
 /// Where the old cache folders were made.
 fn data_base() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
@@ -31,6 +43,22 @@ pub fn use_app_dir(dir: PathBuf) -> bool {
     APP_DIR.set(dir).is_ok()
 }
 
+/// A folder of this process's own for the cache and the settings, once a test asked
+/// for one ([`isolate_unless_named`]).
+static ISOLATED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// For tests that start the app: unless the run names its folders (`XDG_CACHE_HOME`,
+/// `GLOBECRAFT_CONFIG_DIR`, as the screenshot probes do), the cache and the settings go
+/// to a temporary folder of this process, so `cargo test` never writes the developer's
+/// own `settings.json` or cache.
+pub fn isolate_unless_named() {
+    if env_dir("XDG_CACHE_HOME").is_none() && env_dir("GLOBECRAFT_CONFIG_DIR").is_none() {
+        ISOLATED.get_or_init(|| {
+            std::env::temp_dir().join(format!("globecraft-test-{}", std::process::id()))
+        });
+    }
+}
+
 /// Downloads and anything else GlobeCraft can fetch again: `~/Library/Caches/GlobeCraft`
 /// on macOS, `%LOCALAPPDATA%\GlobeCraft` on Windows, `~/.cache/globecraft` elsewhere.
 /// `XDG_CACHE_HOME` names the parent on every system, so a run can be isolated. The
@@ -39,7 +67,7 @@ pub(crate) fn cache_dir() -> PathBuf {
     if let Some(dir) = APP_DIR.get() {
         return dir.join("cache");
     }
-    if let Some(base) = env_dir("XDG_CACHE_HOME") {
+    if let Some(base) = env_dir("XDG_CACHE_HOME").or_else(|| ISOLATED.get().cloned()) {
         return base.join("globecraft");
     }
     let base = if cfg!(windows) {
@@ -96,16 +124,13 @@ const CONFIG_FILES: [&str; 5] = [
 /// and no `XDG_CONFIG_HOME` keeps the configuration beside the cache, so a run isolated
 /// that way (as the screenshot tests are) cannot write the user's real settings.
 pub(crate) fn config_dir() -> PathBuf {
-    let var = env_dir;
     if let Some(dir) = APP_DIR.get() {
         return dir.join("config");
     }
-    if let Some(dir) = var("GLOBECRAFT_CONFIG_DIR") {
+    if let Some(dir) = named_config_dir() {
         return dir;
     }
-    if var("XDG_CACHE_HOME").is_some() && var("XDG_CONFIG_HOME").is_none() {
-        return cache_dir();
-    }
+    let var = env_dir;
     let base = if cfg!(windows) {
         var("APPDATA")
     } else if cfg!(target_os = "macos") {
@@ -232,8 +257,15 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8], private: bool) -> std::io:
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
+    // A name of its own per write: two writes of one file sharing a temporary file
+    // could interleave into broken content (audit 2026-12-01).
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut temp_name = path.file_name().unwrap_or_default().to_owned();
-    temp_name.push(".tmp");
+    temp_name.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let temp = path.with_file_name(temp_name);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -271,6 +303,18 @@ pub(crate) fn user_home() -> PathBuf {
 }
 /// Default output folder: `~/<parent>/GlobeCraft` (e.g. Pictures/GlobeCraft).
 pub(crate) fn default_out_dir(parent: &str) -> String {
+    // A run with settings of its own (tests, probes, a test copy of the app) keeps its
+    // places and pictures beside them: a test app's Save wrote the user's own
+    // `~/Documents/GlobeCraft/placemarks.kml` (2026-12-02).
+    match named_config_dir() {
+        Some(dir) => dir.join(parent).to_string_lossy().into_owned(),
+        None => user_default_out_dir(parent),
+    }
+}
+
+/// The user's own folder for files of a kind (`Documents`, `Pictures`): its GlobeCraft
+/// folder, or the home folder's when there is none of that kind.
+pub(crate) fn user_default_out_dir(parent: &str) -> String {
     let home = user_home();
     let base = if home.join(parent).is_dir() {
         home.join(parent)
@@ -283,6 +327,14 @@ pub(crate) fn default_out_dir(parent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_isolated_run_keeps_its_places_and_pictures_beside_its_settings() {
+        isolate_unless_named();
+        let places = PathBuf::from(default_out_dir("Documents"));
+        assert!(places.starts_with(config_dir()), "{}", places.display());
+        assert_ne!(places, user_home().join("Documents").join("GlobeCraft"));
+    }
 
     #[test]
     fn legacy_data_is_copied_once_and_left_in_place() {
@@ -360,7 +412,33 @@ mod tests {
         write_atomic(&path, b"{\"first\":1, \"long\":\"value\"}", false).unwrap();
         write_atomic(&path, b"{}", true).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"{}");
-        assert!(!root.join("nested").join("settings.json.tmp").exists());
+        let leftovers = |dir: &Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter(|entry| {
+                    entry
+                        .as_ref()
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(".tmp")
+                })
+                .count()
+        };
+        assert_eq!(leftovers(&root.join("nested")), 0);
+        // Writes of one file at once (keys saved per typed letter) each land whole.
+        let texts: Vec<String> = (0..8)
+            .map(|n| format!("{{\"key\":\"{}\"}}", "k".repeat(n * 50)))
+            .collect();
+        std::thread::scope(|scope| {
+            for text in &texts {
+                let path = &path;
+                scope.spawn(move || write_atomic(path, text.as_bytes(), true).unwrap());
+            }
+        });
+        let last = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+        assert!(texts.contains(&last), "{last}");
+        assert_eq!(leftovers(&root.join("nested")), 0);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -370,7 +448,7 @@ mod tests {
         // A destination that cannot be replaced fails and cleans up after itself.
         std::fs::create_dir_all(root.join("dir")).unwrap();
         assert!(write_atomic(&root.join("dir"), b"x", false).is_err());
-        assert!(!root.join("dir.tmp").exists());
+        assert_eq!(leftovers(&root), 0);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

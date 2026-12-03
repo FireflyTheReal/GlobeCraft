@@ -19,7 +19,7 @@ instead of keeping its own copy, so a new tile source appears there automaticall
 | The globe is visible | The selected basemap's tile host; OpenStreetMap vectors for borders and names come from GlobeCraft's map-data release on GitHub |
 | Buildings are on and the camera is below 4 km | Overture Maps' tile bucket on Amazon S3: its folder list once, to find the newest monthly release, then that release's `buildings.pmtiles` |
 | The user searches | Nominatim for results; Photon for suggestions while typing |
-| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic, NOAA SWPC, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
+| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic, NOAA SWPC, NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
 | Sunlight is on (live builds) | Matt Eason's water map, for the sun's glint on the sea |
 | The user opens historical imagery | Esri Wayback's tile service and its release list |
 | A release build checks for updates | GitHub's release API and asset hosts (one check at startup; disabled for development builds and installs the updater cannot replace) |
@@ -82,6 +82,9 @@ the authority; `CREDITS.md` links to them.
 | Live Cloud Maps (Matt Eason, EUMETSAT) | `clouds.matteason.co.uk` | normally one request every 3 h for the clouds, and one for the water map while Sunlight is on | `GlobeCraft/<version> (attribution: Matt Eason, EUMETSAT)` |
 | Cloud map archive (Joshua Binswanger, CC0) | `github.com` release downloads (redirected to GitHub's asset hosts) | only with the clouds on and the app's time set back: one map (about 5 MB) or two ranges of a week's zip (64 KB and about 600 KB) per three-hour moment shown, one at a time | same as the live clouds |
 | TomTom Traffic | `api.tomtom.com` | normally one request every 2 min; camera movement may request a new tile grid sooner | `GlobeCraft/<version> (traffic; TomTom)` |
+| Panoramax | `api.panoramax.xyz`, then the instance holding a picked photo (for example `panoramax.openstreetmap.fr`) | with the Street-level photos layer below 2 km: the zoom-15 tiles around the view (at most 16, asked for again after a week); below 1 km where those hold no photos (too dense: Paris, Lyon), also the 25 zoom-17 tiles nearest the view; one photo when it is picked | `GlobeCraft/<version> (street-level photos; Panoramax / Mapillary)` |
+| Mapillary | `tiles.mapillary.com`, `graph.mapillary.com`, then Meta's image servers for a picked photo | only with a key set, as Panoramax (zoom-14 tiles, at most 9) | same as Panoramax |
+| NOAA GFS wind | `noaa-gfs-bdp-pds.s3.amazonaws.com` | with the Wind layer on: two forecast hours of one run (an index of about 30 KB and a 160 KB byte range each), again when the app's time passes into another three hours; while an older run stands in for the newest, looked for again every 15 min | `GlobeCraft/<version> (wind; NOAA GFS)` |
 | GlobeCraft updates | `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | once per session | `self-update/<crate version>` from the updater library |
 
 Nominatim's usage policy asks for an identifying User-Agent and at most one request per
@@ -97,7 +100,7 @@ key was not stored.
 
 ## User-added layers
 
-A layer added through Add Data may name any HTTP(S) host. Its host is listed in
+A layer added through Data Sources (a web map or points and lines of your own) may name any HTTP(S) host. Its host is listed in
 Settings → Network under "Your data", with the reload interval when it is a live URL.
 A file on this computer has no host and is never uploaded. The request carries
 `GlobeCraft/<version> (3D globe; user-added layer; +https://github.com/FireflyTheReal/GlobeCraft)`.
@@ -159,4 +162,4 @@ Services that need a key get it from `GLOBECRAFT_<SERVICE>_KEY` in the environme
 from Settings → Keys, which saves it in `service-keys.json` in the cache folder,
 readable by the user only, never in `settings.json`. A layer's address names its key as
 `{key:<service>}`; the key is filled in only when a request is made, and is sent only
-to that service. Keyed services: TomTom (traffic) and NASA FIRMS (active fires).
+to that service. Keyed services: TomTom (traffic), Mapillary (street-level photos) and NASA FIRMS (active fires).

@@ -71,30 +71,17 @@ impl Ruler {
     /// The area enclosed by the closed shapes, km² (on the model's surface: the
     /// ellipsoid's geodesic polygons, or the sphere's). `None` when nothing is closed.
     pub fn area_km2(&self, model: crate::earth_model::EarthModel) -> Option<f64> {
-        use geographiclib_rs::{Geodesic, PolygonArea, Winding};
-        let geodesic = match model {
-            crate::earth_model::EarthModel::Wgs84 => Geodesic::wgs84(),
-            crate::earth_model::EarthModel::PerfectSphere => {
-                Geodesic::new(crate::EARTH_RADIUS_KM * 1000.0, 0.0)
-            }
-        };
         let shapes: Vec<&Vec<(f64, f64)>> =
             self.paths.iter().filter(|path| self.shape(path)).collect();
         if shapes.is_empty() {
             return None;
         }
-        let area_m2: f64 = shapes
-            .iter()
-            .map(|path| {
-                let mut polygon = PolygonArea::new(&geodesic, Winding::CounterClockwise);
-                for (lat, lon) in path.iter() {
-                    polygon.add_point(*lat, *lon);
-                }
-                // Signed, so a shape drawn clockwise is not the rest of the Earth.
-                polygon.compute(true).1.abs()
-            })
-            .sum();
-        Some(area_m2 / 1e6)
+        Some(
+            shapes
+                .iter()
+                .map(|path| polygon_area_km2(path, model))
+                .sum(),
+        )
     }
     pub fn points(&self) -> impl Iterator<Item = &(f64, f64)> {
         self.paths.iter().flatten()
@@ -177,17 +164,25 @@ impl Ruler {
             .push_back(std::mem::replace(&mut self.paths, next));
         true
     }
+    /// Removes a point; a point being dragged (`begin_move`) is removed with its drag as
+    /// one edit, so Undo puts it back where the drag began.
     pub fn remove_point(&mut self, id: RulerPointId) {
-        self.end_move();
+        let before = self
+            .move_before
+            .take()
+            .unwrap_or_else(|| self.paths.clone());
         if self
             .paths
             .get(id.path)
             .and_then(|path| path.get(id.point))
             .is_none()
         {
+            if before != self.paths {
+                self.record(before);
+            }
             return;
         }
-        self.record(self.paths.clone());
+        self.record(before);
         if let Some(path) = self.paths.get_mut(id.path)
             && id.point < path.len()
         {
@@ -227,6 +222,25 @@ impl Ruler {
         let pair = path.array_windows::<2>().last()?;
         Some(*pair)
     }
+}
+
+/// The area a closed ring of (lat, lon) points encloses on the model's surface, km²:
+/// the ellipsoid's geodesic polygon, or the sphere's.
+pub fn polygon_area_km2(points: &[(f64, f64)], model: crate::earth_model::EarthModel) -> f64 {
+    use geographiclib_rs::{Geodesic, PolygonArea, Winding};
+    let geodesic = match model {
+        crate::earth_model::EarthModel::Wgs84 => Geodesic::wgs84(),
+        crate::earth_model::EarthModel::PerfectSphere => {
+            Geodesic::new(crate::EARTH_RADIUS_KM * crate::METERS_PER_KM, 0.0)
+        }
+    };
+    let mut polygon = PolygonArea::new(&geodesic, Winding::CounterClockwise);
+    for (lat, lon) in points {
+        polygon.add_point(*lat, *lon);
+    }
+    // Signed, so a shape drawn clockwise is not the rest of the Earth.
+    let area_m2 = polygon.compute(true).1.abs();
+    area_m2 / (crate::METERS_PER_KM * crate::METERS_PER_KM)
 }
 
 #[cfg(test)]
@@ -304,6 +318,21 @@ mod tests {
             assert_eq!(&snapshot(&ruler), state);
         }
         assert!(!ruler.redo());
+    }
+    #[test]
+    fn a_point_dragged_into_the_bin_is_one_step_back_where_it_began() {
+        let mut ruler = Ruler::default();
+        ruler.add_point((0.0, 0.0), false);
+        ruler.add_point((0.0, 1.0), false);
+        let id = RulerPointId { path: 0, point: 1 };
+        ruler.begin_move();
+        ruler.move_point(id, (5.0, 5.0));
+        ruler.remove_point(id);
+        assert_eq!(ruler.point_count(), 1);
+        assert!(ruler.undo());
+        assert_eq!(ruler.point(id), Some((0.0, 1.0)));
+        assert!(ruler.undo());
+        assert_eq!(ruler.point_count(), 1);
     }
     #[test]
     fn one_drag_is_one_step_and_noop_drag_preserves_redo() {

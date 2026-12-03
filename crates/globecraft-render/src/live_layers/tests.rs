@@ -39,6 +39,7 @@ pub(super) fn input(model: EarthModel) -> LiveInput {
             .into(),
         ),
         buildings: None,
+        trees: None,
         sun: None,
         imagery: None,
         vessels: Some(
@@ -51,6 +52,7 @@ pub(super) fn input(model: EarthModel) -> LiveInput {
                 speed_knots: Some(8.0),
                 ship_type: None,
                 destination: None,
+                eta: None,
                 draught_m: None,
                 length_m: None,
                 beam_m: None,
@@ -336,6 +338,7 @@ fn vessels_sail_their_course_for_a_while_after_a_report() {
         speed_knots,
         ship_type: None,
         destination: None,
+        eta: None,
         draught_m: None,
         length_m: None,
         beam_m: None,

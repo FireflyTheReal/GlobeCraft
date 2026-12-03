@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::app::time::{RANGES, SPEEDS, WINDOWS};
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Ui, vec2};
 use globecraft_core::time::{DAY_SECS, HOUR_SECS};
+use globecraft_data::tiles::Provider;
 use serde_json::{Value, json};
 
 /// Above the scale bar and the credits line.
@@ -69,18 +70,35 @@ impl App {
                                     ("time.play", Value::Null)
                                 });
                             }
-                            // One step back and forward: to the track's next tick.
+                            // One step back and forward: to the track's next tick, or
+                            // while Wayback shows, to the next release's day (E7).
                             let span = self.timeline.range_days * DAY_SECS;
-                            for (icon, forward, key) in [
-                                ("time_prev", false, "timeline-step-back-help"),
-                                ("time_next", true, "timeline-step-forward-help"),
+                            let releases = self.effective_provider() == Provider::Wayback;
+                            for (icon, forward, key, wayback_key) in [
+                                (
+                                    "time_prev",
+                                    false,
+                                    "timeline-step-back-help",
+                                    "timeline-wayback-back-help",
+                                ),
+                                (
+                                    "time_next",
+                                    true,
+                                    "timeline-step-forward-help",
+                                    "timeline-wayback-forward-help",
+                                ),
                             ] {
-                                if icon_button(ui, &t, icon, lang.text(key), false) {
-                                    let to = super::timeline_track::step_to(
-                                        unix,
-                                        span,
-                                        forward,
-                                        self.time_zone_secs(unix),
+                                let help = lang.text(if releases { wayback_key } else { key });
+                                if icon_button(ui, &t, icon, help, false) {
+                                    let to = self.wayback_step_time(unix, forward).unwrap_or_else(
+                                        || {
+                                            super::timeline_track::step_to(
+                                                unix,
+                                                span,
+                                                forward,
+                                                self.time_zone_secs(unix),
+                                            )
+                                        },
                                     );
                                     run = Some(("time.set", json!({ "time": to })));
                                 }
@@ -112,7 +130,7 @@ impl App {
         self.timeline.track_end = track_end;
         if let Some((id, params)) = run {
             // A changed time renders like a moving camera until it settles.
-            self.touch();
+            self.touch_by_user();
             self.run_reporting(id, params);
             ctx.request_repaint();
         }

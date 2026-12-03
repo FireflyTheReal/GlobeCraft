@@ -76,6 +76,20 @@ impl P<'_> {
         }
         self.p.add(Shape::mesh(mesh));
     }
+    /// A fill of a shape every edge of which `centre` sees (a flame's tongues),
+    /// fanned out from it.
+    fn fan(&self, centre: (f32, f32), pts: &[(f32, f32)], c: Color32) {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(self.pt(centre.0, centre.1), self.c(c));
+        for &(x, y) in pts {
+            mesh.colored_vertex(self.pt(x, y), self.c(c));
+        }
+        let corners = pts.len() as u32;
+        for i in 0..corners {
+            mesh.add_triangle(0, 1 + i, 1 + (i + 1) % corners);
+        }
+        self.p.add(Shape::mesh(mesh));
+    }
     /// Convex fill.
     fn fill(&self, pts: &[(f32, f32)], c: Color32) {
         let v: Vec<Pos2> = pts.iter().map(|(x, y)| self.pt(*x, *y)).collect();
@@ -685,14 +699,60 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 accent,
             );
         }
+        "coast" => {
+            // Land, its shore drawn as a border is, and the sea's waves beside it.
+            p.fill(
+                &[(3.0, 3.0), (10.5, 3.0), (12.0, 21.0), (3.0, 21.0)],
+                p.tint(60),
+            );
+            let shore: Vec<(f32, f32)> = (0..=18)
+                .map(|i| {
+                    let y = 3.0 + i as f32;
+                    (11.0 + (y * 0.6).sin() * 1.6, y)
+                })
+                .collect();
+            p.line(&shore, 2.2, red);
+            for y in [8.0, 13.0, 18.0] {
+                let wave: Vec<(f32, f32)> = (0..=8)
+                    .map(|i| {
+                        let x = 15.0 + i as f32 * 0.75;
+                        (x, y + (x * 1.4).sin() * 1.0)
+                    })
+                    .collect();
+                p.line(&wave, 1.5, SKY);
+            }
+        }
         "cloud" => {
+            // As wide as the other icons are tall, centred (Julien, 2 Dec 2026).
             p.cloud_shape(
                 12.0,
-                10.0,
-                1.1,
+                12.6,
+                1.25,
                 Some(Color32::from_gray(225)),
                 Some((1.2, ink)),
             );
+        }
+        "wind" => {
+            // Three gusts, each a stroke ending in a curl (up, up, down).
+            let gust = |from: f32, y: f32, curl: (f32, f32), up: bool| {
+                let (cx, radius) = curl;
+                let mut points = vec![(from, y), (cx, y)];
+                let centre = if up { y - radius } else { y + radius };
+                // From under (or over) the curl's centre, three quarters round.
+                for step in 1..=12 {
+                    let turn = step as f32 / 12.0 * 1.5 * std::f32::consts::PI;
+                    let (sin, cos) = turn.sin_cos();
+                    points.push(if up {
+                        (cx + radius * sin, centre + radius * cos)
+                    } else {
+                        (cx + radius * sin, centre - radius * cos)
+                    });
+                }
+                points
+            };
+            p.line(&gust(2.0, 9.0, (14.0, 3.0), true), 1.8, ink);
+            p.line(&gust(2.0, 13.5, (18.0, 3.0), true), 2.0, SKY);
+            p.line(&gust(4.0, 18.0, (13.0, 2.5), false), 1.8, ink);
         }
         "sun" => {
             for i in 0..8 {
@@ -1489,6 +1549,28 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
         }
         // A gradient bar over its tick marks.
         // ── GlobeCraft: globe, live layers and application icons ──
+        "tour" => {
+            // A film frame with sprocket holes and a play triangle (chosen by Julien, 2026-12-02).
+            p.rect(
+                3.0,
+                5.0,
+                18.0,
+                14.0,
+                Some(p.tint(40)),
+                Some((1.3, ink)),
+                2.0,
+            );
+            for x in [5.5, 9.5, 13.5, 17.5] {
+                p.rect(x - 0.9, 6.3, 1.8, 1.6, Some(ink), None, 0.3);
+                p.rect(x - 0.9, 16.1, 1.8, 1.6, Some(ink), None, 0.3);
+            }
+            p.fill(&[(10.0, 9.0), (15.5, 12.0), (10.0, 15.0)], green);
+        }
+        "top_down" => {
+            // Straight down (Julien, 2026-12-02: "just arrow down").
+            p.line(&[(12.0, 3.0), (12.0, 13.5)], 3.2, accent);
+            p.fill(&[(4.5, 12.0), (19.5, 12.0), (12.0, 21.0)], accent);
+        }
         "fly" => {
             // A globe and a flight arc ending in an arrowhead.
             p.globe(9.0, 15.0, 6.5);
@@ -1634,6 +1716,123 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             star(17.0, 16.0, 4.0);
             p.circle(18.0, 5.0, 1.0, Some(ink), None);
             p.circle(5.0, 19.0, 1.0, Some(ink), None);
+        }
+        "thermometer" => {
+            // A thermometer: its tube and bulb, red up to the middle, with a scale.
+            let tube = [(10.0, 15.0), (10.0, 4.5), (14.0, 4.5), (14.0, 15.0)];
+            p.line(&tube, 1.4, ink);
+            p.line(&[(10.0, 4.5), (12.0, 2.5), (14.0, 4.5)], 1.4, ink);
+            p.circle(12.0, 18.0, 4.0, Some(red), Some((1.4, ink)));
+            p.line(&[(12.0, 9.0), (12.0, 16.0)], 2.2, red);
+            for y in [6.0, 9.0, 12.0] {
+                p.line(&[(15.5, y), (18.0, y)], 1.1, ink);
+            }
+        }
+        "rain" => {
+            // A cloud with rain falling from it.
+            p.cloud_shape(
+                12.0,
+                8.2,
+                1.15,
+                Some(Color32::from_gray(225)),
+                Some((1.2, ink)),
+            );
+            for (x, y) in [(7.0, 16.5), (11.5, 17.5), (16.0, 16.5)] {
+                p.line(&[(x + 1.0, y), (x - 0.8, y + 4.0)], 1.8, SKY);
+            }
+        }
+        "barometer" => {
+            // A barometer: its dial with a scale over the top and the needle.
+            p.circle(12.0, 12.5, 9.5, None, Some((1.5, ink)));
+            for step in 0..=8 {
+                let angle = (210.0 - 30.0 * step as f32).to_radians();
+                let (sin, cos) = angle.sin_cos();
+                let (inner, outer) = if step % 2 == 0 {
+                    (6.0, 8.3)
+                } else {
+                    (7.0, 8.3)
+                };
+                p.line(
+                    &[
+                        (12.0 + cos * inner, 12.5 - sin * inner),
+                        (12.0 + cos * outer, 12.5 - sin * outer),
+                    ],
+                    1.1,
+                    ink,
+                );
+            }
+            p.line(&[(12.0, 12.5), (16.6, 7.6)], 1.8, red);
+            p.circle(12.0, 12.5, 1.6, Some(ink), None);
+        }
+        "earthquake" => {
+            // A seismograph's trace: quiet, then a jolt.
+            p.line(
+                &[
+                    (2.0, 12.0),
+                    (6.0, 12.0),
+                    (7.5, 9.0),
+                    (9.0, 15.0),
+                    (10.5, 4.5),
+                    (12.5, 19.5),
+                    (14.0, 7.5),
+                    (15.5, 14.5),
+                    (17.0, 10.5),
+                    (18.0, 12.0),
+                    (22.0, 12.0),
+                ],
+                1.6,
+                red,
+            );
+        }
+        "fire" => {
+            // A flame with a tall middle tongue and a lower one each side, round
+            // below, and a bright core.
+            let outer = [
+                (12.0, 22.5),
+                (8.2, 21.6),
+                (5.6, 18.8),
+                (5.2, 15.0),
+                (6.4, 11.2),
+                (8.4, 8.6),
+                (9.0, 12.0),
+                (10.6, 8.6),
+                (11.6, 5.4),
+                (12.6, 1.8),
+                (15.0, 5.2),
+                (16.6, 9.4),
+                (17.4, 11.6),
+                (18.6, 9.6),
+                (19.2, 13.4),
+                (18.8, 17.6),
+                (16.8, 20.8),
+            ];
+            let core = [
+                (12.0, 21.6),
+                (9.8, 20.8),
+                (8.6, 18.6),
+                (8.8, 15.8),
+                (10.2, 13.2),
+                (11.0, 15.0),
+                (12.4, 11.0),
+                (13.4, 8.4),
+                (15.0, 12.2),
+                (15.8, 15.8),
+                (15.2, 19.0),
+                (13.8, 21.0),
+            ];
+            p.fan((12.0, 16.5), &outer, red);
+            p.fan((12.0, 17.5), &core, amber);
+        }
+        "alert" => {
+            // A warning triangle with an exclamation mark.
+            p.fill(&[(12.0, 3.0), (22.0, 20.5), (2.0, 20.5)], amber);
+            p.line(
+                &[(12.0, 3.0), (22.0, 20.5), (2.0, 20.5), (12.0, 3.0)],
+                1.2,
+                ink,
+            );
+            p.line(&[(12.0, 8.5), (12.0, 14.5)], 2.0, ink);
+            p.circle(12.0, 17.5, 1.2, Some(ink), None);
         }
         "radar" => {
             p.circle(

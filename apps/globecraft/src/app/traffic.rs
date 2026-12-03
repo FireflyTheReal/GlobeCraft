@@ -25,15 +25,12 @@ impl TrafficOverlay {
             .is_none_or(|old| !Arc::ptr_eq(old, pixels))
         {
             let image = ColorImage::from_rgba_unmultiplied([width, height], pixels);
-            if let Some(tex) = self.texture.as_mut() {
-                tex.set(image, egui::TextureOptions::LINEAR);
-            } else {
-                self.texture = Some(painter.ctx().load_texture(
-                    "tomtom-live-traffic",
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
+            super::textures::show(
+                &mut self.texture,
+                painter.ctx(),
+                "tomtom-live-traffic",
+                image,
+            );
             self.projected_for = Some(pixels.clone());
         }
         if let Some(tex) = &self.texture {

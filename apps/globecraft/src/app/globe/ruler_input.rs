@@ -67,21 +67,35 @@ impl App {
             }
         }
         let captured = self.measure.drag.is_some();
+        // Let go over the bin (`drop_bin`), the point is removed with its drag as one
+        // edit: Undo puts it back where the drag began.
+        let in_bin = captured
+            && response.dragged_by(egui::PointerButton::Primary)
+            && super::drop_bin::over(rect, pointer);
         if let Some(index) = self.measure.drag {
             if let Some(point) = pointer
                 .filter(|_| {
                     response.dragged_by(egui::PointerButton::Primary)
                         || response.drag_stopped_by(egui::PointerButton::Primary)
                 })
-                .filter(|p| rect.contains(*p))
+                .filter(|p| rect.contains(*p) && !super::drop_bin::over(rect, Some(*p)))
                 .and_then(|p| source.pick(&basis, rect, p))
             {
                 self.measure.paths.move_point(index, point);
             }
             ui.output_mut(|o| o.cursor_icon = egui::CursorIcon::Grabbing);
+            if response.dragged_by(egui::PointerButton::Primary) {
+                super::drop_bin::paint(ui.ctx(), rect, in_bin, self.lang.text("globe-drop-delete"));
+            }
             ui.request_repaint();
         }
         if !ui.input(|i| i.pointer.primary_down()) {
+            if let Some(index) = self.measure.drag.filter(|_| {
+                response.drag_stopped_by(egui::PointerButton::Primary)
+                    && super::drop_bin::over(rect, pointer)
+            }) {
+                self.measure.paths.remove_point(index);
+            }
             self.measure.paths.end_move();
             self.measure.drag = None;
         }

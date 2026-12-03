@@ -253,6 +253,7 @@ impl Globe {
             clouds: None,
             glint: None,
             aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         }
     }
 
@@ -295,6 +296,7 @@ impl Globe {
             live_layers: None,
             compare: None,
             presentation: self.presentation,
+            rasters: Vec::new(),
         };
         // The first moving frame after a still one does not wait for it: a still
         // relief frame took the phone 250–450 ms, and a gesture begun meanwhile caught

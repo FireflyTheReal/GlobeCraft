@@ -3,9 +3,10 @@
 //! `crate::map_data`): `roads` holds zoom 0–12, `roads13` and `roads14` the closest
 //! levels. Streamed for the view like the transport layer.
 use super::Road;
-use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Spec, TileStream, View};
+use crate::tile_grid::{TileBounds, TileKey, clip};
+use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
+use globecraft_core::held::Held;
 use std::sync::Arc;
 
 /// What the published tiles hold (read around Munich, 2026-10-28): motorways from
@@ -27,6 +28,7 @@ static SPEC: Spec<RoadTile> = Spec {
     bands: &["roads13", "roads14"],
     min_zoom: 4,
     max_zoom: 14,
+    max_altitude_km: MAX_ALTITUDE_KM,
     // OpenMapTiles' zoom-6 roads keep about half the motorway length of zoom 5 and
     // 7 (short pieces dropped in generalization), so a view there showed roads
     // broken into scattered pieces (user report 2026-11-01); zoom 7 takes its place.
@@ -62,12 +64,19 @@ fn size_bytes(tile: &RoadTile) -> usize {
     std::mem::size_of::<RoadTile>() + tile.roads.capacity() * std::mem::size_of::<Road>() + roads
 }
 
+impl LayerTile for RoadTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
+}
+
+/// The road tiles the merged list was made from.
+type RoadsSnapshot = Held<Snapshot<RoadTile>>;
+
 /// The road tile layer.
 #[derive(Default)]
 pub struct RoadTiles {
-    stream: Option<TileStream<RoadTile>>,
+    layer: TiledLayer<RoadTile>,
     /// The last list: from this snapshot, these roads.
-    merged: Option<(usize, Arc<[Road]>)>,
+    merged: Option<(Option<RoadsSnapshot>, Arc<[Road]>)>,
 }
 
 impl RoadTiles {
@@ -78,35 +87,27 @@ impl RoadTiles {
         view: crate::ViewQuery,
         repaint: impl Fn() + Send + Sync + Clone + 'static,
     ) {
-        let stream = self.stream.get_or_insert_with(|| TileStream::new(&SPEC));
-        if !enabled || view.altitude_km > MAX_ALTITUDE_KM {
-            stream.hide();
-            return;
-        }
-        stream.update(
-            runtime,
-            View {
-                at: view,
-                floor: SPEC.min_zoom,
-            },
-            repaint,
-        );
+        self.layer.update(runtime, enabled, view, repaint);
     }
 
     pub fn error(&self) -> Option<String> {
-        self.stream.as_ref()?.error()
+        self.layer.error()
     }
 
     pub fn loading(&self) -> bool {
-        self.stream.as_ref().is_some_and(TileStream::loading)
+        self.layer.loading()
+    }
+
+    /// What it has of a view from `altitude_km`.
+    pub fn status(&self, altitude_km: f64) -> crate::vector_tiles::LayerStatus {
+        self.layer.status(altitude_km)
     }
 
     /// The roads to draw. The same list is returned while the tiles do not change,
     /// so its projection is reused.
     pub fn roads(&mut self) -> Option<Arc<[Road]>> {
-        let snapshot: Option<Arc<Snapshot<RoadTile>>> =
-            self.stream.as_ref().and_then(TileStream::shared_snapshot);
-        let key = snapshot.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize);
+        let snapshot: Option<Arc<Snapshot<RoadTile>>> = self.layer.shared_snapshot();
+        let key = snapshot.as_ref().map(Held::of);
         if let Some((built, roads)) = &self.merged
             && *built == key
         {

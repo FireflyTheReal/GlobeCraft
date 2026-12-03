@@ -112,6 +112,38 @@ impl App {
         self.set_wayback(index);
     }
 
+    /// While Wayback shows, the timeline's steps go release to release (E7): the time
+    /// moves to the next release's day, older or newer, at the same time of day, and
+    /// `wayback_follow_time` shows that release. `None` past the first or last release
+    /// (or without Wayback), where the steps go tick by tick.
+    pub(super) fn wayback_step_time(&self, unix: f64, forward: bool) -> Option<f64> {
+        if self.effective_provider() != Provider::Wayback {
+            return None;
+        }
+        let date = globecraft_core::time::date_utc(unix);
+        let next = release_step(
+            self.wayback.releases.iter().map(|r| r.date.as_str()),
+            &date,
+            forward,
+        )?;
+        on_release_day(next, unix)
+    }
+
+    /// The time a click at `time` on the timeline picks: a Wayback release's day (at
+    /// the time of day of `unix`) when the click is within `reach` seconds of its mark.
+    pub(super) fn wayback_mark_at(&self, time: f64, reach: f64, unix: f64) -> Option<f64> {
+        if self.effective_provider() != Provider::Wayback {
+            return None;
+        }
+        self.wayback
+            .releases
+            .iter()
+            .filter_map(|r| Some((globecraft_core::time::parse_iso(&r.date)?, r.date.as_str())))
+            .filter(|(at, _)| (at - time).abs() <= reach)
+            .min_by(|a, b| (a.0 - time).abs().total_cmp(&(b.0 - time).abs()))
+            .and_then(|(_, date)| on_release_day(date, unix))
+    }
+
     pub(super) fn set_wayback(&mut self, idx: usize) {
         if idx < self.wayback.releases.len() && idx != self.wayback.index {
             self.wayback.index = idx;
@@ -138,6 +170,26 @@ impl App {
     }
 }
 
+/// The release a timeline step lands on from `date`, in a list sorted newest first:
+/// forward the oldest one after it, back the newest one before it.
+fn release_step<'a>(
+    mut dates: impl Iterator<Item = &'a str>,
+    date: &str,
+    forward: bool,
+) -> Option<&'a str> {
+    if forward {
+        dates.take_while(|release| *release > date).last()
+    } else {
+        dates.find(|release| *release < date)
+    }
+}
+
+/// The time on release `date`'s day (UTC, as releases are dated) at `unix`'s time of day.
+fn on_release_day(date: &str, unix: f64) -> Option<f64> {
+    let day = globecraft_core::time::DAY_SECS;
+    Some(globecraft_core::time::parse_iso(date)? + unix.rem_euclid(day))
+}
+
 /// The index of the newest release dated on or before `date` in a list sorted newest
 /// first; the oldest release for days before any.
 fn release_on_or_before<'a>(dates: impl ExactSizeIterator<Item = &'a str>, date: &str) -> usize {
@@ -150,7 +202,37 @@ fn release_on_or_before<'a>(dates: impl ExactSizeIterator<Item = &'a str>, date:
 
 #[cfg(test)]
 mod tests {
-    use super::release_on_or_before;
+    use super::{on_release_day, release_on_or_before, release_step};
+
+    const RELEASES: [&str; 3] = ["2024-05-01", "2020-03-11", "2014-02-20"];
+
+    #[test]
+    fn timeline_steps_go_release_to_release() {
+        let step = |date, forward| release_step(RELEASES.into_iter(), date, forward);
+        assert_eq!(step("2022-01-01", false), Some("2020-03-11"));
+        assert_eq!(step("2022-01-01", true), Some("2024-05-01"));
+        // On a release's day: to its neighbours, not to itself.
+        assert_eq!(step("2020-03-11", false), Some("2014-02-20"));
+        assert_eq!(step("2020-03-11", true), Some("2024-05-01"));
+        // Past the ends the steps fall back to the track's ticks.
+        assert_eq!(step("2014-02-20", false), None);
+        assert_eq!(step("2025-01-01", true), None);
+        assert_eq!(step("2010-01-01", true), Some("2014-02-20"));
+    }
+
+    #[test]
+    fn a_step_keeps_the_time_of_day_and_shows_that_release() {
+        let unix = globecraft_core::time::parse_iso("2022-01-01").unwrap() + 15.5 * 3600.0;
+        let to = on_release_day("2020-03-11", unix).unwrap();
+        assert_eq!(globecraft_core::time::date_utc(to), "2020-03-11");
+        assert_eq!(
+            to.rem_euclid(globecraft_core::time::DAY_SECS),
+            15.5 * 3600.0
+        );
+        // The release the time then follows is the one stepped to.
+        let date = globecraft_core::time::date_utc(to);
+        assert_eq!(release_on_or_before(RELEASES.into_iter(), &date), 1);
+    }
 
     #[test]
     fn the_release_shown_is_the_newest_on_or_before_the_day() {

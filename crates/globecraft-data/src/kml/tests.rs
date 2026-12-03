@@ -117,18 +117,123 @@ fn incomplete_containers_are_completed_but_truncated_fields_are_errors() {
 }
 
 #[test]
-fn typed_geometry_uses_first_coordinate_without_adding_line_or_polygon_features() {
+fn lines_and_polygons_are_paths_and_other_geometry_a_marker_at_its_first_point() {
+    let path = |geometry: &str| {
+        let xml = format!("<Placemark><name>Line</name>{geometry}</Placemark>");
+        let places = parse_tree(&xml, Lang::En).unwrap();
+        assert_eq!(places.markers(false).count(), 0, "{geometry}");
+        places
+            .paths(false)
+            .next()
+            .map(|(_, path)| path.clone())
+            .unwrap()
+    };
+    let line = path("<LineString><coordinates>1,2,0 3,4,0</coordinates></LineString>");
+    assert_eq!(
+        (line.points, line.closed),
+        (vec![(2.0, 1.0), (4.0, 3.0)], false)
+    );
+    // The repeated first point of a ring is dropped; holes are not kept.
+    let ring = "<coordinates>1,2,0 3,4,0 5,2,0 1,2,0</coordinates>";
     for geometry in [
-        "<LineString><coordinates>1,2,0 3,4,0</coordinates></LineString>",
-        "<LinearRing><coordinates>1,2,0 3,4,0 1,2,0</coordinates></LinearRing>",
+        format!("<LinearRing>{ring}</LinearRing>"),
+        format!(
+            "<Polygon><outerBoundaryIs><LinearRing>{ring}</LinearRing></outerBoundaryIs>\
+             <innerBoundaryIs><LinearRing><coordinates>2,2.5 3,3 4,2.5 2,2.5</coordinates>\
+             </LinearRing></innerBoundaryIs></Polygon>"
+        ),
+        format!(
+            "<MultiGeometry><Polygon><outerBoundaryIs><LinearRing>{ring}</LinearRing></outerBoundaryIs></Polygon></MultiGeometry>"
+        ),
+    ] {
+        let polygon = path(&geometry);
+        assert_eq!(
+            polygon.points,
+            vec![(2.0, 1.0), (4.0, 3.0), (2.0, 5.0)],
+            "{geometry}"
+        );
+        assert!(polygon.closed);
+    }
+    for geometry in [
+        "<LineString><coordinates>1,2,0</coordinates></LineString>",
         "<Polygon><outerBoundaryIs><LinearRing><coordinates>1,2,0 3,4,0 1,2,0</coordinates></LinearRing></outerBoundaryIs></Polygon>",
-        "<MultiGeometry><Point/><MultiGeometry><Point><coordinates>1,2</coordinates></Point><Point><coordinates>3,4</coordinates></Point></MultiGeometry></MultiGeometry>",
+        "<MultiGeometry><Point/><MultiGeometry><Point><coordinates>1,2</coordinates></Point><LineString><coordinates>3,4 5,6</coordinates></LineString></MultiGeometry></MultiGeometry>",
     ] {
         let xml = format!("<Placemark><name>Marker</name>{geometry}</Placemark>");
         let marks = parse_kml(&xml, Lang::En).unwrap();
         assert_eq!(marks.len(), 1, "{geometry}");
         assert_eq!((marks[0].lat, marks[0].lon), (2.0, 1.0));
     }
+}
+
+#[test]
+fn path_styles_are_read_inline_and_shared_and_written_back() {
+    // Google Earth's own form: a StyleMap whose normal style is shared.
+    let xml = r#"<kml><Document>
+      <Style id="line"><LineStyle><color>ff0000ff</color><width>4</width></LineStyle></Style>
+      <Style id="area"><LineStyle><color>ff00ff00</color></LineStyle>
+        <PolyStyle><color>7fff0000</color></PolyStyle></Style>
+      <StyleMap id="area-map"><Pair><key>normal</key><styleUrl>#area</styleUrl></Pair>
+        <Pair><key>highlight</key><styleUrl>#line</styleUrl></Pair></StyleMap>
+      <Placemark><name>Red</name><styleUrl>#line</styleUrl>
+        <LineString><coordinates>1,2 3,4</coordinates></LineString></Placemark>
+      <Placemark><name>Blue</name><styleUrl>#area-map</styleUrl>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>1,2 3,4 5,2 1,2</coordinates>
+        </LinearRing></outerBoundaryIs></Polygon></Placemark>
+      <Placemark><name>Hollow</name><Style><LineStyle><width>1.5</width></LineStyle>
+        <PolyStyle><fill>0</fill></PolyStyle></Style>
+        <Polygon><outerBoundaryIs><LinearRing><coordinates>1,2 3,4 5,2 1,2</coordinates>
+        </LinearRing></outerBoundaryIs></Polygon></Placemark>
+    </Document></kml>"#;
+    let places = parse_tree(xml, Lang::En).unwrap();
+    let paths: Vec<PlacePath> = places.paths(false).map(|(_, path)| path.clone()).collect();
+    assert_eq!(paths.len(), 3);
+    assert_eq!(
+        (paths[0].style.line, paths[0].style.width_points),
+        ([255, 0, 0, 255], 4.0)
+    );
+    assert_eq!(paths[1].style.line, [0, 255, 0, 255]);
+    assert_eq!(paths[1].style.fill, [0, 0, 255, 0x7f]);
+    // Inline over the defaults: the width only, and no fill.
+    assert_eq!(paths[2].style.width_points, 1.5);
+    assert_eq!(paths[2].style.line, PathStyle::default().line);
+    assert_eq!(paths[2].style.fill[3], 0);
+
+    let file = std::env::temp_dir().join(format!(
+        "globecraft-kml-paths-{}-{}.kml",
+        std::process::id(),
+        globecraft_core::math::now_unix()
+    ));
+    save_kml(file.to_str().unwrap(), &places).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let again = load_kml(file.to_str().unwrap(), Lang::En).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(
+        text.contains("<LineString>") && text.contains("<Polygon>"),
+        "{text}"
+    );
+    assert!(text.contains("<color>7fff0000</color>"), "{text}");
+    let back: Vec<PlacePath> = again.paths(false).map(|(_, path)| path.clone()).collect();
+    assert_eq!(back, paths);
+}
+
+#[test]
+fn a_polygon_is_filled_on_its_side_of_the_date_line() {
+    // An L-shaped (concave) polygon: four triangles of its six points.
+    let l = [
+        (0.0, 0.0),
+        (0.0, 2.0),
+        (1.0, 2.0),
+        (1.0, 1.0),
+        (2.0, 1.0),
+        (2.0, 0.0),
+    ];
+    assert_eq!(fill_triangles(&l).len(), 4);
+    // Across the date line: two triangles covering the 2° square, not the 358° one.
+    let across = [(0.0, 179.0), (0.0, -179.0), (1.0, -179.0), (1.0, 179.0)];
+    let triangles = fill_triangles(&across);
+    assert_eq!(triangles.len(), 2);
+    assert!(fill_triangles(&across[..2]).is_empty());
 }
 
 #[test]
@@ -214,6 +319,7 @@ fn tree_roundtrip_preserves_distinct_folders_visibility_and_empty_groups() {
         description,
         children,
         document,
+        ..
     } = &tree.roots[0].item
     else {
         panic!("document");

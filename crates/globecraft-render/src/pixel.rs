@@ -28,6 +28,20 @@ pub(super) struct Surface {
     /// The aurora's light between the eye and the pixel (`aurora::glow`).
     pub(super) aurora: glam::Vec3,
 }
+/// `RenderCfg::lod_scale` for the imagery's level: a map with drawn names takes its
+/// tiles `map_texel_px` times larger.
+pub(crate) fn imagery_lod_scale(cfg: &RenderCfg) -> f64 {
+    let map = if cfg.provider.is_imagery() {
+        1.0
+    } else {
+        f64::from(cfg.map_texel_px).clamp(1.0, MAX_MAP_TEXEL_PX)
+    };
+    f64::from(cfg.lod_scale) * map
+}
+
+/// `RenderCfg::map_texel_px` taken up to this (a 4× display).
+const MAX_MAP_TEXEL_PX: f64 = 4.0;
+
 pub(super) fn surface<const ELLIPSOID: bool>(
     x: usize,
     y: usize,
@@ -42,7 +56,7 @@ pub(super) fn surface<const ELLIPSOID: bool>(
     // the level of detail must not follow that internal resolution or motion
     // frames would sample a coarser zoom band than idle frames. A 0.4-scale
     // raster is 2.5× smaller, so its angle per pixel is 2.5× coarser.
-    let pa = 2.0 * VERTICAL_FOV_HALF_TAN * cfg.lod_scale as f64 / h as f64;
+    let pa = 2.0 * VERTICAL_FOV_HALF_TAN * imagery_lod_scale(cfg) / h as f64;
     let maxz = cfg.provider.max_zoom() as f64;
     let t = ray.distance;
     let cosinc = ray.incidence;
@@ -375,23 +389,9 @@ mod tests {
         let mut bands = Vec::new();
         for (w, h, lod_scale) in [(1, 40, 0.4), (1, 100, 1.0)] {
             let cfg = RenderCfg {
-                sky: None,
-                provider: Provider::Satellite,
-                rel: 0,
-                grid: false,
                 grid_step: 10.0,
-                atmo: false,
-                sun: None,
-                terrain: None,
                 lod_scale,
-                level_blend: true,
-                fixed_level: None,
-                night_lights: None,
-                stars: None,
-                sky_behind: false,
-                clouds: None,
-                glint: None,
-                aurora: None,
+                ..RenderCfg::plain(Provider::Satellite)
             };
             let rays = RayCaster::new(w, h, &basis);
             let pixel = surface::<true>(
@@ -418,23 +418,8 @@ mod tests {
     fn ellipsoid_texture_coordinates_match_geodetic_mercator_reference() {
         let model = EarthModel::Wgs84;
         let cfg = RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
-            grid: false,
             grid_step: 10.0,
-            atmo: false,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         };
         for latitude in [
             -90.0_f64,
@@ -480,23 +465,9 @@ mod tests {
         let threshold_m =
             altitude_km * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN * GRID_LINE_WIDTH_PX;
         let cfg = RenderCfg {
-            sky: None,
-            provider: Provider::Satellite,
-            terrain: None,
-            rel: 0,
             grid: true,
             grid_step: 1.0,
-            atmo: false,
-            sun: None,
-            lod_scale: 1.0,
-            level_blend: true,
-            fixed_level: None,
-            night_lights: None,
-            stars: None,
-            sky_behind: false,
-            clouds: None,
-            glint: None,
-            aurora: None,
+            ..RenderCfg::plain(Provider::Satellite)
         };
         // Stay midway between parallels so only the prime meridian can mark
         // this pixel. Distances straddle its physical line-width threshold.

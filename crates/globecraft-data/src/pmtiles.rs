@@ -252,13 +252,18 @@ fn varint(bytes: &[u8], at: &mut usize) -> Result<u64, crate::Error> {
     Err(crate::Error::msg("overlong varint in a PMTiles directory"))
 }
 
+/// The fewest bytes a directory entry takes: one byte for each of its four varints.
+const MIN_ENTRY_BYTES: usize = 4;
+
 /// Decodes an (already decompressed) directory.
 pub(crate) fn parse_directory(bytes: &[u8]) -> Result<Vec<Entry>, crate::Error> {
     let mut at = 0;
     let count = usize::try_from(varint(bytes, &mut at)?)
         .map_err(|_| crate::Error::msg("huge directory"))?;
-    // Every entry takes at least four bytes: a larger count is corrupt.
-    if count > bytes.len() {
+    // Every entry takes at least four bytes (four varints): a larger count is corrupt.
+    // Against the whole length, a 32 KB packed directory of zeros reserved ~768 MB
+    // (audit 2026-12-01).
+    if count > bytes.len() / MIN_ENTRY_BYTES {
         return Err(crate::Error::msg("corrupt PMTiles directory"));
     }
     let mut entries = vec![
@@ -792,6 +797,11 @@ mod tests {
         // Past a leaf entry: the leaf directory holds the rest.
         assert_eq!(find(&parsed, 1_000), Some(entries[2]));
         assert!(parse_directory(&[200, 1]).is_err());
+        // A count of a million over 100 KB of zeros: too many entries for its bytes.
+        let mut huge = Vec::new();
+        put_varint(&mut huge, 1_000_000);
+        huge.resize(100_000, 0);
+        assert!(parse_directory(&huge).is_err());
     }
 
     #[test]

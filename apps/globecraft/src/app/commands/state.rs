@@ -30,6 +30,81 @@ impl App {
             },
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
+            "ruler.lineOfSight" => on(self.measure.sight.is_some()),
+            "camera.follow" => CommandState {
+                enabled: self.following()
+                    || self.picked.flight.selected().is_some()
+                    || self.picked.vessel.selected().is_some()
+                    || self.picked.satellite.selected().is_some(),
+                checked: self.following(),
+            },
+            "places.viewshed" => on(self.places.selection.is_some_and(|id| self.viewshed_of(id))),
+            // A path from the ruler's line (two points), a polygon from its shape (three).
+            "places.addPath" | "places.addPolygon" => {
+                let fewest = if id == "places.addPath" { 2 } else { 3 };
+                CommandState {
+                    enabled: self.measure.paths.paths().any(|path| path.len() >= fewest),
+                    checked: false,
+                }
+            }
+            "places.editPoints" => CommandState {
+                enabled: self.places.editing.is_some()
+                    || self.selected_path().is_some()
+                    || self.places.selection.is_some_and(|id| {
+                        self.places
+                            .items
+                            .overlays(false)
+                            .any(|(overlay, _)| overlay == id)
+                    }),
+                checked: self.places.editing.is_some(),
+            },
+            "tour.record" => CommandState {
+                enabled: earth,
+                checked: self.places.recording.is_some(),
+            },
+            "tour.new" => CommandState {
+                enabled: earth,
+                checked: false,
+            },
+            "tour.resume" => CommandState {
+                enabled: earth && self.places.playing.is_none() && self.resume_stop().is_some(),
+                checked: false,
+            },
+            "tour.play" => CommandState {
+                enabled: earth
+                    && self
+                        .selected_tour()
+                        .is_some_and(|tour| !tour.stops.is_empty()),
+                // Checked while the selected tour is the one playing.
+                checked: self
+                    .places
+                    .playing
+                    .as_ref()
+                    .is_some_and(|playing| Some(playing.id) == self.places.selection),
+            },
+            "tour.exportMovie" => CommandState {
+                enabled: earth
+                    && self.places.prerender.is_none()
+                    && self
+                        .selected_tour()
+                        .is_some_and(|tour| !tour.stops.is_empty()),
+                checked: false,
+            },
+            "time.exportMovie" => CommandState {
+                enabled: earth
+                    && self.places.prerender.is_none()
+                    && self.time.loop_range().is_some()
+                    && self.timeline.speed != 0.0,
+                checked: false,
+            },
+            "tour.stop" => CommandState {
+                enabled: self.places.playing.is_some(),
+                checked: false,
+            },
+            "places.style" => CommandState {
+                enabled: self.selected_path().is_some(),
+                checked: false,
+            },
             "edit.undo" => CommandState {
                 enabled: self.can_undo(),
                 checked: false,
@@ -85,6 +160,19 @@ impl App {
                     checked: layer.is_some_and(|l| self.layer(l)),
                 }
             }
+            "data.show" => on(params
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|id| {
+                    self.settings
+                        .user_layers
+                        .iter()
+                        .find(|layer| layer.id == id)
+                })
+                .is_some_and(|layer| layer.visible)),
+            "data.source" => on(str_param(params, "preset")
+                .and_then(|code| self.preset_layer(code))
+                .is_some_and(|index| self.settings.user_layers[index].visible)),
             "layer.solo" => CommandState {
                 enabled: earth,
                 checked: self.solo.is_some(),
@@ -129,6 +217,7 @@ impl App {
                 checked: self.settings.workspace.right_pane == Some(PaneTab::Assistant),
             },
             "ui.pane.measure" => on(self.settings.workspace.right_pane == Some(PaneTab::Measure)),
+            "ui.pane.tour" => on(self.settings.workspace.right_pane == Some(PaneTab::Tour)),
             "ui.leftPane" => on(self.settings.workspace.right_pane.is_some()),
             "ui.navigationControls" => on(!self.settings.hide_navigation_controls),
             "app.workOffline" => on(self.settings.offline),
@@ -190,5 +279,34 @@ impl App {
             },
             _ => on(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command this file answers for is in the catalog: a renamed command left
+    /// its state behind, always available and never checked.
+    #[test]
+    fn every_command_with_a_state_is_in_the_catalog() {
+        let source = include_str!("state.rs");
+        let body = &source[..source.find("#[cfg(test)]").unwrap_or(source.len())];
+        let mut checked = 0;
+        for line in body.lines() {
+            let line = line.trim_start();
+            let Some(rest) = line.strip_prefix('"') else {
+                continue;
+            };
+            let Some((ids, _)) = rest.split_once("\" =>") else {
+                continue;
+            };
+            for id in ids.split(['|', '"', ' ']).filter(|part| !part.is_empty()) {
+                assert!(
+                    globecraft_core::commands::find(id).is_some(),
+                    "'{id}' has a state but no command"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 20, "found only {checked} commands");
     }
 }

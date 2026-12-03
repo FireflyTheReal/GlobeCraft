@@ -51,6 +51,9 @@ pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
+pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
+pub(crate) const STREET_PHOTOS_USER_AGENT: &str =
+    user_agent!("street-level photos; Panoramax / Mapillary");
 pub const USER_DATA_USER_AGENT: &str =
     user_agent!("3D globe; user-added layer; +https://github.com/FireflyTheReal/GlobeCraft");
 pub const ASSISTANT_USER_AGENT: &str = user_agent!("AI assistant");
@@ -164,6 +167,26 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::OnDemand,
     },
     Service {
+        id: "panoramax",
+        name: "Panoramax",
+        name_key: None,
+        category: Category::MapData,
+        // The photos themselves come from the instance that holds each one.
+        hosts: &["api.panoramax.xyz"],
+        user_agent: Some(STREET_PHOTOS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "mapillary",
+        name: "Mapillary",
+        name_key: None,
+        category: Category::MapData,
+        // The photos themselves come from Meta's image servers.
+        hosts: &["tiles.mapillary.com", "graph.mapillary.com"],
+        user_agent: Some(STREET_PHOTOS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
         id: "nominatim",
         name: "OpenStreetMap Nominatim",
         name_key: None,
@@ -225,6 +248,15 @@ pub static SERVICES: &[Service] = &[
         hosts: &["services.swpc.noaa.gov"],
         user_agent: Some(AURORA_USER_AGENT),
         limit: RequestLimit::Every(10 * 60),
+    },
+    Service {
+        id: "noaa-gfs",
+        name: "NOAA GFS",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["noaa-gfs-bdp-pds.s3.amazonaws.com"],
+        user_agent: Some(WIND_USER_AGENT),
+        limit: RequestLimit::OnDemand,
     },
     Service {
         id: "celestrak",
@@ -297,21 +329,24 @@ impl TileService {
     }
 }
 
-/// Every built-in tile source, in listing order.
+/// Every built-in tile source that downloads, in listing order.
 pub fn tile_services() -> impl Iterator<Item = TileService> {
-    Provider::all().map(|provider| {
-        let source = provider.source();
-        TileService {
-            provider,
-            host: source.host(),
-            user_agent: TILE_USER_AGENT,
-            limit: RequestLimit::Parallel(source.max_parallel),
-            host_limit: provider
-                .shares_host()
-                .then(|| u8::try_from(provider.host_limit()).unwrap_or(u8::MAX)),
-            on_demand: source.prefetch == Prefetch::OnDemand,
-        }
-    })
+    // A plain source makes its tiles: it reaches no server.
+    Provider::all()
+        .filter(|provider| provider.source().plain_colour().is_none())
+        .map(|provider| {
+            let source = provider.source();
+            TileService {
+                provider,
+                host: source.host(),
+                user_agent: TILE_USER_AGENT,
+                limit: RequestLimit::Parallel(source.max_parallel),
+                host_limit: provider
+                    .shares_host()
+                    .then(|| u8::try_from(provider.host_limit()).unwrap_or(u8::MAX)),
+                on_demand: source.prefetch == Prefetch::OnDemand,
+            }
+        })
 }
 
 /// The authority of an HTTP(S) address, with a port when one is given, or `None`
@@ -382,7 +417,9 @@ mod tests {
     #[test]
     fn every_tile_source_has_a_host_and_its_parallel_limit() {
         let sources: Vec<_> = tile_services().collect();
-        assert_eq!(sources.len(), Provider::all().count());
+        let downloaded =
+            Provider::all().filter(|provider| provider.source().plain_colour().is_none());
+        assert_eq!(sources.len(), downloaded.count());
         for service in sources {
             assert!(
                 service.host.is_some(),

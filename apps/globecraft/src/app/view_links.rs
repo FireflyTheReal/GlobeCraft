@@ -44,12 +44,19 @@ impl App {
         }
     }
 
-    /// `view.copyLink`: the link to the clipboard (and in the answer).
+    /// `view.copyLink`: the link to the clipboard, and in the answer unless it holds
+    /// the addresses of the user's own web data: those can carry API keys and are kept
+    /// from the assistant (`user_layers_json` hides them too; audit 2026-12-01).
     pub(super) fn copy_view_link(&mut self, ctx: &eframe::egui::Context) -> Value {
-        let link = self.view_link().to_link();
+        let view = self.view_link();
+        let link = view.to_link();
         ctx.copy_text(link.clone());
         self.status = self.lang.text("view-link-copied-status").to_owned();
-        json!({"link": link})
+        if view.web_addresses().next().is_some() {
+            json!({"copied": true, "holds_web_data": true})
+        } else {
+            json!({"link": link})
+        }
     }
 
     /// `view.openLink`: the camera, basemap and layers of a link, and its web data

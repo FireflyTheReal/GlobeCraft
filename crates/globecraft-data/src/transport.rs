@@ -3,9 +3,9 @@
 //! the OpenFreeMap planet to zoom 14; `crate::map_data`). Streamed like the border
 //! tiles: a zoom level for the altitude, the tiles around the view, nearest first, and
 //! coarser loaded tiles drawn while finer ones arrive.
-use crate::boundaries::osm_tiles::content::{TileBounds, TileKey, clip};
 use crate::mvt::{self, GeomType};
-use crate::vector_tiles::{Snapshot, Spec, TileStream, View};
+use crate::tile_grid::{TileBounds, TileKey, clip};
+use crate::vector_tiles::{LayerTile, Snapshot, Spec, TiledLayer};
 use std::sync::Arc;
 
 /// Above this the layers are hidden (ferries show up to here).
@@ -24,6 +24,7 @@ static SPEC: Spec<TransportTile> = Spec {
     bands: &[],
     min_zoom: 5,
     max_zoom: 14,
+    max_altitude_km: MAX_ALTITUDE_KM,
     skip_zoom: Some(13),
     // Finer than borders: rail lines are drawn at every level.
     tiles_across_view: 3.0,
@@ -130,33 +131,35 @@ pub struct TransportQuery {
     pub view: crate::ViewQuery,
 }
 
-/// The transport tile layer: call [`Self::update`] every frame it is shown.
-pub struct TransportTiles {
-    stream: TileStream<TransportTile>,
+impl LayerTile for TransportTile {
+    const SPEC: &'static Spec<Self> = &SPEC;
 }
 
-impl Default for TransportTiles {
-    fn default() -> Self {
-        Self {
-            stream: TileStream::new(&SPEC),
-        }
-    }
+/// The transport tile layer: call [`Self::update`] every frame it is shown.
+#[derive(Default)]
+pub struct TransportTiles {
+    layer: TiledLayer<TransportTile>,
 }
 
 impl TransportTiles {
     /// The tiles to draw, when the layer is on and something is loaded.
     pub fn shared_snapshot(&self) -> Option<Arc<TransportSnapshot>> {
-        self.stream.shared_snapshot()
+        self.layer.shared_snapshot()
     }
 
     /// Why nothing shows yet, if something is wrong.
     pub fn error(&self) -> Option<String> {
-        self.stream.error()
+        self.layer.error()
     }
 
     /// Whether downloads are running.
     pub fn loading(&self) -> bool {
-        self.stream.loading()
+        self.layer.loading()
+    }
+
+    /// What it has of a view from `altitude_km`.
+    pub fn status(&self, altitude_km: f64) -> crate::vector_tiles::LayerStatus {
+        self.layer.status(altitude_km)
     }
 
     pub fn update(
@@ -165,21 +168,14 @@ impl TransportTiles {
         query: TransportQuery,
         repaint: impl Fn() + Send + Sync + Clone + 'static,
     ) {
-        if !query.enabled || query.view.altitude_km > MAX_ALTITUDE_KM {
-            self.stream.hide();
-            return;
-        }
         let floor =
             if query.rail_or_airports && query.view.altitude_km <= DETAIL_FLOOR_MAX_ALTITUDE_KM {
                 DETAIL_FLOOR_ZOOM
             } else {
                 SPEC.min_zoom
             };
-        let view = View {
-            at: query.view,
-            floor,
-        };
-        self.stream.update(runtime, view, repaint);
+        self.layer
+            .update_from(runtime, query.enabled, query.view, floor, repaint);
     }
 }
 
@@ -405,7 +401,7 @@ mod tests {
     ) -> (u8, Vec<TileKey>) {
         crate::vector_tiles::wanted(
             &SPEC,
-            View {
+            crate::vector_tiles::View {
                 at: crate::ViewQuery {
                     latitude: lat,
                     longitude: lon,

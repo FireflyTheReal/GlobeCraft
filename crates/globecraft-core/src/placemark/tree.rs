@@ -1,21 +1,30 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
-use super::Placemark;
+use super::{GroundOverlay, NetworkLink, PlacePath, Placemark};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PlaceItem {
     Folder {
         name: String,
         description: String,
         document: bool,
         children: Vec<PlaceNode>,
+        /// A network link's (E6): its children are what the link last loaded, never
+        /// saved; only the link is.
+        link: Option<NetworkLink>,
     },
     Marker(Placemark),
+    /// A path or polygon (E4).
+    Path(PlacePath),
+    /// A tour (E2).
+    Tour(crate::tour::Tour),
+    /// A picture on the ground (E5).
+    Overlay(GroundOverlay),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlaceNode {
     id: u64,
     pub visible: bool,
@@ -25,12 +34,32 @@ impl PlaceNode {
     pub fn marker(marker: Placemark) -> Self {
         Self::new(PlaceItem::Marker(marker))
     }
+    pub fn path(path: PlacePath) -> Self {
+        Self::new(PlaceItem::Path(path))
+    }
+    pub fn tour(tour: crate::tour::Tour) -> Self {
+        Self::new(PlaceItem::Tour(tour))
+    }
+    pub fn overlay(overlay: GroundOverlay) -> Self {
+        Self::new(PlaceItem::Overlay(overlay))
+    }
     pub fn folder(name: String, description: String, document: bool, children: Vec<Self>) -> Self {
         Self::new(PlaceItem::Folder {
             name,
             description,
             document,
             children,
+            link: None,
+        })
+    }
+    /// A network link (E6), empty until it loads.
+    pub fn link(name: String, description: String, link: NetworkLink) -> Self {
+        Self::new(PlaceItem::Folder {
+            name,
+            description,
+            document: false,
+            children: Vec::new(),
+            link: Some(link),
         })
     }
     fn new(item: PlaceItem) -> Self {
@@ -47,30 +76,42 @@ impl PlaceNode {
         match &self.item {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &pm.name,
+            PlaceItem::Path(path) => &path.name,
+            PlaceItem::Tour(tour) => &tour.name,
+            PlaceItem::Overlay(overlay) => &overlay.name,
         }
     }
     pub fn name_mut(&mut self) -> &mut String {
         match &mut self.item {
             PlaceItem::Folder { name, .. } => name,
             PlaceItem::Marker(pm) => &mut pm.name,
+            PlaceItem::Path(path) => &mut path.name,
+            PlaceItem::Tour(tour) => &mut tour.name,
+            PlaceItem::Overlay(overlay) => &mut overlay.name,
         }
     }
     pub fn description_mut(&mut self) -> &mut String {
         match &mut self.item {
             PlaceItem::Folder { description, .. } => description,
             PlaceItem::Marker(pm) => &mut pm.desc,
+            PlaceItem::Path(path) => &mut path.desc,
+            PlaceItem::Tour(tour) => &mut tour.desc,
+            PlaceItem::Overlay(overlay) => &mut overlay.desc,
         }
     }
     fn contains(&self, id: u64) -> bool {
         self.id == id
             || match &self.item {
                 PlaceItem::Folder { children, .. } => children.iter().any(|node| node.contains(id)),
-                PlaceItem::Marker(_) => false,
+                PlaceItem::Marker(_)
+                | PlaceItem::Path(_)
+                | PlaceItem::Tour(_)
+                | PlaceItem::Overlay(_) => false,
             }
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Places {
     pub roots: Vec<PlaceNode>,
 }
@@ -91,6 +132,39 @@ impl Places {
         self.markers(false).next()
     }
     pub fn markers(&self, visible_only: bool) -> impl Iterator<Item = &Placemark> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Marker(marker) => Some(marker),
+                _ => None,
+            })
+    }
+    /// The placemarks with their node ids, in tree order.
+    pub fn marker_nodes(&self, visible_only: bool) -> impl Iterator<Item = (u64, &Placemark)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Marker(marker) => Some((node.id, marker)),
+                _ => None,
+            })
+    }
+    /// The paths and polygons (E4) with their node ids, in tree order.
+    pub fn paths(&self, visible_only: bool) -> impl Iterator<Item = (u64, &PlacePath)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Path(path) => Some((node.id, path)),
+                _ => None,
+            })
+    }
+    /// The pictures on the ground (E5) with their node ids, in tree order.
+    pub fn overlays(&self, visible_only: bool) -> impl Iterator<Item = (u64, &GroundOverlay)> {
+        self.leaves(visible_only)
+            .filter_map(|node| match &node.item {
+                PlaceItem::Overlay(overlay) => Some((node.id, overlay)),
+                _ => None,
+            })
+    }
+    /// The nodes that are not folders, in tree order; with `visible_only`, those shown
+    /// (a hidden folder hides what it holds).
+    fn leaves(&self, visible_only: bool) -> impl Iterator<Item = &PlaceNode> {
         let mut stack = vec![self.roots.iter()];
         std::iter::from_fn(move || {
             loop {
@@ -101,8 +175,13 @@ impl Places {
                     }
                     Some(node) if visible_only && !node.visible => {}
                     Some(node) => match &node.item {
-                        PlaceItem::Marker(marker) => return Some(marker),
                         PlaceItem::Folder { children, .. } => stack.push(children.iter()),
+                        PlaceItem::Marker(_)
+                        | PlaceItem::Path(_)
+                        | PlaceItem::Tour(_)
+                        | PlaceItem::Overlay(_) => {
+                            return Some(node);
+                        }
                     },
                 }
             }
@@ -136,6 +215,16 @@ impl Places {
             None
         }
         find(&self.roots, &name.trim().to_lowercase())
+    }
+    pub fn find(&self, id: u64) -> Option<&PlaceNode> {
+        fn find(nodes: &[PlaceNode], id: u64) -> Option<&PlaceNode> {
+            nodes.iter().find_map(|node| match &node.item {
+                _ if node.id == id => Some(node),
+                PlaceItem::Folder { children, .. } => find(children, id),
+                _ => None,
+            })
+        }
+        find(&self.roots, id)
     }
     pub fn find_mut(&mut self, id: u64) -> Option<&mut PlaceNode> {
         fn find(nodes: &mut [PlaceNode], id: u64) -> Option<&mut PlaceNode> {

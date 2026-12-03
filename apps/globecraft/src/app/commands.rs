@@ -16,8 +16,7 @@ mod shortcuts;
 mod state;
 #[cfg(feature = "assistant")]
 pub(in crate::app) use info::context_text;
-// The native menu (macOS) and the tests ask for a command's keys.
-#[cfg(any(target_os = "macos", test))]
+// The native menu (macOS), the history keys and the tests ask for a command's keys.
 pub(in crate::app) use shortcuts::shortcut;
 pub(in crate::app) use shortcuts::{SHORTCUT_COMMANDS, shortcut_text, tool_shortcut_text};
 
@@ -41,6 +40,25 @@ impl App {
         }
     }
 
+    /// Runs a command the way the user's own entry points do (keyboard shortcuts, the
+    /// command palette, the menus) and the assistant: only while it is available
+    /// (`command_state`), as its button would be. Before, only the buttons honoured
+    /// it (audit 2026-12-01).
+    pub(in crate::app) fn run_checked(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if !self.command_state(id, &params).enabled {
+            return Err(format!("'{id}' is not available now"));
+        }
+        self.run(id, params)
+    }
+
+    /// Runs an available command (`run_checked`); problems are reported in the status
+    /// bar.
+    pub(in crate::app) fn run_checked_reporting(&mut self, id: &str, params: Value) {
+        if let Err(error) = self.run_checked(id, params) {
+            self.status = error;
+        }
+    }
+
     /// Runs command `id` with JSON `params`, returning what it did as JSON. The
     /// parameters are read once, into the command's own struct; each feature then runs
     /// its own group of commands (the modules below, and `run_*` beside the features'
@@ -57,6 +75,8 @@ impl App {
             Command::Time(command) => self.run_time(command)?,
             Command::Flights(command) => self.run_flight(command)?,
             Command::Satellites(command) => self.run_satellite(command)?,
+            Command::Vessels(command) => self.run_vessel(command)?,
+            Command::Photos(command) => self.run_photo(command)?,
             Command::Legend(command) => self.run_legend(command),
             Command::Settings(command) => self.run_settings(command)?,
             Command::Info(command) => self.run_info(command)?,
@@ -79,7 +99,7 @@ impl globecraft_assistant::Host for AssistantHost<'_> {
         if !spec.assistant_may_run() {
             return Err(format!("'{id}' is reserved to the user"));
         }
-        self.0.run(id, params.clone())
+        self.0.run_checked(id, params.clone())
     }
     fn context(&self) -> String {
         context_text(self.0)
@@ -105,9 +125,11 @@ mod tests {
 
     /// Functions whose first text argument (after at most two plain arguments such as
     /// `ui, self`) is a command id.
-    const COMMAND_CALLS: [&str; 12] = [
+    const COMMAND_CALLS: [&str; 14] = [
         "run",
         "run_reporting",
+        "run_checked",
+        "run_checked_reporting",
         "small",
         "big",
         "small_with",

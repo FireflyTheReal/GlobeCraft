@@ -11,6 +11,7 @@ mod compass;
 mod coordinate_display;
 mod cursor;
 mod data_pane;
+pub(in crate::app) mod data_sources;
 pub(in crate::app) mod focus;
 pub(in crate::app) mod icons;
 pub(in crate::app) mod layers_pane;
@@ -24,6 +25,9 @@ mod places_pane;
 mod ribbon;
 mod ribbon_side;
 mod ribbon_tabs;
+pub(in crate::app) mod topics;
+mod tour_pane;
+mod yesterday_date;
 #[cfg(test)]
 pub(in crate::app) use navigation::tilt_arc_point;
 pub(in crate::app) use ribbon_tabs::short_layer_label;

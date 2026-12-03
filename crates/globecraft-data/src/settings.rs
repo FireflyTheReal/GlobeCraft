@@ -210,6 +210,15 @@ impl Default for Settings {
 pub const STATE_MAX_ALTITUDE_DEFAULT_KM: f64 = 1_609.0;
 pub const STATE_MAX_ALTITUDE_MAX_KM: f64 = 8_000.0;
 
+/// The version of a settings file written by a newer GlobeCraft than this one.
+fn newer_version(bytes: &[u8]) -> Option<u64> {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()?
+        .get("version")?
+        .as_u64()
+        .filter(|&version| version > SETTINGS_VERSION)
+}
+
 /// Brings a settings file written by an older version to [`SETTINGS_VERSION`], in place.
 /// Fields a version renamed or whose meaning changed are rewritten here, so the readers
 /// below only know the current format.
@@ -298,6 +307,19 @@ fn settings_file() -> PathBuf {
 const OWN_RULES: [&str; 3] = ["screenshot_dir", "kml_dir", "user_layers"];
 
 impl Settings {
+    /// For a run with settings of its own (tests): a places or pictures folder still at
+    /// the user's own default moves beside those settings, so saving cannot write the
+    /// user's files (a harness's default settings were made before it isolated).
+    pub fn keep_files_beside_own_settings(&mut self) {
+        for (dir, parent) in [
+            (&mut self.kml_dir, "Documents"),
+            (&mut self.screenshot_dir, "Pictures"),
+        ] {
+            if *dir == crate::paths::user_default_out_dir(parent) {
+                *dir = default_out_dir(parent);
+            }
+        }
+    }
     fn apply_json(&mut self, bytes: &[u8]) -> Result<(), crate::Error> {
         let mut value: serde_json::Value = serde_json::from_slice(bytes)?;
         migrate(&mut value);
@@ -434,6 +456,19 @@ impl Settings {
             }
         };
         let backup = backup_path(path);
+        // Written by a newer version: kept aside before this one saves without the
+        // fields it does not know, so going back to the newer version loses nothing
+        // (audit 2026-12-01).
+        if let Some(version) = newer_version(&bytes) {
+            let mut name = path.file_name().unwrap_or_default().to_owned();
+            name.push(format!(".v{version}"));
+            let kept = path.with_file_name(name);
+            if !kept.exists()
+                && let Err(error) = crate::paths::write_atomic(&kept, &bytes, false)
+            {
+                crate::log_line!("Could not keep the newer version's settings: {error}");
+            }
+        }
         let Err(error) = settings.apply_json(&bytes) else {
             // The last file that loaded, for when a later one cannot be read.
             if let Err(error) = crate::paths::write_atomic(&backup, &bytes, false) {
@@ -544,6 +579,14 @@ mod tests {
     #[test]
     fn settings_written_by_v0_4_0_keep_every_value() {
         keeps_every_value(include_bytes!("../tests/fixtures/settings-v0.4.0.json"));
+    }
+    #[test]
+    fn settings_written_by_v0_5_0_keep_every_value() {
+        keeps_every_value(include_bytes!("../tests/fixtures/settings-v0.5.0.json"));
+    }
+    #[test]
+    fn settings_written_by_v0_6_0_keep_every_value() {
+        keeps_every_value(include_bytes!("../tests/fixtures/settings-v0.6.0.json"));
     }
     fn keeps_every_value(old_bytes: &[u8]) {
         use serde_json::Value;
@@ -667,6 +710,16 @@ mod tests {
         let (settings, problem) = Settings::load_from(&path);
         assert!((settings.ui_scale - 1.5).abs() < 1e-6);
         assert!(problem.unwrap().contains("from the last start"));
+        // A newer version's file is kept aside whole before this one saves its own.
+        std::fs::write(
+            &path,
+            br#"{"version": 2, "ui_scale": 1.25, "future": true}"#,
+        )
+        .unwrap();
+        let (settings, problem) = Settings::load_from(&path);
+        assert!(problem.is_none() && (settings.ui_scale - 1.25).abs() < 1e-6);
+        let kept = std::fs::read_to_string(root.join("settings.json.v2")).unwrap();
+        assert!(kept.contains("future"));
         std::fs::remove_dir_all(&root).unwrap();
     }
     #[test]

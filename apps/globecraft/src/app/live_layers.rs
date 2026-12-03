@@ -1,4 +1,5 @@
 //! Aircraft geometry is prepared in render; styled shapes and hover stay in egui.
+use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_core::units::{DistanceUnits, KMH_PER_KNOT, MS_PER_FOOT_PER_MINUTE};
 mod aurora;
@@ -8,7 +9,9 @@ pub(super) use fade::{TiledShapes, fresh_text, stroke_runs, styled_line};
 mod poi;
 mod poi_icons;
 pub(super) use poi_icons::Group as PoiGroup;
-pub(super) use world::{VesselClass, satellite_colour, satellite_symbol, vessel_symbol};
+pub(super) use world::{
+    VesselClass, satellite_colour, satellite_symbol, vessel_symbol, vessel_tooltip,
+};
 mod poi_memory;
 mod shapes;
 pub(super) use shapes::class_symbol;
@@ -55,7 +58,7 @@ pub(super) struct AircraftOverlay {
     requested: Option<ProjectionInput>,
     worker: AircraftWorker,
     shapes: Vec<egui::Shape>,
-    shape_key: Option<(usize, Lang)>,
+    shape_key: Option<(Held<globecraft_render::aircraft::AircraftGeometry>, Lang)>,
     /// The projection drawn this frame, for the hover card and the selected plane.
     drawn: Option<Arc<AircraftGeometry>>,
 }
@@ -133,8 +136,8 @@ impl AircraftOverlay {
         let Some(geometry) = current.cloned() else {
             return;
         };
-        let key = (Arc::as_ptr(&geometry) as usize, lang);
-        if self.shape_key != Some(key) {
+        let key = (Held::of(&geometry), lang);
+        if self.shape_key.as_ref() != Some(&key) {
             self.shapes = shapes::build(painter, &geometry);
             self.shape_key = Some(key);
         }
@@ -413,6 +416,15 @@ impl App {
                 .iter()
                 .cloned(),
         );
+        self.picked
+            .vessel
+            .set_drawn(geometry.vessels.iter().map(|projected| {
+                (
+                    projected.position,
+                    vessels[projected.source_index].mmsi.clone(),
+                )
+            }));
+        self.paint_selected_vessel(painter, &geometry.input.view.basis, rect);
         for projected in geometry.vessels.iter() {
             let ship = &vessels[projected.source_index];
             let at = projected.position;
@@ -541,13 +553,24 @@ impl App {
         if !live && (self.scene_unix() - grid.forecast).abs() > aurora::SHOWN_WITHIN_SECS {
             return None;
         }
+        // Without Sunlight the globe is lit everywhere and the glow, screened over the
+        // day's imagery, hardly showed (Julien, 2026-11-30): it shines stronger.
+        let daylit = if self.layer(MapLayer::Sunlight) {
+            1.0
+        } else {
+            AURORA_OVER_DAYLIGHT
+        };
         Some(globecraft_render::aurora::AuroraCfg {
             grid,
             opacity: self.settings.layers.opacity.get(MapLayer::Aurora)
-                * self.time_dim(MapLayer::Aurora),
+                * self.time_dim(MapLayer::Aurora)
+                * daylit,
         })
     }
 }
+
+/// How much stronger the aurora glows over a globe lit everywhere (Sunlight off).
+const AURORA_OVER_DAYLIGHT: f32 = 3.0;
 
 /// An airport as the hover card names it: its code, name and town.
 pub(super) fn airport_label(airport: &Airport) -> String {

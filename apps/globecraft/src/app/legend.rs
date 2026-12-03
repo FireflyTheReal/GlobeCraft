@@ -38,6 +38,10 @@ pub(super) enum LegendKind {
     FlightAltitude,
     Radar,
     Aurora,
+    Wind,
+    Temperature,
+    Pressure,
+    Precipitation,
     PlacesOfInterest,
 }
 
@@ -186,6 +190,13 @@ impl App {
             ),
             (LegendKind::Radar, self.layer(MapLayer::Radar)),
             (LegendKind::Aurora, self.layer(MapLayer::Aurora)),
+            (LegendKind::Wind, self.layer(MapLayer::Wind)),
+            (LegendKind::Temperature, self.layer(MapLayer::Temperature)),
+            (LegendKind::Pressure, self.layer(MapLayer::Pressure)),
+            (
+                LegendKind::Precipitation,
+                self.layer(MapLayer::Precipitation),
+            ),
             (
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
@@ -316,6 +327,38 @@ impl App {
                         ui,
                         |t| aurora_colour((low + t * (high - low)).round() as u8),
                         &[(0.0, "4 %"), (0.5, "30 %"), (1.0, "60 %+")],
+                    );
+                }
+                LegendKind::Wind => {
+                    ui.strong(lang.text("legend-wind"));
+                    ramp(
+                        ui,
+                        super::wind::legend_colour,
+                        &[(0.0, "0"), (0.4, "10"), (1.0, "25+ m/s")],
+                    );
+                }
+                LegendKind::Temperature => {
+                    ui.strong(lang.text("legend-temperature"));
+                    ramp(
+                        ui,
+                        super::surface_weather::legend_colour,
+                        &[(0.0, "−40"), (0.5, "0"), (0.75, "20"), (1.0, "40 °C")],
+                    );
+                }
+                LegendKind::Pressure => {
+                    ui.strong(lang.text("legend-pressure"));
+                    ramp(
+                        ui,
+                        super::surface_weather::pressure_legend_colour,
+                        &[(0.0, "960"), (0.59, "1013"), (1.0, "1050 hPa")],
+                    );
+                }
+                LegendKind::Precipitation => {
+                    ui.strong(lang.text("legend-precipitation"));
+                    ramp(
+                        ui,
+                        super::surface_weather::precipitation_legend_colour,
+                        &[(0.0, "0.2"), (0.42, "2"), (0.71, "10"), (1.0, "50 mm/h")],
                     );
                 }
                 LegendKind::PlacesOfInterest => {

@@ -1,11 +1,12 @@
 //! Background loads of the tile layer: the manifest, tiles from the disk cache and
 //! tiles from the network. Each load updates the shared store and wakes the UI.
 use super::compact::Filtered;
-use super::content::{TileContent, TileKey};
+use super::content::TileContent;
 use super::store::DiskStore;
 use super::{Entry, Store};
 use crate::boundaries::{StatusLog, log_status};
 pub(super) use crate::map_data::gunzip_if_needed;
+use crate::tile_grid::TileKey;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 

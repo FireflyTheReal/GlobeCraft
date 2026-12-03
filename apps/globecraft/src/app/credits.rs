@@ -58,7 +58,10 @@ impl App {
                 ],
             );
         }
-        credits.push(base);
+        // The plain basemap shows no one's work.
+        if !base.is_empty() {
+            credits.push(base);
+        }
         let earth = self.explorer.on_earth();
         if self.layer(MapLayer::NightLights) {
             credits.push(self.night_lights_credit(lg));
@@ -67,8 +70,10 @@ impl App {
         if earth && self.layer(MapLayer::Sunlight) && self.live.maps.water_map().is_some() {
             credits.push(lg.text("glint-credit").to_owned());
         }
-        // The polar caps show NASA's imagery past the Mercator limit.
+        // The polar caps show NASA's imagery past the Mercator limit (Earth
+        // Yesterday's day there is credited with it).
         if earth
+            && self.polar_day().is_none()
             && globecraft_render::polar::under(self.effective_provider())
             && globecraft_render::polar::shows_polar_cap(
                 basis,
@@ -92,6 +97,13 @@ impl App {
             && self.map_data.buildings.current.is_some()
         {
             credits.push(BUILDINGS_CREDIT.to_owned());
+        }
+        if earth
+            && self.layer(MapLayer::StreetPhotos)
+            && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
+            && !self.map_data.photos.current.is_empty()
+        {
+            credits.push(lg.text("street-photos-credit").to_owned());
         }
         if earth && self.layer(MapLayer::SeaNames) && self.live.marine_names.names().is_some() {
             credits.push(lg.text("sea-names-credit").to_owned());
@@ -118,6 +130,14 @@ impl App {
         }
         if self.layer(MapLayer::Aurora) && self.live.aurora.grid().is_some() {
             credits.push(lg.text("aurora-credit").to_owned());
+        }
+        if earth
+            && ((self.layer(MapLayer::Wind) && self.live.wind.has_field())
+                || (self.layer(MapLayer::Temperature) && self.live.temperature.has_field())
+                || (self.layer(MapLayer::Pressure) && self.live.pressure.has_field())
+                || (self.layer(MapLayer::Precipitation) && self.live.precipitation.has_field()))
+        {
+            credits.push(lg.text("gfs-credit").to_owned());
         }
         // The live objects, while there are some to show.
         if earth

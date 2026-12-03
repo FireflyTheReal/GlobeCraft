@@ -32,13 +32,90 @@ fn compact_tree_style(ui: &mut egui::Ui) {
     spacing.icon_spacing = TREE_ITEM_GAP_POINTS;
 }
 
-fn paint_icon(ui: &egui::Ui, rect: egui::Rect, folder: bool, stroke: egui::Stroke) {
+/// What a tree row's icon shows.
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Folder,
+    Marker,
+    Path,
+    Polygon,
+    Tour,
+    Overlay,
+    Link,
+}
+
+impl Icon {
+    fn of(item: &PlaceItem) -> Self {
+        match item {
+            PlaceItem::Folder { link: Some(_), .. } => Self::Link,
+            PlaceItem::Folder { .. } => Self::Folder,
+            PlaceItem::Marker(_) => Self::Marker,
+            PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
+            PlaceItem::Path(_) => Self::Path,
+            PlaceItem::Tour(_) => Self::Tour,
+            PlaceItem::Overlay(_) => Self::Overlay,
+        }
+    }
+}
+
+fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke) {
     if !ui.is_rect_visible(rect) {
         return;
     }
     let rect = rect.shrink(1.0);
-    if folder {
-        let at = |x, y| rect.min + rect.size() * egui::vec2(x, y);
+    let at = |x, y| rect.min + rect.size() * egui::vec2(x, y);
+    if icon == Icon::Tour {
+        // A play triangle.
+        ui.painter().add(egui::Shape::closed_line(
+            vec![at(0.15, 0.05), at(0.95, 0.5), at(0.15, 0.95)],
+            stroke,
+        ));
+    } else if icon == Icon::Path {
+        ui.painter().add(egui::Shape::line(
+            vec![at(0.0, 0.9), at(0.35, 0.35), at(0.65, 0.65), at(1.0, 0.1)],
+            stroke,
+        ));
+    } else if icon == Icon::Polygon {
+        ui.painter().add(egui::Shape::closed_line(
+            vec![
+                at(0.1, 0.9),
+                at(0.0, 0.3),
+                at(0.5, 0.0),
+                at(1.0, 0.35),
+                at(0.85, 0.95),
+            ],
+            stroke,
+        ));
+    } else if icon == Icon::Overlay {
+        // A picture: its frame with a hill inside.
+        ui.painter().rect_stroke(
+            egui::Rect::from_min_max(at(0.0, 0.1), at(1.0, 0.9)),
+            0.0,
+            stroke,
+            egui::StrokeKind::Middle,
+        );
+        ui.painter().add(egui::Shape::line(
+            vec![
+                at(0.1, 0.8),
+                at(0.4, 0.45),
+                at(0.6, 0.65),
+                at(0.75, 0.5),
+                at(0.9, 0.8),
+            ],
+            stroke,
+        ));
+    } else if icon == Icon::Link {
+        // A network link: a globe with its meridian and equator.
+        let (centre, radius) = (rect.center(), rect.width() * 0.45);
+        ui.painter().circle_stroke(centre, radius, stroke);
+        ui.painter()
+            .line_segment([at(0.05, 0.5), at(0.95, 0.5)], stroke);
+        ui.painter().add(egui::Shape::ellipse_stroke(
+            centre,
+            egui::vec2(radius * 0.45, radius),
+            stroke,
+        ));
+    } else if icon == Icon::Folder {
         ui.painter().add(egui::Shape::closed_line(
             vec![
                 at(0.0, 0.2),
@@ -103,7 +180,8 @@ fn row(
     lang: Lang,
 ) -> egui::Response {
     let id = node.id();
-    let folder = matches!(node.item, PlaceItem::Folder { .. });
+    let folder = matches!(node.item, PlaceItem::Folder { link: None, .. });
+    let icon = Icon::of(&node.item);
     ui.checkbox(&mut node.visible, "")
         .on_hover_text(lang.text("places-visible-help"));
     let icon_id = egui::Id::new("place-icon").with(id);
@@ -126,7 +204,7 @@ fn row(
         paint_icon(
             ui,
             rect,
-            folder,
+            icon,
             ui.style()
                 .interact_selectable(&button.response, *selected == Some(id))
                 .fg_stroke,
@@ -136,20 +214,18 @@ fn row(
     if response.clicked() || response.secondary_clicked() {
         *selected = Some(id);
     }
-    if response.double_clicked()
-        && let PlaceItem::Marker(pm) = &node.item
-    {
-        *goto = Some((pm.lat, pm.lon, 3.0));
+    if response.double_clicked() {
+        *goto = view_of(&node.item).or(*goto);
     }
     response.dnd_set_drag_payload(id);
     if folder && let Some(source) = response.dnd_release_payload::<u64>() {
         *action = Some(Action::Move(*source, Some(id)));
     }
     response.context_menu(|ui| {
-        if let PlaceItem::Marker(pm) = &node.item
+        if let Some(view) = view_of(&node.item)
             && ui.button(lang.text("placemarks-fly-to-action")).clicked()
         {
-            *goto = Some((pm.lat, pm.lon, 3.0));
+            *goto = Some(view);
             ui.close();
         }
         if ui.button(lang.text("places-delete-action")).clicked() {
@@ -158,6 +234,21 @@ fn row(
         }
     });
     response
+}
+
+/// Where Fly To takes the camera for a place: a placemark from 3 km, a path from above
+/// its larger side; a folder nowhere.
+fn view_of(item: &PlaceItem) -> Option<(f64, f64, f64)> {
+    match item {
+        PlaceItem::Marker(pm) => Some((pm.lat, pm.lon, 3.0)),
+        PlaceItem::Path(path) => crate::app::place_paths::path_view(path),
+        PlaceItem::Tour(tour) => tour
+            .stops
+            .first()
+            .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt)),
+        PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay),
+        PlaceItem::Folder { .. } => None,
+    }
 }
 
 fn nodes(
@@ -210,7 +301,7 @@ impl App {
             self.places
                 .items
                 .find_mut(*id)
-                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+                .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
         });
         let name = if self.places.new_name.trim().is_empty() {
             lang.text("places-folder-name").into()
@@ -249,6 +340,9 @@ impl App {
                 self.add_places_folder();
             }
         });
+        if let Some(count) = self.recorded_stops() {
+            ui.label(lang.format("tour-recording-label", &[("count", count.into())]));
+        }
         egui::Frame::group(ui.style()).show(ui, |ui| {
             compact_tree_style(ui);
             ui.set_width(ui.available_width());
@@ -280,22 +374,111 @@ impl App {
                 }
             });
         });
+        let model = self.active_earth_model();
+        let units = self.distance_units();
+        let mut path_selected = false;
+        let mut tour_selected = false;
+        let mut overlay_opacity: Option<f32> = None;
+        let mut stretch = false;
+        let mut link_selected = false;
+        let mut style: Option<serde_json::Value> = None;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
         {
             ui.add_space(4.0);
             selected_name_editor(ui, node.name_mut(), self.places.reveal_requested);
             description_editor(ui, id, node.description_mut(), lang);
+            if let PlaceItem::Path(path) = &node.item {
+                path_selected = true;
+                style = path_details(ui, path, model, units, lang);
+            }
+            if let PlaceItem::Folder {
+                link: Some(link), ..
+            } = &node.item
+            {
+                link_selected = true;
+                ui.add(
+                    egui::Label::new(lang.format(
+                        "places-link-address",
+                        &[("href", link.href.as_str().into())],
+                    ))
+                    .truncate(),
+                )
+                .on_hover_text(&link.href);
+            }
+            if let PlaceItem::Overlay(overlay) = &node.item {
+                let mut opacity = overlay.opacity;
+                ui.horizontal(|ui| {
+                    ui.label(lang.text("places-overlay-opacity-label"));
+                    if ui
+                        .add(egui::Slider::new(&mut opacity, 0.0..=1.0).show_value(false))
+                        .on_hover_text(lang.text("places-overlay-handles-hint"))
+                        .changed()
+                    {
+                        overlay_opacity = Some(opacity);
+                    }
+                    // Stretching one corner alone, after moving, scaling and turning.
+                    stretch = ui
+                        .button(lang.text("places-overlay-stretch"))
+                        .on_hover_text(lang.text("places-overlay-stretch-help"))
+                        .clicked();
+                });
+            }
+            if let PlaceItem::Tour(tour) = &node.item {
+                tour_selected = true;
+                ui.label(lang.format(
+                    "tour-stops-label",
+                    &[
+                        ("count", tour.stops.len().into()),
+                        ("seconds", format!("{:.0}", tour.duration_secs()).into()),
+                    ],
+                ));
+            }
             ui.horizontal(|ui| {
-                if let PlaceItem::Marker(pm) = &node.item
+                if let Some(view) = view_of(&node.item)
                     && ui.button(lang.text("placemarks-fly-to-action")).clicked()
                 {
-                    goto = Some((pm.lat, pm.lon, 3.0));
+                    goto = Some(view);
                 }
                 if ui.button(lang.text("places-delete-action")).clicked() {
                     action = Some(Action::Delete(id));
                 }
             });
+        }
+        if path_selected {
+            super::widgets::small(ui, self, "places.editPoints", serde_json::Value::Null);
+        }
+        if link_selected {
+            super::widgets::small(ui, self, "places.refreshLink", serde_json::Value::Null);
+        }
+        let marker_selected = self.places.selection.is_some_and(|id| {
+            self.places
+                .items
+                .find(id)
+                .is_some_and(|node| matches!(node.item, PlaceItem::Marker(_)))
+        });
+        if marker_selected {
+            super::widgets::small(ui, self, "places.viewshed", serde_json::Value::Null);
+        }
+        if tour_selected {
+            ui.horizontal(|ui| {
+                super::widgets::small(ui, self, "tour.play", serde_json::Value::Null);
+                if ui.button(lang.text("tour-pane-edit")).clicked()
+                    && self.settings.workspace.right_pane
+                        != Some(globecraft_data::settings::workspace::PaneTab::Tour)
+                {
+                    self.run_reporting("ui.pane.tour", serde_json::Value::Null);
+                }
+            });
+        }
+        if let Some(params) = style {
+            self.run_reporting("places.style", params);
+        }
+        if stretch {
+            self.run_reporting("places.editPoints", serde_json::Value::Null);
+        }
+        if let Some(opacity) = overlay_opacity {
+            self.run_reporting("places.style", serde_json::json!({"opacity": opacity}));
         }
         match action {
             Some(Action::Delete(id)) => {
@@ -322,7 +505,7 @@ fn add_center_placemark(
     let parent = selection.filter(|id| {
         places
             .find_mut(*id)
-            .is_some_and(|node| matches!(node.item, PlaceItem::Folder { .. }))
+            .is_some_and(|node| matches!(node.item, PlaceItem::Folder { link: None, .. }))
     });
     let name = if new_name.trim().is_empty() {
         lang.format(
@@ -342,6 +525,50 @@ fn add_center_placemark(
     *selection = Some(node.id());
     places.insert(parent, node);
     new_name.clear();
+}
+
+/// A path's length (and a polygon's area) and its look: line colour and width, a
+/// polygon's fill. A changed look, as `places.style` parameters.
+fn path_details(
+    ui: &mut egui::Ui,
+    path: &globecraft_core::placemark::PlacePath,
+    model: globecraft_core::earth_model::EarthModel,
+    units: globecraft_core::units::DistanceUnits,
+    lang: Lang,
+) -> Option<serde_json::Value> {
+    ui.label(lang.format(
+        "places-path-length-label",
+        &[("length", units.distance(path.length_km(model)).into())],
+    ));
+    if let Some(km2) = path.area_km2(model) {
+        ui.label(lang.format(
+            "places-path-area-label",
+            &[("area", units.area(km2).into())],
+        ));
+    }
+    let mut style = path.style;
+    ui.horizontal(|ui| {
+        ui.label(lang.text("places-path-line-label"));
+        ui.color_edit_button_srgba_unmultiplied(&mut style.line);
+        ui.label(lang.text("places-path-width-label"));
+        ui.add(
+            egui::DragValue::new(&mut style.width_points)
+                .range(0.0..=crate::app::place_paths::MAX_LINE_WIDTH_POINTS)
+                .speed(0.1)
+                .suffix(" pt"),
+        );
+        if path.is_polygon() {
+            ui.label(lang.text("places-path-fill-label"));
+            ui.color_edit_button_srgba_unmultiplied(&mut style.fill);
+        }
+    });
+    (style != path.style).then(|| {
+        serde_json::json!({
+            "line": crate::app::place_paths::hex_rgba(style.line),
+            "width": style.width_points,
+            "fill": crate::app::place_paths::hex_rgba(style.fill),
+        })
+    })
 }
 
 fn selected_name_editor(ui: &mut egui::Ui, name: &mut String, reveal: bool) -> egui::Response {

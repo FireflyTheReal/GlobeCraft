@@ -47,6 +47,8 @@ pub struct OverlayLayers {
     /// outlines along the sea are then drawn on the night side, where the imagery no
     /// longer shows the coast (roadmap 13.4).
     pub sun: Option<(f64, f64)>,
+    /// The land-sea border by day too (Julien, 2 Dec 2026).
+    pub coastlines: bool,
 }
 pub struct OverlayProjection<'a> {
     pub basis: &'a Basis,
@@ -461,7 +463,8 @@ pub fn project_borders(
     }
     // At night the imagery no longer shows where land ends, so the country outline
     // along the sea is drawn there (roadmap 13.4), in the style of the outermost
-    // border layer that is on. Daylit coasts stay undrawn, as the user asked.
+    // border layer that is on. Daylit coasts stay undrawn, as the user asked, unless
+    // Coastlines is on (Julien, 2 Dec 2026).
     let coast_kind = if view.layers.countries {
         Some(BorderKind::Country)
     } else if view.layers.states && view.altitude_km < states_far {
@@ -469,7 +472,15 @@ pub fn project_borders(
     } else {
         None
     };
-    if let (Some((sun_lat, sun_lon)), Some(kind)) = (view.layers.sun, coast_kind) {
+    if view.layers.coastlines {
+        // The whole coast, by day too.
+        for line in osm.coast.iter() {
+            if visible.is_some_and(|set| !set.contains_line(line)) {
+                continue;
+            }
+            draw_line(line, BorderKind::Country, step);
+        }
+    } else if let (Some((sun_lat, sun_lon)), Some(kind)) = (view.layers.sun, coast_kind) {
         let sun = globecraft_core::math::ll_to_v3(sun_lat, sun_lon);
         for line in osm.coast.iter() {
             if visible.is_some_and(|set| !set.contains_line(line)) {
@@ -748,6 +759,7 @@ mod tests {
             state_visible_max_km: 1609.0,
             dashes: BorderDashes::default(),
             layers: OverlayLayers {
+                coastlines: false,
                 countries: true,
                 states: true,
                 cities: false,
@@ -798,6 +810,7 @@ mod tests {
                 state_visible_max_km: 1609.0,
                 dashes: BorderDashes::default(),
                 layers: OverlayLayers {
+                    coastlines: false,
                     countries,
                     states,
                     cities,

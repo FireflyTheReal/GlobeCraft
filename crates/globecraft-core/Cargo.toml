@@ -21,6 +21,7 @@ fluent-bundle.workspace = true
 fluent-syntax.workspace = true
 unic-langid.workspace = true
 unicode-normalization.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

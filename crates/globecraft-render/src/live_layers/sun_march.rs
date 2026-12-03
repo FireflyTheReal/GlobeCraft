@@ -122,6 +122,9 @@ impl<'a> SunMarch<'a> {
             Some((kept_key, blocks)) if *kept_key == key && blocks.len() < MAX_KEPT => {
                 blocks.insert(id, Arc::clone(&light));
             }
+            // Full for this sun: kept as it is. Started again with one block, a city of
+            // more blocks was marched anew on every projection (audit 2026-12-01).
+            Some((kept_key, _)) if *kept_key == key => {}
             _ => *kept = Some((key, HashMap::from([(id, Arc::clone(&light))]))),
         }
         light
@@ -272,7 +275,9 @@ fn block_reach_m(building: &Building, lat: f64) -> f64 {
 fn block_id(building: &Building, far: bool) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for ring in &building.rings {
-        for &(lat, lon) in ring.iter().take(3) {
+        // Every corner: two blocks alike in their first three and their heights took
+        // each other's light, and a ring with fewer walls read past its own.
+        for &(lat, lon) in ring {
             lat.to_bits().hash(&mut hasher);
             lon.to_bits().hash(&mut hasher);
         }
@@ -302,6 +307,8 @@ mod tests {
             top_m,
             roof_colour: None,
             wall_colour: None,
+            shaped: None,
+            open_roof: 2,
         }
     }
 

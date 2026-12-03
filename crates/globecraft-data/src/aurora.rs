@@ -2,10 +2,7 @@
 //! seeing aurora overhead on a 1° grid for the next 30 to 90 minutes, refreshed while
 //! the Aurora layer is on. Public domain (U.S. Government work).
 use globecraft_core::math::now_unix;
-use std::{
-    sync::{Arc, mpsc},
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 
 const URL: &str = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json";
 /// SWPC renews the forecast about every five minutes.
@@ -92,9 +89,7 @@ impl AuroraGrid {
 #[derive(Default)]
 pub struct LiveAurora {
     grid: Option<Arc<AuroraGrid>>,
-    attempted: Option<Instant>,
-    error: Option<crate::Error>,
-    rx: Option<mpsc::Receiver<Result<AuroraGrid, crate::Error>>>,
+    fetch: crate::live::Fetch<AuroraGrid>,
 }
 
 impl LiveAurora {
@@ -104,47 +99,23 @@ impl LiveAurora {
         enabled: bool,
         repaint: impl Fn() + Send + Sync + 'static,
     ) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(Ok(grid)) => {
-                    self.grid = Some(Arc::new(grid));
-                    self.error = None;
-                    self.rx = None;
-                }
-                Ok(Err(error)) => {
-                    self.error = Some(error);
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.error = Some(crate::Error::msg("NOAA SWPC disconnected"));
-                    self.rx = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
+        if let Some(value) = self.fetch.receive("NOAA SWPC") {
+            self.grid = Some(Arc::new(value));
         }
-        if crate::live::ENABLED
-            && enabled
-            && self.rx.is_none()
-            && self
-                .attempted
-                .is_none_or(|t| t.elapsed() >= if self.error.is_some() { RETRY } else { REFRESH })
-        {
-            let (tx, rx) = mpsc::channel();
-            self.rx = Some(rx);
-            self.attempted = Some(Instant::now());
-            runtime.spawn(async move {
-                let _ = tx.send(download().await);
-                repaint();
-            });
-        }
+        self.fetch.start_when_due(
+            runtime,
+            crate::live::ENABLED && enabled,
+            (Some(REFRESH), RETRY),
+            repaint,
+            download,
+        );
     }
 
     /// Replaces the forecast, as a finished download does (screenshots and tests use
     /// a forecast of their own).
     pub fn set_grid(&mut self, grid: AuroraGrid) {
         self.grid = Some(Arc::new(grid));
-        self.error = None;
-        self.attempted = Some(Instant::now());
+        self.fetch.loaded();
     }
 
     pub fn grid(&self) -> Option<Arc<AuroraGrid>> {
@@ -152,7 +123,7 @@ impl LiveAurora {
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = &self.error {
+        if let Some(error) = self.fetch.error() {
             return format!("NOAA SWPC: {error}");
         }
         let Some(grid) = &self.grid else {

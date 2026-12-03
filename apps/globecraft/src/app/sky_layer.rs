@@ -5,6 +5,7 @@
 //! but for the air's glow (`RenderCfg::sky_behind`).
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, TextureHandle, TextureOptions};
 use glam::DVec2;
+use globecraft_core::held::Held;
 use globecraft_core::{camera::Basis, celestial::CelestialFrame};
 use globecraft_data::sky::SkyImage;
 use globecraft_render::celestial::SkyBackdrop;
@@ -38,7 +39,7 @@ struct SkyKey {
     rect: Rect,
     pixels_per_point: f32,
     /// The Milky Way's picture, its visibility (bits) and the moment of the sky.
-    backdrop: Option<(usize, u32, CelestialFrame)>,
+    backdrop: Option<(Held<SkyImage>, u32, CelestialFrame)>,
     stars: Option<CelestialFrame>,
 }
 
@@ -57,7 +58,7 @@ impl SkyLayer {
             pixels_per_point: ctx.pixels_per_point(),
             backdrop: sky.backdrop.as_ref().map(|backdrop| {
                 (
-                    Arc::as_ptr(backdrop.image()) as usize,
+                    Held::of(backdrop.image()),
                     backdrop.visibility().to_bits(),
                     backdrop.frame(),
                 )

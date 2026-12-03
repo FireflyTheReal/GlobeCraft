@@ -40,6 +40,15 @@ pub(super) fn flown_on(
     model: globecraft_core::earth_model::EarthModel,
     unix: f64,
 ) -> (f64, f64) {
+    flown_on_heading(aircraft, model, unix).0
+}
+
+/// [`flown_on`] with the heading it flies there (degrees).
+pub(super) fn flown_on_heading(
+    aircraft: &Aircraft,
+    model: globecraft_core::earth_model::EarthModel,
+    unix: f64,
+) -> ((f64, f64), f64) {
     let age = (unix - aircraft.observed_unix).clamp(0.0, MAX_FLY_SECS);
     let speed_km_s = aircraft.speed_knots.unwrap_or(0.0).max(0.0) * KM_PER_NAUTICAL_MILE / 3600.0;
     globecraft_render::aircraft::fly(
@@ -50,10 +59,9 @@ pub(super) fn flown_on(
         speed_km_s,
         age,
     )
-    .0
 }
 
-const KM_PER_FOOT: f64 = 0.000_304_8;
+pub(super) const KM_PER_FOOT: f64 = 0.000_304_8;
 
 /// The track's colour at an altitude: orange near the ground, through green and
 /// blue to violet at cruise, grey on the ground.
@@ -380,6 +388,20 @@ impl App {
             self.picked.flight.loading(),
         );
         details_heading(ui, &lines.title, Some(&lines.route));
+        ui.horizontal(|ui| {
+            super::ui::widgets::small(ui, self, "camera.follow", Value::Null);
+            super::ui::widgets::small_with(
+                ui,
+                self,
+                "camera.follow",
+                json!({"view": "cockpit"}),
+                super::ui::widgets::Look {
+                    label: Some(lang.text("follow-cockpit")),
+                    checked: Some(false),
+                    ..super::ui::widgets::Look::default()
+                },
+            );
+        });
         if let Some(warning) = &lines.warning {
             ui.label(egui::RichText::new(warning).strong().color(EMERGENCY));
         }
