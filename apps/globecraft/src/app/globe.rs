@@ -289,6 +289,17 @@ impl App {
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
+            && self.layer(MapLayer::Vessels)
+            && let Some(mmsi) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.picked.vessel.at(p, self.settings.map_scale))
+                .map(str::to_owned)
+        {
+            self.run_reporting("vessel.select", serde_json::json!({"mmsi": mmsi}));
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
             && self.layer(MapLayer::Flights)
             && let Some(plane) = resp
                 .interact_pointer_pos()

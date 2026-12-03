@@ -9,7 +9,9 @@ pub(super) use fade::{TiledShapes, fresh_text, stroke_runs, styled_line};
 mod poi;
 mod poi_icons;
 pub(super) use poi_icons::Group as PoiGroup;
-pub(super) use world::{VesselClass, satellite_colour, satellite_symbol, vessel_symbol};
+pub(super) use world::{
+    VesselClass, satellite_colour, satellite_symbol, vessel_symbol, vessel_tooltip,
+};
 mod poi_memory;
 mod shapes;
 pub(super) use shapes::class_symbol;
@@ -414,6 +416,15 @@ impl App {
                 .iter()
                 .cloned(),
         );
+        self.picked
+            .vessel
+            .set_drawn(geometry.vessels.iter().map(|projected| {
+                (
+                    projected.position,
+                    vessels[projected.source_index].mmsi.clone(),
+                )
+            }));
+        self.paint_selected_vessel(painter, &geometry.input.view.basis, rect);
         for projected in geometry.vessels.iter() {
             let ship = &vessels[projected.source_index];
             let at = projected.position;

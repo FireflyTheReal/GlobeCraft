@@ -37,6 +37,7 @@ fn tab_title(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "pane-satellite-title",
         PaneTab::Here => "here-title",
         PaneTab::Photo => "pane-photo-title",
+        PaneTab::Ship => "pane-ship-title",
         PaneTab::Tour => "pane-tour-title",
     }
 }
@@ -53,6 +54,7 @@ fn tab_icon(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "satellite",
         PaneTab::Here => "identify",
         PaneTab::Photo => "camera",
+        PaneTab::Ship => "ship",
         PaneTab::Tour => "tour",
     }
 }
@@ -162,6 +164,10 @@ impl App {
                 PaneTab::Satellite,
                 self.layer(MapLayer::Satellites) && self.selected_satellite().is_some(),
             ),
+            (
+                PaneTab::Ship,
+                self.layer(MapLayer::Vessels) && self.picked.vessel.selected().is_some(),
+            ),
             (PaneTab::Here, self.pointer.here_card.is_some()),
             (PaneTab::Photo, self.map_data.photos.selected.is_some()),
         ];
@@ -183,6 +189,7 @@ impl App {
             PaneTab::Satellite => drop(self.run("satellite.clear", json!({}))),
             PaneTab::Here => self.pointer.here_card = None,
             PaneTab::Photo => drop(self.run("photo.clear", json!({}))),
+            PaneTab::Ship => drop(self.run("vessel.clear", json!({}))),
             _ => {}
         }
         self.settings.workspace.close_right(tab);
@@ -339,6 +346,7 @@ impl App {
             PaneTab::Satellite => scrolled(body, "satellite-scroll", self, |app, ui| {
                 app.satellite_details(ui)
             }),
+            PaneTab::Ship => scrolled(body, "ship-scroll", self, |app, ui| app.vessel_details(ui)),
             PaneTab::Here => scrolled(body, "here-scroll", self, |app, ui| app.here_details(ui)),
             PaneTab::Photo => scrolled(body, "photo-scroll", self, |app, ui| app.photo_details(ui)),
             PaneTab::Tour => scrolled(body, "tour-scroll", self, |app, ui| app.tour_pane(ui)),

@@ -516,6 +516,11 @@ params! {
         pub norad: Identifier,
     }
 
+    /// `vessel.select`: a ship by its MMSI.
+    pub struct SelectVessel {
+        pub mmsi: Identifier,
+    }
+
     /// `photo.select`
     pub struct SelectPhoto {
         pub source: String,

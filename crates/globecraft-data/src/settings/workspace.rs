@@ -30,6 +30,8 @@ pub enum PaneTab {
     Flight,
     /// The selected satellite's details.
     Satellite,
+    /// The selected ship's details (F1).
+    Ship,
     /// What's here: the point pressed on the globe.
     Here,
     /// The street-level photo picked on the globe.
@@ -39,7 +41,7 @@ pub enum PaneTab {
 }
 
 impl PaneTab {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Assistant,
         Self::Measure,
         Self::Legend,
@@ -48,6 +50,7 @@ impl PaneTab {
         Self::Places,
         Self::Flight,
         Self::Satellite,
+        Self::Ship,
         Self::Here,
         Self::Photo,
         Self::Tour,
@@ -62,6 +65,7 @@ impl PaneTab {
             Self::Places => "places",
             Self::Flight => "flight",
             Self::Satellite => "satellite",
+            Self::Ship => "ship",
             Self::Here => "here",
             Self::Photo => "photo",
             Self::Tour => "tour",
@@ -74,7 +78,7 @@ impl PaneTab {
     pub fn is_details(self) -> bool {
         matches!(
             self,
-            Self::Flight | Self::Satellite | Self::Here | Self::Photo
+            Self::Flight | Self::Satellite | Self::Ship | Self::Here | Self::Photo
         )
     }
 }

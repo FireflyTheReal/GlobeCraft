@@ -21,6 +21,7 @@ pub enum Command {
     Time(TimeCommand),
     Flights(FlightCommand),
     Satellites(SatelliteCommand),
+    Vessels(VesselCommand),
     Photos(PhotoCommand),
     Legend(LegendCommand),
     Settings(SettingsCommand),
@@ -174,6 +175,13 @@ pub enum FlightCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SatelliteCommand {
     Select(SelectSatellite),
+    Clear,
+}
+
+/// The selected ship (F1): `vessel.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VesselCommand {
+    Select(SelectVessel),
     Clear,
 }
 
@@ -392,6 +400,8 @@ command_table! {
     "flight.select" => Flights(FlightCommand::Select(SelectFlight)),
     "satellite.select" => Satellites(SatelliteCommand::Select(SelectSatellite)),
     "satellite.clear" => Satellites(SatelliteCommand::Clear),
+    "vessel.select" => Vessels(VesselCommand::Select(SelectVessel)),
+    "vessel.clear" => Vessels(VesselCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),

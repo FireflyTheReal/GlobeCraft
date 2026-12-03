@@ -79,6 +79,7 @@ mod screen_rasters;
 mod search;
 mod selected_flight;
 mod selected_satellite;
+mod selected_vessel;
 mod sight;
 mod sky_layer;
 mod still_shot;

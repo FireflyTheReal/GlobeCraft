@@ -18,7 +18,7 @@ Parameters are a JSON object; none is required unless marked.
 | `camera.resetNorth` | North Up | Turn the view so north points up (N). | — | yes |
 | `camera.tilt` | Tilt | Lean the view toward the horizon, or back (Shift+scroll, Shift+drag or right-drag up and down, Shift+Up/Down). Close to the ground the camera backs off as far as the tilt needs. | `step` (number): Degrees to add to the current tilt<br>`tilt_deg` (number): Tilt from straight down, 0..85 (less close to the ground and far out) | yes |
 | `camera.lookAround` | Look Around | Turn the view about the camera, as you turn your head: the camera stays where it is and looks elsewhere (Ctrl+drag, ⌘+drag on a Mac; the button makes every drag look around until pressed again). Past the horizon the view rises to the sky, up to near the zenith; lowered, it comes back down to the ground. | `raise_deg` (number): Degrees to raise the view (negative: lower it), about the camera: past the horizon toward the sky<br>`turn_deg` (number): Degrees to turn the view to the right (negative: left), about the camera. Without either angle the command switches look-around dragging on or off | yes |
-| `camera.follow` | Follow | Ride with the selected plane or satellite, turning with it; drag the globe or press Escape to leave. | `target` (string): one of `flight`, `satellite`: Omit for the selected plane, else the selected satellite<br>`view` (string): one of `behind`, `cockpit`: Behind the craft (default) or from a plane's cockpit | yes |
+| `camera.follow` | Follow | Ride with the selected plane or satellite, turning with it; drag the globe or press Escape to leave. | `target` (string): one of `flight`, `vessel`, `satellite`: Omit for the selected plane, else ship, else satellite<br>`view` (string): one of `behind`, `cockpit`: Behind the craft (default) or from a plane's cockpit or a ship's bridge | yes |
 | `camera.topDown` | Top-Down View | Look straight down again (U). | — | yes |
 | `camera.globalView` | Global View | Fly out until the whole globe is in view. | — | yes |
 | `camera.autoRotate` | Auto-Rotate | Slowly spin the globe. | `on` (boolean): Omit to toggle | yes |
@@ -106,6 +106,8 @@ Parameters are a JSON object; none is required unless marked.
 | `flight.select` | Select a Flight | Follows one plane: its track so far, where it flies from and to, and its position every few seconds. | `callsign` (string): Its callsign, for its route; left out, the one it reports<br>`hex` (string), required: The plane's transponder (ICAO 24-bit) address, 6 hex digits | yes |
 | `satellite.select` | Select a Satellite | Shows one full revolution of a satellite's orbit at its height, predicted from its orbital elements, and a card with its height and speed. | `norad` (string), required: The satellite's NORAD catalogue number, e.g. 25544 for the ISS | yes |
 | `satellite.clear` | Close the Satellite | Hides the selected satellite's orbit and card. | — | yes |
+| `vessel.select` | Select a Ship | Shows a ship's details and the track it has sailed since you selected it. | `mmsi` (string), required: The ship's MMSI, 9 digits | yes |
+| `vessel.clear` | Close the Ship | Hides the selected ship's track and details. | — | yes |
 | `flight.clear` | Close the Flight | Stops following the selected plane. | — | yes |
 | `time.loop` | Loop | While playing, go round between two moments; the clouds of the moments in it load ahead. | `from`: The loop's start: an ISO 8601 date or seconds since 1970<br>`to`: The loop's end | yes |
 

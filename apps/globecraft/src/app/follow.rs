@@ -1,5 +1,5 @@
-//! Follow mode (E9): the camera rides with the selected plane or satellite, from
-//! behind it or (a plane) from its cockpit, turning with it. Zooming and tilting keep
+//! Follow mode (E9): the camera rides with the selected plane, ship or satellite,
+//! from behind it or (a plane or ship) from its cockpit or bridge, turning with it. Zooming and tilting keep
 //! following; a drag, Escape or the craft going away leaves.
 use super::App;
 use eframe::egui;
@@ -19,6 +19,8 @@ const MIN_BEHIND_RANGE_KM: f64 = 15.0;
 const COCKPIT_TILT_DEG: f64 = 80.0;
 /// A plane without a reported altitude is taken to fly this high (km).
 const UNKNOWN_FLIGHT_ALTITUDE_KM: f64 = 10.0;
+/// A ship's bridge stands this high over the sea (km).
+const SHIP_BRIDGE_KM: f64 = 0.03;
 /// A satellite's heading is taken over this time (seconds).
 const HEADING_SPAN_SECS: f64 = 1.0;
 
@@ -26,6 +28,7 @@ const HEADING_SPAN_SECS: f64 = 1.0;
 enum Craft {
     Flight,
     Satellite,
+    Vessel,
 }
 
 /// The craft followed, how, and when the camera was last put behind it.
@@ -64,6 +67,12 @@ impl App {
                         feet.max(0.0) * super::selected_flight::KM_PER_FOOT
                     });
                 Some((at, height, heading))
+            }
+            Craft::Vessel => {
+                let ship = self.selected_vessel_now()?;
+                let at =
+                    super::selected_vessel::sailed_on(&ship, globecraft_core::math::now_unix());
+                Some((at, SHIP_BRIDGE_KM, ship.course))
             }
             Craft::Satellite => {
                 let satellite = self.selected_satellite()?;
@@ -135,19 +144,26 @@ impl App {
         let craft = match p.target.as_deref() {
             Some("flight") => Craft::Flight,
             Some("satellite") => Craft::Satellite,
-            Some(other) => return Err(format!("target: flight or satellite, not '{other}'")),
+            Some("vessel") => Craft::Vessel,
+            Some(other) => {
+                return Err(format!(
+                    "target: flight, vessel or satellite, not '{other}'"
+                ));
+            }
             None if self.picked.flight.selected().is_some() => Craft::Flight,
+            None if self.picked.vessel.selected().is_some() => Craft::Vessel,
             None => Craft::Satellite,
         };
         let cockpit = match p.view.as_deref() {
             None | Some("behind") => false,
-            Some("cockpit") if craft == Craft::Flight => true,
+            Some("cockpit") if craft != Craft::Satellite => true,
             Some("cockpit") => return Err("a satellite is followed from behind".into()),
             Some(other) => return Err(format!("view: behind or cockpit, not '{other}'")),
         };
         let Some((_, height, _)) = self.craft_now(craft) else {
             return Err(match craft {
                 Craft::Flight => "select a plane with a position first".into(),
+                Craft::Vessel => "select a ship first".into(),
                 Craft::Satellite => "select a satellite first".into(),
             });
         };
@@ -162,6 +178,16 @@ impl App {
         });
         self.update_follow(&self.ctx.clone());
         Ok(json!({"following": true, "cockpit": cockpit}))
+    }
+
+    fn selected_vessel_now(&self) -> Option<globecraft_data::vessels::Vessel> {
+        let mmsi = self.picked.vessel.selected()?;
+        self.live
+            .vessels
+            .snapshot()
+            .iter()
+            .find(|ship| ship.mmsi == mmsi)
+            .cloned()
     }
 
     pub(super) fn following(&self) -> bool {

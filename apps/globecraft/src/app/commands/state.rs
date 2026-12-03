@@ -34,6 +34,7 @@ impl App {
             "camera.follow" => CommandState {
                 enabled: self.following()
                     || self.picked.flight.selected().is_some()
+                    || self.picked.vessel.selected().is_some()
                     || self.picked.satellite.selected().is_some(),
                 checked: self.following(),
             },

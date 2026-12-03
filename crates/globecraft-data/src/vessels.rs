@@ -27,6 +27,8 @@ pub struct Vessel {
     pub ship_type: Option<u16>,
     /// Reported destination, when the transponder sends one.
     pub destination: Option<String>,
+    /// Reported arrival time at the destination, as the transponder sends it.
+    pub eta: Option<String>,
     pub draught_m: Option<f64>,
     pub length_m: Option<f64>,
     pub beam_m: Option<f64>,
@@ -69,6 +71,14 @@ impl LiveVessels {
             repaint,
             download,
         );
+    }
+    /// Shows recorded ships as if just downloaded, for screenshots and offline
+    /// demonstrations; the next download is due as after a real one.
+    pub fn show_recorded(&mut self, vessels: Vec<Vessel>) {
+        self.current = vessels.into();
+        self.source = Source::World;
+        self.loaded = Some(Instant::now());
+        self.fetch.loaded();
     }
     pub fn snapshot(&self) -> &[Vessel] {
         if self.loaded.is_some_and(|t| t.elapsed() <= MAX_CACHE_AGE) {
@@ -220,6 +230,7 @@ pub(crate) fn parse_world_snapshot(json: &serde_json::Value, now: f64) -> Vec<Ve
                 speed_knots: number(p.get("sog")).filter(|s| (0.0..=102.2).contains(s)),
                 ship_type: ship_type(p.get("type")),
                 destination: text(p.get("dest")).or_else(|| text(p.get("destination"))),
+                eta: text(p.get("eta")),
                 draught_m: measurement(p.get("draught")),
                 length_m: measurement(p.get("len")).or_else(|| measurement(p.get("length"))),
                 beam_m: measurement(p.get("beam")),
@@ -278,6 +289,7 @@ pub(crate) fn parse_ais_geojson(json: &serde_json::Value, now: f64) -> Vec<Vesse
                         .or_else(|| p.get("type")),
                 ),
                 destination: text(p.get("destination")).or_else(|| text(p.get("dest"))),
+                eta: text(p.get("eta")).or_else(|| text(p.get("etaRaw"))),
                 draught_m: measurement(p.get("draught")),
                 length_m: measurement(p.get("length")).or_else(|| measurement(p.get("len"))),
                 beam_m: measurement(p.get("beam")),

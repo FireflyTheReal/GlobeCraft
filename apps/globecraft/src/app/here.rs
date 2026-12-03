@@ -108,6 +108,7 @@ pub(super) fn sun_altitude_deg(lat: f64, lon: f64, unix: f64) -> f64 {
 pub(super) enum Card {
     Flight,
     Satellite,
+    Ship,
     Here,
     Photo,
 }
@@ -119,6 +120,7 @@ impl App {
         self.settings.workspace.open_right(match keep {
             Card::Flight => PaneTab::Flight,
             Card::Satellite => PaneTab::Satellite,
+            Card::Ship => PaneTab::Ship,
             Card::Here => PaneTab::Here,
             Card::Photo => PaneTab::Photo,
         });
@@ -128,6 +130,9 @@ impl App {
         }
         if keep != Card::Satellite {
             self.picked.satellite.clear();
+        }
+        if keep != Card::Ship {
+            self.picked.vessel.clear();
         }
         if keep != Card::Here {
             self.pointer.here_card = None;

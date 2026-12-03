@@ -213,7 +213,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "fly",
         Explore,
         View,
-        r#"{"type":"object","properties":{"target":{"type":"string","enum":["flight","satellite"],"description":"Omit for the selected plane, else the selected satellite"},"view":{"type":"string","enum":["behind","cockpit"],"description":"Behind the craft (default) or from a plane's cockpit"}}}"#
+        r#"{"type":"object","properties":{"target":{"type":"string","enum":["flight","vessel","satellite"],"description":"Omit for the selected plane, else ship, else satellite"},"view":{"type":"string","enum":["behind","cockpit"],"description":"Behind the craft (default) or from a plane's cockpit or a ship's bridge"}}}"#
     ),
     command!(
         "camera.topDown",
@@ -912,6 +912,22 @@ pub const COMMANDS: &[CommandSpec] = &[
     command!(
         "satellite.clear",
         "satellite-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "vessel.select",
+        "vessel-select",
+        "ship",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"mmsi":{"type":"string","description":"The ship's MMSI, 9 digits"}},"required":["mmsi"]}"#
+    ),
+    command!(
+        "vessel.clear",
+        "vessel-clear",
         "close",
         Live,
         View,
