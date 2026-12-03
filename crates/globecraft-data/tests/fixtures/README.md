@@ -24,3 +24,10 @@
   with `serde_json::to_string_pretty` (the left pane's values moved into the side
   pane, as v0.5.0 reads them). Checked by
   `settings_written_by_v0_5_0_keep_every_value`; do not regenerate.
+- `settings-v0.6.0.json`: a settings file written by the v0.6.0 release code:
+  `Settings::default()` with `settings-v0.5.0.json` as a JSON patch, then a second
+  patch with what v0.6.0 added customised (the Coastlines layer and the other new
+  layers, which are not kept but live ones, the plain basemap, the Tour pane open
+  and chosen, the Pro screenshot quality), applied with `apply_json` and serialised
+  with `serde_json::to_string_pretty`. Checked by
+  `settings_written_by_v0_6_0_keep_every_value`; do not regenerate.
