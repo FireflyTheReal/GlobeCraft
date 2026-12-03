@@ -199,3 +199,159 @@ fn pictures_on_the_ground() {
     );
     assert!((read.opacity - 0.5).abs() < 0.01);
 }
+
+/// On the globe: a press on a picture selects and moves it, dragged onto the bin it is
+/// removed (Undo brings it back where the drag began); a click on a path selects it with
+/// its points to edit; a click on nothing clears the selection; Backspace over a
+/// placemark removes it. Manual.
+#[test]
+#[ignore = "manual: runs the app offscreen; see the module documentation"]
+fn places_are_picked_on_the_globe() {
+    use globecraft_core::placemark::{PathStyle, PlaceNode, PlacePath};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    )
+    .join("places-picked");
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let picture = dir.join("picture.png");
+    image::RgbaImage::from_pixel(32, 32, image::Rgba([30, 60, 220, 255]))
+        .save(&picture)
+        .unwrap();
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.kml_dir = dir.to_string_lossy().into_owned();
+    let mut h = harness_with(settings);
+    settle(&mut h, 1.0);
+    let app = h.state_mut();
+    app.run(
+        "camera.set",
+        json!({"lat": 48.0, "lon": 2.0, "altitude_km": 2000.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+    )
+    .unwrap();
+    app.run("places.addAtCenter", json!({"name": "Pin"}))
+        .unwrap();
+    let path = PlaceNode::path(PlacePath {
+        name: "Line".into(),
+        desc: String::new(),
+        points: vec![(44.0, -4.0), (52.0, -4.0)],
+        closed: false,
+        style: PathStyle::default(),
+    });
+    let path_id = path.id();
+    app.places.items.insert(None, path);
+    let overlay = PlaceNode::overlay(GroundOverlay {
+        name: "Picture".into(),
+        desc: String::new(),
+        href: picture.to_string_lossy().into_owned(),
+        corners: GroundOverlay::box_corners(49.0, 47.0, 9.0, 6.0, 0.0),
+        opacity: 1.0,
+    });
+    let overlay_id = overlay.id();
+    app.places.items.insert(None, overlay);
+    app.places.selection = None;
+    settle(&mut h, 1.5);
+    let rect = crate::app::ui::surface::globe_rect(&h.ctx).expect("globe drawn");
+    let screen = |h: &Harness<'_, App>, lat: f64, lon: f64| {
+        let aspect = f64::from(rect.width() / rect.height());
+        h.state()
+            .view_basis(aspect)
+            .project(globecraft_core::math::ll_to_v3(lat, lon), rect)
+            .expect("on screen")
+    };
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let drag = |h: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(from));
+        h.step();
+        h.event(button(from, true));
+        h.step();
+        for step in 1..=6 {
+            h.event(egui::Event::PointerMoved(
+                from + (to - from) * (step as f32 / 6.0),
+            ));
+            h.step();
+        }
+        h.event(button(to, false));
+        h.step();
+    };
+    let click = |h: &mut Harness<'_, App>, at: egui::Pos2| {
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        h.event(button(at, true));
+        h.step();
+        h.event(button(at, false));
+        h.step();
+        h.step();
+    };
+    let centre = |h: &Harness<'_, App>| match h.state().places.items.find(overlay_id) {
+        Some(PlaceNode {
+            item: PlaceItem::Overlay(overlay),
+            ..
+        }) => Some(overlay.centre()),
+        _ => None,
+    };
+    // A press on the picture, not selected, selects and moves it.
+    let before = centre(&h).unwrap();
+    let on_picture = screen(&h, 48.0, 7.5);
+    drag(&mut h, on_picture, on_picture + egui::vec2(60.0, 0.0));
+    settle(&mut h, 0.5);
+    let moved = centre(&h).unwrap();
+    assert_eq!(h.state().places.selection, Some(overlay_id));
+    assert!(moved.1 > before.1 + 1.0, "{before:?} → {moved:?}");
+    assert!((h.state().cam.lon - 2.0).abs() < 1e-6, "the view moved");
+    save(&mut h, &dir, "picture-moved");
+    // Onto the bin: removed; Undo brings it back where this drag began.
+    let bin = egui::pos2(rect.center().x, rect.top() + 56.0);
+    let from = screen(&h, moved.0, moved.1);
+    drag(&mut h, from, bin);
+    settle(&mut h, 0.5);
+    assert_eq!(
+        centre(&h),
+        None,
+        "the picture dropped in the bin is still there"
+    );
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    settle(&mut h, 0.5);
+    let back = centre(&h).expect("undone");
+    assert!(
+        (back.0 - moved.0).abs() < 1e-6 && (back.1 - moved.1).abs() < 1e-6,
+        "{back:?} against {moved:?}"
+    );
+    // A click on the path selects it with its points in the ruler.
+    let on_line = screen(&h, 48.0, -4.0) + egui::vec2(3.0, 0.0);
+    click(&mut h, on_line);
+    assert_eq!(h.state().places.selection, Some(path_id));
+    assert_eq!(h.state().places.editing, Some(path_id));
+    save(&mut h, &dir, "path-picked");
+    h.state_mut().run("places.editPoints", Value::Null).unwrap();
+    settle(&mut h, 0.3);
+    // A click on nothing clears the selection.
+    let empty = screen(&h, 45.0, 2.0);
+    click(&mut h, empty);
+    assert_eq!(h.state().places.selection, None);
+    // Backspace over the placemark removes it.
+    let pin = screen(&h, 48.0, 2.0);
+    h.event(egui::Event::PointerMoved(pin));
+    h.step();
+    h.event(egui::Event::Key {
+        key: egui::Key::Backspace,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.step();
+    settle(&mut h, 0.3);
+    assert!(
+        !h.state()
+            .places
+            .items
+            .marker_nodes(false)
+            .any(|(_, pm)| pm.name == "Pin"),
+        "Backspace left the placemark"
+    );
+}

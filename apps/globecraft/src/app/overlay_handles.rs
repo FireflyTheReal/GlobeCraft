@@ -1,7 +1,8 @@
 //! A selected picture on the ground's handles (E5): drag inside it to move it, a corner
 //! to make it larger or smaller keeping its shape, the round handle above it to turn
 //! it. Each step runs `places.transformOverlay`; stretching one corner alone is Edit
-//! Path Points.
+//! Path Points. A press on any shown picture selects it; dragged onto the bin, it is
+//! removed.
 use super::App;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 use globecraft_core::camera::Basis;
@@ -131,8 +132,31 @@ impl App {
         );
     }
 
-    /// Whether a drag on the selected picture holds the pointer this frame (the globe
-    /// then neither pans nor adds ruler points).
+    /// The shown picture on top at `at`, but one whose corners are being stretched.
+    pub(super) fn overlay_at(
+        &self,
+        basis: &Basis,
+        rect: Rect,
+        ground: Option<&dyn Ground>,
+        at: Pos2,
+    ) -> Option<u64> {
+        self.places
+            .items
+            .overlays(true)
+            .filter(|(id, _)| self.places.editing != Some(*id))
+            .filter(|(_, overlay)| {
+                self.overlay_handles(overlay, basis, rect, ground)
+                    .is_some_and(|handles| handles.inside(at))
+            })
+            .map(|(id, _)| id)
+            .last()
+    }
+
+    /// Whether a drag on a picture holds the pointer this frame (the globe then neither
+    /// pans nor adds ruler points). A press on a picture selects it and moves it; on the
+    /// selected one's corners or turning handle it scales or turns it. Let go over the
+    /// bin (`drop_bin`), a moved picture goes back where the drag began and is removed
+    /// (`places.remove`), so Undo brings it back there.
     pub(super) fn drag_overlay(
         &mut self,
         ui: &egui::Ui,
@@ -150,17 +174,13 @@ impl App {
         let ground = heights.as_ref().map(|heights| heights as &dyn Ground);
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let pick = |at: Pos2| source.pick(&basis, rect, at);
-        let Some(overlay) = self.selected_overlay().map(|(_, overlay)| overlay.clone()) else {
-            self.places.overlay_drag = None;
-            return false;
-        };
-        let Some(handles) = self.overlay_handles(&overlay, &basis, rect, ground) else {
-            self.places.overlay_drag = None;
-            return false;
-        };
         let near = |a: Pos2, b: Pos2| a.distance(b) <= HANDLE_HIT_RADIUS_POINTS;
-        let hovered = pointer.filter(|p| response.hovered() && rect.contains(*p));
+        // What the selected picture's handles do at a point.
+        let handles = self
+            .selected_overlay()
+            .and_then(|(_, overlay)| self.overlay_handles(overlay, &basis, rect, ground));
         let what = |at: Pos2| -> Option<egui::CursorIcon> {
+            let handles = handles.as_ref()?;
             if near(handles.rotate, at) {
                 Some(egui::CursorIcon::Alias)
             } else if handles.corners.iter().any(|corner| near(*corner, at)) {
@@ -169,14 +189,23 @@ impl App {
                 handles.inside(at).then_some(egui::CursorIcon::Grab)
             }
         };
+        let hovered = pointer.filter(|p| response.hovered() && rect.contains(*p));
         if ui.input(|i| i.pointer.primary_pressed())
             && response.is_pointer_button_down_on()
             && let Some(press) = pointer.filter(|p| rect.contains(*p))
-            && let Some(cursor) = what(press)
+            && let Some((id, cursor)) = what(press)
+                .map(|cursor| (self.places.selection, cursor))
+                .or_else(|| {
+                    self.overlay_at(&basis, rect, ground, press)
+                        .map(|id| (Some(id), egui::CursorIcon::Grab))
+                })
+            && let Some(id) = id
+            && let Some(PlaceItem::Overlay(overlay)) =
+                self.places.items.find(id).map(|node| &node.item)
             && let Some(at) = pick(press)
         {
             let (x, y) = overlay.offset_km(at.0, at.1);
-            self.places.overlay_drag = Some(match cursor {
+            let drag = match cursor {
                 egui::CursorIcon::Alias => OverlayDrag::Rotate {
                     start_deg: y.atan2(x).to_degrees(),
                     applied_deg: 0.0,
@@ -189,17 +218,32 @@ impl App {
                     press: at,
                     centre: overlay.centre(),
                 },
-            });
+            };
+            self.places.selection = Some(id);
+            self.places.overlay_drag = Some(drag);
             self.motion.fly = None;
         }
+        let overlay = self.selected_overlay().map(|(_, overlay)| overlay.clone());
         let Some(drag) = &mut self.places.overlay_drag else {
-            if let Some(cursor) = hovered.and_then(what) {
+            if let Some(cursor) = hovered.and_then(|at| {
+                what(at).or_else(|| {
+                    self.overlay_at(&basis, rect, ground, at)
+                        .map(|_| egui::CursorIcon::Grab)
+                })
+            }) {
                 ui.output_mut(|o| o.cursor_icon = cursor);
             }
             return false;
         };
+        let Some(overlay) = overlay else {
+            self.places.overlay_drag = None;
+            return false;
+        };
+        let moving = matches!(drag, OverlayDrag::Move { .. });
+        let dragged = response.dragged_by(egui::PointerButton::Primary);
+        let in_bin = moving && dragged && super::globe::drop_bin::over(rect, pointer);
         let picked = pointer
-            .filter(|p| response.dragged_by(egui::PointerButton::Primary) && rect.contains(*p))
+            .filter(|p| dragged && !in_bin && rect.contains(*p))
             .and_then(pick);
         let step = picked.map(|(lat, lon)| {
             let (x, y) = overlay.offset_km(lat, lon);
@@ -225,16 +269,31 @@ impl App {
                 }
             }
         });
-        let cursor = match drag {
-            OverlayDrag::Move { .. } => egui::CursorIcon::Grabbing,
-            OverlayDrag::Scale { .. } => egui::CursorIcon::ResizeNwSe,
-            OverlayDrag::Rotate { .. } => egui::CursorIcon::Alias,
+        let (cursor, start) = match drag {
+            OverlayDrag::Move { centre, .. } => (egui::CursorIcon::Grabbing, Some(*centre)),
+            OverlayDrag::Scale { .. } => (egui::CursorIcon::ResizeNwSe, None),
+            OverlayDrag::Rotate { .. } => (egui::CursorIcon::Alias, None),
         };
         if let Some(step) = step {
             self.run_reporting("places.transformOverlay", step);
         }
         ui.output_mut(|o| o.cursor_icon = cursor);
+        if moving && dragged {
+            super::globe::drop_bin::paint(
+                ui.ctx(),
+                rect,
+                in_bin,
+                self.lang.text("globe-drop-delete"),
+            );
+        }
         if !ui.input(|i| i.pointer.primary_down()) {
+            if let Some((lat, lon)) = start
+                && response.drag_stopped_by(egui::PointerButton::Primary)
+                && super::globe::drop_bin::over(rect, pointer)
+            {
+                self.run_reporting("places.transformOverlay", json!({"lat": lat, "lon": lon}));
+                self.run_reporting("places.remove", serde_json::Value::Null);
+            }
             self.places.overlay_drag = None;
         }
         true

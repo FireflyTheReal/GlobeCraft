@@ -13,6 +13,9 @@ const REFRESH: Duration = Duration::from_secs(120);
 const RETRY: Duration = Duration::from_secs(90);
 const MAX_CACHE_AGE: Duration = Duration::from_secs(15 * 60);
 const MAX_REPORT_AGE_SECS: f64 = 90.0 * 60.0;
+/// A feed's largest answer: the worldwide snapshot runs to tens of megabytes, and a
+/// hard cap protects the application.
+const MAX_FEED_BYTES: u64 = 150_000_000;
 
 #[derive(Clone, Debug)]
 pub struct Vessel {
@@ -137,16 +140,19 @@ async fn download() -> Result<VesselBatch, crate::Error> {
             source: Source::Custom,
         });
     }
-    if let Ok(json) = request_json(WORLD_URL).await
-        && json["vessels"].is_array()
-    {
-        return Ok(VesselBatch {
-            vessels: crate::cpu::run(crate::cpu::Service::Features, move || {
-                Ok(parse_world_snapshot(&json, now_unix()).into())
-            })
-            .await?,
-            source: Source::World,
-        });
+    match request_json(WORLD_URL).await {
+        Ok(json) if json["vessels"].is_array() => {
+            return Ok(VesselBatch {
+                vessels: crate::cpu::run(crate::cpu::Service::Features, move || {
+                    Ok(parse_world_snapshot(&json, now_unix()).into())
+                })
+                .await?,
+                source: Source::World,
+            });
+        }
+        // Why the worldwide feed was not used, for the log (the Finnish one follows).
+        Ok(_) => crate::log_line!("Ships: the worldwide feed answered without a vessel list"),
+        Err(error) => crate::log_line!("Ships: the worldwide feed failed: {error}"),
     }
     let json = request_json(FINNISH_URL).await?;
     if !json["features"].is_array() {
@@ -168,8 +174,7 @@ async fn request_json(url: &str) -> Result<serde_json::Value, crate::Error> {
         .header("Digitraffic-User", "GlobeCraft/EducationalGlobe")
         .header("Accept", "application/json")
         .header("Accept-Encoding", "gzip");
-    // Public fleet snapshots may be several MB; hard cap protects the application.
-    crate::http::parse_json(crate::http::body(req, 40_000_000).await?).await
+    crate::http::parse_json(crate::http::body(req, MAX_FEED_BYTES).await?).await
 }
 fn number(v: Option<&serde_json::Value>) -> Option<f64> {
     v.and_then(|x| {

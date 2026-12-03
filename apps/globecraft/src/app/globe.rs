@@ -12,7 +12,7 @@ use globecraft_core::math::{now_unix, wrap_lon};
 use globecraft_data::tiles::Provider;
 use globecraft_render::overlays::LabelSpace;
 use std::time::{Duration, Instant};
-mod drop_bin;
+pub(super) mod drop_bin;
 mod place_input;
 mod ruler_input;
 
@@ -87,6 +87,9 @@ impl App {
         let ruler_captured = self.edit_ruler(ui, &resp, rect, aspect)
             || self.drag_placemark(ui, &resp, rect, aspect)
             || self.drag_overlay(ui, &resp, rect, aspect);
+        if !ruler_captured {
+            self.delete_hovered_place(ui, &resp, rect, aspect);
+        }
 
         // ── input
         // Press and hold opens "What's here?"; once it has, the press neither pans nor
@@ -325,16 +328,24 @@ impl App {
             self.run_reporting("photo.select", params);
         } else if !ruler_captured
             && resp.clicked()
-            && !self.measure.on
-            && (self.picked.flight.selected().is_some()
-                || self.picked.satellite.selected().is_some())
+            && (!self.measure.on || self.places.editing.is_some())
+            && resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .is_some_and(|at| self.click_places(rect, aspect, at))
         {
-            // A click beside the planes and satellites closes what was selected.
+            // A path or polygon was picked: its points are being edited.
+        } else if !ruler_captured && resp.clicked() && !self.measure.on {
+            // A click beside the planes, ships and satellites closes what was selected
+            // (the places' selection was cleared above).
             if self.picked.flight.selected().is_some() {
                 self.run_reporting("flight.clear", serde_json::json!({}));
             }
             if self.picked.satellite.selected().is_some() {
                 self.run_reporting("satellite.clear", serde_json::json!({}));
+            }
+            if self.picked.vessel.selected().is_some() {
+                self.run_reporting("vessel.clear", serde_json::json!({}));
             }
         } else if !ruler_captured
             && resp.clicked()

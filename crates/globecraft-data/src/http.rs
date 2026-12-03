@@ -114,8 +114,14 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Suggest => builder = builder.timeout(Duration::from_secs(8)),
         Policy::Cloud => builder = builder.timeout(Duration::from_secs(65)),
         Policy::Radar | Policy::Traffic => builder = builder.timeout(Duration::from_secs(12)),
-        Policy::Aircraft | Policy::Vessels | Policy::Aurora | Policy::Satellites | Policy::Wind => {
+        Policy::Aircraft | Policy::Aurora | Policy::Satellites | Policy::Wind => {
             builder = builder.timeout(Duration::from_secs(25))
+        }
+        // The worldwide ship snapshot is tens of megabytes.
+        Policy::Vessels => {
+            builder = builder
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(90))
         }
         Policy::UserData | Policy::StreetPhotos => {
             builder = builder

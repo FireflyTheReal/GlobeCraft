@@ -193,11 +193,13 @@ impl App {
 
     /// `places.editPoints`: puts the path's points into the ruler and opens its point
     /// editor; each change to the ruler's first line moves the place with it. Run again
-    /// for the place being edited, it ends the editing (the ruler is cleared).
+    /// for the place being edited, it ends the editing (the ruler is cleared and put
+    /// away, so a click on the globe no longer adds points).
     pub(super) fn edit_path_points(&mut self, name: Option<&str>) -> Result<Value, String> {
         if name.is_none_or(str::is_empty) && self.places.editing.is_some() {
             self.places.editing = None;
             self.clear_ruler();
+            self.measure.on = false;
             return Ok(json!({"editing": false}));
         }
         let id = self.path_id(name)?;

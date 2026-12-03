@@ -23,12 +23,12 @@ fn centre(globe: Rect) -> Pos2 {
 }
 
 /// Whether `pointer` is over the bin of the globe at `globe`.
-pub(super) fn over(globe: Rect, pointer: Option<Pos2>) -> bool {
+pub(in crate::app) fn over(globe: Rect, pointer: Option<Pos2>) -> bool {
     pointer.is_some_and(|at| at.distance(centre(globe)) <= BIN_REACH_POINTS)
 }
 
 /// Draws the bin over everything on the globe; `hot` while the pointer is over it.
-pub(super) fn paint(ctx: &egui::Context, globe: Rect, hot: bool, label: &str) {
+pub(in crate::app) fn paint(ctx: &egui::Context, globe: Rect, hot: bool, label: &str) {
     let t = Tokens::get(ctx);
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
