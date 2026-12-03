@@ -1,6 +1,7 @@
 //! Network links (E6): a folder whose places are loaded from a web address or a file,
-//! again on its interval, while it shows. What it loads is never saved (only the
-//! link is) and does not count as a change to the places.
+//! again on its interval, while it shows; a view-based one (`onStop`) is asked for
+//! the view's box again once the view has rested. What it loads is never saved (only
+//! the link is) and does not count as a change to the places.
 use super::App;
 use eframe::egui;
 use globecraft_core::commands::params::{AddLink, RefreshLink};
@@ -20,6 +21,9 @@ const MAX_RETRY_SECS: u64 = 3600;
 /// When a shown link loads next, and whether a load is on its way.
 struct LinkClock {
     href: String,
+    /// The address last asked for (the link's, with the view's box for a view-based
+    /// link): its load is matched by it.
+    asked_for: String,
     /// `None`: loaded once and not again.
     next: Option<Instant>,
     asked: bool,
@@ -30,6 +34,8 @@ struct LinkClock {
 #[derive(Default)]
 pub(super) struct NetworkLinks {
     by_id: HashMap<u64, LinkClock>,
+    /// The view's box (as asked for) and since when it has not changed.
+    view_rest: Option<(String, Instant)>,
     pub(super) draft: Option<LinkDraft>,
 }
 
@@ -93,6 +99,19 @@ impl App {
         let mut shown = Vec::new();
         shown_links(&self.places.items.roots, 0, &mut shown);
         let now = Instant::now();
+        // The view as a view-based link is asked for it, and how long it has rested.
+        let view = self
+            .frame
+            .renderer
+            .displayed_view()
+            .zip(self.frame.renderer.displayed_rect())
+            .and_then(|((cam, basis), rect)| Some((basis.view_box(rect)?, (cam.lat, cam.lon))));
+        let key = view.map_or_else(String::new, |(view_box, _)| format!("{view_box:.5?}"));
+        let rest = &mut self.places.links.view_rest;
+        if rest.as_ref().is_none_or(|(shown, _)| *shown != key) {
+            *rest = Some((key, now));
+        }
+        let rested_since = rest.as_ref().map_or(now, |(_, since)| *since);
         let clocks = &mut self.places.links.by_id;
         // A hidden or removed link, or one whose address changed, starts afresh.
         clocks.retain(|id, clock| {
@@ -104,20 +123,38 @@ impl App {
         for (id, link) in shown {
             let clock = clocks.entry(id).or_insert_with(|| LinkClock {
                 href: link.href.clone(),
+                asked_for: String::new(),
                 next: Some(now),
                 asked: false,
                 failures: 0,
             });
-            match clock.next {
+            let address = match (&link.view, view) {
+                (Some(refresh), Some((view_box, look_at))) => {
+                    refresh.href_for(&link.href, view_box, look_at)
+                }
+                _ => link.href.clone(),
+            };
+            // A view-based link whose view changed is due once the view has rested.
+            let view_due = link
+                .view
+                .as_ref()
+                // Not before a failure's retry, nor before the first load.
+                .filter(|_| {
+                    clock.failures == 0 && !clock.asked_for.is_empty() && clock.asked_for != address
+                })
+                .map(|refresh| rested_since + Duration::from_secs_f64(refresh.delay_secs));
+            let due = [clock.next, view_due].into_iter().flatten().min();
+            match due {
                 Some(at) if !clock.asked && at <= now => {
                     // A full file queue asks again on a later frame.
                     if self
                         .files
                         .jobs
-                        .load_link(link.href.clone(), self.lang)
+                        .load_link(address.clone(), self.lang)
                         .is_ok()
                     {
                         clock.asked = true;
+                        clock.asked_for = address;
                     } else {
                         wake = Some(now);
                     }
@@ -143,7 +180,7 @@ impl App {
             .links
             .by_id
             .iter()
-            .filter(|(_, clock)| clock.asked && clock.href == href)
+            .filter(|(_, clock)| clock.asked && clock.asked_for == href)
             .map(|(id, _)| *id)
             .collect();
         let loaded = match places {
@@ -208,7 +245,11 @@ impl App {
         let node = PlaceNode::link(
             name.clone(),
             String::new(),
-            NetworkLink { href, refresh_secs },
+            NetworkLink {
+                href,
+                refresh_secs,
+                view: None,
+            },
         );
         let parent = self.places.selection.filter(|id| {
             self.places
@@ -340,6 +381,7 @@ mod tests {
                 NetworkLink {
                     href: name.into(),
                     refresh_secs: None,
+                    view: None,
                 },
             )
         };

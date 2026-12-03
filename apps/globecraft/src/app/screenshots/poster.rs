@@ -76,7 +76,47 @@ fn posters_are_saved_as_png_and_pdf() {
                 let poster = image::load_from_memory(&bytes).unwrap();
                 assert!(poster.width() > 200 && poster.height() > 200);
             }
-            _ => assert!(bytes.starts_with(b"%PDF-1.4")),
+            _ => {
+                assert!(bytes.starts_with(b"%PDF-1.4"));
+                // A3 landscape whatever the screen's size.
+                assert!(String::from_utf8_lossy(&bytes).contains("/MediaBox [0 0 1190.55 841.89]"));
+            }
         }
+        std::fs::rename(&saved[0], dir.join(format!("normal.{extension}"))).unwrap();
     }
+    // Plus: rendered off screen at twice the size, the same layout drawn over it.
+    let normal = image::open(dir.join("normal.png")).unwrap().to_rgb8();
+    h.state_mut()
+        .run(
+            "file.poster",
+            json!({"title": "Bernese Alps", "format": "png", "quality": "plus"}),
+        )
+        .unwrap();
+    for _ in 0..1200 {
+        h.step();
+        if !h.state().screenshot_running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let plus: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("globecraft_poster_")
+        })
+        .collect();
+    assert_eq!(plus.len(), 1, "{}", h.state().status);
+    let plus = image::open(&plus[0]).unwrap().to_rgb8();
+    std::fs::rename(dir.join("normal.png"), dir.join("e10-poster-normal.png")).unwrap();
+    plus.save(dir.join("e10-poster-plus.png")).unwrap();
+    assert_eq!(plus.width(), normal.width() * 2, "{}", h.state().status);
+    // The title band is there, light, at the same place.
+    let band = |picture: &image::RgbImage, scale: u32| picture.get_pixel(4 * scale, 4 * scale).0;
+    assert_eq!(band(&normal, 1)[0] > 200, band(&plus, 2)[0] > 200);
+    assert!(band(&plus, 2).iter().all(|&channel| channel > 200));
 }

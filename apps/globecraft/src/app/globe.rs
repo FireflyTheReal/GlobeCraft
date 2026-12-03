@@ -1098,7 +1098,7 @@ impl App {
 
     /// The scale bar at the bottom left of `area`, measured on the frame shown in
     /// `rect`.
-    fn paint_scale_bar(
+    pub(super) fn paint_scale_bar(
         &mut self,
         painter: &egui::Painter,
         rect: Rect,

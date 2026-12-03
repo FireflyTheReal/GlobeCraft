@@ -6,6 +6,7 @@ use globecraft_core::placemark::{GroundOverlay, PlaceItem, PlaceNode};
 use globecraft_data::files::OverlayPicture;
 use globecraft_render::screen_raster::{RasterData, Sample};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 use std::{collections::HashMap, sync::Arc};
 
 /// A new picture is as wide on the ground as this share of the camera's height.
@@ -14,13 +15,17 @@ const NEW_OVERLAY_WIDTH_PER_ALTITUDE: f64 = 0.8;
 const MAX_NEW_OVERLAY_LAT_DEG: f64 = 89.0;
 /// The pictures `places.addOverlay` opens.
 const PICTURE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+/// A picture that could not be read is asked for again after this long, doubling
+/// with each failure in a row up to [`MAX_PICTURE_RETRY_SECS`] (a server down for a
+/// while, a file being copied).
+const FIRST_PICTURE_RETRY_SECS: u64 = 30;
+const MAX_PICTURE_RETRY_SECS: u64 = 3600;
 
-/// A picture asked for, read, or that could not be read (not asked again until its
-/// overlay is hidden and shown again, or the app restarts).
+/// A picture asked for, read, or that could not be read (asked again from `retry`).
 enum Picture {
-    Asked,
+    Asked { failures: u32 },
     Ready(Arc<image::RgbaImage>),
-    Failed,
+    Failed { failures: u32, retry: Instant },
 }
 
 /// The pictures of the overlays shown, by their `href`.
@@ -73,11 +78,19 @@ impl App {
                     data = data.setting(overlay.opacity.to_bits().into());
                     laid.push((overlay, picture.clone()));
                 }
-                Some(Picture::Asked | Picture::Failed) => {}
+                Some(Picture::Asked { .. }) => {}
+                Some(&Picture::Failed { retry, .. }) if retry > Instant::now() => {
+                    self.ctx
+                        .request_repaint_after(retry.saturating_duration_since(Instant::now()));
+                }
                 // A full file queue asks again on a later frame.
-                None => {
+                found => {
+                    let failures = match found {
+                        Some(&Picture::Failed { failures, .. }) => failures,
+                        _ => 0,
+                    };
                     if self.files.jobs.load_overlay(overlay.href.clone()).is_ok() {
-                        pictures.insert(overlay.href, Picture::Asked);
+                        pictures.insert(overlay.href, Picture::Asked { failures });
                     }
                 }
             }
@@ -92,9 +105,9 @@ impl App {
 
     /// A picture read (or not) for the overlays showing `href`.
     pub(super) fn overlay_picture_loaded(&mut self, href: String, picture: OverlayPicture) {
-        if !self.places.pictures.by_href.contains_key(&href) {
+        let Some(&Picture::Asked { failures }) = self.places.pictures.by_href.get(&href) else {
             return;
-        }
+        };
         let picture = match picture {
             Ok(picture) => {
                 self.fit_new_overlays(&href, &picture);
@@ -106,7 +119,13 @@ impl App {
                     "places-overlay-picture-error",
                     &[("error", error.to_string().into())],
                 );
-                Picture::Failed
+                let wait = FIRST_PICTURE_RETRY_SECS
+                    .saturating_mul(1 << failures.min(8))
+                    .min(MAX_PICTURE_RETRY_SECS);
+                Picture::Failed {
+                    failures: failures + 1,
+                    retry: Instant::now() + Duration::from_secs(wait),
+                }
             }
         };
         self.places.pictures.by_href.insert(href, picture);

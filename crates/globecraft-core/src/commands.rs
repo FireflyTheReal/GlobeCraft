@@ -589,7 +589,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "export",
         Explore,
         Files,
-        r#"{"type":"object","properties":{"title":{"type":"string","description":"The poster's title; omit to open the Poster dialog"},"format":{"type":"string","enum":["png","pdf"],"description":"Default png"}}}"#
+        r#"{"type":"object","properties":{"title":{"type":"string","description":"The poster's title; omit to open the Poster dialog"},"format":{"type":"string","enum":["png","pdf"],"description":"Default png"},"quality":{"type":"string","enum":["normal","plus","pro"],"description":"Normal takes the screen; Plus and Pro render at two and four times its size. Default normal"}}}"#
     ),
     command!(
         "file.screenshotQuality",

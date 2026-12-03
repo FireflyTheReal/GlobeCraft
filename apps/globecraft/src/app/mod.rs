@@ -67,6 +67,7 @@ mod place_paths;
 mod places;
 mod pointer;
 mod poster;
+mod poster_large;
 mod quit;
 mod render_wake;
 mod rendering;

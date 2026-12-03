@@ -363,12 +363,69 @@ pub fn fill_triangles(points: &[(f64, f64)]) -> Vec<[usize; 3]> {
         .collect()
 }
 
+/// A picture packed into a KMZ: where it was, its entry in the archive, its bytes.
+struct Packed {
+    href: String,
+    entry: String,
+    bytes: Vec<u8>,
+}
+
+/// Packs the local pictures of the ground overlays in `nodes` into `packed` (once
+/// each, under `files/`) and points the overlays at their entries. A picture that
+/// cannot be read keeps its path.
+fn pack_pictures(nodes: &mut [PlaceNode], packed: &mut Vec<Packed>) {
+    for node in nodes {
+        match &mut node.item {
+            PlaceItem::Overlay(picture) if !crate::files::is_web(&picture.href) => {
+                if let Some(done) = packed.iter().find(|done| done.href == picture.href) {
+                    picture.href = done.entry.clone();
+                    continue;
+                }
+                match crate::files::read_local(&picture.href, crate::files::MAX_PICTURE_BYTES) {
+                    Ok(bytes) => {
+                        let name = picture
+                            .href
+                            .rsplit(['/', '\\', '#'])
+                            .next()
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or("picture");
+                        let entry = format!("files/{}_{name}", packed.len() + 1);
+                        packed.push(Packed {
+                            href: std::mem::replace(&mut picture.href, entry.clone()),
+                            entry,
+                            bytes,
+                        });
+                    }
+                    Err(error) => crate::log_line!(
+                        "KMZ export: the picture {} stays outside the archive: {error}",
+                        picture.href
+                    ),
+                }
+            }
+            PlaceItem::Folder {
+                link: None,
+                children,
+                ..
+            } => pack_pictures(children, packed),
+            _ => {}
+        }
+    }
+}
+
+/// Writes `places` to `path` as KML, or as KMZ (by its extension) with the pictures
+/// of its ground overlays inside.
 pub fn save_kml(path: &str, places: &Places) -> Result<(), crate::Error> {
-    let mut elements = places
-        .roots
-        .iter()
-        .map(encode)
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut packed = Vec::new();
+    let packed_roots;
+    let roots = if is_kmz(path) {
+        let mut roots = places.roots.clone();
+        pack_pictures(&mut roots, &mut packed);
+        packed_roots = roots;
+        &packed_roots
+    } else {
+        &places.roots
+    };
+    let mut elements = roots.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
     if !matches!(elements.as_slice(), [Kml::Document { .. }]) {
         elements = vec![Kml::Document {
             attrs: Default::default(),
@@ -389,7 +446,11 @@ pub fn save_kml(path: &str, places: &Places) -> Result<(), crate::Error> {
     drop(xml);
     KmlWriter::from_writer(&mut bytes).write(&document)?;
     let bytes = if is_kmz(path) {
-        kmz::encode(&bytes)?
+        let pictures: Vec<_> = packed
+            .iter()
+            .map(|picture| (picture.entry.as_str(), picture.bytes.as_slice()))
+            .collect();
+        kmz::encode(&bytes, &pictures)?
     } else {
         bytes
     };

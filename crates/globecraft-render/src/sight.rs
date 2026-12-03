@@ -1,10 +1,12 @@
 //! Line of sight and viewshed (E8): what an eye a little above the ground sees. Along
 //! each line from the eye, a point is seen when the slope up to it is at least the
 //! steepest slope to any nearer ground; the Earth's curve (with the usual refraction)
-//! lowers the far ground.
+//! lowers the far ground. The buildings shown stand on the ground: they hide what is
+//! behind them, and an eye over one stands on its roof.
 use crate::screen_raster::Sample;
 use crate::weather::over;
 use globecraft_core::{EARTH_RADIUS_M, KM_PER_DEGREE};
+use globecraft_data::buildings::BuildingTile;
 use globecraft_data::tiles::{LoadedElevation, TileCache};
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -89,6 +91,7 @@ pub fn sweep_in_background(
     eye_above_ground_m: f64,
     radius_km: f64,
     cache: Arc<TileCache>,
+    buildings: Vec<Arc<BuildingTile>>,
     done: impl FnOnce(Viewshed) + Send + 'static,
 ) {
     rayon::spawn(move || {
@@ -99,7 +102,8 @@ pub fn sweep_in_background(
         let half_lon = half_lat / lat.to_radians().cos().max(f64::EPSILON);
         request_elevation(&cache, lat, lon, (half_lat, half_lon), zoom);
         let heights = LoadedElevation::new(&cache, zoom);
-        let height = |lat: f64, lon: f64| heights.height_m(lat, lon);
+        let height =
+            |lat: f64, lon: f64| with_buildings(heights.height_m(lat, lon), &buildings, lat, lon);
         done(Viewshed::compute(
             lat,
             lon,
@@ -108,6 +112,26 @@ pub fn sweep_in_background(
             &height,
         ));
     });
+}
+
+/// The height at `(lat, lon)` (metres): the ground's (`ground`, none where unknown)
+/// with the tallest block of `buildings` there standing on it.
+pub fn with_buildings(
+    ground: Option<f32>,
+    buildings: &[Arc<BuildingTile>],
+    lat: f64,
+    lon: f64,
+) -> Option<f32> {
+    let block = buildings
+        .iter()
+        .filter(|tile| tile.heights.tallest_m > 0.0)
+        .filter_map(|tile| tile.heights.at(lat, lon))
+        .fold(0.0f32, f32::max);
+    if block > 0.0 {
+        Some(ground.unwrap_or_default() + block)
+    } else {
+        ground
+    }
 }
 
 /// What is seen from an eye over one place, out to a radius.
@@ -225,6 +249,46 @@ pub fn line_of_sight(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 40 m block 300 m east of an eye on flat ground hides the ground behind it
+    /// along that way only; from its roof the eye sees over it.
+    #[test]
+    fn a_building_hides_what_is_behind_it_and_an_eye_on_it_sees_over() {
+        use globecraft_data::buildings::{Building, Heights};
+        let degree_m = KM_PER_DEGREE * 1000.0;
+        let (east, half) = (300.0 / degree_m, 15.0 / degree_m);
+        let block = Building {
+            rings: vec![vec![
+                (-half, east - half),
+                (-half, east + half),
+                (half, east + half),
+                (half, east - half),
+            ]],
+            walls: vec![vec![true; 4]],
+            roof: vec![0, 1, 2, 0, 2, 3],
+            base_m: 0.0,
+            top_m: 40.0,
+            roof_colour: None,
+            wall_colour: None,
+            shaped: None,
+            open_roof: 2,
+        };
+        let heights = Heights::of((0.01, -0.01), (-0.01, 0.01), [&block]);
+        let tiles = vec![Arc::new(BuildingTile {
+            buildings: vec![block],
+            heights,
+        })];
+        let height = |lat: f64, lon: f64| with_buildings(Some(0.0), &tiles, lat, lon);
+        let viewshed = Viewshed::compute(0.0, 0.0, 2.0, 1.0, &height);
+        assert_eq!(viewshed.seen_at(0.0, 600.0 / degree_m), Some(false));
+        assert_eq!(viewshed.seen_at(0.0, -600.0 / degree_m), Some(true));
+        assert_eq!(viewshed.seen_at(600.0 / degree_m, 0.0), Some(true));
+        // On the roof, 2 m over it: the ground beyond shows again.
+        let line = line_of_sight((0.0, east), (0.0, 0.009), 2.0, 200, &height);
+        assert!(line.last().unwrap().1);
+        assert_eq!(with_buildings(None, &tiles, 0.0, east), Some(40.0));
+        assert_eq!(with_buildings(None, &tiles, 0.0, 0.0), None);
+    }
 
     /// A ridge 200 m high 1 km east of the eye on flat ground at sea level.
     fn ridge(lat: f64, lon: f64) -> Option<f32> {

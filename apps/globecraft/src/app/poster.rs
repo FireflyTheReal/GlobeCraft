@@ -1,12 +1,15 @@
 //! Posters (E10): the globe as a Normal screenshot takes it (with its scale bar and
 //! credits), laid out with a title band, the place and date, a north arrow and the
-//! legend of the layers shown, saved as a PNG or a one-page PDF. The layout shows on
-//! the globe while the view's tiles arrive, then the screen is taken.
+//! legend of the layers shown, saved as a PNG or a one-page PDF. At Normal size the
+//! layout shows on the globe while the view's tiles arrive, then the screen is taken;
+//! at Plus and Pro size the globe is rendered off screen and the same layout drawn
+//! over it (`poster_large`).
 use super::App;
 use super::ui::theme::semibold;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, Vec2};
 use globecraft_core::commands::params::Poster;
 use globecraft_data::files::poster::PosterFormat;
+use globecraft_data::settings::screenshot::ScreenshotQuality;
 use serde_json::{Value, json};
 
 /// The title band's height and the north arrow's size (points).
@@ -19,11 +22,20 @@ const BAND_FILL: Color32 = Color32::from_rgba_premultiplied(245, 245, 245, 235);
 const INK: Color32 = Color32::from_rgb(30, 30, 34);
 const NORTH_RED: Color32 = Color32::from_rgb(200, 40, 40);
 
-/// A poster being taken: its title and file type.
+/// The poster sizes offered: Pro Max is left out, a whole picture at eight times the
+/// screen's size being held in memory.
+const POSTER_QUALITIES: [ScreenshotQuality; 3] = [
+    ScreenshotQuality::Normal,
+    ScreenshotQuality::Plus,
+    ScreenshotQuality::Pro,
+];
+
+/// A poster being taken: its title, file type and size.
 #[derive(Clone)]
 pub(super) struct PosterSpec {
     pub(super) title: String,
     pub(super) format: PosterFormat,
+    pub(super) quality: ScreenshotQuality,
 }
 
 /// The Poster dialog's fields.
@@ -31,6 +43,7 @@ pub(super) struct PosterSpec {
 pub(super) struct PosterDraft {
     title: String,
     pdf: bool,
+    quality: ScreenshotQuality,
 }
 
 impl App {
@@ -41,6 +54,7 @@ impl App {
             self.frame.poster_draft = Some(PosterDraft {
                 title: self.lang.text("poster-default-title").into(),
                 pdf: false,
+                quality: ScreenshotQuality::Normal,
             });
             return Ok(json!({"dialog": true}));
         };
@@ -49,23 +63,39 @@ impl App {
             Some("pdf") => PosterFormat::Pdf,
             Some(other) => return Err(format!("format: png or pdf, not '{other}'")),
         };
+        let quality = match p.quality.as_deref() {
+            None => ScreenshotQuality::Normal,
+            Some(code) => ScreenshotQuality::from_code(code)
+                .filter(|quality| POSTER_QUALITIES.contains(quality))
+                .ok_or_else(|| format!("quality: normal, plus or pro, not '{code}'"))?,
+        };
         self.take_poster(PosterSpec {
             title: title.trim().to_owned(),
             format,
+            quality,
         })?;
-        Ok(json!({"folder": self.settings.screenshot_dir, "format": format.extension()}))
+        Ok(json!({
+            "folder": self.settings.screenshot_dir,
+            "format": format.extension(),
+            "quality": quality.code(),
+        }))
     }
 
-    /// The layout over the globe while a poster is being taken.
+    /// The layout over the globe while a poster is being taken from the screen.
     pub(super) fn paint_poster(&mut self, ui: &egui::Ui, viewport: Rect) {
-        let Some(spec) = self
+        if let Some(spec) = self
             .frame
             .capture
             .as_ref()
             .and_then(|capture| capture.poster.clone())
-        else {
-            return;
-        };
+        {
+            self.paint_poster_layout(ui, viewport, &spec);
+        }
+    }
+
+    /// The poster's title band, place and date, north arrow and legend over the globe
+    /// in `viewport`.
+    pub(super) fn paint_poster_layout(&mut self, ui: &egui::Ui, viewport: Rect, spec: &PosterSpec) {
         let painter = ui.painter_at(viewport);
         let band = Rect::from_min_size(viewport.min, Vec2::new(viewport.width(), BAND_POINTS));
         painter.rect_filled(band, 0.0, BAND_FILL);
@@ -135,6 +165,8 @@ impl App {
                 .order(egui::Order::Foreground)
                 .fixed_pos(Pos2::new(left, band.bottom() + MARGIN_POINTS))
                 .interactable(false)
+                // Whole from the first frame: a Plus or Pro poster lays out in two.
+                .fade_in(false)
                 .show(&ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_max_width(viewport.width() / 3.0);
@@ -162,6 +194,12 @@ impl App {
                 ui.radio_value(&mut draft.pdf, false, "PNG");
                 ui.radio_value(&mut draft.pdf, true, "PDF");
             });
+            ui.horizontal(|ui| {
+                for quality in POSTER_QUALITIES {
+                    let label = super::still_shot::quality_label(lang, quality);
+                    ui.radio_value(&mut draft.quality, quality, label);
+                }
+            });
             ui.add_space(8.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 save = ui.button(lang.text("poster-dialog-save")).clicked();
@@ -172,8 +210,11 @@ impl App {
             close = true;
         }
         if save {
-            let params =
-                json!({"title": draft.title, "format": if draft.pdf { "pdf" } else { "png" }});
+            let params = json!({
+                "title": draft.title,
+                "format": if draft.pdf { "pdf" } else { "png" },
+                "quality": draft.quality.code(),
+            });
             self.frame.poster_draft = None;
             self.run_reporting("file.poster", params);
         } else if close {

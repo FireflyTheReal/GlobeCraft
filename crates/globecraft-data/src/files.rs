@@ -3,6 +3,7 @@ mod export;
 mod images;
 mod link;
 mod overlay;
+pub(crate) use overlay::{MAX_PICTURE_BYTES, is_web, read_local};
 pub mod poster;
 pub use link::LinkedPlaces;
 pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture};

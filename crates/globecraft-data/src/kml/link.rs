@@ -1,12 +1,17 @@
 //! Network links (E6) as KML `NetworkLink`: a name, whether it shows, and its `Link`
-//! (or the older `Url`) with `href`, `refreshMode` and `refreshInterval`. GeoRust's
-//! `kml` keeps them as plain elements (local names). View-based refreshes
-//! (`viewRefreshMode`) load once.
+//! (or the older `Url`) with `href`, `refreshMode` and `refreshInterval`, and the
+//! view-based `viewRefreshMode` `onStop` with `viewRefreshTime` and `viewFormat`.
+//! GeoRust's `kml` keeps them as plain elements (local names). The other view modes
+//! (`onRequest`, `onRegion`) load once.
 use ::kml::types::Element;
-use globecraft_core::placemark::NetworkLink;
+use globecraft_core::placemark::{NetworkLink, ViewRefresh};
 
 /// The shortest refresh kept (seconds): a server asking for less is asked every this.
 pub const MIN_REFRESH_SECS: f64 = 5.0;
+/// A view-based link's wait after the view stops when it gives none, and the
+/// shortest kept (seconds).
+const DEFAULT_VIEW_REFRESH_SECS: f64 = 4.0;
+const MIN_VIEW_REFRESH_SECS: f64 = 1.0;
 
 fn text(name: &str, content: String) -> Element {
     Element {
@@ -21,6 +26,11 @@ pub(super) fn encode(name: &str, description: &str, visible: bool, link: &Networ
     if let Some(secs) = link.refresh_secs {
         inside.push(text("refreshMode", "onInterval".into()));
         inside.push(text("refreshInterval", secs.to_string()));
+    }
+    if let Some(view) = &link.view {
+        inside.push(text("viewRefreshMode", "onStop".into()));
+        inside.push(text("viewRefreshTime", view.delay_secs.to_string()));
+        inside.push(text("viewFormat", view.format.clone()));
     }
     Element {
         name: "NetworkLink".into(),
@@ -61,6 +71,26 @@ pub(super) fn decode(
         .flatten()
         .filter(|secs| secs.is_finite() && *secs > 0.0)
         .map(|secs| secs.max(MIN_REFRESH_SECS));
+    let view = (content(link, "viewRefreshMode") == Some("onStop")).then(|| ViewRefresh {
+        delay_secs: content(link, "viewRefreshTime")
+            .and_then(|secs| secs.parse::<f64>().ok())
+            .filter(|secs| secs.is_finite())
+            .unwrap_or(DEFAULT_VIEW_REFRESH_SECS)
+            .max(MIN_VIEW_REFRESH_SECS),
+        // An empty `viewFormat` asks for no parameters.
+        format: link
+            .children
+            .iter()
+            .find(|child| child.name == "viewFormat")
+            .map_or(ViewRefresh::DEFAULT_FORMAT.into(), |format| {
+                format
+                    .content
+                    .as_deref()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            }),
+    });
     let name = content(element, "name")
         .filter(|name| !name.is_empty())
         .unwrap_or(fallback_name);
@@ -73,6 +103,7 @@ pub(super) fn decode(
         NetworkLink {
             href: href.to_owned(),
             refresh_secs,
+            view,
         },
     ))
 }
@@ -82,7 +113,7 @@ mod tests {
     use crate::kml::{load_kml, parse_tree, save_kml};
     use globecraft_core::{
         language::Lang,
-        placemark::{NetworkLink, PlaceItem, PlaceNode, Places},
+        placemark::{NetworkLink, PlaceItem, PlaceNode, Places, ViewRefresh},
     };
 
     fn links(places: &Places) -> Vec<(String, bool, NetworkLink)> {
@@ -108,9 +139,24 @@ mod tests {
           <NetworkLink><visibility>0</visibility><Url><href>https://example.org/old.kmz</href></Url></NetworkLink>
           <NetworkLink><Link><href>https://example.org/fast.kml</href>
             <refreshMode>onInterval</refreshMode><refreshInterval>0.5</refreshInterval></Link></NetworkLink>
+          <NetworkLink><Link><href>https://example.org/view</href>
+            <viewRefreshMode>onStop</viewRefreshMode></Link></NetworkLink>
+          <NetworkLink><Link><href>https://example.org/plain</href><viewRefreshMode>onStop</viewRefreshMode>
+            <viewRefreshTime>0</viewRefreshTime><viewFormat/></Link></NetworkLink>
+          <NetworkLink><Link><href>https://example.org/region</href>
+            <viewRefreshMode>onRegion</viewRefreshMode></Link></NetworkLink>
         </Document></kml>"#;
         let read = links(&parse_tree(xml, Lang::En).unwrap());
-        assert_eq!(read.len(), 3);
+        assert_eq!(read.len(), 6);
+        let view = read[3].2.view.as_ref().unwrap();
+        assert_eq!(view.delay_secs, super::DEFAULT_VIEW_REFRESH_SECS);
+        assert_eq!(view.format, ViewRefresh::DEFAULT_FORMAT);
+        let view = read[4].2.view.as_ref().unwrap();
+        assert_eq!(
+            (view.delay_secs, view.format.as_str()),
+            (super::MIN_VIEW_REFRESH_SECS, "")
+        );
+        assert!(read[5].2.view.is_none() && read[0].2.view.is_none());
         assert_eq!((read[0].0.as_str(), read[0].1), ("Quakes", true));
         assert_eq!(read[0].2.refresh_secs, Some(300.0));
         assert_eq!(read[1].2.href, "https://example.org/old.kmz");
@@ -130,6 +176,10 @@ mod tests {
             NetworkLink {
                 href: "feed.kml".into(),
                 refresh_secs: Some(60.0),
+                view: Some(ViewRefresh {
+                    delay_secs: 2.0,
+                    format: "b=[bboxWest]".into(),
+                }),
             },
         );
         if let PlaceItem::Folder { children, .. } = &mut node.item {
@@ -147,6 +197,13 @@ mod tests {
         assert!(!text.contains("Loaded"), "{text}");
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].2.refresh_secs, Some(60.0));
+        assert_eq!(
+            back[0].2.view,
+            Some(ViewRefresh {
+                delay_secs: 2.0,
+                format: "b=[bboxWest]".into(),
+            })
+        );
         assert_eq!(back[0].2.href, dir.join("feed.kml").to_string_lossy());
     }
 }

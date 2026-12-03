@@ -1,13 +1,33 @@
 //! Posters (E10): the globe laid out with its title, legend, scale and credits, saved
-//! as a PNG or as a one-page PDF holding that picture. The PDF takes the PNG's own
+//! as a PNG or as a one-page A3 PDF holding that picture. The PDF takes the PNG's own
 //! compressed rows (PNG's predictors, which PDF's Flate filter reads), so it needs no
 //! further encoder.
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// The poster's print resolution in the PDF (dots per inch).
-const POSTER_DPI: f64 = 200.0;
-const POINTS_PER_INCH: f64 = 72.0;
+/// The PDF's page: A3 (297 × 420 mm), turned to the picture, whatever the
+/// screen's size, with a 1 cm margin.
+const PAGE_SHORT_POINTS: f64 = 841.89;
+const PAGE_LONG_POINTS: f64 = 1190.55;
+const PAGE_MARGIN_POINTS: f64 = 28.35;
+
+/// The page (width, height) and where the picture of `width` × `height` pixels
+/// stands on it (left, bottom, width, height), all in points: as large as fits
+/// inside the margins, centred.
+fn page_layout(width: u32, height: u32) -> ((f64, f64), [f64; 4]) {
+    let page = if width >= height {
+        (PAGE_LONG_POINTS, PAGE_SHORT_POINTS)
+    } else {
+        (PAGE_SHORT_POINTS, PAGE_LONG_POINTS)
+    };
+    let (room_w, room_h) = (
+        page.0 - 2.0 * PAGE_MARGIN_POINTS,
+        page.1 - 2.0 * PAGE_MARGIN_POINTS,
+    );
+    let fit = (room_w / f64::from(width.max(1))).min(room_h / f64::from(height.max(1)));
+    let (w, h) = (f64::from(width) * fit, f64::from(height) * fit);
+    (page, [(page.0 - w) / 2.0, (page.1 - h) / 2.0, w, h])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PosterFormat {
@@ -66,14 +86,12 @@ fn pdf_text(text: &str) -> String {
     hex
 }
 
-/// A one-page PDF showing the picture at [`POSTER_DPI`].
+/// A one-page A3 PDF showing the picture (see [`page_layout`]).
 fn pdf_bytes(width: u32, height: u32, rgb: &[u8], title: &str) -> Result<Vec<u8>, crate::Error> {
     let rows = png_rows(&png_bytes(width, height, rgb)?)?;
-    let (page_w, page_h) = (
-        f64::from(width) * POINTS_PER_INCH / POSTER_DPI,
-        f64::from(height) * POINTS_PER_INCH / POSTER_DPI,
-    );
-    let content = format!("q {page_w:.2} 0 0 {page_h:.2} 0 0 cm /Picture Do Q");
+    let ((page_w, page_h), [left, bottom, picture_w, picture_h]) = page_layout(width, height);
+    let content =
+        format!("q {picture_w:.2} 0 0 {picture_h:.2} {left:.2} {bottom:.2} cm /Picture Do Q");
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
     let mut object = |out: &mut Vec<u8>, head: String, stream: Option<&[u8]>| {
@@ -207,6 +225,21 @@ mod tests {
         assert_eq!(back.as_raw(), &rgb);
         assert!(text.contains(&format!("/Length {}", png_rows(&png).unwrap().len())));
         assert!(text.contains("/Title <FEFF0041006C"));
+    }
+
+    #[test]
+    fn the_pdf_page_is_a3_turned_to_the_picture_whatever_its_size() {
+        for (width, height) in [(1600, 900), (6400, 3600)] {
+            let ((page_w, page_h), [left, bottom, w, h]) = page_layout(width, height);
+            assert_eq!((page_w, page_h), (PAGE_LONG_POINTS, PAGE_SHORT_POINTS));
+            assert!((w - (page_w - 2.0 * PAGE_MARGIN_POINTS)).abs() < 1e-6);
+            assert!((left - PAGE_MARGIN_POINTS).abs() < 1e-6);
+            assert!(bottom > PAGE_MARGIN_POINTS && (h / w - 900.0 / 1600.0).abs() < 1e-9);
+        }
+        let ((page_w, page_h), [_, bottom, _, h]) = page_layout(900, 1600);
+        assert_eq!((page_w, page_h), (PAGE_SHORT_POINTS, PAGE_LONG_POINTS));
+        assert!((h - (page_h - 2.0 * PAGE_MARGIN_POINTS)).abs() < 1e-6);
+        assert!((bottom - PAGE_MARGIN_POINTS).abs() < 1e-6);
     }
 
     #[test]

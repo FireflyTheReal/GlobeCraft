@@ -104,12 +104,72 @@ pub struct NetworkLink {
     pub href: String,
     /// Seconds between loads (`refreshMode` `onInterval`); `None` loads it once.
     pub refresh_secs: Option<f64>,
+    /// Loaded again for the view once it rests (`viewRefreshMode` `onStop`).
+    pub view: Option<ViewRefresh>,
+}
+
+/// A network link loaded for the view (`viewRefreshMode` `onStop`): again once the
+/// view has rested `delay_secs`, its box written into `format` and added to the
+/// address.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewRefresh {
+    pub delay_secs: f64,
+    /// `viewFormat`: the query with `[bboxWest]`, `[bboxSouth]`, `[bboxEast]`,
+    /// `[bboxNorth]`, `[lookatLon]` and `[lookatLat]` to fill in.
+    pub format: String,
+}
+
+impl ViewRefresh {
+    /// Google Earth's `viewFormat` when a link gives none.
+    pub const DEFAULT_FORMAT: &str = "BBOX=[bboxWest],[bboxSouth],[bboxEast],[bboxNorth]";
+
+    /// `href` asked for the view of the box (west, south, east, north) around the
+    /// ground seen and the point looked at (latitude, longitude), all in degrees.
+    pub fn href_for(&self, href: &str, view_box: [f64; 4], look_at: (f64, f64)) -> String {
+        let [west, south, east, north] = view_box;
+        let mut query = self.format.clone();
+        for (name, value) in [
+            ("[bboxWest]", west),
+            ("[bboxSouth]", south),
+            ("[bboxEast]", east),
+            ("[bboxNorth]", north),
+            ("[lookatLat]", look_at.0),
+            ("[lookatLon]", look_at.1),
+        ] {
+            query = query.replace(name, &format!("{value:.6}"));
+        }
+        if query.is_empty() {
+            return href.to_owned();
+        }
+        let join = if href.contains('?') { '&' } else { '?' };
+        format!("{href}{join}{query}")
+    }
 }
 pub use overlay::{GroundOverlay, KMZ_ENTRY_MARK};
 pub use tree::{PlaceItem, PlaceNode, Places};
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_view_link_is_asked_for_its_box() {
+        let view = super::ViewRefresh {
+            delay_secs: 4.0,
+            format: super::ViewRefresh::DEFAULT_FORMAT.into(),
+        };
+        assert_eq!(
+            view.href_for("https://x.org/q", [7.0, 46.0, 9.5, 47.25], (46.5, 8.0)),
+            "https://x.org/q?BBOX=7.000000,46.000000,9.500000,47.250000"
+        );
+        let view = super::ViewRefresh {
+            delay_secs: 4.0,
+            format: "c=[lookatLon],[lookatLat]".into(),
+        };
+        assert_eq!(
+            view.href_for("https://x.org/q?k=1", [0.0; 4], (1.0, 2.0)),
+            "https://x.org/q?k=1&c=2.000000,1.000000"
+        );
+    }
+
     use super::*;
     use crate::earth_model::EarthModel;
 

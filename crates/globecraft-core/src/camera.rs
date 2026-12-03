@@ -10,6 +10,8 @@ mod look;
 // Reject near-zero projection depths and rotation axes; bound pan amplification near poles.
 const PROJECTION_DEPTH_EPSILON: f64 = 1e-9;
 const ROTATION_AXIS_EPSILON: f64 = 1e-13;
+/// Picks across and down the screen for the box around the ground seen.
+const VIEW_BOX_SAMPLES: usize = 9;
 const MIN_PAN_LATITUDE_COSINE: f64 = 0.05;
 /// Pans that start or end closer to a pole than this follow great circles, and
 /// from here to `POLE_HELD_LATITUDE_DEG` north stays up less and less.
@@ -264,6 +266,51 @@ impl Basis {
         }
         let t = -b - disc.sqrt();
         Some(v3_to_ll(self.c + d * t))
+    }
+    /// The box (west, south, east, north in degrees) around the ground seen in
+    /// `rect`, from a grid of picks; `None` when no ground shows. A box across the
+    /// antimeridian has its west east of its east; one seeing all longitudes (over a
+    /// pole, or the whole globe) reaches the pole on its side.
+    pub fn view_box(&self, rect: Rect) -> Option<[f64; 4]> {
+        let step = |i: usize| i as f32 / (VIEW_BOX_SAMPLES - 1) as f32;
+        let seen: Vec<(f64, f64)> = (0..VIEW_BOX_SAMPLES * VIEW_BOX_SAMPLES)
+            .filter_map(|i| {
+                let at = rect.min
+                    + emath::vec2(
+                        rect.width() * step(i % VIEW_BOX_SAMPLES),
+                        rect.height() * step(i / VIEW_BOX_SAMPLES),
+                    );
+                self.pick(rect, at)
+            })
+            .collect();
+        if seen.is_empty() {
+            return None;
+        }
+        let lats = seen.iter().map(|(lat, _)| *lat);
+        let mut south = lats.clone().fold(f64::INFINITY, f64::min);
+        let mut north = lats.fold(f64::NEG_INFINITY, f64::max);
+        // Longitudes as they are, and with the western half moved past 180°.
+        let span = |shift: f64| {
+            seen.iter()
+                .map(|(_, lon)| if *lon < 0.0 { lon + shift } else { *lon })
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(w, e), lon| {
+                    (w.min(lon), e.max(lon))
+                })
+        };
+        let ((west, east), (west_across, east_across)) = (span(0.0), span(360.0));
+        let (west, east) = if (east - west).min(east_across - west_across) > 180.0 {
+            if north + south > 0.0 {
+                north = 90.0;
+            } else {
+                south = -90.0;
+            }
+            (-180.0, 180.0)
+        } else if east - west <= east_across - west_across {
+            (west, east)
+        } else {
+            (wrap_lon(west_across), wrap_lon(east_across))
+        };
+        Some([west, south, east, north])
     }
 }
 
@@ -722,6 +769,35 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
     use emath::Vec2;
+
+    #[test]
+    fn the_view_box_holds_the_ground_seen_across_the_antimeridian_too() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let cam = |lat: f64, lon: f64, alt: f64| Cam {
+            lat,
+            lon,
+            heading: 0.0,
+            alt,
+            tilt: 0.0,
+            look_up: 0.0,
+        };
+        let basis = |cam: Cam| cam.basis_for_model(800.0 / 600.0, EarthModel::PerfectSphere);
+        let [west, south, east, north] = basis(cam(46.5, 8.0, 100.0)).view_box(rect).unwrap();
+        assert!(west < 8.0 && 8.0 < east && south < 46.5 && 46.5 < north);
+        assert!(east - west < 5.0 && north - south < 5.0);
+        // Over the antimeridian: west of 180° to east of −180°.
+        let [west, _, east, _] = basis(cam(0.0, 180.0, 100.0)).view_box(rect).unwrap();
+        assert!(west > 170.0 && east < -170.0, "{west} {east}");
+        // Over the pole: every longitude, up to the pole.
+        let [west, _, east, north] = basis(cam(89.0, 0.0, 2000.0)).view_box(rect).unwrap();
+        assert_eq!((west, east, north), (-180.0, 180.0, 90.0));
+        // Looking past the globe at the sky: none.
+        let mut sky = cam(0.0, 0.0, 0.1);
+        sky.tilt = MAX_TILT_DEG;
+        sky.look_up = MAX_LOOK_UP_DEG;
+        let top = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 10.0));
+        assert!(basis(sky).view_box(top).is_none());
+    }
 
     /// A view reaching below the screen, drawn into the screen's rectangle grown down,
     /// shows every point where the screen's view shows it; rays agree, and the rows

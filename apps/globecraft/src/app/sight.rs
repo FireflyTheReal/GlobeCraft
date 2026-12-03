@@ -39,14 +39,27 @@ pub(super) struct ViewshedState {
     eye_m: f64,
     radius_km: f64,
     shown: Option<Arc<Viewshed>>,
-    /// Where, and with which elevation, the last sweep began.
-    swept: Option<(f64, f64, u64)>,
+    /// Where, and with which elevation and how many building tiles, the last sweep
+    /// began.
+    swept: Option<(f64, f64, u64, usize)>,
     started: Option<Instant>,
     arrived: Arc<Mutex<Option<Arc<Viewshed>>>>,
     running: bool,
+    /// What the status last said: `Some(true)` still refining as heights arrive,
+    /// `Some(false)` done; `None` before the first sweep.
+    told: Option<bool>,
 }
 
 impl App {
+    /// The building tiles shown: they block sight.
+    fn building_tiles(&self) -> Vec<Arc<globecraft_data::buildings::BuildingTile>> {
+        self.map_data
+            .buildings
+            .current
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| snapshot.tiles.clone())
+    }
+
     /// The observer placemark's place, or `None` when it is gone.
     fn observer(&self, id: u64) -> Option<(f64, f64)> {
         match &self.places.items.find(id)?.item {
@@ -65,6 +78,8 @@ impl App {
             return;
         };
         let generation = self.tiles.cache.elevation_generation();
+        let downloading = self.tiles.cache.inflight() > 0;
+        let buildings = self.building_tiles();
         let cache = self.tiles.cache.clone();
         let Some(state) = &mut self.places.viewshed else {
             return;
@@ -76,30 +91,46 @@ impl App {
             .take()
         {
             state.running = false;
-            let first = state.shown.is_none();
-            state.shown = Some(swept.clone());
-            if first {
-                let share = (swept.seen_share() * 100.0).round();
-                self.status = self.lang.format(
-                    "sight-viewshed-status",
-                    &[("share", share.into()), ("radius", state.radius_km.into())],
-                );
-            }
+            state.shown = Some(swept);
         }
         let Some(state) = &mut self.places.viewshed else {
             return;
         };
+        // The status, the first time and while it says refining: refining while
+        // heights may still arrive (a sweep runs, or tiles are on their way).
+        let refining = state.running
+            || state
+                .swept
+                .is_some_and(|(_, _, swept, _)| swept != generation)
+            || downloading;
+        if let Some(shown) = &state.shown
+            && state.told != Some(false)
+        {
+            let share = (shown.seen_share() * 100.0).round();
+            self.status = self.lang.format(
+                if refining {
+                    "sight-viewshed-refining-status"
+                } else {
+                    "sight-viewshed-status"
+                },
+                &[("share", share.into()), ("radius", state.radius_km.into())],
+            );
+            state.told = Some(refining);
+            if refining {
+                ctx.request_repaint_after(VIEWSHED_RESWEEP);
+            }
+        }
         let due = state
             .started
             .is_none_or(|at| at.elapsed() >= VIEWSHED_RESWEEP);
-        if state.running || state.swept == Some((lat, lon, generation)) {
+        if state.running || state.swept == Some((lat, lon, generation, buildings.len())) {
             return;
         }
         if !due {
             ctx.request_repaint_after(VIEWSHED_RESWEEP);
             return;
         }
-        state.swept = Some((lat, lon, generation));
+        state.swept = Some((lat, lon, generation, buildings.len()));
         state.started = Some(Instant::now());
         state.running = true;
         let (eye_m, radius_km, arrived) = (state.eye_m, state.radius_km, state.arrived.clone());
@@ -109,6 +140,7 @@ impl App {
             eye_m,
             radius_km,
             cache,
+            buildings,
             move |swept| {
                 *arrived
                     .lock()
@@ -171,6 +203,7 @@ impl App {
             started: None,
             arrived: Arc::default(),
             running: false,
+            told: None,
         });
         Ok(json!({"viewshed": true, "eye_m": eye_m, "radius_km": radius_km}))
     }
@@ -197,12 +230,21 @@ impl App {
         let zoom =
             globecraft_render::sight::elevation_zoom(length_m / SIGHT_SAMPLES as f64, from.0);
         let cache = &self.tiles.cache;
+        let buildings = self.building_tiles();
+        let buildings = buildings.as_slice();
         Some(globecraft_render::sight::line_of_sight(
             from,
             to,
             eye_m,
             SIGHT_SAMPLES,
-            &|lat, lon| cache.elevation_m(lat, lon, zoom),
+            &|lat, lon| {
+                globecraft_render::sight::with_buildings(
+                    cache.elevation_m(lat, lon, zoom),
+                    buildings,
+                    lat,
+                    lon,
+                )
+            },
         ))
     }
 

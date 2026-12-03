@@ -90,4 +90,77 @@ fn network_links_load_and_refresh() {
     settle(&mut h, 0.5);
     assert!(h.state().places.links.draft.is_some());
     save(&mut h, &dir, "e6-network-link-dialog");
+    h.state_mut().places.links.draft = None;
+
+    // A view-based link (a local server answering with a placemark at the middle of
+    // the box asked): asked for the view's box, and again once the view rests.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/view.kml", server.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, Write};
+        for stream in server.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+            let bbox: Vec<f64> = path
+                .split("BBOX=")
+                .nth(1)
+                .unwrap_or("0,0,0,0")
+                .split(',')
+                .filter_map(|n| n.parse().ok())
+                .collect();
+            let (lon, lat) = ((bbox[0] + bbox[2]) / 2.0, (bbox[1] + bbox[3]) / 2.0);
+            seen.lock().unwrap().push(path);
+            let body = format!(
+                "<kml><Placemark><name>View {lon:.0}</name>\
+                 <Point><coordinates>{lon},{lat}</coordinates></Point></Placemark></kml>"
+            );
+            let _ = write!(
+                &stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let app = h.state_mut();
+    app.run(
+        "camera.set",
+        json!({"lat": 46.5, "lon": 8.0, "altitude_km": 300.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+    )
+    .unwrap();
+    app.places.items.insert(
+        None,
+        globecraft_core::placemark::PlaceNode::link(
+            "View link".into(),
+            String::new(),
+            globecraft_core::placemark::NetworkLink {
+                href: url,
+                refresh_secs: None,
+                view: Some(globecraft_core::placemark::ViewRefresh {
+                    delay_secs: 1.0,
+                    format: globecraft_core::placemark::ViewRefresh::DEFAULT_FORMAT.into(),
+                }),
+            },
+        ),
+    );
+    settle(&mut h, 1.0);
+    wait_for(&mut h, "View 8");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 40.0, "lon": -3.7, "altitude_km": 300.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    settle(&mut h, 2.0);
+    wait_for(&mut h, "View -4");
+    let asked = asked.lock().unwrap().clone();
+    assert!(
+        asked.iter().all(|path| path.contains("?BBOX=")),
+        "{asked:?}"
+    );
+    // Asked once per view the camera rested at, not on every frame of the move.
+    assert!(asked.len() <= 3, "{asked:?}");
 }

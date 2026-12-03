@@ -4,7 +4,7 @@ use globecraft_core::placemark::KMZ_ENTRY_MARK;
 use std::sync::Arc;
 
 /// Bytes read for one picture at most (file, archive entry or download).
-const MAX_PICTURE_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_PICTURE_BYTES: u64 = 256 * 1024 * 1024;
 /// A picture's longest side once loaded (pixels): it is drawn into screen pictures
 /// at most this wide, and 4096 × 4096 RGBA holds 64 MiB.
 pub const MAX_PICTURE_SIDE_PX: u32 = 4096;
@@ -12,12 +12,12 @@ pub const MAX_PICTURE_SIDE_PX: u32 = 4096;
 /// A picture for an overlay, or why it could not be had.
 pub type OverlayPicture = Result<Arc<image::RgbaImage>, crate::Error>;
 
-pub(super) fn is_web(href: &str) -> bool {
+pub(crate) fn is_web(href: &str) -> bool {
     href.starts_with("http://") || href.starts_with("https://")
 }
 
 /// The bytes at `href`, a file's path or `archive.kmz#entry`, at most `limit`.
-pub(super) fn read_local(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
+pub(crate) fn read_local(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
     let lower = href.to_ascii_lowercase();
     if let Some(at) = lower.rfind(KMZ_ENTRY_MARK) {
         let split = at + KMZ_ENTRY_MARK.len();
