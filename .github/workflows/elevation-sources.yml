@@ -1,0 +1,37 @@
+name: Elevation sources check
+
+# Asks every elevation, 3D and bathymetry endpoint in the source catalogue for a small
+# answer (capabilities, TileJSON, a tile or a COG's first bytes), from a GitHub runner
+# because development containers cannot reach most of these hosts. Weekly, manual, and
+# whenever the probe list changes on main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/probe_elevation_sources.py
+      - .github/workflows/elevation-sources.yml
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe every source
+        run: |
+          set -o pipefail
+          python3 scripts/probe_elevation_sources.py | tee probe.txt
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Elevation sources'
+            echo '```'
+            cat probe.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
