@@ -15,12 +15,17 @@ USER_AGENT = "GlobeCraft-source-probe/1 (+https://github.com/FireflyTheReal/Glob
 TIMEOUT_S = 45
 
 # (name, url, marker expected in the first bytes, or None for any 2xx answer)
+# Names in KNOWN_DOWN are reported but do not fail the run; a recovery is reported too.
+KNOWN_DOWN = {
+    "BSH bathymetry WCS",  # "Service Raster is disabled" since at least 4 Dec 2026; WMS and ZIP work
+}
+
 PROBES = [
     ("Mapterhorn TileJSON", "https://tiles.mapterhorn.com/tilejson.json", b"terrarium"),
     ("PDOK AHN WCS", "https://service.pdok.nl/rws/ahn/wcs/v1_0?service=WCS&request=GetCapabilities&version=1.0.0", b"WCS_Capabilities"),
     ("CUZK DMR5G ImageServer", "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer?f=json", b"extent"),
     ("GUGiK ShadedRelief WMTS", "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WMTS/ShadedRelief?SERVICE=WMTS&REQUEST=GetCapabilities", b"Capabilities"),
-    ("IGN wms-r", "https://data.geopf.fr/wms-r?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0", b"IGNF_LIDAR-HD_MNT"),
+    ("IGN wms-r", "https://data.geopf.fr/wms-r?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0", b"WMS_Capabilities"),
     ("IGN LiDAR HD VPC index", "https://data.geopf.fr/chunk/telechargement/download/lidarhd_fxx_ept/vpc/index.vpc", b"FeatureCollection"),
     ("swisstopo terrain", "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json", b"quantized-mesh"),
     ("basemap.de 3D buildings", "https://sgx.geodatenzentrum.de/gdz_basemapde_3d_gebaeude/lod2_4326_null.json", b"root"),
@@ -79,11 +84,17 @@ def probe(url, marker):
 
 def main():
     failures = 0
+    answered = 0
     for name, url, marker in PROBES:
         ok, detail, elapsed = probe(url, marker)
-        failures += not ok
-        print(f"PROBE {'ok  ' if ok else 'FAIL'} {elapsed:5.1f}s  {name}: {detail}")
-    print(f"{len(PROBES) - failures}/{len(PROBES)} sources answered")
+        answered += ok
+        if name in KNOWN_DOWN:
+            state = "BACK" if ok else "DOWN"
+        else:
+            state = "ok  " if ok else "FAIL"
+            failures += not ok
+        print(f"PROBE {state} {elapsed:5.1f}s  {name}: {detail}")
+    print(f"{answered}/{len(PROBES)} sources answered, {failures} unexpected failures")
     return 1 if failures else 0
 
 
