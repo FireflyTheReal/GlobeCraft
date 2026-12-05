@@ -462,3 +462,48 @@ fn caltrans_and_virginia_cameras_with_their_video_and_caltrans_past_pictures() {
     assert!(virginia[0].stream.is_some());
     assert_eq!(virginia[0].heading_deg, None);
 }
+
+#[test]
+fn open_data_hub_shows_cc0_pictures_and_leaves_viewers_and_other_services_out() {
+    let cameras = one(
+        WebcamSource::OpenDataHub,
+        r#"{"TotalResults":5,"Items":[
+            {"Id":"A22_68","Active":true,"Shortname":"km 68",
+             "Webcamname":{"de":"Bozen Nord","it":"Bolzano Nord"},
+             "GpsPoints":{"position":{"Latitude":46.53,"Longitude":11.37}},
+             "Webcamurl":"https://www.autobrennero.it/WebCamImg/km68.jpg",
+             "LicenseInfo":{"License":"CC0"}},
+            {"Id":"DSS_1773848339","Active":true,"Shortname":"3 Zinnen Racing Area",
+             "GpsPoints":{"position":{"Latitude":46.7275,"Longitude":12.2025}},
+             "Webcamurl":"https://wtvthmb.feratel.com/thumbnails/6202.jpeg?t=38&design=v5",
+             "Streamurl":"https://webtv.feratel.com/webtv/?design=v4&cam=6202",
+             "LicenseInfo":{"License":"CC0"}},
+            {"Id":"FERATEL_X_5630","Active":true,"Shortname":"A viewer, not a picture",
+             "GpsPoints":{"position":{"Latitude":46.99,"Longitude":12.59}},
+             "Webcamurl":"http://webtv.feratel.com/webtv/?cam=5630",
+             "LicenseInfo":{"License":"CC0"}},
+            {"Id":"DSS_2848","Active":true,"Shortname":"Ciampac (Panomax lists it)",
+             "GpsPoints":{"position":{"Latitude":46.45,"Longitude":11.77}},
+             "Webcamurl":"https://panodata.panomax.com/cams/1674/skiareaciampac.jpg",
+             "LicenseInfo":{"License":"CC0"}},
+            {"Id":"1B6AFC7F-90AC","Active":true,"Shortname":"No licence",
+             "GpsPoints":{"position":{"Latitude":46.9,"Longitude":11.9}},
+             "Webcamurl":"https://webcams.kronplatz.com/webcam/x/webcam3.jpg",
+             "LicenseInfo":{"License":""}}
+        ]}"#,
+    );
+    assert_eq!(cameras.len(), 2);
+    let a22 = &cameras[0];
+    assert_eq!((&*a22.id, &*a22.name), ("A22_68", "Bozen Nord"));
+    assert_eq!((a22.lat, a22.lon), (46.53, 11.37));
+    let racing = &cameras[1];
+    assert_eq!(&*racing.name, "3 Zinnen Racing Area");
+    assert_eq!(
+        racing.page.as_deref(),
+        Some("https://webtv.feratel.com/webtv/?design=v4&cam=6202")
+    );
+    assert!(allowed_picture(
+        WebcamSource::OpenDataHub,
+        "https://kastelruth.it-wms.com/panorama1.jpg"
+    ));
+}

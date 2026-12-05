@@ -52,6 +52,8 @@ PROBES = [
     ("USGS NIMS river cameras", "https://api.waterdata.usgs.gov/nims/v0/cameras?enabled=true", b"camId", {}),
     ("eismoinfo.lt cameras", "https://eismoinfo.lt/eismoinfo-backend/camera-info-table", b"roadName", {}),
     ("GeoNet volcano cameras", "https://images.geonet.org.nz/volcano/cameras/all.json", b"azimuth", {}),
+    ("Open Data Hub WebcamInfo", "https://tourism.api.opendatahub.com/v1/WebcamInfo?pagesize=1&active=true", b"TotalResults", {}),
+    ("A22 Brenner motorway image", "https://www.autobrennero.it/WebCamImg/km68.jpg", JPEG_MAGIC, {}),
 ]
 
 WINDY_KEY = os.environ.get("WINDY_API_KEY", "").strip()

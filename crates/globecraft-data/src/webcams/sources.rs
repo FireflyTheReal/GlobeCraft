@@ -29,12 +29,15 @@ pub enum WebcamSource {
     /// Lithuania's road cameras (Via Lietuva, eismoinfo.lt): its website's own list,
     /// not an open-data release, so off until the user turns it on.
     Lithuania,
+    /// South Tyrol's Open Data Hub: Dolomites ski areas, the A22 motorway and tourism
+    /// offices' cameras released as CC0.
+    OpenDataHub,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -47,6 +50,7 @@ impl WebcamSource {
         Self::Caltrans,
         Self::Vdot,
         Self::Lithuania,
+        Self::OpenDataHub,
         Self::Windy,
     ];
 
@@ -64,6 +68,7 @@ impl WebcamSource {
             Self::Caltrans => "Caltrans",
             Self::Vdot => "Virginia 511 (VDOT)",
             Self::Lithuania => "Via Lietuva (eismoinfo.lt)",
+            Self::OpenDataHub => "Open Data Hub (South Tyrol)",
             Self::Windy => "Windy Webcams",
         }
     }
@@ -83,6 +88,7 @@ impl WebcamSource {
             Self::Caltrans => "caltrans",
             Self::Vdot => "vdot",
             Self::Lithuania => "lithuania",
+            Self::OpenDataHub => "opendatahub",
             Self::Windy => "windy",
         }
     }
@@ -117,6 +123,9 @@ impl WebcamSource {
             Self::Caltrans => "Caltrans",
             Self::Vdot => "Virginia Department of Transportation (511 Virginia)",
             Self::Lithuania => "Via Lietuva, eismoinfo.lt",
+            Self::OpenDataHub => {
+                "Open Data Hub (NOI Techpark), CC0; pictures by each camera's operator"
+            }
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -136,6 +145,7 @@ impl WebcamSource {
             Self::Caltrans => "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm",
             Self::Vdot => "https://511.vdot.virginia.gov/",
             Self::Lithuania => "https://eismoinfo.lt/",
+            Self::OpenDataHub => "https://opendatahub.com/",
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -159,6 +169,10 @@ impl WebcamSource {
             Self::Vdot => "https://511.vdot.virginia.gov/services/511/map/layers/map/cams",
             Self::Lithuania => {
                 "https://eismoinfo.lt/eismoinfo-backend/layer-static-features/VKR?lks=false"
+            }
+            // Only the fields read, which shrinks it from 13 MB to under 1 MB.
+            Self::OpenDataHub => {
+                "https://tourism.api.opendatahub.com/v1/WebcamInfo?pagesize=5000&active=true&removenullvalues=true&fields=Id,Active,Shortname,Webcamname,GpsPoints,Webcamurl,Streamurl,LicenseInfo"
             }
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
@@ -190,6 +204,31 @@ impl WebcamSource {
             Self::Caltrans => &["cwwp2.dot.ca.gov"],
             Self::Vdot => &["snapshot.vdotcameras.com"],
             Self::Lithuania => &["eismoinfo.lt"],
+            // The hosts its CC0 cameras' pictures were on (5 Dec 2026); a camera that
+            // moves elsewhere is left out until it is added here.
+            Self::OpenDataHub => &[
+                "wtvthmb.feratel.com",
+                "wtvpict.feratel.com",
+                "www.autobrennero.it",
+                "vrealcam.com",
+                "4k.realcam.it",
+                "www.realcam4k.it",
+                "webcams.kronplatz.com",
+                "valfiorentinadolomiti.it",
+                "valfiorentinalive.it",
+                "www.gitschberg-jochtal.com",
+                "jochgrimm.com",
+                "oclini.com",
+                "webcam.faloriacristallo.it",
+                "livepanorama.it",
+                "*.it-wms.com",
+                "dreizinnen.panocloud.webcam",
+                "api.scenaridigitali.com",
+                "sslsites.de",
+                "www.sockerhof.it",
+                "www.palafavera.com",
+                "www.montagnaitalia.it",
+            ],
             Self::Windy => &["imgproxy.windy.com"],
         }
     }

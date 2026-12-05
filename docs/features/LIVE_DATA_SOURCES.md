@@ -59,7 +59,9 @@ and wide panoramas), Foto-Webcam.eu and its partners (Alps), Fintraffic Digitraf
 (Finnish road weather), DGT (Spanish roads, DATEX II), NZTA (New Zealand roads), TfL
 JamCams (London), Caltrans (California, twelve district lists), Virginia 511, USGS
 AshCam and GeoNet (volcanoes) and USGS HIVIS (river gauges), none needing a key;
-Lithuania's road cameras (its website's list, off until turned on); and Windy's
+South Tyrol's Open Data Hub (Dolomites ski areas and the A22 Brenner motorway; only
+cameras it releases as CC0 with a picture, not a viewer page); Lithuania's road
+cameras (its website's list, off until turned on); and Windy's
 worldwide catalogue with the user's key (Settings → Keys), asked for the most viewed
 cameras around the view as it moves. Each service can be turned off in the Layers
 pane (`webcam.source`). Lists are read when the layer turns on and every six hours

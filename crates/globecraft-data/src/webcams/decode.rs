@@ -46,6 +46,7 @@ pub(super) fn list(
             WebcamSource::Caltrans => caltrans(&json),
             WebcamSource::Vdot => vdot(&json),
             WebcamSource::Lithuania => lithuania(&json),
+            WebcamSource::OpenDataHub => super::opendatahub::cameras(&json),
             WebcamSource::Windy => super::windy::cameras(&json),
             WebcamSource::Dgt => unreachable!("read as XML above"),
         }

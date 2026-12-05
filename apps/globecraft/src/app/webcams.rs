@@ -148,7 +148,7 @@ impl WebcamKind {
             | WebcamSource::Lithuania => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
             WebcamSource::UsgsRivers => Self::River,
-            WebcamSource::Windy => Self::Other,
+            WebcamSource::OpenDataHub | WebcamSource::Windy => Self::Other,
         }
     }
 

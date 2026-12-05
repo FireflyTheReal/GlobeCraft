@@ -13,6 +13,7 @@ use std::time::Duration;
 
 mod archive;
 mod decode;
+mod opendatahub;
 mod picture;
 mod sources;
 #[cfg(test)]

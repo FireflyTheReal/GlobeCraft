@@ -55,6 +55,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [USGS HIVIS](https://apps.usgs.gov/hivis/) | Live webcams layer: river cameras at stream gauges | Public domain |
 | [Caltrans](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | Live webcams layer: California highway cameras | Public |
 | [Virginia DOT (511 Virginia)](https://511.vdot.virginia.gov/) | Live webcams layer: Virginia road cameras | VDOT terms; credited in the app |
+| [Open Data Hub (NOI Techpark)](https://opendatahub.com/) | Live webcams layer: South Tyrol and Dolomites cameras, A22 Brenner motorway | CC0 records; pictures by each camera's operator, credited in the app |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |
 | [Windy Webcams](https://www.windy.com/webcams) | Live webcams layer, with the user's key: worldwide webcams | "Webcams provided by windy.com"; Windy's API terms |
 
