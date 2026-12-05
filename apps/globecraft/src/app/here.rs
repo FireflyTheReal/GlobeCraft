@@ -111,6 +111,7 @@ pub(super) enum Card {
     Ship,
     Here,
     Photo,
+    Webcam,
 }
 
 impl App {
@@ -123,6 +124,7 @@ impl App {
             Card::Ship => PaneTab::Ship,
             Card::Here => PaneTab::Here,
             Card::Photo => PaneTab::Photo,
+            Card::Webcam => PaneTab::Webcam,
         });
         if keep != Card::Flight {
             self.picked.flight.clear();
@@ -139,6 +141,9 @@ impl App {
         }
         if keep != Card::Photo {
             self.map_data.photos.selected = None;
+        }
+        if keep != Card::Webcam {
+            self.live.webcams.selected = None;
         }
     }
 }

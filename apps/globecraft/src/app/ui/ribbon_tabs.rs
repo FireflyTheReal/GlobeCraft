@@ -314,6 +314,7 @@ impl App {
                     app.layer_big(ui, MapLayer::Vessels);
                     app.layer_big(ui, MapLayer::Satellites);
                     app.layer_big(ui, MapLayer::Traffic);
+                    app.layer_big(ui, MapLayer::Webcams);
                 },
             );
         }
@@ -620,5 +621,6 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Temperature => "ribbon-layer-temperature",
         MapLayer::Pressure => "ribbon-layer-pressure",
         MapLayer::Precipitation => "ribbon-layer-precipitation",
+        MapLayer::Webcams => "ribbon-layer-webcams",
     })
 }

@@ -328,6 +328,29 @@ impl App {
             self.run_reporting("photo.select", params);
         } else if !ruler_captured
             && resp.clicked()
+            && !self.measure.on
+            && let Some(click) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.webcam_click(p))
+        {
+            match click {
+                super::webcams::WebcamClick::Camera(source, id) => {
+                    let params = serde_json::json!({"source": source, "id": &*id});
+                    self.run_reporting("webcam.select", params);
+                }
+                super::webcams::WebcamClick::Group {
+                    lat,
+                    lon,
+                    altitude_km,
+                } => {
+                    let params =
+                        serde_json::json!({"lat": lat, "lon": lon, "altitude_km": altitude_km});
+                    self.run_reporting("camera.flyTo", params);
+                }
+            }
+        } else if !ruler_captured
+            && resp.clicked()
             && (!self.measure.on || self.places.editing.is_some())
             && resp
                 .interact_pointer_pos()
@@ -1066,6 +1089,7 @@ impl App {
         self.paint_pressure(painter, &display_basis, rect);
         self.paint_wind(painter, &display_basis, rect);
         self.paint_street_photos(painter, &display_basis, rect);
+        self.paint_webcams(painter, &display_basis, rect);
         self.draw_live_layers(
             painter,
             &display_basis,

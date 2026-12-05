@@ -23,6 +23,7 @@ pub enum Command {
     Satellites(SatelliteCommand),
     Vessels(VesselCommand),
     Photos(PhotoCommand),
+    Webcams(WebcamCommand),
     Legend(LegendCommand),
     Settings(SettingsCommand),
     Info(InfoCommand),
@@ -189,6 +190,14 @@ pub enum VesselCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhotoCommand {
     Select(SelectPhoto),
+    Clear,
+    Large(Switch),
+}
+
+/// The live webcam shown: `webcam.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WebcamCommand {
+    Select(SelectWebcam),
     Clear,
     Large(Switch),
 }
@@ -406,6 +415,9 @@ command_table! {
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),
     "photo.large" => Photos(PhotoCommand::Large(Switch)),
+    "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
+    "webcam.clear" => Webcams(WebcamCommand::Clear),
+    "webcam.large" => Webcams(WebcamCommand::Large(Switch)),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),
     "time.play" => Time(TimeCommand::Play(Play)),

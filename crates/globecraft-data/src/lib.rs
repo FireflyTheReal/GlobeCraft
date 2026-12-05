@@ -59,6 +59,7 @@ pub mod vector_tiles;
 pub mod vessels;
 pub mod view_query;
 pub mod wayback;
+pub mod webcams;
 pub mod wind;
 pub use error::Error;
 pub use paths::{

@@ -528,6 +528,13 @@ params! {
         pub id: String,
     }
 
+    /// `webcam.select`: a camera by its service and id, and which of its views.
+    pub struct SelectWebcam {
+        pub source: String,
+        pub id: String,
+        pub view: Option<u64>,
+    }
+
     /// `time.set`
     pub struct SetTime {
         pub time: TimeValue,

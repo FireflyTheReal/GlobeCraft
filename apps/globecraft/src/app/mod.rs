@@ -100,6 +100,7 @@ mod update_restart;
 mod user_layers;
 mod view_links;
 mod wayback;
+mod webcams;
 mod wind;
 mod windows;
 pub(crate) use update_restart::RestartRequest;
@@ -577,6 +578,7 @@ impl eframe::App for App {
                 precipitation: self.layer(MapLayer::Precipitation),
                 scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
+                webcams: self.layer(MapLayer::Webcams),
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()
                     || !self.search.query.trim().is_empty(),
@@ -630,6 +632,7 @@ impl eframe::App for App {
                 || self.layer(MapLayer::Buildings)
                 || self.layer(MapLayer::Traffic)
                 || self.layer(MapLayer::Aurora)
+                || self.layer(MapLayer::Webcams)
                 || self.user_layers_refresh())
         {
             ctx.request_repaint_after(LIVE_SERVICE_HEARTBEAT);
@@ -762,6 +765,7 @@ impl eframe::App for App {
         self.altitude_window(ui);
         self.add_data_window(ui);
         self.photo_window(ui);
+        self.webcam_window(ui);
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
         self.quit_dialog(ui);

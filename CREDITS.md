@@ -44,6 +44,14 @@ the app shows the matching attribution on screen while a source is in use.
 | [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) buildings: OpenStreetMap contributors, Microsoft ML Building Footprints, Google Open Buildings, Esri Community Maps and national sources | The Buildings layer: outlines, heights and floor counts, streamed from Overture's PMTiles | ODbL; attribution shown in the app |
 | [Panoramax](https://panoramax.fr/) contributors | The Street-level photos layer: where photos were taken, and a picked photo | Mostly CC BY-SA 4.0 (each photo's licence and producers are shown with it) |
 | [Mapillary](https://www.mapillary.com/) contributors | The same layer, with the user's key | CC BY-SA 4.0; Mapillary's terms |
+| [Panomax](https://www.panomax.com/) and the cameras' owners | Live webcams layer: 360° and wide panoramas | © Panomax and the camera's owner; shown live with a link to the camera |
+| [Foto-Webcam.eu](https://www.foto-webcam.eu/) | Live webcams layer: Alpine cameras | © Foto-Webcam.eu and the operators; each picture links to its camera's page |
+| [Fintraffic Digitraffic](https://www.digitraffic.fi/en/road-traffic/) | Live webcams layer: Finnish road-weather cameras | CC BY 4.0 |
+| [DGT](https://nap.dgt.es/) (Dirección General de Tráfico) | Live webcams layer: Spanish road cameras (DATEX II) | DGT terms; credited in the app |
+| [NZ Transport Agency Waka Kotahi](https://www.nzta.govt.nz/) | Live webcams layer: New Zealand road cameras | NZTA terms; credited in the app |
+| [Transport for London](https://tfl.gov.uk/info-for/open-data-users/) | Live webcams layer: London JamCams | Powered by TfL Open Data |
+| [USGS Volcano Hazards Program](https://volcview.wr.usgs.gov/) | Live webcams layer: volcano cameras (Alaska, Cascades, Hawaii, Yellowstone) | Public domain |
+| [GeoNet](https://www.geonet.org.nz/) | Live webcams layer: New Zealand volcano cameras | GeoNet data policy; credited in the app |
 
 ## Search
 

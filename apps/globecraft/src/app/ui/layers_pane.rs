@@ -890,6 +890,14 @@ impl App {
                 credit(ui, "OpenSky Network", "https://opensky-network.org/");
                 credit(ui, "ADSB.lol (ODbL)", "https://www.adsb.lol/");
             }
+            MapLayer::Webcams => {
+                for line in self.webcam_status(lang) {
+                    note(ui, t, &line);
+                }
+                for source in globecraft_data::webcams::WebcamSource::ALL {
+                    credit(ui, source.credit(), source.home());
+                }
+            }
             MapLayer::Vessels => {
                 note(ui, t, &self.live.vessels.status(lang));
                 credit(ui, "OpenSeaFeed AIS", "https://openseafeed.com/");
