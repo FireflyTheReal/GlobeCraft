@@ -256,12 +256,6 @@ impl WebcamSource {
         }
     }
 
-    /// Whether its pictures may be drawn larger than they are. Windy's terms: "Do not
-    /// stretch images", only their size or smaller.
-    pub fn may_enlarge(self) -> bool {
-        self != Self::Windy
-    }
-
     /// About how often a camera takes a new picture: a picture shown is fetched again
     /// after this (seconds).
     pub fn refresh_secs(self) -> u64 {
