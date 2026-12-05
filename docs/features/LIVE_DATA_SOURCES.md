@@ -72,8 +72,9 @@ closer to (down to 1 km); cameras in one place (within 50 m) open the leading on
 whose card lists the others. Below 1,500 km a camera also shows the way it looks and
 how wide where the service publishes it. The large view zooms up to 16 times (Panomax
 and Foto-Webcam.eu load their sharpest picture behind it, a panorama split over
-several textures), fills the window on request, marks the compass along a strip, and
-has a timeline of past pictures: day by day for Panomax and Foto-Webcam.eu, the last
+several textures), fills the window on request, marks the compass along a strip, looks
+around inside a panorama in perspective (3D, the compass on its horizon), and has a
+timeline of past pictures: day by day for Panomax and Foto-Webcam.eu, the last
 day for Digitraffic and the river cameras, the last two hours for Caltrans. Cameras
 with live video (Caltrans, Virginia) open it in the browser. Each service's credit
 shows while its cameras are on screen. Directories of unsecured private cameras are

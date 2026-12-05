@@ -1195,6 +1195,8 @@ webcam-archive-days = Imagens anteriores: abra grande e volte dia a dia.
 webcam-archive-recent = Imagens recentes: abra grande para a linha do tempo.
 webcam-maximize = Preencher a janela
 webcam-restore = Menor
+webcam-look-around = 3D
+webcam-look-around-help = Olhe ao redor dentro do panorama em perspectiva, como se estivesse na câmera.
 webcam-today = Hoje
 webcam-days-ago = { $days ->
     [one] Ontem

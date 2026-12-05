@@ -47,6 +47,15 @@ impl Shown {
         }
     }
 
+    /// The texture holding the column at `u` (0 to 1 across), with the part of the
+    /// picture's width it holds.
+    pub(super) fn column_at(&self, u: f32) -> Option<(egui::TextureId, f32, f32)> {
+        self.columns
+            .iter()
+            .find(|(_, from, to)| (*from..=*to).contains(&u))
+            .map(|(texture, from, to)| (texture.id(), *from, *to))
+    }
+
     /// Draws the part `part` of the picture (fractions of it, 0 to 1) into `into`.
     pub(super) fn paint(&self, painter: &egui::Painter, into: Rect, part: Rect) {
         let across = part.width().max(f32::EPSILON);

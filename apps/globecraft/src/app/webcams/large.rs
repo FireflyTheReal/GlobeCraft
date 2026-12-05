@@ -32,6 +32,9 @@ pub(super) struct LargeView {
     zoom: f32,
     centre: Pos2,
     maximized: bool,
+    /// Looking around inside a panorama, in perspective, rather than along the strip.
+    around: bool,
+    look: super::look::Look,
 }
 
 impl Default for LargeView {
@@ -40,6 +43,8 @@ impl Default for LargeView {
             zoom: 1.0,
             centre: Pos2::new(0.5, 0.5),
             maximized: false,
+            around: false,
+            look: super::look::Look::default(),
         }
     }
 }
@@ -79,7 +84,11 @@ impl LargeView {
                 let size = ui.available_size() - vec2(0.0, below);
                 let (rect, response) =
                     ui.allocate_exact_size(size.max(vec2(1.0, 1.0)), Sense::click_and_drag());
-                self.picture(ui, rect, &response, camera, shown);
+                if self.around && camera.wide() {
+                    self.look.show(ui, rect, &response, camera, shown);
+                } else {
+                    self.picture(ui, rect, &response, camera, shown);
+                }
                 if has_timeline {
                     timeline_row(ui, lang, &timeline, &mut outcome);
                 }
@@ -91,6 +100,10 @@ impl LargeView {
                     };
                     if ui.button(lang.text(maximize)).clicked() {
                         self.maximized = !self.maximized;
+                    }
+                    if camera.wide() {
+                        ui.checkbox(&mut self.around, lang.text("webcam-look-around"))
+                            .on_hover_text(lang.text("webcam-look-around-help"));
                     }
                     ui.weak(lang.text(if camera.wide() {
                         "webcam-panorama-help"
@@ -123,6 +136,7 @@ impl LargeView {
         if response.double_clicked() {
             *self = Self {
                 maximized: self.maximized,
+                around: self.around,
                 ..Self::default()
             };
         }

@@ -1195,6 +1195,8 @@ webcam-archive-days = Past pictures: open it large and go back day by day.
 webcam-archive-recent = Recent pictures: open it large for the timeline.
 webcam-maximize = Fill the window
 webcam-restore = Smaller
+webcam-look-around = 3D
+webcam-look-around-help = Look around inside the panorama in perspective, as if standing at the camera.
 webcam-today = Today
 webcam-days-ago = { $days ->
     [one] Yesterday
