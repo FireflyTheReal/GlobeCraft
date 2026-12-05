@@ -1,0 +1,113 @@
+"""Check that the live-webcam endpoints in docs/research/WEBCAM_SOURCES.md answer.
+
+Standard library only. Each probe asks for the first 64 KiB of a camera list or one
+current image and checks the status and a marker in those bytes (gzip answers are
+decompressed first). Prints one PROBE line per source and exits non-zero when a source
+outside KNOWN_DOWN fails. Windy is probed only when WINDY_API_KEY is set.
+"""
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import zlib
+
+USER_AGENT = "GlobeCraft-source-probe/1 (+https://github.com/FireflyTheReal/GlobeCraft)"
+TIMEOUT_S = 45
+HEAD_BYTES = 65536
+GZIP_MAGIC = b"\x1f\x8b"
+JPEG_MAGIC = b"\xff\xd8"
+GZIP_WINDOW_BITS = 16 + zlib.MAX_WBITS
+
+# Names in KNOWN_DOWN are reported but do not fail the run; a recovery is reported too.
+KNOWN_DOWN = {
+    "Autobahn GmbH webcams A1",  # every road returns {"webcam":[]} since at least 4 Dec 2026
+    "USGS HVO webcams",  # /cams returns [] since at least 4 Dec 2026; AshCam covers the volcanoes
+}
+
+# (name, url, marker expected in the first bytes or None for any 2xx answer, extra headers)
+PROBES = [
+    ("Panomax instance list", "https://api.panomax.com/1.0/instances/lists", b'"instances"', {}),
+    ("Panomax stats", "https://api.panomax.com/1.0/stats/global/public", b"activePublic", {}),
+    ("Panomax live image", "https://live-image.panomax.com/cams/927/recent_thumb.jpg", JPEG_MAGIC, {}),
+    ("Roundshot settings.json", "https://zermatt.roundshot.com/glacierparadise/settings.json", b'"position"', {}),
+    ("Roundshot structure.json", "https://zermatt.roundshot.com/glacierparadise/structure.json", b'"images"', {}),
+    ("Foto-Webcam.eu metadata", "https://www.foto-webcam.eu/webcam/include/metadata.php", b'"cams"', {}),
+    ("Digitraffic weathercam stations", "https://tie.digitraffic.fi/api/weathercam/v1/stations", b"FeatureCollection", {"Digitraffic-User": "GlobeCraft-source-probe"}),
+    ("Statens vegvesen image", "https://kamera.atlas.vegvesen.no/api/images/3000004_1", JPEG_MAGIC, {}),
+    ("TfL JamCams", "https://api.tfl.gov.uk/Place/Type/JamCam", b"JamCams_", {}),
+    ("DGT Spain DATEX II cameras", "https://nap.dgt.es/datex2/v3/dgt/DevicePublication/camaras_datex2_v37.xml", b"DevicePublication", {}),
+    ("Rijkswaterstaat cameras", "https://api.rwsverkeersinfo.nl/api/cameras", b"latitude", {}),
+    ("Autobahn GmbH webcams A1", "https://verkehr.autobahn.de/o/autobahn/A1/services/webcam", b'"identifier"', {}),
+    ("Caltrans D7 CCTV", "https://cwwp2.dot.ca.gov/data/d7/cctv/cctvStatusD07.json", b"imageData", {}),
+    ("DelDOT cameras", "https://tmc.deldot.gov/json/videocamera.json", b"videoCameras", {}),
+    ("VDOT 511 cameras", "https://511.vdot.virginia.gov/services/511/map/layers/map/cams", b"features", {}),
+    ("Ontario 511 cameras", "https://511on.ca/List/GetData/Cameras", b"recordsTotal", {}),
+    ("USGS AshCam", "https://volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams", b"bearingDeg", {}),
+    ("USGS HVO webcams", "https://volcanoes.usgs.gov/vsc/api/hvoWebcamsApi/cams", b"{", {}),
+    ("Singapore traffic images", "https://api.data.gov.sg/v1/transport/traffic-images", b"cameras", {}),
+    ("NZTA cameras", "https://trafficnz.info/service/traffic/rest/4/cameras/all", b"camera", {"Accept": "application/json"}),
+    ("GeoNet volcano cameras", "https://images.geonet.org.nz/volcano/cameras/all.json", b"azimuth", {}),
+]
+
+WINDY_KEY = os.environ.get("WINDY_API_KEY", "").strip()
+if WINDY_KEY:
+    PROBES.append(
+        ("Windy webcams v3", "https://api.windy.com/webcams/api/v3/webcams?limit=1", b"webcamId", {"x-windy-api-key": WINDY_KEY})
+    )
+
+
+def read_head(response):
+    raw = response.read(HEAD_BYTES)
+    if raw.startswith(GZIP_MAGIC):
+        return zlib.decompressobj(GZIP_WINDOW_BITS).decompress(raw)[:HEAD_BYTES]
+    return raw
+
+
+def probe(url, marker, headers):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Range": f"bytes=0-{HEAD_BYTES - 1}",
+            "Accept-Encoding": "gzip",
+            **headers,
+        },
+    )
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            head = read_head(response)
+            status = response.status
+    except urllib.error.HTTPError as error:
+        return False, f"HTTP {error.code}", time.monotonic() - started
+    except Exception as error:  # network errors, timeouts, TLS, broken gzip
+        return False, type(error).__name__ + ": " + str(error)[:120], time.monotonic() - started
+    elapsed = time.monotonic() - started
+    if not 200 <= status < 300:
+        return False, f"HTTP {status}", elapsed
+    if marker is not None and marker not in head:
+        return False, f"HTTP {status}, marker {marker[:20]!r} missing", elapsed
+    return True, f"HTTP {status}", elapsed
+
+
+def main():
+    failures = 0
+    answered = 0
+    for name, url, marker, headers in PROBES:
+        ok, detail, elapsed = probe(url, marker, headers)
+        answered += ok
+        if name in KNOWN_DOWN:
+            state = "BACK" if ok else "DOWN"
+        else:
+            state = "ok  " if ok else "FAIL"
+            failures += not ok
+        print(f"PROBE {state} {elapsed:5.1f}s  {name}: {detail}")
+    if not WINDY_KEY:
+        print("PROBE skip         Windy webcams v3: WINDY_API_KEY not set")
+    print(f"{answered}/{len(PROBES)} sources answered, {failures} unexpected failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
