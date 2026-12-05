@@ -1,5 +1,7 @@
 //! The live layers (roadmap 10.2: one of the feature states split out of `App`).
-use super::{live_geometry, live_layers, live_maps, surface_weather, timezones, traffic, wind};
+use super::{
+    live_geometry, live_layers, live_maps, surface_weather, timezones, traffic, webcams, wind,
+};
 use eframe::egui;
 use globecraft_core::camera::Cam;
 use globecraft_data::{runtime::ServiceRuntime, tiles::TileCache};
@@ -31,6 +33,7 @@ pub(super) struct LiveQuery<'a> {
     /// pressure follow it.
     pub(super) scene_unix: f64,
     pub(super) traffic: bool,
+    pub(super) webcams: bool,
     /// Something looks airports up by code.
     pub(super) airports: bool,
     pub(super) tomtom_key: &'a str,
@@ -63,6 +66,8 @@ pub(super) struct LiveState {
     pub(super) maps: live_maps::LiveMaps,
     pub(super) traffic: traffic::TrafficOverlay,
     pub(super) geometry: live_geometry::LiveOverlay,
+    /// The webcams, their markers and the picked one.
+    pub(super) webcams: webcams::WebcamState,
 }
 
 impl LiveState {
@@ -126,6 +131,9 @@ impl LiveState {
             query.scene_unix,
             wake(),
         );
+        self.webcams
+            .feed
+            .update(runtime, query.earth && query.webcams, wake());
         self.airports.update(runtime, query.airports, wake());
         self.traffic.service.update(
             runtime,
@@ -167,6 +175,7 @@ impl LiveState {
             maps: Default::default(),
             traffic: Default::default(),
             geometry: live_geometry::LiveOverlay::new(ctx.clone(), Some(cache.clone())),
+            webcams: Default::default(),
         }
     }
 }

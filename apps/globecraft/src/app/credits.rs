@@ -152,6 +152,9 @@ impl App {
         {
             credits.push(lg.text(key).to_owned());
         }
+        if earth && self.layer(MapLayer::Webcams) {
+            credits.extend(self.webcam_credits());
+        }
         if earth && self.layer(MapLayer::Satellites) && !self.live.satellites.snapshot().is_empty()
         {
             credits.push(lg.text("satellites-credit").to_owned());

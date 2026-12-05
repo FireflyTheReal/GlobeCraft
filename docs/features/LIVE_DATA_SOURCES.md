@@ -54,4 +54,16 @@ and timestamps depend on the providers; these are not simulated routes or
 complete, instantaneous global tracking. Marker extrapolation is limited to
 25 seconds. The layer displays source status and attribution.
 
+**Live webcams:** public cameras from official or operator-run lists that need no
+key: Panomax (360° and wide panoramas), Foto-Webcam.eu (Alps), Fintraffic Digitraffic
+(Finnish road weather), DGT (Spanish roads, DATEX II), NZTA (New Zealand roads), TfL
+JamCams (London), USGS AshCam and GeoNet (volcanoes). Each list is read when the layer
+is turned on and every six hours after; a camera's picture is fetched only when it is
+picked (or reloaded), and only from its service's own picture host. Markers show below
+3,000 km, with the way a camera looks and how wide where the service publishes it
+(Panomax, Foto-Webcam.eu, USGS, GeoNet; compass words for NZTA and TfL). Each
+service's credit shows while its cameras are on screen. Directories of unsecured
+private cameras are never used. Sources, formats and the services checked are in
+`docs/research/WEBCAM_SOURCES.md`.
+
 Implementation notes: HTTP calls happen asynchronously; the world imagery remains rendered even if sources are offline; app displays status and image credits; clouds refresh every three hours and radar every ten minutes.

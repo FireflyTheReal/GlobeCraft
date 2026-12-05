@@ -37,6 +37,7 @@ fn tab_title(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "pane-satellite-title",
         PaneTab::Here => "here-title",
         PaneTab::Photo => "pane-photo-title",
+        PaneTab::Webcam => "pane-webcam-title",
         PaneTab::Ship => "pane-ship-title",
         PaneTab::Tour => "pane-tour-title",
     }
@@ -54,6 +55,7 @@ fn tab_icon(tab: PaneTab) -> &'static str {
         PaneTab::Satellite => "satellite",
         PaneTab::Here => "identify",
         PaneTab::Photo => "camera",
+        PaneTab::Webcam => "camera",
         PaneTab::Ship => "ship",
         PaneTab::Tour => "tour",
     }
@@ -170,6 +172,7 @@ impl App {
             ),
             (PaneTab::Here, self.pointer.here_card.is_some()),
             (PaneTab::Photo, self.map_data.photos.selected.is_some()),
+            (PaneTab::Webcam, self.live.webcams.selected.is_some()),
         ];
         let workspace = &mut self.settings.workspace;
         for (tab, on) in selected {
@@ -189,6 +192,7 @@ impl App {
             PaneTab::Satellite => drop(self.run("satellite.clear", json!({}))),
             PaneTab::Here => self.pointer.here_card = None,
             PaneTab::Photo => drop(self.run("photo.clear", json!({}))),
+            PaneTab::Webcam => drop(self.run("webcam.clear", json!({}))),
             PaneTab::Ship => drop(self.run("vessel.clear", json!({}))),
             _ => {}
         }
@@ -349,6 +353,9 @@ impl App {
             PaneTab::Ship => scrolled(body, "ship-scroll", self, |app, ui| app.vessel_details(ui)),
             PaneTab::Here => scrolled(body, "here-scroll", self, |app, ui| app.here_details(ui)),
             PaneTab::Photo => scrolled(body, "photo-scroll", self, |app, ui| app.photo_details(ui)),
+            PaneTab::Webcam => scrolled(body, "webcam-scroll", self, |app, ui| {
+                app.webcam_details(ui)
+            }),
             PaneTab::Tour => scrolled(body, "tour-scroll", self, |app, ui| app.tour_pane(ui)),
         }
     }

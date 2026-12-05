@@ -63,6 +63,8 @@ pub enum MapLayer {
     Precipitation,
     /// The land-sea border, by day too (without it, only on the night side).
     Coastlines,
+    /// Public webcams (panoramas, road and volcano cameras) with their current picture.
+    Webcams,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -99,7 +101,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -119,6 +121,7 @@ impl MapLayer {
         Self::Flights,
         Self::Vessels,
         Self::Satellites,
+        Self::Webcams,
         Self::Roads,
         Self::Buildings,
         Self::Traffic,
@@ -177,6 +180,7 @@ impl MapLayer {
             Self::Pressure => "pressure",
             Self::Precipitation => "precipitation",
             Self::Coastlines => "coastlines",
+            Self::Webcams => "webcams",
         }
     }
 
@@ -223,6 +227,7 @@ impl MapLayer {
             Self::Pressure => "layers-pressure-toggle",
             Self::Precipitation => "layers-precipitation-toggle",
             Self::Coastlines => "layers-coastlines-toggle",
+            Self::Webcams => "layers-webcams-toggle",
         }
     }
 
@@ -264,6 +269,7 @@ impl MapLayer {
             Self::Pressure => "barometer",
             Self::Precipitation => "rain",
             Self::Coastlines => "coast",
+            Self::Webcams => "camera",
         }
     }
 
@@ -293,7 +299,9 @@ impl MapLayer {
             | Self::Temperature
             | Self::Pressure
             | Self::Precipitation => LayerGroup::Weather,
-            Self::Flights | Self::Vessels | Self::Satellites => LayerGroup::LiveObjects,
+            Self::Flights | Self::Vessels | Self::Satellites | Self::Webcams => {
+                LayerGroup::LiveObjects
+            }
             Self::Roads
             | Self::Buildings
             | Self::Traffic
@@ -330,6 +338,7 @@ impl MapLayer {
                 | Self::Temperature
                 | Self::Pressure
                 | Self::Precipitation
+                | Self::Webcams
         )
     }
 
@@ -350,6 +359,7 @@ impl MapLayer {
                 | Self::Vessels
                 | Self::Satellites
                 | Self::Traffic
+                | Self::Webcams
         )
     }
 
@@ -380,7 +390,7 @@ impl MapLayer {
     pub fn present_only(self) -> bool {
         matches!(
             self,
-            Self::Flights | Self::Vessels | Self::Aurora | Self::Traffic
+            Self::Flights | Self::Vessels | Self::Aurora | Self::Traffic | Self::Webcams
         )
     }
 
@@ -491,7 +501,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 11);
+        assert_eq!(feeds.len(), 12);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");

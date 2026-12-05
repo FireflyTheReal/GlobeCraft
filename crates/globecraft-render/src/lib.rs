@@ -1180,6 +1180,7 @@ pub mod still;
 pub mod street_photos;
 pub mod surface_weather;
 pub mod view;
+pub mod webcams;
 pub mod wind;
 
 pub mod live_layers;

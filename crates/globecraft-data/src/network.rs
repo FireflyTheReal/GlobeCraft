@@ -52,6 +52,7 @@ pub(crate) const VESSELS_USER_AGENT: &str =
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
+pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
 pub(crate) const STREET_PHOTOS_USER_AGENT: &str =
     user_agent!("street-level photos; Panoramax / Mapillary");
 pub const USER_DATA_USER_AGENT: &str =
@@ -257,6 +258,31 @@ pub static SERVICES: &[Service] = &[
         hosts: &["noaa-gfs-bdp-pds.s3.amazonaws.com"],
         user_agent: Some(WIND_USER_AGENT),
         limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "webcams",
+        name: "Live webcams",
+        name_key: Some("settings-network-service-webcams"),
+        category: Category::Live,
+        // Each service's camera list, read every six hours, and its picture hosts,
+        // asked only for the camera the user picks.
+        hosts: &[
+            "api.panomax.com",
+            "live-image.panomax.com",
+            "www.foto-webcam.eu",
+            "tie.digitraffic.fi",
+            "weathercam.digitraffic.fi",
+            "nap.dgt.es",
+            "etraffic.dgt.es",
+            "trafficnz.info",
+            "www.trafficnz.info",
+            "api.tfl.gov.uk",
+            "s3-eu-west-1.amazonaws.com",
+            "volcview.wr.usgs.gov",
+            "images.geonet.org.nz",
+        ],
+        user_agent: Some(WEBCAMS_USER_AGENT),
+        limit: RequestLimit::Every(6 * 60 * 60),
     },
     Service {
         id: "celestrak",

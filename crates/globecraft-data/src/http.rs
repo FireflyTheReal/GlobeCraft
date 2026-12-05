@@ -2,7 +2,7 @@ use crate::network::{
     AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT, CLOUD_USER_AGENT,
     RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
     SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
-    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WIND_USER_AGENT,
+    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT, WIND_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -37,6 +37,8 @@ pub(crate) enum Policy {
     StreetPhotos,
     /// The wind (NOAA GFS).
     Wind,
+    /// Live webcams: the services' camera lists, and a picked camera's picture.
+    Webcams,
 }
 /// Redirects followed at most, as reqwest's own policy.
 const MAX_REDIRECTS: usize = 10;
@@ -96,6 +98,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::UserData => USER_DATA_USER_AGENT,
         Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
         Policy::Wind => WIND_USER_AGENT,
+        Policy::Webcams => WEBCAMS_USER_AGENT,
     };
     builder = builder.user_agent(agent);
     match policy {
@@ -123,7 +126,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(90))
         }
-        Policy::UserData | Policy::StreetPhotos => {
+        Policy::UserData | Policy::StreetPhotos | Policy::Webcams => {
             builder = builder
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(60))

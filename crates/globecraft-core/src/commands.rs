@@ -712,7 +712,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "eye",
         Map,
         View,
-        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
         "layer.cloudResolution",
@@ -955,6 +955,30 @@ pub const COMMANDS: &[CommandSpec] = &[
         "photo-large",
         "camera",
         Map,
+        Interface,
+        TOGGLE
+    ),
+    command!(
+        "webcam.select",
+        "webcam-select",
+        "camera",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
+    ),
+    command!(
+        "webcam.clear",
+        "webcam-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "webcam.large",
+        "webcam-large",
+        "camera",
+        Live,
         Interface,
         TOGGLE
     ),

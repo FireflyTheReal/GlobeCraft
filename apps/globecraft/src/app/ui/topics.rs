@@ -125,6 +125,11 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Vessels, "OpenSeaFeed, Digitraffic", None),
             downloaded(MapLayer::Satellites, "CelesTrak", None),
             downloaded(MapLayer::Traffic, "TomTom", Some(keys::TOMTOM)),
+            downloaded(
+                MapLayer::Webcams,
+                "Panomax, Foto-Webcam.eu, Fintraffic, DGT, NZTA, TfL, USGS, GeoNet",
+                None,
+            ),
         ],
         buttons: &[],
         menu: &[],
