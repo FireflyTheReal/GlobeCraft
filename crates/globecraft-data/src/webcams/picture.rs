@@ -99,6 +99,14 @@ async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<Picture, crate::Error
 /// A view's current picture: its address, except for a river camera, whose newest
 /// picture's name is asked for first.
 async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
+    if camera.source == WebcamSource::Roundshot {
+        let client = crate::http::client(crate::http::Policy::Webcams)?;
+        let bytes =
+            crate::http::body(client.get(view), super::roundshot::MAX_STRUCTURE_BYTES).await?;
+        let structure: serde_json::Value = serde_json::from_slice(&bytes)?;
+        return super::roundshot::newest(&structure, super::roundshot::SHOWN_SIZE)
+            .ok_or_else(|| crate::Error::msg("the Roundshot camera names no panorama"));
+    }
     if camera.source != WebcamSource::UsgsRivers {
         return Ok(view.to_owned());
     }
@@ -137,6 +145,7 @@ pub(super) fn sharper(source: WebcamSource, current: &str) -> String {
         // 10650 × 1080 for a typical camera (`full`, 20195 wide, would not fit).
         WebcamSource::Panomax => swap("recent_default.jpg", "recent_hd.jpg"),
         WebcamSource::FotoWebcam => swap("/1200.jpg", "/1920.jpg"),
+        WebcamSource::Roundshot => super::roundshot::sharper(current),
         _ => current.to_owned(),
     }
 }

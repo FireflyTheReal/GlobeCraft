@@ -9,7 +9,7 @@ use globecraft_core::commands::params::{SelectWebcam, SwitchWebcamSource};
 use globecraft_core::held::Held;
 use globecraft_core::language::Lang;
 use globecraft_core::layers::MapLayer;
-use globecraft_data::webcams::{LiveWebcams, PictureAsk, Webcam, WebcamSource};
+use globecraft_data::webcams::{LiveWebcams, PictureAsk, Webcam, WebcamSource, WebcamVideo};
 use globecraft_render::webcams::{WebcamGroup, WebcamMarker, groups, markers};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -103,6 +103,8 @@ pub(super) struct SelectedWebcam {
     /// The large view is open, and where it looks.
     large: bool,
     look: large::LargeView,
+    /// Its live video, while it plays.
+    video: Option<shown::PlayingVideo>,
 }
 
 /// What a click on the cameras' markers picks.
@@ -138,7 +140,9 @@ impl WebcamKind {
 
     fn of(source: WebcamSource) -> Self {
         match source {
-            WebcamSource::Panomax | WebcamSource::FotoWebcam => Self::Panorama,
+            WebcamSource::Panomax | WebcamSource::FotoWebcam | WebcamSource::Roundshot => {
+                Self::Panorama
+            }
             WebcamSource::Digitraffic
             | WebcamSource::Dgt
             | WebcamSource::Nzta
@@ -207,7 +211,7 @@ pub(super) fn legend_badge(at: Pos2) -> Vec<egui::Shape> {
 fn has_sharper(camera: &Webcam) -> bool {
     matches!(
         camera.source,
-        WebcamSource::Panomax | WebcamSource::FotoWebcam
+        WebcamSource::Panomax | WebcamSource::FotoWebcam | WebcamSource::Roundshot
     )
 }
 
@@ -476,12 +480,13 @@ impl App {
                 self.close_other_cards(Card::Webcam);
                 let mut current = shown::PictureSlot::default();
                 current.ask(&self.runtime, &self.ctx, &camera, PictureAsk::Current(view));
-                // The same camera again keeps the large view open and where it looks.
-                let (large, look) = match self.live.webcams.selected.take() {
+                // The same camera again keeps the large view open, where it looks and
+                // its video playing.
+                let (large, look, video) = match self.live.webcams.selected.take() {
                     Some(held) if held.camera.source == source && held.camera.id == camera.id => {
-                        (held.large, held.look)
+                        (held.large, held.look, held.video)
                     }
-                    _ => (false, large::LargeView::default()),
+                    _ => (false, large::LargeView::default(), None),
                 };
                 let reply = json!({
                     "source": source.code(),
@@ -502,6 +507,7 @@ impl App {
                     archive: timeline::ArchiveView::default(),
                     large,
                     look,
+                    video,
                 });
                 Ok(reply)
             }
@@ -526,6 +532,26 @@ impl App {
                     .ok_or("no webcam is shown (webcam.select)")?;
                 selected.large = switch.on.unwrap_or(!selected.large);
                 Ok(json!({"on": selected.large}))
+            }
+            WebcamCommand::Video(switch) => {
+                let selected = self
+                    .live
+                    .webcams
+                    .selected
+                    .as_mut()
+                    .ok_or("no webcam is shown (webcam.select)")?;
+                let on = switch.on.unwrap_or(selected.video.is_none());
+                if !on {
+                    selected.video = None;
+                } else if selected.video.is_none() {
+                    let ctx = self.ctx.clone();
+                    let video = WebcamVideo::start(&self.runtime, &selected.camera, move || {
+                        ctx.request_repaint()
+                    })
+                    .map_err(|error| error.to_string())?;
+                    selected.video = Some(shown::PlayingVideo::new(video));
+                }
+                Ok(json!({"on": selected.video.is_some()}))
             }
         }
     }

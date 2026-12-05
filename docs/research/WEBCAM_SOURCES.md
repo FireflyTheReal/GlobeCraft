@@ -6,7 +6,7 @@ Compiled 4–5 Dec 2026 (four research rounds plus hands-on endpoint checks). Sa
 
 **Round 4 (5 Dec 2026):** South Tyrol's Open Data Hub `WebcamInfo` is the best new keyless list (2,012 entries; 124 CC0 cameras with a direct picture, now in the app). German traffic webcams are switched off **nationwide**, Länder included, for security reasons since 2022, which explains Autobahn GmbH's empty list. Roundshot has a global list, but it is not public (partner API behind login and IP whitelist); its terms route redistribution through sharing partners such as Windy.
 
-**In GlobeCraft (5 Dec 2026):** Panomax, Foto-Webcam.eu (with partners), Digitraffic, DGT, NZTA, TfL, USGS AshCam, GeoNet, USGS HIVIS rivers, Caltrans, VDOT, Lithuania (opt-in), Open Data Hub, and Windy with the user's key. Archives and the timeline cover Panomax, Foto-Webcam.eu, Digitraffic, USGS rivers and Caltrans.
+**In GlobeCraft (5 Dec 2026):** Panomax, Foto-Webcam.eu (with partners), Digitraffic, DGT, NZTA, TfL, USGS AshCam, GeoNet, USGS HIVIS rivers, Caltrans, VDOT, Lithuania (opt-in), Open Data Hub, Roundshot (opt-in, crawled) and Windy with the user's key. Archives and the timeline cover Panomax, Foto-Webcam.eu, Digitraffic, USGS rivers, Caltrans and Roundshot. VDOT and Caltrans live video (HLS, H.264) plays inside the app (OpenH264).
 
 ## Every country: Europe A–L
 
@@ -265,6 +265,7 @@ Windy plays the role Mapterhorn plays for elevation: one global layer to fall ba
 - Per cam: `/1.0/cams/{camId}/images/day`, `/days?from=&to=&includeSizes=1`, `/peaks` (named peaks with bearing, distance and vertical position, for horizon calibration), `/videos/timelapse`, `/weather/data`. Per instance: `/1.0/instances/{instanceId}/config/{culture}`; regional lists `/1.0/instances/lists/{name}`.
 
 ### Roundshot (Seitz, Switzerland; "1,000+" cams)
+- **Crawl (5 Dec 2026, in the app as an opt-in service):** each camera's `settings.json` has a `list` of its operator's other cameras and nearby ones (often on other subdomains), each with `position` (lat, lon, altitude, `angle`, `north`). From 75 seed cameras (a subdomain's root redirects to one of its cameras), following the lists reaches **1,081 cameras in 4 rounds (660 pages)**; the app's crawl found 1,062 in 76 s and keeps the result on disk for a week. `north` is where north lies in the panorama in degrees from the left edge (checked on Glacier Paradise: Matterhorn and the midday sun line up), so the view's middle looks `angle/2 − north`.
 - A global list exists but is **not public** (round 4): the references page (`roundshot.com/en/livecam-references.html/102`, filters by region and generation, shows last-image time) fills itself in with JavaScript; `api.roundshot.com` is a login API for "authorized roundshot sharing partners" with an IP whitelist; `backend.roundshot.com` is the customer CMS. The "Roundshot Livecam Global" app (code "global") covers every camera; its list request has not been captured.
 - **Terms:** Roundshot's livecam service conditions route image distribution to third parties through contracted sharing partners (RTS, MeteoSwiss, Windy, Skiinfo, Intermaps, MySwitzerland and others). Direct ingestion is a grey area without Seitz's permission (info@roundshot.com); Windy is the licensed route and is already in the app.
 - Seed list (round 4, not tested one by one): `juratourisme.roundshot.com/{lesordons,porrentruy,saignelegier,st-ursanne,delemont,delemont-vieille-ville,golfclub-les-bois}`, `zuerichtourismus.roundshot.com/zuerichwest`, `valleedutrient.roundshot.com/telemarecottes`, `flumserberg.roundshot.com/prodkamm`, `lustdorf`, `glacier3000`, `albinen`, `laax`, `queenstown` (NZ), `aspen` (US) `.roundshot.com`, `mtbuller.roundshot.com/pendergast-hut` (AU); named but unresolved: Adelboden-Lenk, Leysin, Nendaz, Titlis, Andermatt, Anzère, Zermatt (Sunnegga, Riffelberg), Bern Airport, Säntis, Jungfraujoch, Villars, Alpe d'Huez.
@@ -372,7 +373,8 @@ Checked live from a browser on 4 Dec 2026.
 | Windy v3 `/webcams` | ✅ 200 | 70,507 total; limit ≤50, offset ≤1000; images untokenised |
 | Panomax `/1.0/instances/lists` | ✅ 200 | 701 cams with pose |
 | Panomax `live-image…/recent_full.jpg` | ✅ | 20195×2048 |
-| Roundshot `settings.json` / `structure.json` | ✅ | per camera; no global list |
+| Roundshot `settings.json` / `structure.json` | ✅ | per camera; crawlable through each page's `list` (1,081 cams); `structure.json` names ~96 recent panoramas (quarter to full3, 20439 × 3700) on `storage{N}.roundshot.com` |
+| VDOT / Caltrans HLS | ✅ | master → chunklist → MPEG-TS (H.264 Baseline 320×240 / Main 1280×720, 15 fps); decoded in the app with OpenH264 (5 Dec) |
 | Foto-Webcam.eu `metadata.php` | ✅ | 407 cams |
 | Digitraffic stations | ✅ | 808 stations, 180 ms |
 | Caltrans D7 JSON | ✅ | 597 cams, 1.9 MB, 12 s |
@@ -481,7 +483,7 @@ Key cameras by `(provider, external_id)`; store IDs as strings.
 - [ ] Round 5 research (not reached in round 4): Italy (ANAS, Trentino, Valle d'Aosta, Lombardy), Swiss cantons (Valais, Ticino, Bern, Uri), MeteoSwiss/SLF, Austrian Länder other than Tirol, the Balkans, Southeast and South Asia, Africa, Mexico, Colombia, Brazil and the Caribbean, Australian states (SA, Tasmania, NT, ACT), met services (DWD, GeoSphere, SMHI, DMI, KNMI, JMA, BoM), ski vendors (Feratel, Bergfex, it-wms, PanoCam), polar and coastal cams (BAS, AAD, CoastSnap, Channel Coastal Observatory), NEXCO, Oregon TripCheck, Michigan, Illinois, North Carolina.
 - [ ] Register (all free): Oregon TripCheck, SANRAL i-TRAFFIC, ASFINAG content portal, Statens vegvesen DATEX node, Korea ITS key, OHGO key, QLDTraffic key, Trafikverket, NSW, NPS.
 - [ ] FAA WeatherCams: email 9-AJO-WCAM-ProgramOffice@faa.gov for a token (takes time).
-- [ ] Roundshot: ask Seitz (info@roundshot.com) for sharing-partner access instead of crawling `structure.json`; until then, only through Windy.
+- [ ] Roundshot: crawled directly as an opt-in service (the user's decision, 5 Dec 2026); asking Seitz (info@roundshot.com) for sharing-partner access would settle the terms question.
 - [ ] Japan MLIT river cams: find a stable list endpoint for the 6,167 national cameras; skip prefectural ones (rights) and expect outages.
 - [ ] IPCamLive: collect aliases that owners publish (snapshot every 2 min at most).
 - [ ] USGS HVO Kīlauea stills: read the "Remote image Url" from a K2cam/KIcam page in a browser and use it (no fixed bearing for K2cam).
@@ -489,7 +491,7 @@ Key cameras by `(provider, external_id)`; store IDs as strings.
 - [ ] Taiwan Freeway XML: test from the Mac (the cloud workspace can't connect).
 - [ ] Singapore: re-check whether LTA restores the ~90 expressway cams (only 8 published on 4 Dec 2026).
 - [ ] Windy: confirm whether `full` 1280×960 images are allowed on the free tier before using them.
-- [ ] In-app video (HLS for VDOT, DelDOT, Statens vegvesen): needs a decoding dependency; today the card opens the stream in the browser.
+- [x] In-app video: VDOT and Caltrans HLS play in the app (OpenH264, 5 Dec 2026). Next: DelDOT and Statens vegvesen streams (adapters not built yet), TfL MP4 clips (need an MP4 demuxer).
 - [ ] Aggregators as source maps only (never runtime): open-webcam-atlas (110,309 cams, 39 sources), Live-Environment-Streams v4.0.0 (6,903 licence-reviewed streams, CC BY 4.0), livetrafficcam.com.
 - [ ] Wikidata: property is **P4238** ("webcam page URL"); count items with P625 coordinates via SPARQL.
 - [x] Round 4: Germany Länder, Tirol, Graubünden, TII, Iceland Met Office, Turkey, Gulf, Chile, Argentina, Japan rivers, IPCamLive/EarthCam/Explore.org/Helios, Roundshot list and terms.

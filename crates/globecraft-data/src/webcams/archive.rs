@@ -1,6 +1,7 @@
 //! A camera's past pictures, where its service keeps them: Panomax and Foto-Webcam.eu
 //! by the day (back to when the camera started), Digitraffic and the USGS river
-//! cameras for the last day, Caltrans its last eight pictures.
+//! cameras for the last day, Caltrans its last eight pictures, Roundshot the last day
+//! of panoramas.
 use super::{Webcam, WebcamSource, allowed_picture};
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
 use std::sync::Arc;
@@ -39,9 +40,10 @@ impl ArchiveKind {
     pub fn of(camera: &Webcam) -> Self {
         match camera.source {
             WebcamSource::Panomax | WebcamSource::FotoWebcam => Self::Days,
-            WebcamSource::Digitraffic | WebcamSource::UsgsRivers | WebcamSource::Caltrans => {
-                Self::Recent
-            }
+            WebcamSource::Digitraffic
+            | WebcamSource::UsgsRivers
+            | WebcamSource::Caltrans
+            | WebcamSource::Roundshot => Self::Recent,
             _ => Self::None,
         }
     }
@@ -131,6 +133,10 @@ async fn frames(camera: &Webcam, view: usize, days_back: u32) -> Result<Vec<Fram
             Ok(river(view, names))
         }
         WebcamSource::Caltrans => Ok(caltrans(view)),
+        WebcamSource::Roundshot => {
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            Ok(super::roundshot::frames(&json(client.get(&**view)).await?))
+        }
         _ => Ok(Vec::new()),
     }
 }

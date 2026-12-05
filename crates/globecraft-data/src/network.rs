@@ -294,6 +294,9 @@ pub static SERVICES: &[Service] = &[
             "cwwp2.dot.ca.gov",
             "511.vdot.virginia.gov",
             "snapshot.vdotcameras.com",
+            // Live video, played in the app for the picked camera only.
+            "*.vdotcameras.com",
+            "wzmedia.dot.ca.gov",
             // Panomax's archive is spread over `panodata{N}.panomax.com`.
             "*.panomax.com",
             // South Tyrol's Open Data Hub list and the hosts of its cameras' pictures.
@@ -319,6 +322,8 @@ pub static SERVICES: &[Service] = &[
             "www.sockerhof.it",
             "www.palafavera.com",
             "www.montagnaitalia.it",
+            // Roundshot, when turned on: camera pages and pictures (`storage{N}`).
+            "*.roundshot.com",
             // With the user's key only.
             "api.windy.com",
             "imgproxy.windy.com",

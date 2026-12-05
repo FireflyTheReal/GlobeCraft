@@ -32,12 +32,15 @@ pub enum WebcamSource {
     /// South Tyrol's Open Data Hub: Dolomites ski areas, the A22 motorway and tourism
     /// offices' cameras released as CC0.
     OpenDataHub,
+    /// Roundshot 360° livecams, found by following each camera's list of others; off
+    /// until the user turns it on (Roundshot shares its pictures through partners).
+    Roundshot,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -51,6 +54,7 @@ impl WebcamSource {
         Self::Vdot,
         Self::Lithuania,
         Self::OpenDataHub,
+        Self::Roundshot,
         Self::Windy,
     ];
 
@@ -69,6 +73,7 @@ impl WebcamSource {
             Self::Vdot => "Virginia 511 (VDOT)",
             Self::Lithuania => "Via Lietuva (eismoinfo.lt)",
             Self::OpenDataHub => "Open Data Hub (South Tyrol)",
+            Self::Roundshot => "Roundshot",
             Self::Windy => "Windy Webcams",
         }
     }
@@ -89,6 +94,7 @@ impl WebcamSource {
             Self::Vdot => "vdot",
             Self::Lithuania => "lithuania",
             Self::OpenDataHub => "opendatahub",
+            Self::Roundshot => "roundshot",
             Self::Windy => "windy",
         }
     }
@@ -98,9 +104,10 @@ impl WebcamSource {
     }
 
     /// Shown unless the user turns it off: the services whose list is published for
-    /// reuse. Lithuania's list is its website's, so it waits to be turned on.
+    /// reuse. Lithuania's list is its website's and Roundshot shares its pictures
+    /// through partners, so they wait to be turned on.
     pub fn default_on(self) -> bool {
-        self != Self::Lithuania
+        !matches!(self, Self::Lithuania | Self::Roundshot)
     }
 
     /// The user's key it needs, when it needs one.
@@ -126,6 +133,7 @@ impl WebcamSource {
             Self::OpenDataHub => {
                 "Open Data Hub (NOI Techpark), CC0; pictures by each camera's operator"
             }
+            Self::Roundshot => "© Roundshot / Seitz Phototechnik and the camera's owner",
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -146,6 +154,7 @@ impl WebcamSource {
             Self::Vdot => "https://511.vdot.virginia.gov/",
             Self::Lithuania => "https://eismoinfo.lt/",
             Self::OpenDataHub => "https://opendatahub.com/",
+            Self::Roundshot => "https://www.roundshot.com/en/livecam-references.html/102",
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -174,6 +183,8 @@ impl WebcamSource {
             Self::OpenDataHub => {
                 "https://tourism.api.opendatahub.com/v1/WebcamInfo?pagesize=5000&active=true&removenullvalues=true&fields=Id,Active,Shortname,Webcamname,GpsPoints,Webcamurl,Streamurl,LicenseInfo"
             }
+            // The first camera page of the crawl (see `roundshot`).
+            Self::Roundshot => "https://zermatt.roundshot.com/glacierparadise/settings.json",
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -229,7 +240,19 @@ impl WebcamSource {
                 "www.palafavera.com",
                 "www.montagnaitalia.it",
             ],
+            // Camera pages on the operators' subdomains, pictures on `storage{N}`.
+            Self::Roundshot => &["*.roundshot.com"],
             Self::Windy => &["imgproxy.windy.com"],
+        }
+    }
+
+    /// The only hosts its live video (HLS playlists and segments) is fetched from.
+    pub fn stream_hosts(self) -> &'static [&'static str] {
+        match self {
+            // `media-sfs{N}.vdotcameras.com`.
+            Self::Vdot => &["*.vdotcameras.com"],
+            Self::Caltrans => &["wzmedia.dot.ca.gov"],
+            _ => &[],
         }
     }
 

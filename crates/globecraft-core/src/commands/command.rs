@@ -200,6 +200,7 @@ pub enum WebcamCommand {
     Select(SelectWebcam),
     Clear,
     Large(Switch),
+    Video(Switch),
     Source(SwitchWebcamSource),
 }
 
@@ -419,6 +420,7 @@ command_table! {
     "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
     "webcam.clear" => Webcams(WebcamCommand::Clear),
     "webcam.large" => Webcams(WebcamCommand::Large(Switch)),
+    "webcam.video" => Webcams(WebcamCommand::Video(Switch)),
     "webcam.source" => Webcams(WebcamCommand::Source(SwitchWebcamSource)),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),

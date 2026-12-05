@@ -31,3 +31,8 @@
   and chosen, the Pro screenshot quality), applied with `apply_json` and serialised
   with `serde_json::to_string_pretty`. Checked by
   `settings_written_by_v0_6_0_keep_every_value`; do not regenerate.
+- `webcam-video-64x48.ts`: one second of ffmpeg's `testsrc` pattern (64 × 48, 5 frames
+  per second, a key frame every 5), H.264 Main profile in MPEG-TS, made with ffmpeg 6.1.1:
+  `ffmpeg -f lavfi -i testsrc=size=64x48:rate=5 -t 1 -c:v libx264 -profile:v main
+  -pix_fmt yuv420p -g 5 -f mpegts webcam-video-64x48.ts`. The webcam video tests demux
+  and decode it; any short H.264 MPEG-TS would do.

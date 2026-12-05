@@ -15,14 +15,17 @@ mod archive;
 mod decode;
 mod opendatahub;
 mod picture;
+mod roundshot;
 mod sources;
 #[cfg(test)]
 mod tests;
+mod video;
 mod windy;
 
 pub use archive::{ArchiveKind, Frame, WebcamArchive};
 pub use picture::{PictureAsk, WebcamPick};
 pub use sources::WebcamSource;
+pub use video::WebcamVideo;
 
 /// The lists change by the week (a camera added, one taken down): read again after
 /// this, and after a failure this long, then longer.
@@ -53,8 +56,8 @@ pub struct Webcam {
     pub page: Option<Arc<str>>,
     /// Seconds between its pictures, when its list says.
     pub interval_secs: Option<u32>,
-    /// Its live video (HLS), when it has one: opened in the browser (Safari plays HLS
-    /// itself).
+    /// Its live video (HLS), when it has one on its service's stream hosts: played in
+    /// the app ([`WebcamVideo`]) or opened in the browser.
     pub stream: Option<Arc<str>>,
 }
 
@@ -246,6 +249,9 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
         }
         return Ok(cameras);
     }
+    if source == WebcamSource::Roundshot {
+        return roundshot::cameras().await;
+    }
     let mut request = client.get(source.list());
     request = match source {
         WebcamSource::Digitraffic => request.header(DIGITRAFFIC_USER_HEADER, DIGITRAFFIC_USER),
@@ -262,14 +268,19 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
 
 /// Whether `address` is an HTTPS address on one of `source`'s image hosts.
 fn allowed_picture(source: WebcamSource, address: &str) -> bool {
+    on_hosts(source.image_hosts(), address)
+}
+
+/// Whether `address` is an HTTPS address, without a port, on one of `hosts`
+/// (`*.example.com` standing for any host under that domain).
+fn on_hosts(hosts: &[&str], address: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(address) else {
         return false;
     };
     url.scheme() == "https"
         && url.port().is_none()
         && url.host_str().is_some_and(|host| {
-            source
-                .image_hosts()
+            hosts
                 .iter()
                 .any(|allowed| match allowed.strip_prefix("*.") {
                     Some(domain) => host

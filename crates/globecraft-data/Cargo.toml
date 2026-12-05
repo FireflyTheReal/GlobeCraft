@@ -33,6 +33,7 @@ thiserror.workspace = true
 serde.workspace = true
 glam.workspace = true
 quick-xml.workspace = true
+openh264.workspace = true
 kml.workspace = true
 zip.workspace = true
 moka.workspace = true

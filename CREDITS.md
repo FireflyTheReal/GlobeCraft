@@ -56,6 +56,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [Caltrans](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | Live webcams layer: California highway cameras | Public |
 | [Virginia DOT (511 Virginia)](https://511.vdot.virginia.gov/) | Live webcams layer: Virginia road cameras | VDOT terms; credited in the app |
 | [Open Data Hub (NOI Techpark)](https://opendatahub.com/) | Live webcams layer: South Tyrol and Dolomites cameras, A22 Brenner motorway | CC0 records; pictures by each camera's operator, credited in the app |
+| [Roundshot](https://www.roundshot.com/) (Seitz Phototechnik) | Live webcams layer, when turned on: 360° livecams | © Roundshot and each camera's owner; credited and linked in the app. Roundshot shares its pictures with others through partners (Windy among them), so the service is off by default |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |
 | [Windy Webcams](https://www.windy.com/webcams) | Live webcams layer, with the user's key: worldwide webcams | "Webcams provided by windy.com"; Windy's API terms |
 
@@ -94,6 +95,11 @@ listed by `cargo about` or in each crate. [sofars](https://crates.io/crates/sofa
 [assets/sky/sofars-LICENSE.txt](assets/sky/sofars-LICENSE.txt).
 Satellite positions are predicted with [sgp4](https://crates.io/crates/sgp4) (MIT), a
 Rust port of the SGP4 model of Vallado et al., *Revisiting Spacetrack Report #3* (2006).
+Webcams' live video is decoded with [openh264](https://crates.io/crates/openh264)
+(BSD-2-Clause), which builds Cisco's [OpenH264](https://github.com/cisco/openh264)
+(BSD-2-Clause) from source. Cisco's H.264 patent licence covers only the binaries Cisco
+distributes, not builds from source; whoever ships GlobeCraft builds is responsible for
+H.264 patent licensing where it applies.
 
 ### RustGIS
 

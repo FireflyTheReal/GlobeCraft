@@ -2,7 +2,7 @@
 //! panorama is wider than one texture may be, so a picture is kept as columns.
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use globecraft_data::street_photos::Picture;
-use globecraft_data::webcams::{PictureAsk, Webcam, WebcamPick};
+use globecraft_data::webcams::{PictureAsk, Webcam, WebcamPick, WebcamVideo};
 use std::time::Instant;
 
 /// The widest texture made: GPUs take 8192 pixels at least.
@@ -44,6 +44,23 @@ impl Shown {
             columns,
             size: Vec2::new(width as f32, height as f32),
             at: Instant::now(),
+        }
+    }
+
+    /// Puts `picture` in place of this one: into the same texture when it is the same
+    /// size and fits one (a video's next picture), else into new ones.
+    pub(super) fn replace(&mut self, ctx: &egui::Context, name: &str, picture: &Picture) {
+        let size = Vec2::new(picture.width as f32, picture.height as f32);
+        match self.columns.as_mut_slice() {
+            [(texture, _, _)] if size == self.size => {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [picture.width as usize, picture.height as usize],
+                    &picture.rgba,
+                );
+                texture.set(image, egui::TextureOptions::LINEAR);
+                self.at = Instant::now();
+            }
+            _ => *self = Self::upload(ctx, name, picture),
         }
     }
 
@@ -128,5 +145,33 @@ impl PictureSlot {
     /// The picture, when one arrived.
     pub(super) fn picture(&self) -> Option<&Shown> {
         self.shown.as_ref()?.as_ref().ok()
+    }
+}
+
+/// A camera's live video playing: its newest picture on the GPU.
+pub(super) struct PlayingVideo {
+    video: WebcamVideo,
+    pub(super) shown: Option<Shown>,
+}
+
+impl PlayingVideo {
+    pub(super) fn new(video: WebcamVideo) -> Self {
+        Self { video, shown: None }
+    }
+
+    /// Uploads the newest picture, when one came.
+    pub(super) fn receive(&mut self, ctx: &egui::Context) {
+        let Some(picture) = self.video.take_frame() else {
+            return;
+        };
+        match &mut self.shown {
+            Some(shown) => shown.replace(ctx, "webcam-video", &picture),
+            None => self.shown = Some(Shown::upload(ctx, "webcam-video", &picture)),
+        }
+    }
+
+    /// Why it stopped, when it did.
+    pub(super) fn error(&self) -> Option<String> {
+        self.video.error()
     }
 }

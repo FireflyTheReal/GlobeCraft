@@ -59,6 +59,9 @@ fluent-syntax = "0.12.0"
 unic-langid = "0.9.6"
 unicode-normalization = "0.1.25"
 quick-xml = "0.42.0"
+# Decodes the H.264 of webcams' live video (HLS) inside the app; `source` builds Cisco's
+# OpenH264 (BSD-2-Clause) from its bundled C++ source, so no system library is needed.
+openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
 kml = { version = "0.14.0", default-features = false }
 # Reads KMZ imports (bounded) and writes KMZ exports; kml decodes the extracted text.
 # The version self_update uses, so one zip is built.

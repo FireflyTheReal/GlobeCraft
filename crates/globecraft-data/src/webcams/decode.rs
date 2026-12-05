@@ -47,6 +47,9 @@ pub(super) fn list(
             WebcamSource::Vdot => vdot(&json),
             WebcamSource::Lithuania => lithuania(&json),
             WebcamSource::OpenDataHub => super::opendatahub::cameras(&json),
+            WebcamSource::Roundshot => {
+                super::roundshot::webcams(&super::roundshot::page_entries(&json))
+            }
             WebcamSource::Windy => super::windy::cameras(&json),
             WebcamSource::Dgt => unreachable!("read as XML above"),
         }
@@ -169,7 +172,9 @@ pub(super) fn camera(source: WebcamSource, fields: Fields) -> Option<Webcam> {
         interval_secs: fields.interval_secs,
         stream: fields
             .stream
-            .filter(|stream| stream.starts_with("https://") && stream.contains(".m3u8"))
+            .filter(|stream| {
+                stream.contains(".m3u8") && super::on_hosts(source.stream_hosts(), stream)
+            })
             .map(Arc::from),
     })
 }

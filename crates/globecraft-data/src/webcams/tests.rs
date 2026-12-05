@@ -287,9 +287,9 @@ fn the_network_table_lists_every_host_the_webcams_use() {
         .find(|service| service.id == "webcams")
         .unwrap();
     for source in WebcamSource::ALL {
-        let list = crate::network::host_of_url(source.list()).unwrap();
-        assert!(service.hosts.contains(&list), "{list}");
-        for host in source.image_hosts() {
+        // Roundshot's pages are on its operators' subdomains (`*.roundshot.com`).
+        assert!(on_hosts(service.hosts, source.list()), "{}", source.list());
+        for host in source.image_hosts().iter().chain(source.stream_hosts()) {
             assert!(service.hosts.contains(host), "{host}");
         }
     }

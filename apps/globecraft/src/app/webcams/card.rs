@@ -8,6 +8,9 @@ use eframe::egui::{self, Rect, Sense, vec2};
 use globecraft_data::webcams::{ArchiveKind, PictureAsk};
 use serde_json::json;
 
+/// A whole picture, as the part of it drawn.
+const WHOLE: Rect = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+
 impl App {
     /// Takes the pictures that arrived and asks for the next ones: the current
     /// picture again once the camera has taken a new one, the sharper one and the
@@ -19,6 +22,9 @@ impl App {
         selected.current.receive(ctx, "webcam");
         selected.sharper.receive(ctx, "webcam-sharp");
         selected.archive.receive(ctx);
+        if let Some(video) = &mut selected.video {
+            video.receive(ctx);
+        }
         let camera = &selected.camera;
         let refresh = camera.refresh();
         if let Some(asked) = selected.current.asked
@@ -58,7 +64,32 @@ impl App {
         ui.strong(&*camera.name);
         let mut open_large = false;
         let mut reload = None;
+        let mut play = None;
+        if let Some(video) = &selected.video {
+            if let Some(shown) = &video.shown {
+                let width = ui.available_width().min(shown.size.x.max(1.0));
+                let size = vec2(width, width * shown.size.y / shown.size.x.max(1.0));
+                let (rect, picture) = ui.allocate_exact_size(size, Sense::click());
+                shown.paint(ui.painter(), rect, WHOLE);
+                if picture.on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
+                    open_large = true;
+                }
+                ui.weak(lang.text("webcam-video-live"));
+            } else if let Some(error) = video.error() {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    lang.format("webcam-video-error", &[("error", error.into())]),
+                );
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(lang.text("webcam-video-starting"));
+                });
+            }
+        }
+        let playing = selected.video.is_some();
         match &selected.current.shown {
+            _ if playing => {}
             None => {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -75,11 +106,7 @@ impl App {
                 let width = ui.available_width().min(shown.size.x);
                 let size = vec2(width, width * shown.size.y / shown.size.x.max(1.0));
                 let (rect, picture) = ui.allocate_exact_size(size, Sense::click());
-                shown.paint(
-                    ui.painter(),
-                    rect,
-                    Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                );
+                shown.paint(ui.painter(), rect, WHOLE);
                 let picture = picture.on_hover_cursor(egui::CursorIcon::ZoomIn);
                 let label = if camera.wide() {
                     "webcam-look-along"
@@ -165,13 +192,26 @@ impl App {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            if let Some(stream) = &camera.stream
-                && ui
+            if let Some(stream) = &camera.stream {
+                let label = if playing {
+                    "webcam-video-stop"
+                } else {
+                    "webcam-video-play"
+                };
+                if ui
+                    .button(lang.text(label))
+                    .on_hover_text(lang.text("cmd-webcam-video-help"))
+                    .clicked()
+                {
+                    play = Some(!playing);
+                }
+                if ui
                     .button(lang.text("webcam-watch-live"))
                     .on_hover_text(lang.text("webcam-watch-live-help"))
                     .clicked()
-            {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(&**stream));
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&**stream));
+                }
             }
             if let Some(page) = &camera.page
                 && ui.button(lang.text("webcam-open-page")).clicked()
@@ -187,6 +227,9 @@ impl App {
                 "webcam.select",
                 json!({"source": camera.source.code(), "id": &*camera.id, "view": view}),
             );
+        }
+        if let Some(on) = play {
+            self.run_reporting("webcam.video", json!({"on": on}));
         }
         if open_large {
             self.run_reporting("webcam.large", json!({"on": true}));
@@ -209,11 +252,14 @@ impl App {
             sharper,
             archive,
             look,
+            video,
             ..
         } = selected;
-        // The past picture picked on the timeline, else the sharpest present one.
+        // The past picture picked on the timeline, else the live video, else the
+        // sharpest present picture.
         let shown = archive
             .past_picture()
+            .or_else(|| video.as_ref()?.shown.as_ref())
             .or_else(|| sharper.picture())
             .or_else(|| current.picture());
         let Some(shown) = shown else {

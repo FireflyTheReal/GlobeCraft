@@ -61,7 +61,9 @@ JamCams (London), Caltrans (California, twelve district lists), Virginia 511, US
 AshCam and GeoNet (volcanoes) and USGS HIVIS (river gauges), none needing a key;
 South Tyrol's Open Data Hub (Dolomites ski areas and the A22 Brenner motorway; only
 cameras it releases as CC0 with a picture, not a viewer page); Lithuania's road
-cameras (its website's list, off until turned on); and Windy's
+cameras (its website's list, off until turned on); Roundshot's 360° livecams (off until
+turned on: about 1,060 cameras found by following each camera page's list of others from
+75 known ones, about 660 pages read in a minute or so, kept on disk for a week); and Windy's
 worldwide catalogue with the user's key (Settings → Keys), asked for the most viewed
 cameras around the view as it moves. Each service can be turned off in the Layers
 pane (`webcam.source`). Lists are read when the layer turns on and every six hours
@@ -82,5 +84,14 @@ with live video (Caltrans, Virginia) open it in the browser. Each service's cred
 shows while its cameras are on screen. Directories of unsecured private cameras are
 never used. Sources, formats and the services checked are in
 `docs/research/WEBCAM_SOURCES.md`.
+
+Cameras with a live stream (VDOT, Caltrans) play it in the app (`webcam.video`): the
+HLS playlist is read again as the stream goes on, each new MPEG-TS segment fetched
+from the service's stream hosts only (`*.vdotcameras.com`, `wzmedia.dot.ca.gov`) and
+its H.264 pictures decoded with OpenH264 on the CPU workers, one picture at a time,
+each shown at the stream's picture rate in the card and the large view. Only the
+picked camera plays, at most 4 Mbit/s (the sharpest variant within it), and closing
+the card or stopping the video stops every request. "Open in browser" still opens
+the stream itself.
 
 Implementation notes: HTTP calls happen asynchronously; the world imagery remains rendered even if sources are offline; app displays status and image credits; clouds refresh every three hours and radar every ten minutes.
