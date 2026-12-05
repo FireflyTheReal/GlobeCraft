@@ -10,7 +10,7 @@ use globecraft_core::held::Held;
 use globecraft_core::language::Lang;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::webcams::{LiveWebcams, Webcam, WebcamPick, WebcamSource};
-use globecraft_render::webcams::{WebcamGroup, WebcamMarker, group_at, groups, markers};
+use globecraft_render::webcams::{WebcamGroup, WebcamMarker, groups, markers};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Instant;
@@ -33,20 +33,29 @@ const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
 const PANORAMA_COLOUR: Color32 = Color32::from_rgb(64, 196, 255);
 const ROAD_COLOUR: Color32 = Color32::from_rgb(255, 200, 40);
 const VOLCANO_COLOUR: Color32 = Color32::from_rgb(255, 90, 60);
-/// Markers closer than this on screen are drawn as one group with their count
-/// (points), and a group's circle grows with its count from its smallest radius.
-const GROUP_CELL_POINTS: f32 = 18.0;
-const GROUP_RADIUS_POINTS: f32 = 7.0;
-const GROUP_RADIUS_PER_DECADE_POINTS: f32 = 3.0;
+/// Groups are drawn as the hazards' clusters are: markers within this of a leader
+/// join it (points: twice the largest badge), and a badge grows with its count from
+/// the first radius to the second, reached at [`GROUP_FULL_COUNT`].
+const GROUP_RADIUS_POINTS: f32 = 2.0 * GROUP_MAX_POINTS;
+const GROUP_MIN_POINTS: f32 = 8.0;
+const GROUP_MAX_POINTS: f32 = 13.0;
+const GROUP_FULL_COUNT: f64 = 1000.0;
 const GROUP_TEXT_POINTS: f32 = 10.0;
 /// A group of cameras of more than one kind.
-const MIXED_COLOUR: Color32 = Color32::from_rgb(235, 235, 235);
-const GROUP_TEXT_COLOUR: Color32 = Color32::from_rgb(20, 20, 20);
+const MIXED_COLOUR: Color32 = Color32::from_rgb(140, 140, 150);
+/// The pointer still finds a badge this far outside it (points).
+const HOVER_SLACK_POINTS: f32 = 3.0;
+/// Names listed on a group's hover card.
+const GROUP_HOVER_NAMES: usize = 3;
+/// Cameras closer than this to each other stand in one place: no zoom parts them, so
+/// a click on their group opens one and the card lists the others (metres).
+const SAME_PLACE_M: f64 = 50.0;
 /// Above this altitude a camera's view is not drawn: its cone would cover a region.
 const MAX_CONE_ALTITUDE_KM: f64 = 1_500.0;
-/// A click on a group flies this many times closer, but not below this altitude.
+/// A click on a group flies this many times closer, but not below this altitude;
+/// from there, a click opens its leading camera.
 const GROUP_ZOOM_FACTOR: f64 = 4.0;
-const MIN_GROUP_FLIGHT_KM: f64 = 2.0;
+const MIN_GROUP_FLIGHT_KM: f64 = 1.0;
 /// A minute, for "loaded N minutes ago".
 const SECONDS_PER_MINUTE: u64 = 60;
 
@@ -69,8 +78,8 @@ struct Placed {
     basis: globecraft_core::camera::Basis,
     rect: Rect,
     cameras: Held<[Webcam]>,
-    /// The width of the squares markers are grouped in (points).
-    cell_points: f32,
+    /// How close markers join a group (points).
+    group_points: f32,
     ground: Option<globecraft_render::overlays::OverlayGround>,
     depth: Option<Held<globecraft_render::overlays::DepthMap>>,
 }
@@ -78,6 +87,8 @@ struct Placed {
 /// The camera shown in the side pane.
 pub(super) struct SelectedWebcam {
     camera: Webcam,
+    /// The cameras standing in the same place, one marker with it on the globe.
+    beside: Vec<Webcam>,
     view: usize,
     pick: WebcamPick,
     shown: Option<Result<Shown, String>>,
@@ -142,7 +153,7 @@ impl App {
             basis: *basis,
             rect,
             cameras: Held(webcams.feed.shared_snapshot()),
-            cell_points: GROUP_CELL_POINTS * scale,
+            group_points: GROUP_RADIUS_POINTS * scale,
             ground: source.ground(),
             depth: depth.as_ref().map(Held::of),
         };
@@ -154,7 +165,7 @@ impl App {
             let visibility = globecraft_render::overlays::TerrainVisibility::new(basis, ground)
                 .map(|visibility| visibility.with_depth(depth.as_deref(), rect));
             webcams.markers = markers(basis, rect, ground, visibility.as_ref(), &placed.cameras.0);
-            webcams.groups = groups(&webcams.markers, placed.cell_points);
+            webcams.groups = groups(&webcams.markers, &placed.cameras.0, placed.group_points);
             webcams.placed_for = Some(placed);
         }
         let Some(placed) = &webcams.placed_for else {
@@ -180,26 +191,27 @@ impl App {
                 paint_marker(&painter, marker, camera, scale, cones, is_picked(camera));
                 continue;
             }
-            // Several cameras close together: one circle with their count, in their
-            // kind's colour when they are all of one kind.
-            let first = colour(members().next().map_or(WebcamSource::Panomax, |c| c.source));
-            let fill = if members().all(|camera| colour(camera.source) == first) {
-                first
+            // Several cameras close together: a badge with their count on the leading
+            // camera, in their kind's colour when they are all of one kind.
+            let leader = colour(members().next().map_or(WebcamSource::Panomax, |c| c.source));
+            let fill = if members().all(|camera| colour(camera.source) == leader) {
+                leader
             } else {
                 MIXED_COLOUR
             };
-            let count = group.members.len();
-            let radius = (GROUP_RADIUS_POINTS
-                + GROUP_RADIUS_PER_DECADE_POINTS * (count as f32).log10())
-                * scale;
-            painter.circle(group.at, radius, fill, Stroke::new(1.0 * scale, OUTLINE));
-            painter.text(
+            let radius = badge_radius(group.members.len()) * scale;
+            painter.circle(
                 group.at,
-                egui::Align2::CENTER_CENTER,
-                count.to_string(),
-                egui::FontId::proportional(GROUP_TEXT_POINTS * scale),
-                GROUP_TEXT_COLOUR,
+                radius,
+                fill,
+                Stroke::new(1.5 * scale, Color32::WHITE),
             );
+            let galley = painter.layout_no_wrap(
+                count_text(group.members.len()),
+                super::fonts::map_font(painter.ctx(), GROUP_TEXT_POINTS * scale),
+                Color32::WHITE,
+            );
+            painter.galley(group.at - galley.size() / 2.0, galley, Color32::WHITE);
             if members().any(is_picked) {
                 painter.circle_stroke(
                     group.at,
@@ -208,43 +220,116 @@ impl App {
                 );
             }
         }
+        self.hover_webcams(&painter, rect);
     }
 
-    /// What a click at `pointer` picks among the cameras' markers: a camera, or a
-    /// group to fly closer to.
+    /// The group or camera under `pointer`, with the room a click still finds it in.
+    fn webcam_group_at(&self, pointer: Pos2) -> Option<&WebcamGroup> {
+        let scale = self.settings.map_scale;
+        self.live
+            .webcams
+            .groups
+            .iter()
+            .filter(|group| {
+                let radius = if group.members.len() == 1 {
+                    PICK_RADIUS_POINTS
+                } else {
+                    badge_radius(group.members.len()) + HOVER_SLACK_POINTS
+                };
+                group.at.distance(pointer) <= radius * scale
+            })
+            .min_by(|a, b| {
+                a.at.distance_sq(pointer)
+                    .total_cmp(&b.at.distance_sq(pointer))
+            })
+    }
+
+    /// The hover card of the camera or group under the pointer: its name, or the count
+    /// and the first names.
+    fn hover_webcams(&self, painter: &egui::Painter, rect: Rect) {
+        let Some(pointer) = painter
+            .ctx()
+            .pointer_hover_pos()
+            .filter(|p| rect.contains(*p))
+        else {
+            return;
+        };
+        let webcams = &self.live.webcams;
+        let (Some(placed), Some(group)) = (&webcams.placed_for, self.webcam_group_at(pointer))
+        else {
+            return;
+        };
+        let names = group
+            .members
+            .iter()
+            .map(|&member| &*placed.cameras.0[webcams.markers[member].index].name);
+        let text = if group.members.len() == 1 {
+            names.collect::<Vec<_>>().join("")
+        } else {
+            let mut lines = vec![self.lang.format(
+                "webcams-group-hover",
+                &[("count", group.members.len().into())],
+            )];
+            lines.extend(
+                names
+                    .take(GROUP_HOVER_NAMES)
+                    .map(|name| format!("• {name}")),
+            );
+            lines.join("\n")
+        };
+        super::live_layers::hover_label(painter, rect, group.at, &text, self.settings.map_scale);
+    }
+
+    /// What a click at `pointer` picks among the cameras' markers: a camera; a group
+    /// to fly closer to; or, for a group that no zoom parts (its cameras in one place,
+    /// or already as close as a click flies), its leading camera, whose card lists the
+    /// others.
     pub(super) fn webcam_click(&self, pointer: Pos2) -> Option<WebcamClick> {
         if !self.webcams_shown() {
             return None;
         }
         let webcams = &self.live.webcams;
         let placed = webcams.placed_for.as_ref()?;
-        let group = group_at(
-            &webcams.groups,
-            pointer,
-            PICK_RADIUS_POINTS * self.settings.map_scale,
-        )?;
-        let cameras = group
+        let group = self.webcam_group_at(pointer)?;
+        let camera = |member: usize| &placed.cameras.0[webcams.markers[member].index];
+        let leader = camera(group.leader());
+        let together = group
             .members
             .iter()
-            .map(|&member| &placed.cameras.0[webcams.markers[member].index]);
-        if let [only] = group.members[..] {
-            let camera = &placed.cameras.0[webcams.markers[only].index];
+            .all(|&member| ground_metres(leader, camera(member)) < SAME_PLACE_M);
+        if group.members.len() == 1 || together || self.cam.alt <= MIN_GROUP_FLIGHT_KM * 1.01 {
             return Some(WebcamClick::Camera(
-                camera.source.code(),
-                Arc::clone(&camera.id),
+                leader.source.code(),
+                Arc::clone(&leader.id),
             ));
         }
         // Their middle, as the mean of their directions from the Earth's centre (right
         // across the antimeridian too).
-        let sum = cameras.fold(glam::DVec3::ZERO, |sum, camera| {
-            let (lat, lon) = (camera.lat.to_radians(), camera.lon.to_radians());
-            sum + glam::DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin())
-        });
+        let sum = group
+            .members
+            .iter()
+            .fold(glam::DVec3::ZERO, |sum, &member| {
+                sum + direction(camera(member))
+            });
         Some(WebcamClick::Group {
             lat: sum.z.atan2(sum.x.hypot(sum.y)).to_degrees(),
             lon: sum.y.atan2(sum.x).to_degrees(),
             altitude_km: (self.cam.alt / GROUP_ZOOM_FACTOR).max(MIN_GROUP_FLIGHT_KM),
         })
+    }
+
+    /// The cameras standing where `camera` does (within [`SAME_PLACE_M`]), itself left
+    /// out: on the globe they are one marker.
+    pub(super) fn webcams_beside(&self, camera: &Webcam) -> Vec<Webcam> {
+        self.live
+            .webcams
+            .feed
+            .shared_snapshot()
+            .iter()
+            .filter(|other| !(other.source == camera.source && other.id == camera.id))
+            .filter(|other| ground_metres(camera, other) < SAME_PLACE_M)
+            .cloned()
+            .collect()
     }
 
     /// The credits of the services whose cameras are on screen.
@@ -332,8 +417,10 @@ impl App {
                     "views": camera.views.len(),
                     "page": camera.page.as_deref(),
                 });
+                let beside = self.webcams_beside(&camera);
                 self.live.webcams.selected = Some(SelectedWebcam {
                     camera,
+                    beside,
                     view,
                     pick,
                     shown: None,
@@ -412,5 +499,32 @@ fn paint_marker(
             PICKED_RING_POINTS * scale,
             Stroke::new(2.0 * scale, Color32::WHITE),
         );
+    }
+}
+
+/// A camera's place as a unit direction from the Earth's centre.
+fn direction(camera: &Webcam) -> glam::DVec3 {
+    let (lat, lon) = (camera.lat.to_radians(), camera.lon.to_radians());
+    glam::DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin())
+}
+
+/// How far apart two cameras stand on the ground (metres).
+fn ground_metres(a: &Webcam, b: &Webcam) -> f64 {
+    direction(a).angle_between(direction(b)) * globecraft_core::EARTH_RADIUS_M
+}
+
+/// A badge's radius for `count` cameras (points before the map scale), as the
+/// hazards' clusters.
+fn badge_radius(count: usize) -> f32 {
+    let t = ((count as f64).log10() / GROUP_FULL_COUNT.log10()).clamp(0.0, 1.0) as f32;
+    GROUP_MIN_POINTS + (GROUP_MAX_POINTS - GROUP_MIN_POINTS) * t
+}
+
+/// A count as a badge shows it: `1k` from a thousand.
+fn count_text(count: usize) -> String {
+    if count < 1000 {
+        count.to_string()
+    } else {
+        format!("{}k", count / 1000)
     }
 }

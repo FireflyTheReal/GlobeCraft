@@ -1188,6 +1188,11 @@ webcam-direction = Olha para { $bearing }°, { $width }° de largura
 webcam-direction-only = Olha para { $bearing }°
 webcam-panorama = Panorama de 360°
 webcams-status = { $count } câmeras de { $sources } serviços
+webcams-group-hover = { $count } câmeras
+webcams-beside = Mais { $count } { $count ->
+    [one] câmera
+   *[other] câmeras
+} neste lugar:
 webcams-source-error = { $source }: { $error }
 webcams-loading-status = Lendo as listas de câmeras…
 pane-satellite-title = Satélite

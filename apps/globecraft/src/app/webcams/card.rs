@@ -116,10 +116,23 @@ impl App {
                 ("source", camera.source.name().into()),
             ],
         ));
+        let mut other = None;
+        if !selected.beside.is_empty() {
+            ui.separator();
+            ui.label(lang.format("webcams-beside", &[("count", selected.beside.len().into())]));
+            for beside in &selected.beside {
+                if ui.link(&*beside.name).clicked() {
+                    other = Some((beside.source.code(), beside.id.clone()));
+                }
+            }
+        }
         if let Some(page) = &camera.page
             && ui.button(lang.text("webcam-open-page")).clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(&**page));
+        }
+        if let Some((source, id)) = other {
+            self.run_reporting("webcam.select", json!({"source": source, "id": &*id}));
         }
         if let Some(view) = reload {
             self.run_reporting(

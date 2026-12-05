@@ -60,8 +60,11 @@ key: Panomax (360° and wide panoramas), Foto-Webcam.eu (Alps), Fintraffic Digit
 JamCams (London), USGS AshCam and GeoNet (volcanoes). Each list is read when the layer
 is turned on and every six hours after; a camera's picture is fetched only when it is
 picked (or reloaded), and only from its service's own picture host. Every camera in
-view shows, from any altitude: markers closer than 18 points on screen are drawn as
-one circle with their count (a click flies four times closer). Below 1,500 km a
+view shows, from any altitude, grouped as the hazards are: cameras within 26 points
+of a leading camera (a panorama first) become a badge with their count, which a
+hover lists and a click flies four times closer to (down to 1 km). Cameras that
+stand in one place (within 50 m) never part: a click on them opens the leading one,
+and its card lists the others to switch to. Below 1,500 km a
 camera also shows the way it looks and how wide where the service publishes it
 (Panomax, Foto-Webcam.eu, USGS, GeoNet; compass words for NZTA and TfL). Each
 service's credit shows while its cameras are on screen. Directories of unsecured

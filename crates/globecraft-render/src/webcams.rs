@@ -1,5 +1,6 @@
 //! Where live webcams show on screen: each camera's place on the ground and, where
 //! its service publishes them, the way it looks and how wide. Drawing is the app's.
+use crate::overlays::clusters::{ClusterPoint, cluster};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::camera::Basis;
@@ -91,52 +92,55 @@ pub fn markers(
     markers
 }
 
-/// Markers close together on screen, as one: from far out a country's cameras would
-/// cover it. Markers are gathered into square cells `cell` points wide; a cell's
-/// group stands where its markers' middle is.
+/// Markers that would cover each other on screen, as one: the hazards' way (a
+/// leader, and every marker within the radius of a leader joins the nearest one).
+/// The leader is the most telling camera: a panorama, then a wide one, then one whose
+/// direction is known.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebcamGroup {
+    /// Where its leader stands.
     pub at: Pos2,
-    /// Its markers, as places in the marker list.
+    /// Its markers, as places in the marker list, the leader first.
     pub members: Vec<usize>,
 }
 
-/// The markers of `markers` grouped by `cell`-point squares of the screen, in the
-/// order of their cells (the same view gives the same groups).
-pub fn groups(markers: &[WebcamMarker], cell: f32) -> Vec<WebcamGroup> {
-    let cell = cell.max(1.0);
-    let mut cells: std::collections::BTreeMap<(i32, i32), Vec<usize>> =
-        std::collections::BTreeMap::new();
-    for (index, marker) in markers.iter().enumerate() {
-        let key = (
-            (marker.at.x / cell).floor() as i32,
-            (marker.at.y / cell).floor() as i32,
-        );
-        cells.entry(key).or_default().push(index);
+impl WebcamGroup {
+    pub fn leader(&self) -> usize {
+        self.members[0]
     }
-    cells
-        .into_values()
-        .map(|members| {
-            let sum = members
-                .iter()
-                .fold(Vec2::ZERO, |sum, &index| sum + markers[index].at.to_vec2());
-            WebcamGroup {
-                at: (sum / members.len() as f32).to_pos2(),
-                members,
-            }
-        })
-        .collect()
 }
 
-/// The group under `pointer`, within `radius` points, the nearest one.
-pub fn group_at(groups: &[WebcamGroup], pointer: Pos2, radius: f32) -> Option<&WebcamGroup> {
-    groups
+/// How much a camera leads a group: larger first.
+fn lead(camera: &Webcam) -> f64 {
+    if camera.panorama() {
+        3.0
+    } else if camera.wide() {
+        2.0
+    } else if camera.heading_deg.is_some() {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// The markers of `markers` (placed from `cameras`) gathered where they lie within
+/// `radius` points of a leader; in the order of their leaders' weight, so the same
+/// view gives the same groups.
+pub fn groups(markers: &[WebcamMarker], cameras: &[Webcam], radius: f32) -> Vec<WebcamGroup> {
+    let points: Vec<ClusterPoint> = markers
         .iter()
-        .filter(|group| group.at.distance(pointer) <= radius)
-        .min_by(|a, b| {
-            a.at.distance_sq(pointer)
-                .total_cmp(&b.at.distance_sq(pointer))
+        .map(|marker| ClusterPoint {
+            position: marker.at,
+            weight: lead(&cameras[marker.index]),
         })
+        .collect();
+    cluster(&points, radius)
+        .into_iter()
+        .map(|cluster| WebcamGroup {
+            at: markers[cluster.leader].at,
+            members: cluster.members,
+        })
+        .collect()
 }
 
 /// The marker under `pointer`, within `radius` points, the nearest one.
@@ -212,17 +216,17 @@ mod tests {
         let picked = marker_at(&shown, plain.at + Vec2::new(3.0, 0.0), 8.0).unwrap();
         assert_eq!(picked.index, 2);
         assert!(marker_at(&shown, Pos2::new(5.0, 5.0), 8.0).is_none());
-        // Apart on screen they are groups of one; in a cell wider than the view, one
-        // group in their middle.
-        let apart = groups(&shown, 4.0);
+        // Apart on screen they are groups of one; within a radius wider than the view,
+        // one group led by the camera whose direction and width are known.
+        let apart = groups(&shown, &cameras, 4.0);
         assert_eq!(apart.len(), 3);
         assert!(apart.iter().all(|group| group.members.len() == 1));
-        let one = groups(&shown, 2_000.0);
+        let one = groups(&shown, &cameras, 2_000.0);
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].members.len(), 3);
-        let middle = shown.iter().fold(Vec2::ZERO, |sum, m| sum + m.at.to_vec2()) / 3.0;
-        assert!(one[0].at.distance(middle.to_pos2()) < 0.01);
-        assert!(group_at(&one, one[0].at + Vec2::new(2.0, 0.0), 8.0).is_some());
+        // The 360° panorama leads, and the group stands where it does.
+        assert_eq!(shown[one[0].leader()].index, 1);
+        assert_eq!(one[0].at, shown[one[0].leader()].at);
     }
 
     #[test]
