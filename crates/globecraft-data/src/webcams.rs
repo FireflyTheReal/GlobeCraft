@@ -23,7 +23,7 @@ mod video;
 mod windy;
 
 pub use archive::{ArchiveKind, Frame, WebcamArchive};
-pub use picture::{PictureAsk, WebcamPick};
+pub use picture::{PictureAsk, WebcamPick, WebcamPicture};
 pub use sources::WebcamSource;
 pub use video::WebcamVideo;
 
@@ -36,6 +36,38 @@ const MAX_LIST_BYTES: u64 = 32 * 1024 * 1024;
 /// Digitraffic asks every client to name itself in this header.
 const DIGITRAFFIC_USER_HEADER: &str = "Digitraffic-User";
 const DIGITRAFFIC_USER: &str = "GlobeCraft";
+
+/// How far back a timelapse player goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimelapseSpan {
+    Day,
+    Month,
+    Year,
+    Lifetime,
+}
+
+impl TimelapseSpan {
+    pub const ALL: [Self; 4] = [Self::Day, Self::Month, Self::Year, Self::Lifetime];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Month => "month",
+            Self::Year => "year",
+            Self::Lifetime => "lifetime",
+        }
+    }
+
+    /// The Fluent message naming it.
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Day => "webcam-timelapse-day",
+            Self::Month => "webcam-timelapse-month",
+            Self::Year => "webcam-timelapse-year",
+            Self::Lifetime => "webcam-timelapse-lifetime",
+        }
+    }
+}
 
 /// One camera.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +111,18 @@ impl Webcam {
 
     /// How long its picture stays current: a shown picture is fetched again after
     /// this.
+    /// Its service's own timelapse players, when it offers them (Windy's free tier
+    /// lets them be opened or embedded, not their pictures taken out), by span.
+    pub fn timelapses(&self) -> Vec<(TimelapseSpan, String)> {
+        if self.source != WebcamSource::Windy {
+            return Vec::new();
+        }
+        TimelapseSpan::ALL
+            .into_iter()
+            .map(|span| (span, windy::player(&self.id, span)))
+            .collect()
+    }
+
     pub fn refresh(&self) -> Duration {
         Duration::from_secs(
             self.interval_secs

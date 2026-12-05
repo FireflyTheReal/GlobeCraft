@@ -11,6 +11,9 @@ const MAX_PICTURE_BYTES: u64 = 24 * 1024 * 1024;
 const MAX_SIDE: u32 = 8192;
 /// A sharper picture may be up to twice that; the large view splits it into textures.
 const MAX_SHARPER_SIDE: u32 = 16_384;
+/// The smallest picture made when halving one for showing it smaller (pixels on its
+/// longer side).
+const MIN_LEVEL_SIDE: u32 = 256;
 /// The largest answer naming a river camera's newest pictures.
 const MAX_LISTING_BYTES: u64 = 1024 * 1024;
 /// Where USGS names a river camera's pictures, newest first.
@@ -27,13 +30,21 @@ pub enum PictureAsk {
     Past(Arc<str>),
 }
 
+/// A camera's picture at its size and halved again and again: the GPU cannot shrink
+/// a picture well by itself (it would skip pixels and shimmer), so one this many
+/// times smaller is drawn when it is shown that much smaller.
+pub struct WebcamPicture {
+    /// The picture first, each next one half as wide and tall.
+    pub levels: Vec<Picture>,
+}
+
 /// A picked camera's picture, fetched in the background (by default: none coming).
 #[derive(Default)]
 pub struct WebcamPick {
     arrived: Arc<std::sync::Mutex<Arrived>>,
 }
 
-type Arrived = Option<Result<Picture, crate::Error>>;
+type Arrived = Option<Result<WebcamPicture, crate::Error>>;
 
 impl WebcamPick {
     /// Starts fetching `ask` of `camera`; `repaint` is called when it is done, either
@@ -61,12 +72,12 @@ impl WebcamPick {
     }
 
     /// The picture once it has arrived, handed over once.
-    pub fn take(&self) -> Option<Result<Picture, crate::Error>> {
+    pub fn take(&self) -> Option<Result<WebcamPicture, crate::Error>> {
         self.arrived.lock().ok()?.take()
     }
 }
 
-async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<Picture, crate::Error> {
+async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<WebcamPicture, crate::Error> {
     let view = |index: usize| {
         camera
             .views
@@ -150,16 +161,35 @@ pub(super) fn sharper(source: WebcamSource, current: &str) -> String {
     }
 }
 
-/// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to `max_side`.
-pub(super) fn picture(bytes: &[u8], max_side: u32) -> Result<Picture, crate::Error> {
+/// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to `max_side`, and its halvings
+/// down to `MIN_LEVEL_SIDE`.
+pub(super) fn picture(bytes: &[u8], max_side: u32) -> Result<WebcamPicture, crate::Error> {
     let mut image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
     if image.width().max(image.height()) > max_side {
         image = image.resize(max_side, max_side, image::imageops::FilterType::Triangle);
     }
-    let rgba = image.to_rgba8();
-    Ok(Picture {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
+    let mut level = image.to_rgba8();
+    let mut levels = Vec::new();
+    loop {
+        let (width, height) = level.dimensions();
+        let next = (width.max(height) / 2 >= MIN_LEVEL_SIDE).then(|| {
+            // A triangle filter at half size averages each 2 × 2 block's neighbourhood.
+            image::imageops::resize(
+                &level,
+                (width / 2).max(1),
+                (height / 2).max(1),
+                image::imageops::FilterType::Triangle,
+            )
+        });
+        levels.push(Picture {
+            width,
+            height,
+            rgba: level.into_raw(),
+        });
+        match next {
+            Some(smaller) => level = smaller,
+            None => break,
+        }
+    }
+    Ok(WebcamPicture { levels })
 }

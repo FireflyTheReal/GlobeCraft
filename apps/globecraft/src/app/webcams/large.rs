@@ -16,6 +16,8 @@ const LARGE_HEIGHT_POINTS: f32 = 580.0;
 const LARGE_MIN_SIZE: Vec2 = vec2(420.0, 320.0);
 const FOOTER_POINTS: f32 = 30.0;
 const TIMELINE_POINTS: f32 = 34.0;
+/// Room beside the timeline's slider for its buttons and labels.
+const TIMELINE_LABELS_POINTS: f32 = 300.0;
 /// How far a scroll zooms (per point scrolled), and how far in at most.
 const ZOOM_PER_POINT: f32 = 0.003;
 const MAX_ZOOM: f32 = 16.0;
@@ -56,6 +58,8 @@ pub(super) struct Outcome {
     pub(super) day_step: Option<i32>,
     /// Another frame picked (`Some(None)`: back to the present).
     pub(super) frame: Option<Option<usize>>,
+    /// The timeline started (`true`) or stopped playing.
+    pub(super) play: Option<bool>,
 }
 
 impl LargeView {
@@ -72,6 +76,7 @@ impl LargeView {
             open: true,
             day_step: None,
             frame: None,
+            play: None,
         };
         let title = lang.format("webcam-large-title", &[("name", (*camera.name).into())]);
         let has_timeline = timeline.kind != ArchiveKind::None;
@@ -269,12 +274,32 @@ fn timeline_row(ui: &mut egui::Ui, lang: Lang, timeline: &Timeline<'_>, outcome:
                     Some(frame) => frame.label.to_string(),
                     None => lang.text("webcam-now").to_owned(),
                 };
-                ui.spacing_mut().slider_width = (ui.available_width() - 200.0).max(80.0);
+                let (play, play_help) = if timeline.playing {
+                    ("⏸", "webcam-timeline-pause")
+                } else {
+                    ("▶", "webcam-timeline-play")
+                };
+                if ui
+                    .button(play)
+                    .on_hover_text(lang.text(play_help))
+                    .clicked()
+                {
+                    outcome.play = Some(!timeline.playing);
+                }
+                ui.spacing_mut().slider_width =
+                    (ui.available_width() - TIMELINE_LABELS_POINTS).max(80.0);
                 let slider = ui.add(egui::Slider::new(&mut at, 0..=present).show_value(false));
-                if slider.changed() && !slider.dragged() || slider.drag_stopped() {
+                // Each step while dragging: the pictures fetched ahead show at once.
+                if slider.changed() {
                     outcome.frame = Some((at < present).then_some(at));
+                    outcome.play = timeline.playing.then_some(false);
                 }
                 ui.label(label);
+                ui.weak(lang.format(
+                    "webcam-timeline-kept",
+                    &[("kept", timeline.kept.into()), ("frames", present.into())],
+                ))
+                .on_hover_text(lang.text("webcam-timeline-kept-help"));
                 if timeline.loading_picture {
                     ui.spinner();
                 }

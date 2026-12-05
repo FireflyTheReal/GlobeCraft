@@ -219,6 +219,18 @@ impl App {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&**page));
             }
         });
+        let timelapses = camera.timelapses();
+        if !timelapses.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(lang.text("webcam-timelapse"))
+                    .on_hover_text(lang.text("webcam-timelapse-help"));
+                for (span, address) in timelapses {
+                    if ui.link(lang.text(span.label_key())).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(address));
+                    }
+                }
+            });
+        }
         if let Some((source, id)) = other {
             self.run_reporting("webcam.select", json!({"source": source, "id": &*id}));
         }
@@ -272,6 +284,9 @@ impl App {
         }
         if let Some(at) = outcome.frame {
             archive.pick(&self.runtime, ctx, camera, at);
+        }
+        if let Some(on) = outcome.play {
+            archive.set_playing(on);
         }
         if !outcome.open {
             selected.large = false;

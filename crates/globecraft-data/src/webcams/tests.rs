@@ -257,10 +257,23 @@ fn large_pictures_are_scaled_down() {
         )
         .unwrap();
     let shown = picture(&bytes, 8192).unwrap();
-    assert_eq!((shown.width, shown.height), (8192, 410));
+    assert_eq!((shown.levels[0].width, shown.levels[0].height), (8192, 410));
+    // Halved down to 256 pixels on the longer side: 8192, 4096, … 256.
+    let sizes: Vec<(u32, u32)> = shown.levels.iter().map(|l| (l.width, l.height)).collect();
+    assert_eq!(sizes.len(), 6);
+    assert_eq!(sizes[5], (256, 12));
+    assert!(
+        shown
+            .levels
+            .iter()
+            .all(|l| l.rgba.len() == (l.width * l.height * 4) as usize)
+    );
     // A sharper picture keeps up to twice that.
     let sharp = picture(&bytes, 16_384).unwrap();
-    assert_eq!((sharp.width, sharp.height), (16_000, 800));
+    assert_eq!(
+        (sharp.levels[0].width, sharp.levels[0].height),
+        (16_000, 800)
+    );
 }
 
 #[test]
@@ -506,4 +519,34 @@ fn open_data_hub_shows_cc0_pictures_and_leaves_viewers_and_other_services_out() 
         WebcamSource::OpenDataHub,
         "https://kastelruth.it-wms.com/panorama1.jpg"
     ));
+}
+
+#[test]
+fn windy_cameras_link_their_timelapse_players() {
+    let camera = Webcam {
+        source: WebcamSource::Windy,
+        id: "1592498510".into(),
+        name: "Innsbruck".into(),
+        lat: 47.27,
+        lon: 11.39,
+        heading_deg: None,
+        fov_deg: None,
+        views: Arc::from([Arc::from(
+            "https://imgproxy.windy.com/_/preview/plain/current/1592498510/original.jpg?v=2",
+        )]),
+        page: None,
+        interval_secs: None,
+        stream: None,
+    };
+    let players = camera.timelapses();
+    assert_eq!(players.len(), 4);
+    assert_eq!(
+        players[3].1,
+        "https://webcams.windy.com/webcams/public/embed/player/1592498510/lifetime"
+    );
+    let panomax = Webcam {
+        source: WebcamSource::Panomax,
+        ..camera
+    };
+    assert!(panomax.timelapses().is_empty());
 }

@@ -225,3 +225,10 @@ fn cameras_in(json: &Value) -> Vec<Webcam> {
         })
         .collect()
 }
+/// Windy's timelapse player for a camera over `span`.
+pub(super) fn player(id: &str, span: super::TimelapseSpan) -> String {
+    format!(
+        "https://webcams.windy.com/webcams/public/embed/player/{id}/{}",
+        span.code()
+    )
+}

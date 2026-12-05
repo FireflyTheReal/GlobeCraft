@@ -85,6 +85,16 @@ shows while its cameras are on screen. Directories of unsecured private cameras 
 never used. Sources, formats and the services checked are in
 `docs/research/WEBCAM_SOURCES.md`.
 
+Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
+CPU workers): one drawn much smaller than its size is drawn from the nearest larger
+copy, because the GPU here samples a large texture without mipmaps and would shimmer.
+On the large view's timeline the pictures around the one picked are fetched ahead (8
+in the direction it moves, 3 behind, 3 at a time, up to 512 MB of textures, the
+furthest dropped first), so dragging through time or playing the day (▶, a picture
+every 0.25 s) shows each at once. Windy cameras link Windy's own timelapse players
+(day, month, year, all) in the browser: its free tier allows opening or embedding the
+player, not taking its pictures out.
+
 Cameras with a live stream (VDOT, Caltrans) play it in the app (`webcam.video`): the
 HLS playlist is read again as the stream goes on, each new MPEG-TS segment fetched
 from the service's stream hosts only (`*.vdotcameras.com`, `wzmedia.dot.ca.gov`) and

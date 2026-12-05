@@ -1,5 +1,6 @@
 //! A webcam picture on the GPU, and the fetch that brings the next one. A sharp
-//! panorama is wider than one texture may be, so a picture is kept as columns.
+//! panorama is wider than one texture may be, so a picture is kept as columns; and
+//! as smaller copies, for drawing it small without shimmer.
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use globecraft_data::street_photos::Picture;
 use globecraft_data::webcams::{PictureAsk, Webcam, WebcamPick, WebcamVideo};
@@ -8,16 +9,14 @@ use std::time::Instant;
 /// The widest texture made: GPUs take 8192 pixels at least.
 const MAX_TEXTURE_SIDE: usize = 8192;
 
-/// A picture's columns on the GPU, each with the part of the picture's width it holds
-/// (0 to 1).
-pub(super) struct Shown {
+/// One size of a picture on the GPU: its columns, each with the part of the picture's
+/// width it holds (0 to 1).
+struct Level {
     columns: Vec<(egui::TextureHandle, f32, f32)>,
-    pub(super) size: Vec2,
-    pub(super) at: Instant,
 }
 
-impl Shown {
-    pub(super) fn upload(ctx: &egui::Context, name: &str, picture: &Picture) -> Self {
+impl Level {
+    fn upload(ctx: &egui::Context, name: &str, picture: &Picture) -> Self {
         let (width, height) = (picture.width as usize, picture.height as usize);
         let mut columns = Vec::new();
         let mut left = 0;
@@ -31,7 +30,7 @@ impl Shown {
             let image = egui::ColorImage::from_rgba_unmultiplied([right - left, height], &rgba);
             columns.push((
                 ctx.load_texture(
-                    format!("{name}-{left}"),
+                    format!("{name}-{width}-{left}"),
                     image,
                     egui::TextureOptions::LINEAR,
                 ),
@@ -40,9 +39,31 @@ impl Shown {
             ));
             left = right;
         }
+        Self { columns }
+    }
+}
+
+/// A picture on the GPU at its size and at its halvings (the GPU here cannot shrink a
+/// texture smoothly, so a picture shown much smaller is drawn from a smaller copy).
+pub(super) struct Shown {
+    /// The picture first, then each half as large.
+    levels: Vec<Level>,
+    pub(super) size: Vec2,
+    pub(super) at: Instant,
+}
+
+impl Shown {
+    /// Uploads a picture and its halvings (`levels`, the picture first).
+    pub(super) fn upload(ctx: &egui::Context, name: &str, levels: &[Picture]) -> Self {
+        let size = levels.first().map_or(Vec2::ZERO, |picture| {
+            Vec2::new(picture.width as f32, picture.height as f32)
+        });
         Self {
-            columns,
-            size: Vec2::new(width as f32, height as f32),
+            levels: levels
+                .iter()
+                .map(|picture| Level::upload(ctx, name, picture))
+                .collect(),
+            size,
             at: Instant::now(),
         }
     }
@@ -51,32 +72,54 @@ impl Shown {
     /// size and fits one (a video's next picture), else into new ones.
     pub(super) fn replace(&mut self, ctx: &egui::Context, name: &str, picture: &Picture) {
         let size = Vec2::new(picture.width as f32, picture.height as f32);
-        match self.columns.as_mut_slice() {
-            [(texture, _, _)] if size == self.size => {
+        match self.levels.as_mut_slice() {
+            [level] if size == self.size && level.columns.len() == 1 => {
                 let image = egui::ColorImage::from_rgba_unmultiplied(
                     [picture.width as usize, picture.height as usize],
                     &picture.rgba,
                 );
-                texture.set(image, egui::TextureOptions::LINEAR);
+                level.columns[0].0.set(image, egui::TextureOptions::LINEAR);
                 self.at = Instant::now();
             }
-            _ => *self = Self::upload(ctx, name, picture),
+            _ => *self = Self::upload(ctx, name, std::slice::from_ref(picture)),
         }
     }
 
-    /// The texture holding the column at `u` (0 to 1 across), with the part of the
-    /// picture's width it holds.
+    /// The bytes its textures take (about).
+    pub(super) fn bytes(&self) -> usize {
+        // Each halving adds a quarter of the one before.
+        (self.size.x * self.size.y * 4.0 * 4.0 / 3.0) as usize
+    }
+
+    /// The texture holding the column at `u` (0 to 1 across) of the picture at its
+    /// size, with the part of the picture's width it holds.
     pub(super) fn column_at(&self, u: f32) -> Option<(egui::TextureId, f32, f32)> {
-        self.columns
+        self.levels
+            .first()?
+            .columns
             .iter()
             .find(|(_, from, to)| (*from..=*to).contains(&u))
             .map(|(texture, from, to)| (texture.id(), *from, *to))
     }
 
-    /// Draws the part `part` of the picture (fractions of it, 0 to 1) into `into`.
+    /// Draws the part `part` of the picture (fractions of it, 0 to 1) into `into`,
+    /// from the copy closest to the size it is drawn at (but not smaller).
     pub(super) fn paint(&self, painter: &egui::Painter, into: Rect, part: Rect) {
         let across = part.width().max(f32::EPSILON);
-        for (texture, from, to) in &self.columns {
+        let drawn_pixels = into.width() * painter.pixels_per_point();
+        let shrink = across * self.size.x / drawn_pixels.max(1.0);
+        let wanted = if shrink >= 2.0 {
+            shrink.log2().floor() as usize
+        } else {
+            0
+        };
+        let Some(level) = self
+            .levels
+            .get(wanted.min(self.levels.len().saturating_sub(1)))
+        else {
+            return;
+        };
+        for (texture, from, to) in &level.columns {
             let (left, right) = (part.min.x.max(*from), part.max.x.min(*to));
             if left >= right {
                 continue;
@@ -132,7 +175,7 @@ impl PictureSlot {
         self.pick = None;
         self.shown = Some(
             arrived
-                .map(|picture| Shown::upload(ctx, name, &picture))
+                .map(|picture| Shown::upload(ctx, name, &picture.levels))
                 .map_err(|error| error.to_string()),
         );
         true
@@ -166,7 +209,13 @@ impl PlayingVideo {
         };
         match &mut self.shown {
             Some(shown) => shown.replace(ctx, "webcam-video", &picture),
-            None => self.shown = Some(Shown::upload(ctx, "webcam-video", &picture)),
+            None => {
+                self.shown = Some(Shown::upload(
+                    ctx,
+                    "webcam-video",
+                    std::slice::from_ref(&picture),
+                ))
+            }
         }
     }
 
