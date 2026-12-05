@@ -7,6 +7,7 @@ use super::App;
 use super::live_layers::{
     PoiGroup, VesselClass, aurora_colour, class_symbol, satellite_symbol, vessel_symbol,
 };
+use super::webcams::WebcamKind;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, Vec2};
 use globecraft_core::units::DistanceUnits;
 use globecraft_core::{commands::LegendCommand, layers::MapLayer};
@@ -24,6 +25,8 @@ const SWATCH_POINTS: f32 = 12.0;
 /// The aircraft and satellite symbols are drawn in a square this large.
 const SYMBOL_POINTS: f32 = 22.0;
 const SATELLITE_SYMBOL_POINTS: f32 = 5.0;
+/// A webcam marker's radius in the legend.
+const WEBCAM_SYMBOL_POINTS: f32 = 5.0;
 /// The track's colours span the ground to this height.
 const TRACK_TOP_FEET: f64 = 40_000.0;
 /// The aurora glow starts at this chance (%) and is full at the second.
@@ -43,6 +46,7 @@ pub(super) enum LegendKind {
     Pressure,
     Precipitation,
     PlacesOfInterest,
+    Webcams,
 }
 
 /// Which keys were on the globe last frame (a key that was not opens the legend's pane).
@@ -201,6 +205,7 @@ impl App {
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
             ),
+            (LegendKind::Webcams, self.layer(MapLayer::Webcams)),
         ]
         .into_iter()
         .filter_map(|(kind, shown)| shown.then_some(kind))
@@ -260,6 +265,21 @@ impl App {
                             lang.text(class.label_key()),
                         );
                     });
+                }
+                LegendKind::Webcams => {
+                    ui.strong(lang.text("legend-webcams"));
+                    two_columns(ui, "legend-webcams", &WebcamKind::ALL, |ui, kind| {
+                        symbol(
+                            ui,
+                            |at| super::webcams::legend_symbol(*kind, at, WEBCAM_SYMBOL_POINTS),
+                            lang.text(kind.label_key()),
+                        );
+                    });
+                    symbol(
+                        ui,
+                        super::webcams::legend_badge,
+                        lang.text("legend-webcams-group"),
+                    );
                 }
                 LegendKind::Vessels => {
                     ui.strong(lang.text("legend-vessels"));

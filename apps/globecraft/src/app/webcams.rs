@@ -5,18 +5,19 @@ use super::App;
 use super::here::Card;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use globecraft_core::commands::WebcamCommand;
-use globecraft_core::commands::params::SelectWebcam;
+use globecraft_core::commands::params::{SelectWebcam, SwitchWebcamSource};
 use globecraft_core::held::Held;
 use globecraft_core::language::Lang;
 use globecraft_core::layers::MapLayer;
-use globecraft_data::webcams::{LiveWebcams, Webcam, WebcamPick, WebcamSource};
+use globecraft_data::webcams::{LiveWebcams, PictureAsk, Webcam, WebcamSource};
 use globecraft_render::webcams::{WebcamGroup, WebcamMarker, groups, markers};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Instant;
 
 mod card;
 mod large;
+mod shown;
+mod timeline;
 
 /// A marker's radius, and how far from it a click still picks it (points).
 const MARKER_RADIUS_POINTS: f32 = 4.0;
@@ -33,6 +34,8 @@ const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
 const PANORAMA_COLOUR: Color32 = Color32::from_rgb(64, 196, 255);
 const ROAD_COLOUR: Color32 = Color32::from_rgb(255, 200, 40);
 const VOLCANO_COLOUR: Color32 = Color32::from_rgb(255, 90, 60);
+const RIVER_COLOUR: Color32 = Color32::from_rgb(40, 200, 170);
+const OTHER_COLOUR: Color32 = Color32::from_rgb(180, 130, 255);
 /// Groups are drawn as the hazards' clusters are: markers within this of a leader
 /// join it (points: twice the largest badge), and a badge grows with its count from
 /// the first radius to the second, reached at [`GROUP_FULL_COUNT`].
@@ -90,8 +93,12 @@ pub(super) struct SelectedWebcam {
     /// The cameras standing in the same place, one marker with it on the globe.
     beside: Vec<Webcam>,
     view: usize,
-    pick: WebcamPick,
-    shown: Option<Result<Shown, String>>,
+    /// Its current picture, fetched again as often as the camera takes one.
+    current: shown::PictureSlot,
+    /// The sharpest picture its service offers, for the large view.
+    sharper: shown::PictureSlot,
+    /// Its past pictures, on the large view's timeline.
+    archive: timeline::ArchiveView,
     /// The large view is open, and where it looks.
     large: bool,
     look: large::LargeView,
@@ -109,20 +116,98 @@ pub(super) enum WebcamClick {
     },
 }
 
-/// A picture that arrived, on the GPU.
-struct Shown {
-    texture: egui::TextureHandle,
-    at: Instant,
+/// What a camera shows, for its colour and the legend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WebcamKind {
+    Panorama,
+    Road,
+    Volcano,
+    River,
+    Other,
+}
+
+impl WebcamKind {
+    pub(super) const ALL: [Self; 5] = [
+        Self::Panorama,
+        Self::Road,
+        Self::Volcano,
+        Self::River,
+        Self::Other,
+    ];
+
+    fn of(source: WebcamSource) -> Self {
+        match source {
+            WebcamSource::Panomax | WebcamSource::FotoWebcam => Self::Panorama,
+            WebcamSource::Digitraffic
+            | WebcamSource::Dgt
+            | WebcamSource::Nzta
+            | WebcamSource::Tfl
+            | WebcamSource::Caltrans
+            | WebcamSource::Vdot
+            | WebcamSource::Lithuania => Self::Road,
+            WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
+            WebcamSource::UsgsRivers => Self::River,
+            WebcamSource::Windy => Self::Other,
+        }
+    }
+
+    pub(super) fn colour(self) -> Color32 {
+        match self {
+            Self::Panorama => PANORAMA_COLOUR,
+            Self::Road => ROAD_COLOUR,
+            Self::Volcano => VOLCANO_COLOUR,
+            Self::River => RIVER_COLOUR,
+            Self::Other => OTHER_COLOUR,
+        }
+    }
+
+    pub(super) fn label_key(self) -> &'static str {
+        match self {
+            Self::Panorama => "legend-webcams-panorama",
+            Self::Road => "legend-webcams-road",
+            Self::Volcano => "legend-webcams-volcano",
+            Self::River => "legend-webcams-river",
+            Self::Other => "legend-webcams-other",
+        }
+    }
 }
 
 fn colour(source: WebcamSource) -> Color32 {
-    match source {
-        WebcamSource::Panomax | WebcamSource::FotoWebcam => PANORAMA_COLOUR,
-        WebcamSource::Digitraffic | WebcamSource::Dgt | WebcamSource::Nzta | WebcamSource::Tfl => {
-            ROAD_COLOUR
-        }
-        WebcamSource::UsgsAshCam | WebcamSource::GeoNet => VOLCANO_COLOUR,
+    WebcamKind::of(source).colour()
+}
+
+/// A legend's marker for `kind` at `at` (a panorama with its ring).
+pub(super) fn legend_symbol(kind: WebcamKind, at: Pos2, radius: f32) -> Vec<egui::Shape> {
+    let mut shapes = vec![egui::Shape::circle_filled(at, radius, kind.colour())];
+    shapes.push(egui::Shape::circle_stroke(
+        at,
+        radius,
+        Stroke::new(1.0, OUTLINE),
+    ));
+    if kind == WebcamKind::Panorama {
+        shapes.push(egui::Shape::circle_stroke(
+            at,
+            radius + 2.0,
+            Stroke::new(1.2, kind.colour()),
+        ));
     }
+    shapes
+}
+
+/// A group's badge for the legend.
+pub(super) fn legend_badge(at: Pos2) -> Vec<egui::Shape> {
+    vec![
+        egui::Shape::circle_filled(at, GROUP_MIN_POINTS, MIXED_COLOUR),
+        egui::Shape::circle_stroke(at, GROUP_MIN_POINTS, Stroke::new(1.5, Color32::WHITE)),
+    ]
+}
+
+/// Whether the service offers a sharper picture than the current one.
+fn has_sharper(camera: &Webcam) -> bool {
+    matches!(
+        camera.source,
+        WebcamSource::Panomax | WebcamSource::FotoWebcam
+    )
 }
 
 impl App {
@@ -366,17 +451,6 @@ impl App {
                 &[("count", count.into()), ("sources", answered.into())],
             ));
         }
-        for status in sources {
-            if let Some(error) = status.error {
-                lines.push(lang.format(
-                    "webcams-source-error",
-                    &[
-                        ("source", status.source.name().into()),
-                        ("error", error.into()),
-                    ],
-                ));
-            }
-        }
         lines
     }
 
@@ -399,9 +473,8 @@ impl App {
                     return Err(format!("view: 0 to {}", camera.views.len() - 1));
                 }
                 self.close_other_cards(Card::Webcam);
-                let ctx = self.ctx.clone();
-                let pick =
-                    WebcamPick::start(&self.runtime, &camera, view, move || ctx.request_repaint());
+                let mut current = shown::PictureSlot::default();
+                current.ask(&self.runtime, &self.ctx, &camera, PictureAsk::Current(view));
                 // The same camera again keeps the large view open and where it looks.
                 let (large, look) = match self.live.webcams.selected.take() {
                     Some(held) if held.camera.source == source && held.camera.id == camera.id => {
@@ -416,14 +489,16 @@ impl App {
                     "view": view,
                     "views": camera.views.len(),
                     "page": camera.page.as_deref(),
+                    "stream": camera.stream.as_deref(),
                 });
                 let beside = self.webcams_beside(&camera);
                 self.live.webcams.selected = Some(SelectedWebcam {
                     camera,
                     beside,
                     view,
-                    pick,
-                    shown: None,
+                    current,
+                    sharper: shown::PictureSlot::default(),
+                    archive: timeline::ArchiveView::default(),
                     large,
                     look,
                 });
@@ -432,6 +507,14 @@ impl App {
             WebcamCommand::Clear => {
                 self.live.webcams.selected = None;
                 Ok(Value::Null)
+            }
+            WebcamCommand::Source(SwitchWebcamSource { source, on }) => {
+                let source = WebcamSource::from_code(&source.to_ascii_lowercase())
+                    .ok_or("source: one of the webcam services (see the command's schema)")?;
+                let switches = &mut self.settings.layers.webcams_switched;
+                let on = on.unwrap_or(!switches.on(source));
+                switches.set(source, on);
+                Ok(json!({"source": source.code(), "on": on}))
             }
             WebcamCommand::Large(switch) => {
                 let selected = self

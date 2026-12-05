@@ -52,6 +52,11 @@ the app shows the matching attribution on screen while a source is in use.
 | [Transport for London](https://tfl.gov.uk/info-for/open-data-users/) | Live webcams layer: London JamCams | Powered by TfL Open Data |
 | [USGS Volcano Hazards Program](https://volcview.wr.usgs.gov/) | Live webcams layer: volcano cameras (Alaska, Cascades, Hawaii, Yellowstone) | Public domain |
 | [GeoNet](https://www.geonet.org.nz/) | Live webcams layer: New Zealand volcano cameras | GeoNet data policy; credited in the app |
+| [USGS HIVIS](https://apps.usgs.gov/hivis/) | Live webcams layer: river cameras at stream gauges | Public domain |
+| [Caltrans](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm) | Live webcams layer: California highway cameras | Public |
+| [Virginia DOT (511 Virginia)](https://511.vdot.virginia.gov/) | Live webcams layer: Virginia road cameras | VDOT terms; credited in the app |
+| [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |
+| [Windy Webcams](https://www.windy.com/webcams) | Live webcams layer, with the user's key: worldwide webcams | "Webcams provided by windy.com"; Windy's API terms |
 
 ## Search
 

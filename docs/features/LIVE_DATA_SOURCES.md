@@ -54,21 +54,30 @@ and timestamps depend on the providers; these are not simulated routes or
 complete, instantaneous global tracking. Marker extrapolation is limited to
 25 seconds. The layer displays source status and attribution.
 
-**Live webcams:** public cameras from official or operator-run lists that need no
-key: Panomax (360° and wide panoramas), Foto-Webcam.eu (Alps), Fintraffic Digitraffic
+**Live webcams:** public cameras from official or operator-run lists: Panomax (360°
+and wide panoramas), Foto-Webcam.eu and its partners (Alps), Fintraffic Digitraffic
 (Finnish road weather), DGT (Spanish roads, DATEX II), NZTA (New Zealand roads), TfL
-JamCams (London), USGS AshCam and GeoNet (volcanoes). Each list is read when the layer
-is turned on and every six hours after; a camera's picture is fetched only when it is
-picked (or reloaded), and only from its service's own picture host. Every camera in
-view shows, from any altitude, grouped as the hazards are: cameras within 26 points
-of a leading camera (a panorama first) become a badge with their count, which a
-hover lists and a click flies four times closer to (down to 1 km). Cameras that
-stand in one place (within 50 m) never part: a click on them opens the leading one,
-and its card lists the others to switch to. Below 1,500 km a
-camera also shows the way it looks and how wide where the service publishes it
-(Panomax, Foto-Webcam.eu, USGS, GeoNet; compass words for NZTA and TfL). Each
-service's credit shows while its cameras are on screen. Directories of unsecured
-private cameras are never used. Sources, formats and the services checked are in
+JamCams (London), Caltrans (California, twelve district lists), Virginia 511, USGS
+AshCam and GeoNet (volcanoes) and USGS HIVIS (river gauges), none needing a key;
+Lithuania's road cameras (its website's list, off until turned on); and Windy's
+worldwide catalogue with the user's key (Settings → Keys), asked for the most viewed
+cameras around the view as it moves. Each service can be turned off in the Layers
+pane (`webcam.source`). Lists are read when the layer turns on and every six hours
+after; a camera's picture is fetched when it is picked and again as often as the
+camera takes one (from 2 to 15 minutes) while its card is open, only from its
+service's own picture hosts. Every camera in view shows, from any altitude, grouped as
+the hazards are: cameras within 26 points of a leading camera (a panorama first)
+become a badge with their count, which a hover lists and a click flies four times
+closer to (down to 1 km); cameras in one place (within 50 m) open the leading one,
+whose card lists the others. Below 1,500 km a camera also shows the way it looks and
+how wide where the service publishes it. The large view zooms up to 16 times (Panomax
+and Foto-Webcam.eu load their sharpest picture behind it, a panorama split over
+several textures), fills the window on request, marks the compass along a strip, and
+has a timeline of past pictures: day by day for Panomax and Foto-Webcam.eu, the last
+day for Digitraffic and the river cameras, the last two hours for Caltrans. Cameras
+with live video (Caltrans, Virginia) open it in the browser. Each service's credit
+shows while its cameras are on screen. Directories of unsecured private cameras are
+never used. Sources, formats and the services checked are in
 `docs/research/WEBCAM_SOURCES.md`.
 
 Implementation notes: HTTP calls happen asynchronously; the world imagery remains rendered even if sources are offline; app displays status and image credits; clouds refresh every three hours and radar every ten minutes.

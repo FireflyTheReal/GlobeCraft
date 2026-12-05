@@ -1,0 +1,156 @@
+//! A picked camera's picture: its current one, a sharper one for the large view, or
+//! one from its archive, fetched in the background from its service's image hosts.
+use super::{Webcam, WebcamSource, allowed_picture};
+use crate::street_photos::Picture;
+use std::sync::Arc;
+
+/// The largest picture: a Panomax panorama at its sharpest size is about 5 MB.
+const MAX_PICTURE_BYTES: u64 = 24 * 1024 * 1024;
+/// A picture is scaled down to at most this many pixels on its longer side: room for
+/// a panorama strip (Panomax 7889 × 800) within one GPU texture's usual limit.
+const MAX_SIDE: u32 = 8192;
+/// A sharper picture may be up to twice that; the large view splits it into textures.
+const MAX_SHARPER_SIDE: u32 = 16_384;
+/// The largest answer naming a river camera's newest pictures.
+const MAX_LISTING_BYTES: u64 = 1024 * 1024;
+/// Where USGS names a river camera's pictures, newest first.
+const RIVER_LISTING: &str = "https://api.waterdata.usgs.gov/nims/v0/listFiles";
+
+/// Which picture of a camera.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PictureAsk {
+    /// The current picture of a view.
+    Current(usize),
+    /// The current picture of a view at the sharpest size its service offers.
+    Sharper(usize),
+    /// A picture from its archive (an address from [`super::WebcamArchive`]).
+    Past(Arc<str>),
+}
+
+/// A picked camera's picture, fetched in the background (by default: none coming).
+#[derive(Default)]
+pub struct WebcamPick {
+    arrived: Arc<std::sync::Mutex<Arrived>>,
+}
+
+type Arrived = Option<Result<Picture, crate::Error>>;
+
+impl WebcamPick {
+    /// Starts fetching `ask` of `camera`; `repaint` is called when it is done, either
+    /// way.
+    pub fn start(
+        runtime: &crate::runtime::ServiceRuntime,
+        camera: &Webcam,
+        ask: PictureAsk,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let arrived: Arc<std::sync::Mutex<Arrived>> = Arc::default();
+        let slot = Arc::clone(&arrived);
+        let camera = camera.clone();
+        runtime.spawn(async move {
+            let result = fetch(&camera, ask).await;
+            if let Err(error) = &result {
+                crate::log_line!("A webcam picture did not load: {error}");
+            }
+            if let Ok(mut slot) = slot.lock() {
+                *slot = Some(result);
+            }
+            repaint();
+        });
+        Self { arrived }
+    }
+
+    /// The picture once it has arrived, handed over once.
+    pub fn take(&self) -> Option<Result<Picture, crate::Error>> {
+        self.arrived.lock().ok()?.take()
+    }
+}
+
+async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<Picture, crate::Error> {
+    let view = |index: usize| {
+        camera
+            .views
+            .get(index)
+            .cloned()
+            .ok_or_else(|| crate::Error::msg("the camera has no such view"))
+    };
+    let (address, max_side): (String, u32) = match ask {
+        PictureAsk::Current(index) => (current(camera, &view(index)?).await?, MAX_SIDE),
+        PictureAsk::Sharper(index) => {
+            let current = current(camera, &view(index)?).await?;
+            (sharper(camera.source, &current), MAX_SHARPER_SIDE)
+        }
+        PictureAsk::Past(address) => (address.to_string(), MAX_SIDE),
+    };
+    if !allowed_picture(camera.source, &address) {
+        return Err(crate::Error::msg(format!(
+            "a {} picture outside its image hosts was refused",
+            camera.source.name()
+        )));
+    }
+    let client = crate::http::client(crate::http::Policy::Webcams)?;
+    let bytes = crate::http::body(client.get(&address), MAX_PICTURE_BYTES).await?;
+    crate::cpu::run(crate::cpu::Service::Files, move || {
+        picture(&bytes, max_side)
+    })
+    .await
+}
+
+/// A view's current picture: its address, except for a river camera, whose newest
+/// picture's name is asked for first.
+async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
+    if camera.source != WebcamSource::UsgsRivers {
+        return Ok(view.to_owned());
+    }
+    let names = river_pictures(&camera.id, 1).await?;
+    let name = names
+        .first()
+        .ok_or_else(|| crate::Error::msg("the river camera has no picture"))?;
+    Ok(format!("{view}{name}"))
+}
+
+/// A river camera's newest `count` picture names, newest first.
+pub(super) async fn river_pictures(id: &str, count: usize) -> Result<Vec<String>, crate::Error> {
+    let client = crate::http::client(crate::http::Policy::Webcams)?;
+    let request = client
+        .get(RIVER_LISTING)
+        .query(&[("camId", id.to_owned()), ("limit", count.to_string())]);
+    let bytes = crate::http::body(request, MAX_LISTING_BYTES).await?;
+    let names: Vec<String> = serde_json::from_slice(&bytes)?;
+    // Only a plain file name can be put after the camera's directory.
+    Ok(names
+        .into_iter()
+        .filter(|name| {
+            name.ends_with(".jpg") && !name.contains(['/', '\\', '?', '#']) && !name.contains("..")
+        })
+        .collect())
+}
+
+/// The sharpest size of a current picture its service offers.
+pub(super) fn sharper(source: WebcamSource, current: &str) -> String {
+    let swap = |from: &str, to: &str| {
+        current
+            .strip_suffix(from)
+            .map_or_else(|| current.to_owned(), |base| format!("{base}{to}"))
+    };
+    match source {
+        // 10650 × 1080 for a typical camera (`full`, 20195 wide, would not fit).
+        WebcamSource::Panomax => swap("recent_default.jpg", "recent_hd.jpg"),
+        WebcamSource::FotoWebcam => swap("/1200.jpg", "/1920.jpg"),
+        _ => current.to_owned(),
+    }
+}
+
+/// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to `max_side`.
+pub(super) fn picture(bytes: &[u8], max_side: u32) -> Result<Picture, crate::Error> {
+    let mut image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
+    if image.width().max(image.height()) > max_side {
+        image = image.resize(max_side, max_side, image::imageops::FilterType::Triangle);
+    }
+    let rgba = image.to_rgba8();
+    Ok(Picture {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}

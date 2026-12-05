@@ -1,6 +1,9 @@
 //! Each service's list, trimmed from answers recorded on 5 Dec 2026.
+use super::archive::{caltrans, digitraffic_frames, foto_webcam, panomax_frames, river};
 use super::decode::list;
+use super::picture::{picture, sharper};
 use super::*;
+use std::time::Duration;
 
 /// 5 Dec 2026, 12:00 UTC.
 const NOW: f64 = 1_796_472_000.0;
@@ -253,8 +256,11 @@ fn large_pictures_are_scaled_down() {
             image::ImageFormat::Jpeg,
         )
         .unwrap();
-    let picture = picture(&bytes).unwrap();
-    assert_eq!((picture.width, picture.height), (8192, 410));
+    let shown = picture(&bytes, 8192).unwrap();
+    assert_eq!((shown.width, shown.height), (8192, 410));
+    // A sharper picture keeps up to twice that.
+    let sharp = picture(&bytes, 16_384).unwrap();
+    assert_eq!((sharp.width, sharp.height), (16_000, 800));
 }
 
 #[test]
@@ -287,4 +293,172 @@ fn the_network_table_lists_every_host_the_webcams_use() {
             assert!(service.hosts.contains(host), "{host}");
         }
     }
+}
+
+#[test]
+fn river_cameras_with_a_picture_today_and_lithuanian_ones() {
+    let rivers = one(
+        WebcamSource::UsgsRivers,
+        r#"[{"camId":"IL_Lick_Creek_near_Woodside","camDesc":"Lick Creek near Woodside, IL",
+             "lat":"39.71553889","lng":"-89.7024444","newestImageDT":"2026-12-05T11:00:02.000Z",
+             "smallDir":"https://usgs-nims-images.s3.amazonaws.com/720/IL_Lick_Creek_near_Woodside/",
+             "hideCam":false,"ingest":{"intr":15}},
+            {"camId":"old","lat":"40","lng":"-90","newestImageDT":"2026-10-01T00:00:00Z",
+             "smallDir":"https://usgs-nims-images.s3.amazonaws.com/720/old/"}]"#,
+    );
+    assert_eq!(rivers.len(), 1);
+    assert_eq!(rivers[0].interval_secs, Some(900));
+    assert_eq!(rivers[0].refresh(), Duration::from_secs(900));
+    let lithuania = one(
+        WebcamSource::Lithuania,
+        r#"[{"layer":"VKR","features":[{"id":"5","name":"Pabradė 102 41,46",
+            "points":[{"min":9,"max":99,"point":[54.956796,25.682000]}]}]}]"#,
+    );
+    assert_eq!((lithuania[0].lat, lithuania[0].lon), (54.956796, 25.682));
+    assert_eq!(
+        &*lithuania[0].views[0],
+        "https://eismoinfo.lt/eismoinfo-backend/image-provider/camera/last?id=5"
+    );
+    assert!(!WebcamSource::Lithuania.default_on() && WebcamSource::UsgsRivers.default_on());
+}
+
+#[test]
+fn windy_answers_give_both_pictures_and_the_box_is_north_east_south_west() {
+    let cameras = one(
+        WebcamSource::Windy,
+        r#"{"webcams":[{"title":"St. Gallen › East: Klosterplatz","webcamId":1227972392,"status":"active",
+            "images":{"current":{"preview":"https://imgproxy.windy.com/_/preview/plain/current/1227972392/original.jpg?v=2"},
+                      "daylight":{"preview":"https://imgproxy.windy.com/_/preview/plain/daylight/1227972392/original.jpg?v=2"}},
+            "location":{"latitude":47.42,"longitude":9.37},
+            "urls":{"detail":"https://www.windy.com/webcams/1227972392"}}]}"#,
+    );
+    assert_eq!(cameras[0].views.len(), 2);
+    assert_eq!(
+        cameras[0].page.as_deref(),
+        Some("https://www.windy.com/webcams/1227972392")
+    );
+    assert_eq!(
+        super::windy::bbox(47.0, 11.0, 111.2),
+        "48.0000,12.4663,46.0000,9.5337"
+    );
+}
+
+#[test]
+fn archives_name_each_past_picture() {
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+    let day = serde_json::json!({"date":"2026-12-04","storage":43,
+        "images":[{"time":"07:20:00","available":true},{"time":"07:30:00","available":false}]});
+    let frames = panomax_frames("927", date, &day);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(&*frames[0].label, "2026-12-04 07:20");
+    assert_eq!(
+        &*frames[0].address,
+        "https://panodata43.panomax.com/cams/927/2026/12/04/07-20-00_default.jpg"
+    );
+    assert!(allowed_picture(WebcamSource::Panomax, &frames[0].address));
+    // Foto-Webcam.eu: one every interval of a past day, up to now today.
+    let view = "https://www.foto-webcam.eu/webcam/bardolino/current/1200.jpg";
+    let noon = chrono::DateTime::parse_from_rfc3339("2026-12-04T11:05:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let today = foto_webcam(view, Some(1800), date, noon);
+    // 00:00 to 12:05 Berlin time, every half hour.
+    assert_eq!(today.len(), 25);
+    assert_eq!(
+        &*today[24].address,
+        "https://www.foto-webcam.eu/webcam/bardolino/2026/12/04/1200_lm.jpg"
+    );
+    let earlier = date.pred_opt().unwrap();
+    assert_eq!(foto_webcam(view, Some(1800), earlier, noon).len(), 48);
+    let history = serde_json::json!({"presets":[{"id":"C0150301","history":[
+        {"lastModified":"2026-12-04T18:18:12Z","imageUrl":"https://weathercam.digitraffic.fi/C0150301.jpg?versionId=a"}]},
+        {"id":"C0150302","history":[{"lastModified":"2026-12-04T18:18:12Z","imageUrl":"https://weathercam.digitraffic.fi/C0150302.jpg?versionId=b"}]}]});
+    let finnish = digitraffic_frames("https://weathercam.digitraffic.fi/C0150301.jpg", &history);
+    assert_eq!(finnish.len(), 1);
+    assert_eq!(&*finnish[0].label, "2026-12-04 20:18");
+    let rivers = river(
+        "https://usgs-nims-images.s3.amazonaws.com/720/IL_x/",
+        vec![
+            "IL_x___2026-12-05T18-00-02Z.jpg".into(),
+            "IL_x___2026-12-05T17-45-01Z.jpg".into(),
+        ],
+    );
+    assert_eq!(&*rivers[0].label, "2026-12-05 17:45 UTC");
+    assert!(
+        rivers[1]
+            .address
+            .ends_with("IL_x___2026-12-05T18-00-02Z.jpg")
+    );
+}
+
+#[test]
+fn sharper_pictures_and_wildcard_hosts() {
+    assert_eq!(
+        sharper(
+            WebcamSource::Panomax,
+            "https://live-image.panomax.com/cams/7/recent_default.jpg"
+        ),
+        "https://live-image.panomax.com/cams/7/recent_hd.jpg"
+    );
+    assert_eq!(
+        sharper(
+            WebcamSource::FotoWebcam,
+            "https://www.foto-webcam.eu/webcam/x/current/1200.jpg"
+        ),
+        "https://www.foto-webcam.eu/webcam/x/current/1920.jpg"
+    );
+    // `*.panomax.com` is any host under it, not the domain itself or a look-alike.
+    assert!(allowed_picture(
+        WebcamSource::Panomax,
+        "https://panodata9.panomax.com/cams/7/x.jpg"
+    ));
+    for refused in [
+        "https://panomax.com/x.jpg",
+        "https://evilpanomax.com/x.jpg",
+        "https://panomax.com.evil.example/x.jpg",
+    ] {
+        assert!(
+            !allowed_picture(WebcamSource::Panomax, refused),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn caltrans_and_virginia_cameras_with_their_video_and_caltrans_past_pictures() {
+    let california = one(
+        WebcamSource::Caltrans,
+        r#"{"data":[{"cctv":{"index":"1","location":{"district":"7","locationName":"I-110 : (196) Avenue 26 Off Ramp",
+            "longitude":"-118.2215","latitude":"34.0837","direction":"South"},"inService":"true",
+            "imageData":{"streamingVideoURL":"https://wzmedia.dot.ca.gov/D7/CCTV-196.stream/playlist.m3u8",
+            "static":{"currentImageUpdateFrequency":"2",
+            "currentImageURL":"https://cwwp2.dot.ca.gov/data/d7/cctv/image/i110196avenue26offramp/i110196avenue26offramp.jpg"}}}},
+            {"cctv":{"index":"2","location":{"district":"7","latitude":"34","longitude":"-118"},"inService":"false",
+            "imageData":{"static":{"currentImageURL":"https://cwwp2.dot.ca.gov/data/d7/cctv/image/x/x.jpg"}}}}]}"#,
+    );
+    assert_eq!(california.len(), 1);
+    assert_eq!(&*california[0].id, "7-1");
+    assert_eq!(california[0].heading_deg, Some(180.0));
+    assert_eq!(california[0].interval_secs, Some(120));
+    assert_eq!(
+        california[0].stream.as_deref(),
+        Some("https://wzmedia.dot.ca.gov/D7/CCTV-196.stream/playlist.m3u8")
+    );
+    let past = caltrans(&california[0].views[0]);
+    assert_eq!(past.len(), 8);
+    assert_eq!(&*past[0].label, "−120 min");
+    assert_eq!(
+        &*past[7].address,
+        "https://cwwp2.dot.ca.gov/data/d7/cctv/image/i110196avenue26offramp/previous/i110196avenue26offramp-1.jpg"
+    );
+    let virginia = one(
+        WebcamSource::Vdot,
+        r#"{"features":[{"geometry":{"type":"Point","coordinates":[-77.3055,38.84519]},
+            "properties":{"active":true,"id":"3958","description":"University Drive and Sager Avenue",
+            "image_url":"https://snapshot.vdotcameras.com/thumbs/0i6a.flv.png",
+            "https_url":"https://media-sfs7.vdotcameras.com/rtplive/0i6a/playlist.m3u8","direction":""}}]}"#,
+    );
+    assert_eq!(virginia.len(), 1);
+    assert!(virginia[0].stream.is_some());
+    assert_eq!(virginia[0].heading_deg, None);
 }

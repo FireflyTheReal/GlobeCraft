@@ -34,6 +34,8 @@ pub(super) struct LiveQuery<'a> {
     pub(super) scene_unix: f64,
     pub(super) traffic: bool,
     pub(super) webcams: bool,
+    /// The webcam services the user switched from their default.
+    pub(super) webcams_switched: globecraft_data::settings::layers::WebcamSwitches,
     /// Something looks airports up by code.
     pub(super) airports: bool,
     pub(super) tomtom_key: &'a str,
@@ -131,9 +133,16 @@ impl LiveState {
             query.scene_unix,
             wake(),
         );
-        self.webcams
-            .feed
-            .update(runtime, query.earth && query.webcams, wake());
+        let switched = query.webcams_switched;
+        self.webcams.feed.update(
+            runtime,
+            globecraft_data::webcams::WebcamQuery {
+                enabled: query.earth && query.webcams,
+                source_on: &|source| switched.on(source),
+                view: globecraft_data::ViewQuery::from(*query.cam),
+            },
+            wake(),
+        );
         self.airports.update(runtime, query.airports, wake());
         self.traffic.service.update(
             runtime,

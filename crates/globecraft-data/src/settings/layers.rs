@@ -1,5 +1,6 @@
 //! Visible map layers, the basemap and terrain exaggeration, kept across launches.
 use crate::tiles::Provider;
+use crate::webcams::WebcamSource;
 use globecraft_core::layers::{LayerSet, MapLayer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -37,6 +38,76 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_opacity"
     )]
     pub opacity: LayerOpacity,
+    /// The webcam services the user switched from their default (on, or off for the
+    /// ones that wait to be turned on).
+    #[serde(
+        serialize_with = "serialize_webcams",
+        deserialize_with = "deserialize_webcams"
+    )]
+    pub webcams_switched: WebcamSwitches,
+}
+
+/// Webcam services switched from their default, one bit each in the order of
+/// [`WebcamSource::ALL`]; saved as their codes, so a service added later starts at
+/// its default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WebcamSwitches(u32);
+
+impl WebcamSwitches {
+    fn bit(source: WebcamSource) -> u32 {
+        let index = WebcamSource::ALL
+            .iter()
+            .position(|other| *other == source)
+            .unwrap_or_default();
+        1 << index
+    }
+
+    /// Whether `source` is shown.
+    pub fn on(self, source: WebcamSource) -> bool {
+        source.default_on() != (self.0 & Self::bit(source) != 0)
+    }
+
+    pub fn set(&mut self, source: WebcamSource, on: bool) {
+        if on == source.default_on() {
+            self.0 &= !Self::bit(source);
+        } else {
+            self.0 |= Self::bit(source);
+        }
+    }
+
+    fn codes(self) -> Vec<&'static str> {
+        WebcamSource::ALL
+            .into_iter()
+            .filter(|source| self.0 & Self::bit(*source) != 0)
+            .map(WebcamSource::code)
+            .collect()
+    }
+}
+
+fn serialize_webcams<S: Serializer>(
+    switched: &WebcamSwitches,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(switched.codes())
+}
+
+fn deserialize_webcams<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<WebcamSwitches, D::Error> {
+    // A broken entry is passed over: the services stay at their defaults.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut switched = WebcamSwitches::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(source) = WebcamSource::from_code(code) {
+            switched.0 |= WebcamSwitches::bit(source);
+        }
+    }
+    Ok(switched)
 }
 
 /// Opacities from 0 (hidden) to 1, one for each of `MapLayer::WITH_OPACITY`.
@@ -100,6 +171,7 @@ impl Default for LayerPreferences {
             flat_live_objects: false,
             cloud_resolution_px: DEFAULT_CLOUD_RESOLUTION_PX,
             opacity: LayerOpacity::default(),
+            webcams_switched: WebcamSwitches::default(),
         }
     }
 }
@@ -152,6 +224,29 @@ impl LayerPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webcam_services_keep_their_switch_and_new_ones_start_at_their_default() {
+        let mut prefs = LayerPreferences::default();
+        assert!(prefs.webcams_switched.on(WebcamSource::Panomax));
+        assert!(!prefs.webcams_switched.on(WebcamSource::Lithuania));
+        prefs.webcams_switched.set(WebcamSource::Panomax, false);
+        prefs.webcams_switched.set(WebcamSource::Lithuania, true);
+        let json = serde_json::to_value(prefs).unwrap();
+        assert_eq!(
+            json["webcams_switched"],
+            serde_json::json!(["panomax", "lithuania"])
+        );
+        let mut loaded = LayerPreferences::default();
+        loaded.apply(&serde_json::json!({"webcams_switched": ["panomax", "nope", 3]}));
+        assert!(!loaded.webcams_switched.on(WebcamSource::Panomax));
+        assert!(loaded.webcams_switched.on(WebcamSource::Dgt));
+        assert!(!loaded.webcams_switched.on(WebcamSource::Lithuania));
+        // Back at its default, a service is not saved.
+        prefs.webcams_switched.set(WebcamSource::Panomax, true);
+        assert!(prefs.webcams_switched.on(WebcamSource::Panomax));
+        assert_eq!(prefs.webcams_switched.codes(), ["lithuania"]);
+    }
 
     #[test]
     fn opacities_roundtrip_clamped_and_only_for_layers_that_have_one() {

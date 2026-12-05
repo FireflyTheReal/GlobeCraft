@@ -25,6 +25,7 @@ pub struct KeyedService {
 
 pub const TOMTOM: &str = "tomtom";
 pub const MAPILLARY: &str = "mapillary";
+pub const WINDY: &str = "windy";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -40,6 +41,14 @@ pub static SERVICES: &[KeyedService] = &[
         help_key: "keys-mapillary-help",
         signup_url: "https://www.mapillary.com/dashboard/developers",
         hosts: &["tiles.mapillary.com", "graph.mapillary.com"],
+    },
+    KeyedService {
+        id: WINDY,
+        name_key: "keys-windy",
+        help_key: "keys-windy-help",
+        signup_url: "https://api.windy.com/keys",
+        // Sent in the `x-windy-api-key` header of its webcam API only.
+        hosts: &["api.windy.com"],
     },
 ];
 

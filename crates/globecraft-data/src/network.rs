@@ -288,6 +288,17 @@ pub static SERVICES: &[Service] = &[
             "s3-eu-west-1.amazonaws.com",
             "volcview.wr.usgs.gov",
             "images.geonet.org.nz",
+            "api.waterdata.usgs.gov",
+            "usgs-nims-images.s3.amazonaws.com",
+            "eismoinfo.lt",
+            "cwwp2.dot.ca.gov",
+            "511.vdot.virginia.gov",
+            "snapshot.vdotcameras.com",
+            // Panomax's archive is spread over `panodata{N}.panomax.com`.
+            "*.panomax.com",
+            // With the user's key only.
+            "api.windy.com",
+            "imgproxy.windy.com",
         ],
         user_agent: Some(WEBCAMS_USER_AGENT),
         limit: RequestLimit::Every(6 * 60 * 60),

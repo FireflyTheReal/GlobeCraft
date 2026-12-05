@@ -894,8 +894,41 @@ impl App {
                 for line in self.webcam_status(lang) {
                     note(ui, t, &line);
                 }
-                for source in globecraft_data::webcams::WebcamSource::ALL {
-                    credit(ui, source.credit(), source.home());
+                let switches = self.settings.layers.webcams_switched;
+                let mut switched = None;
+                for status in self.live.webcams.feed.sources() {
+                    let source = status.source;
+                    let mut on = switches.on(source);
+                    let keyless = source
+                        .key()
+                        .is_some_and(|key| globecraft_data::keys::get(key).is_none());
+                    ui.horizontal(|ui| {
+                        ui.add_space(INDENT + 46.0);
+                        if ui.checkbox(&mut on, source.name()).changed() {
+                            switched = Some((source, on));
+                        }
+                        let note = if keyless {
+                            lang.text("webcams-source-needs-key").to_owned()
+                        } else if let Some(error) = &status.error {
+                            lang.format(
+                                "webcams-source-error-short",
+                                &[("error", error.clone().into())],
+                            )
+                        } else if on && status.cameras > 0 {
+                            status.cameras.to_string()
+                        } else {
+                            String::new()
+                        };
+                        ui.weak(note);
+                        ui.hyperlink_to(egui::RichText::new("ⓘ").size(11.0), source.home())
+                            .on_hover_text(source.credit());
+                    });
+                }
+                if let Some((source, on)) = switched {
+                    self.run_reporting(
+                        "webcam.source",
+                        serde_json::json!({"source": source.code(), "on": on}),
+                    );
                 }
             }
             MapLayer::Vessels => {

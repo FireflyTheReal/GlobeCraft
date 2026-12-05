@@ -171,6 +171,8 @@ mod tests {
             fov_deg,
             views: vec!["https://www.foto-webcam.eu/webcam/x/current/1200.jpg".into()].into(),
             page: None,
+            interval_secs: None,
+            stream: None,
         }
     }
 

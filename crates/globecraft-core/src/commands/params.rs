@@ -535,6 +535,12 @@ params! {
         pub view: Option<u64>,
     }
 
+    /// `webcam.source`: a webcam service shown or not.
+    pub struct SwitchWebcamSource {
+        pub source: String,
+        pub on: Option<bool>,
+    }
+
     /// `time.set`
     pub struct SetTime {
         pub time: TimeValue,

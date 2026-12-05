@@ -127,7 +127,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Traffic, "TomTom", Some(keys::TOMTOM)),
             downloaded(
                 MapLayer::Webcams,
-                "Panomax, Foto-Webcam.eu, Fintraffic, DGT, NZTA, TfL, USGS, GeoNet",
+                "Panomax, Foto-Webcam.eu, Fintraffic, DGT, NZTA, TfL, Caltrans, VDOT, USGS, GeoNet, Windy",
                 None,
             ),
         ],

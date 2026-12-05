@@ -8,6 +8,11 @@ use std::sync::Arc;
 /// A volcano camera whose newest picture is older than this is left out (USGS keeps
 /// cameras that stopped years ago in its list).
 const MAX_PICTURE_AGE_SECS: f64 = 30.0 * 24.0 * 60.0 * 60.0;
+/// A river camera without a picture this long is left out (seconds).
+const MAX_RIVER_PICTURE_AGE_SECS: f64 = 24.0 * 60.0 * 60.0;
+/// Where a Lithuanian camera's newest picture is served, by id.
+const LITHUANIA_PICTURES: &str =
+    "https://eismoinfo.lt/eismoinfo-backend/image-provider/camera/last?id=";
 /// The size of a Panomax panorama the card and the large view show (7889 × 800 for a
 /// typical camera; `recent_full` is 20195 wide).
 const PANOMAX_SIZE: &str = "default";
@@ -37,6 +42,11 @@ pub(super) fn list(
             WebcamSource::Tfl => tfl(&json),
             WebcamSource::UsgsAshCam => usgs_ashcam(&json, now),
             WebcamSource::GeoNet => geonet(&json),
+            WebcamSource::UsgsRivers => usgs_rivers(&json, now),
+            WebcamSource::Caltrans => caltrans(&json),
+            WebcamSource::Vdot => vdot(&json),
+            WebcamSource::Lithuania => lithuania(&json),
+            WebcamSource::Windy => super::windy::cameras(&json),
             WebcamSource::Dgt => unreachable!("read as XML above"),
         }
     };
@@ -60,7 +70,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// A JSON string, or a whole number written as one.
-fn text_or_number(value: &Value) -> Option<String> {
+pub(super) fn text_or_number(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => number.as_u64().map(|n| n.to_string()),
@@ -68,7 +78,7 @@ fn text_or_number(value: &Value) -> Option<String> {
     }
 }
 
-fn number(value: &Value) -> Option<f64> {
+pub(super) fn number(value: &Value) -> Option<f64> {
     value
         .as_f64()
         .or_else(|| value.as_str()?.trim().parse().ok())
@@ -108,23 +118,27 @@ fn compass(word: &str) -> Option<f32> {
 
 /// The place, when it is a valid one other than 0, 0 (where lists put cameras whose
 /// place they do not know).
-fn place(lat: Option<f64>, lon: Option<f64>) -> Option<(f64, f64)> {
+pub(super) fn place(lat: Option<f64>, lon: Option<f64>) -> Option<(f64, f64)> {
     let (lat, lon) = validate_coordinates(lat?, lon?).ok()?;
     (lat != 0.0 || lon != 0.0).then_some((lat, lon))
 }
 
-struct Fields {
-    id: String,
-    name: String,
-    at: (f64, f64),
-    heading_deg: Option<f32>,
-    fov_deg: Option<f32>,
-    views: Vec<String>,
-    page: Option<String>,
+pub(super) struct Fields {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) at: (f64, f64),
+    pub(super) heading_deg: Option<f32>,
+    pub(super) fov_deg: Option<f32>,
+    pub(super) views: Vec<String>,
+    pub(super) page: Option<String>,
+    /// Seconds between its pictures, when the list says.
+    pub(super) interval_secs: Option<u32>,
+    /// Its live video (HLS), when it has one.
+    pub(super) stream: Option<String>,
 }
 
 /// A camera from its fields, when it has a picture on its service's hosts.
-fn camera(source: WebcamSource, fields: Fields) -> Option<Webcam> {
+pub(super) fn camera(source: WebcamSource, fields: Fields) -> Option<Webcam> {
     if !valid_id(&fields.id) {
         return None;
     }
@@ -151,6 +165,11 @@ fn camera(source: WebcamSource, fields: Fields) -> Option<Webcam> {
             .page
             .filter(|page| page.starts_with("https://"))
             .map(Arc::from),
+        interval_secs: fields.interval_secs,
+        stream: fields
+            .stream
+            .filter(|stream| stream.starts_with("https://") && stream.contains(".m3u8"))
+            .map(Arc::from),
     })
 }
 
@@ -175,6 +194,8 @@ fn panomax(json: &Value) -> Vec<Webcam> {
                     heading_deg: bearing(number(&cam["zeroDirection"])),
                     fov_deg: field_of_view(number(&cam["viewAngle"])),
                     page: instance["publicUrl"].as_str().map(str::to_owned),
+                    interval_secs: None,
+                    stream: None,
                     id,
                 },
             )
@@ -215,6 +236,10 @@ fn foto_webcam(json: &Value) -> Vec<Webcam> {
                     heading_deg: bearing(number(&cam["direction"])),
                     fov_deg: field_of_view(number(&cam["sector"])),
                     page: cam["link"].as_str().map(str::to_owned),
+                    interval_secs: number(&cam["captureInterval"])
+                        .filter(|secs| (60.0..=86_400.0).contains(secs))
+                        .map(|secs| secs as u32),
+                    stream: None,
                     id,
                 },
             )
@@ -249,6 +274,8 @@ fn digitraffic(json: &Value) -> Vec<Webcam> {
                     fov_deg: None,
                     views,
                     page: None,
+                    interval_secs: None,
+                    stream: None,
                 },
             )
         })
@@ -282,6 +309,8 @@ fn nzta(json: &Value) -> Vec<Webcam> {
                     fov_deg: None,
                     views: vec![format!("{NZTA_PICTURES}{path}")],
                     page: None,
+                    interval_secs: None,
+                    stream: None,
                 },
             )
         })
@@ -318,6 +347,8 @@ fn tfl(json: &Value) -> Vec<Webcam> {
                     fov_deg: None,
                     views: vec![property("imageUrl")?.to_owned()],
                     page: None,
+                    interval_secs: None,
+                    stream: None,
                 },
             )
         })
@@ -343,6 +374,8 @@ fn usgs_ashcam(json: &Value, now: f64) -> Vec<Webcam> {
                 fov_deg: None,
                 views: vec![cam["currentImageUrl"].as_str()?.to_owned()],
                 page: cam["externalUrl"].as_str().map(str::to_owned),
+                interval_secs: None,
+                stream: None,
             },
         )
     })
@@ -379,6 +412,156 @@ fn geonet(json: &Value) -> Vec<Webcam> {
                     fov_deg: None,
                     views: vec![format!("{GEONET_PICTURES}{path}")],
                     page: None,
+                    interval_secs: None,
+                    stream: None,
+                },
+            )
+        })
+        .collect()
+}
+
+/// USGS's river cameras (NIMS `cameras`): `camId`, `camName`, `camDesc`, `lat`,
+/// `lng` (as text), `newestImageDT`, `smallDir` (where its 720-pixel pictures are)
+/// and `ingest.intr` (minutes between pictures). Its newest picture's name is asked
+/// for when it is picked (`listFiles`); its one view is that directory. Cameras
+/// without a picture today, or hidden, are left out.
+fn usgs_rivers(json: &Value, now: f64) -> Vec<Webcam> {
+    let cams = json.as_array().into_iter().flatten();
+    cams.filter(|cam| cam["hideCam"] != true)
+        .filter(|cam| {
+            cam["newestImageDT"]
+                .as_str()
+                .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|at| now - at.timestamp() as f64 <= MAX_RIVER_PICTURE_AGE_SECS)
+        })
+        .filter_map(|cam| {
+            let directory = cam["smallDir"].as_str()?;
+            if !directory.ends_with('/') {
+                return None;
+            }
+            camera(
+                WebcamSource::UsgsRivers,
+                Fields {
+                    id: cam["camId"].as_str()?.to_owned(),
+                    name: cam["camDesc"]
+                        .as_str()
+                        .or_else(|| cam["camName"].as_str())
+                        .unwrap_or_default()
+                        .to_owned(),
+                    at: place(number(&cam["lat"]), number(&cam["lng"]))?,
+                    heading_deg: None,
+                    fov_deg: None,
+                    views: vec![directory.to_owned()],
+                    page: Some("https://apps.usgs.gov/hivis/".to_owned()),
+                    interval_secs: number(&cam["ingest"]["intr"])
+                        .filter(|minutes| (1.0..=1440.0).contains(minutes))
+                        .map(|minutes| (minutes * 60.0) as u32),
+                    stream: None,
+                },
+            )
+        })
+        .collect()
+}
+
+/// A Caltrans district list: `data[].cctv` with `location` (`locationName`,
+/// `latitude`, `longitude`, `direction`), `inService`, and `imageData`
+/// (`streamingVideoURL`, `static.currentImageURL`, `currentImageUpdateFrequency` in
+/// minutes).
+fn caltrans(json: &Value) -> Vec<Webcam> {
+    let cams = json["data"].as_array().into_iter().flatten();
+    cams.map(|entry| &entry["cctv"])
+        .filter(|cam| cam["inService"] != "false")
+        .filter_map(|cam| {
+            let location = &cam["location"];
+            let image = &cam["imageData"];
+            let current = image["static"]["currentImageURL"].as_str()?;
+            camera(
+                WebcamSource::Caltrans,
+                Fields {
+                    id: format!(
+                        "{}-{}",
+                        location["district"].as_str().unwrap_or("0"),
+                        cam["index"].as_str()?
+                    ),
+                    name: location["locationName"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    at: place(
+                        number(&location["latitude"]),
+                        number(&location["longitude"]),
+                    )?,
+                    heading_deg: location["direction"].as_str().and_then(compass),
+                    fov_deg: None,
+                    views: vec![current.to_owned()],
+                    page: None,
+                    interval_secs: number(&image["static"]["currentImageUpdateFrequency"])
+                        .filter(|minutes| (1.0..=1440.0).contains(minutes))
+                        .map(|minutes| (minutes * 60.0) as u32),
+                    stream: image["streamingVideoURL"].as_str().map(str::to_owned),
+                },
+            )
+        })
+        .collect()
+}
+
+/// Virginia 511's camera layer (GeoJSON): `properties` with `id`, `description`,
+/// `active`, `image_url` (a snapshot) and `https_url` (its live video).
+fn vdot(json: &Value) -> Vec<Webcam> {
+    let features = json["features"].as_array().into_iter().flatten();
+    features
+        .filter(|feature| feature["properties"]["active"] != false)
+        .filter_map(|feature| {
+            let properties = &feature["properties"];
+            let (lat, lon) = crate::json_fields::coordinates(&feature["geometry"]["coordinates"])?;
+            camera(
+                WebcamSource::Vdot,
+                Fields {
+                    id: text_or_number(&properties["id"])?,
+                    name: properties["description"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    at: place(Some(lat), Some(lon))?,
+                    heading_deg: properties["direction"].as_str().and_then(compass),
+                    fov_deg: None,
+                    // `…/thumbs/{name}.flv.png` redirects to `…/{name}.png`.
+                    views: vec![
+                        properties["image_url"]
+                            .as_str()?
+                            .replacen("/thumbs/", "/", 1)
+                            .replace(".flv.png", ".png"),
+                    ],
+                    page: None,
+                    interval_secs: None,
+                    stream: properties["https_url"].as_str().map(str::to_owned),
+                },
+            )
+        })
+        .collect()
+}
+
+/// eismoinfo.lt's camera layer (`layer-static-features/VKR?lks=false`): features
+/// with `id`, `name` and `points[].point` as latitude, longitude.
+fn lithuania(json: &Value) -> Vec<Webcam> {
+    let layers = json.as_array().into_iter().flatten();
+    layers
+        .flat_map(|layer| layer["features"].as_array().into_iter().flatten())
+        .filter_map(|feature| {
+            let id = text_or_number(&feature["id"])?;
+            let point = &feature["points"][0]["point"];
+            camera(
+                WebcamSource::Lithuania,
+                Fields {
+                    views: vec![format!("{LITHUANIA_PICTURES}{id}")],
+                    name: feature["name"].as_str().unwrap_or_default().to_owned(),
+                    at: place(number(&point[0]), number(&point[1]))?,
+                    heading_deg: None,
+                    fov_deg: None,
+                    page: None,
+                    interval_secs: None,
+                    stream: None,
+                    id,
                 },
             )
         })
@@ -453,6 +636,8 @@ fn dgt(bytes: &[u8]) -> Result<Vec<Webcam>, crate::Error> {
                                 fov_deg: None,
                                 views: vec![found.url],
                                 page: None,
+                                interval_secs: None,
+                                stream: None,
                             },
                         )
                     }));

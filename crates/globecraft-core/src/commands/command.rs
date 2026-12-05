@@ -200,6 +200,7 @@ pub enum WebcamCommand {
     Select(SelectWebcam),
     Clear,
     Large(Switch),
+    Source(SwitchWebcamSource),
 }
 
 /// The map legend.
@@ -418,6 +419,7 @@ command_table! {
     "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
     "webcam.clear" => Webcams(WebcamCommand::Clear),
     "webcam.large" => Webcams(WebcamCommand::Large(Switch)),
+    "webcam.source" => Webcams(WebcamCommand::Source(SwitchWebcamSource)),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),
     "time.play" => Time(TimeCommand::Play(Play)),

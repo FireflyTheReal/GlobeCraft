@@ -579,6 +579,7 @@ impl eframe::App for App {
                 scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
                 webcams: self.layer(MapLayer::Webcams),
+                webcams_switched: self.settings.layers.webcams_switched,
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()
                     || !self.search.query.trim().is_empty(),

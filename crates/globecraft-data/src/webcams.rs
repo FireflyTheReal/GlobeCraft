@@ -1,7 +1,8 @@
-//! Live webcams (Julien 2026-12-05): public camera lists that need no key, read every
-//! few hours, and the current picture of the camera the user picks. Which services
-//! and why are in `docs/research/WEBCAM_SOURCES.md`; every one is official or the
-//! operator's own list, never a directory of unsecured private cameras.
+//! Live webcams (Julien 2026-12-05): public camera lists read every few hours, the
+//! picked camera's current picture, sharper pictures and past ones where the service
+//! keeps them. Which services and why are in `docs/research/WEBCAM_SOURCES.md`; every
+//! one is official or the operator's own list, never a directory of unsecured private
+//! cameras.
 //!
 //! A camera's picture is fetched only from its service's own image hosts
 //! ([`WebcamSource::image_hosts`]): an address in a list is not trusted to point
@@ -10,9 +11,17 @@ use globecraft_core::math::now_unix;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod archive;
 mod decode;
+mod picture;
+mod sources;
 #[cfg(test)]
 mod tests;
+mod windy;
+
+pub use archive::{ArchiveKind, Frame, WebcamArchive};
+pub use picture::{PictureAsk, WebcamPick};
+pub use sources::WebcamSource;
 
 /// The lists change by the week (a camera added, one taken down): read again after
 /// this, and after a failure this long, then longer.
@@ -20,147 +29,9 @@ const REFRESH: Duration = Duration::from_secs(6 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(5 * 60);
 /// The largest list: DGT's DATEX II publication is about 4 MB, Panomax's 1.4 MB.
 const MAX_LIST_BYTES: u64 = 32 * 1024 * 1024;
-/// The largest picture: a Panomax panorama at its default size is about 2 MB.
-const MAX_PICTURE_BYTES: u64 = 24 * 1024 * 1024;
-/// A picture is scaled down to at most this many pixels on its longer side: room for
-/// a panorama strip (Panomax 7889 × 800) within a GPU texture's usual limit.
-const MAX_PICTURE_SIDE: u32 = 8192;
 /// Digitraffic asks every client to name itself in this header.
 const DIGITRAFFIC_USER_HEADER: &str = "Digitraffic-User";
 const DIGITRAFFIC_USER: &str = "GlobeCraft";
-
-/// Who publishes a camera.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum WebcamSource {
-    /// Panomax 360° and wide panoramas (Alps and beyond).
-    Panomax,
-    /// Foto-Webcam.eu, high-resolution Alpine cameras.
-    FotoWebcam,
-    /// Fintraffic's road-weather cameras (Finland).
-    Digitraffic,
-    /// The Spanish traffic authority's road cameras (DGT, DATEX II).
-    Dgt,
-    /// New Zealand's transport agency (NZTA Waka Kotahi).
-    Nzta,
-    /// Transport for London's JamCams.
-    Tfl,
-    /// USGS volcano cameras (Alaska, Cascades, Hawaii, Yellowstone).
-    UsgsAshCam,
-    /// GeoNet's volcano cameras (New Zealand).
-    GeoNet,
-}
-
-impl WebcamSource {
-    pub const ALL: [Self; 8] = [
-        Self::Panomax,
-        Self::FotoWebcam,
-        Self::Digitraffic,
-        Self::Dgt,
-        Self::Nzta,
-        Self::Tfl,
-        Self::UsgsAshCam,
-        Self::GeoNet,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Panomax => "Panomax",
-            Self::FotoWebcam => "Foto-Webcam.eu",
-            Self::Digitraffic => "Fintraffic Digitraffic",
-            Self::Dgt => "DGT",
-            Self::Nzta => "NZTA Waka Kotahi",
-            Self::Tfl => "TfL JamCams",
-            Self::UsgsAshCam => "USGS AshCam",
-            Self::GeoNet => "GeoNet",
-        }
-    }
-
-    /// Stable identifier for commands and settings.
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Panomax => "panomax",
-            Self::FotoWebcam => "foto_webcam",
-            Self::Digitraffic => "digitraffic",
-            Self::Dgt => "dgt",
-            Self::Nzta => "nzta",
-            Self::Tfl => "tfl",
-            Self::UsgsAshCam => "usgs_ashcam",
-            Self::GeoNet => "geonet",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|source| source.code() == code)
-    }
-
-    /// The credit its pictures ask for, as the service words it (not translated).
-    pub fn credit(self) -> &'static str {
-        match self {
-            Self::Panomax => "© Panomax and the camera's owner",
-            Self::FotoWebcam => "© Foto-Webcam.eu and the camera's operator",
-            Self::Digitraffic => "Fintraffic / digitraffic.fi, CC BY 4.0",
-            Self::Dgt => "Dirección General de Tráfico (DGT)",
-            Self::Nzta => "NZ Transport Agency Waka Kotahi",
-            Self::Tfl => "Powered by TfL Open Data",
-            Self::UsgsAshCam => "USGS Volcano Hazards Program (public domain)",
-            Self::GeoNet => "GeoNet (Earth Sciences New Zealand)",
-        }
-    }
-
-    /// The service's home page, for its credit.
-    pub fn home(self) -> &'static str {
-        match self {
-            Self::Panomax => "https://www.panomax.com/",
-            Self::FotoWebcam => "https://www.foto-webcam.eu/",
-            Self::Digitraffic => "https://www.digitraffic.fi/en/road-traffic/",
-            Self::Dgt => "https://nap.dgt.es/",
-            Self::Nzta => "https://www.nzta.govt.nz/traffic-and-travel-information/",
-            Self::Tfl => "https://tfl.gov.uk/info-for/open-data-users/",
-            Self::UsgsAshCam => "https://volcview.wr.usgs.gov/",
-            Self::GeoNet => "https://www.geonet.org.nz/volcano/cameras",
-        }
-    }
-
-    /// Its list of cameras.
-    fn list(self) -> &'static str {
-        match self {
-            Self::Panomax => "https://api.panomax.com/1.0/instances/lists",
-            Self::FotoWebcam => "https://www.foto-webcam.eu/webcam/include/metadata.php",
-            Self::Digitraffic => "https://tie.digitraffic.fi/api/weathercam/v1/stations",
-            Self::Dgt => {
-                "https://nap.dgt.es/datex2/v3/dgt/DevicePublication/camaras_datex2_v37.xml"
-            }
-            Self::Nzta => "https://trafficnz.info/service/traffic/rest/4/cameras/all",
-            Self::Tfl => "https://api.tfl.gov.uk/Place/Type/JamCam",
-            Self::UsgsAshCam => "https://volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams",
-            Self::GeoNet => "https://images.geonet.org.nz/volcano/cameras/all.json",
-        }
-    }
-
-    /// The only hosts its pictures are fetched from.
-    pub fn image_hosts(self) -> &'static [&'static str] {
-        match self {
-            Self::Panomax => &["live-image.panomax.com"],
-            // Its partners' cameras are served by their own sites.
-            Self::FotoWebcam => &[
-                "www.foto-webcam.eu",
-                "www.foto-webcam.net",
-                "foto-webcam.ch",
-                "terra-hd.com",
-                "sauerland.camera",
-                "www.megacam.at",
-                "www.stwo.biz",
-                "www.jens-oerter.de",
-            ],
-            Self::Digitraffic => &["weathercam.digitraffic.fi"],
-            Self::Dgt => &["etraffic.dgt.es"],
-            Self::Nzta => &["www.trafficnz.info"],
-            Self::Tfl => &["s3-eu-west-1.amazonaws.com"],
-            Self::UsgsAshCam => &["volcview.wr.usgs.gov"],
-            Self::GeoNet => &["images.geonet.org.nz"],
-        }
-    }
-}
 
 /// One camera.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,6 +50,11 @@ pub struct Webcam {
     pub views: Arc<[Arc<str>]>,
     /// Its page at the service, when it has one.
     pub page: Option<Arc<str>>,
+    /// Seconds between its pictures, when its list says.
+    pub interval_secs: Option<u32>,
+    /// Its live video (HLS), when it has one: opened in the browser (Safari plays HLS
+    /// itself).
+    pub stream: Option<Arc<str>>,
 }
 
 /// A view at least this wide is a whole panorama.
@@ -196,6 +72,15 @@ impl Webcam {
     pub fn wide(&self) -> bool {
         self.fov_deg.is_some_and(|fov| fov >= WIDE_DEG)
     }
+
+    /// How long its picture stays current: a shown picture is fetched again after
+    /// this.
+    pub fn refresh(&self) -> Duration {
+        Duration::from_secs(
+            self.interval_secs
+                .map_or(self.source.refresh_secs(), u64::from),
+        )
+    }
 }
 
 /// One service's list as it was last read.
@@ -205,9 +90,23 @@ struct Feed {
     cameras: Vec<Webcam>,
 }
 
-/// The cameras of every service, read again every few hours while the layer shows.
+/// What the webcams are read for, each frame.
+pub struct WebcamQuery<'a> {
+    /// The layer shows on the Earth.
+    pub enabled: bool,
+    /// Whether the user has a service on.
+    pub source_on: &'a dyn Fn(WebcamSource) -> bool,
+    /// Where the view is: Windy is asked for the cameras around it.
+    pub view: crate::ViewQuery,
+}
+
+/// The cameras of every service, read again every few hours while the layer shows;
+/// Windy's around the view.
 pub struct LiveWebcams {
     feeds: Vec<(WebcamSource, Feed)>,
+    windy: windy::WindyFeed,
+    /// The services shown when `current` was put together.
+    shown: Vec<WebcamSource>,
     current: Arc<[Webcam]>,
 }
 
@@ -216,8 +115,11 @@ impl Default for LiveWebcams {
         Self {
             feeds: WebcamSource::ALL
                 .into_iter()
+                .filter(|source| *source != WebcamSource::Windy)
                 .map(|source| (source, Feed::default()))
                 .collect(),
+            windy: windy::WindyFeed::default(),
+            shown: Vec::new(),
             current: Arc::from(Vec::new()),
         }
     }
@@ -227,7 +129,7 @@ impl LiveWebcams {
     pub fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
-        enabled: bool,
+        query: WebcamQuery<'_>,
         repaint: impl Fn() + Send + Sync + Clone + 'static,
     ) {
         let mut changed = false;
@@ -239,22 +141,44 @@ impl LiveWebcams {
             }
             feed.fetch.start_when_due(
                 runtime,
-                crate::live::ENABLED && enabled,
+                crate::live::ENABLED && query.enabled && (query.source_on)(source),
                 (Some(REFRESH), RETRY),
                 repaint.clone(),
                 move || download(source),
             );
         }
-        if changed {
+        let windy_on = (query.source_on)(WebcamSource::Windy)
+            && crate::keys::get(crate::keys::WINDY).is_some();
+        changed |= self.windy.update(
+            runtime,
+            crate::live::ENABLED && query.enabled && windy_on,
+            query.view,
+            repaint,
+        );
+        let shown: Vec<WebcamSource> = WebcamSource::ALL
+            .into_iter()
+            .filter(|source| (query.source_on)(*source))
+            .collect();
+        if changed || shown != self.shown {
             self.current = self
                 .feeds
                 .iter()
+                .filter(|(source, _)| shown.contains(source))
                 .flat_map(|(_, feed)| feed.cameras.iter().cloned())
+                .chain(
+                    shown
+                        .contains(&WebcamSource::Windy)
+                        .then(|| self.windy.cameras())
+                        .into_iter()
+                        .flatten(),
+                )
                 .collect();
+            self.shown = shown;
         }
     }
 
-    /// Every camera read so far; the same list until a service's list changes.
+    /// Every camera shown; the same list until a service's list or the services shown
+    /// change.
     pub fn shared_snapshot(&self) -> Arc<[Webcam]> {
         Arc::clone(&self.current)
     }
@@ -269,19 +193,27 @@ impl LiveWebcams {
                 .collect();
             feed.fetch.loaded();
         }
+        self.shown = WebcamSource::ALL.to_vec();
         self.current = cameras.into();
     }
 
     /// How many cameras each service gave, and why a service's last read failed.
     pub fn sources(&self) -> Vec<SourceStatus> {
-        self.feeds
+        let mut statuses: Vec<SourceStatus> = self
+            .feeds
             .iter()
             .map(|(source, feed)| SourceStatus {
                 source: *source,
                 cameras: feed.cameras.len(),
                 error: feed.fetch.error().map(ToString::to_string),
             })
-            .collect()
+            .collect();
+        statuses.push(SourceStatus {
+            source: WebcamSource::Windy,
+            cameras: self.windy.count(),
+            error: self.windy.error(),
+        });
+        statuses
     }
 }
 
@@ -296,6 +228,23 @@ pub struct SourceStatus {
 /// Reads one service's list and decodes it off the async workers.
 async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::Webcams)?;
+    if source == WebcamSource::Caltrans {
+        // Twelve lists, one per district, read one after another.
+        let mut cameras = Vec::new();
+        for district in sources::CALTRANS_DISTRICTS {
+            let bytes =
+                crate::http::body(client.get(sources::caltrans_list(district)), MAX_LIST_BYTES)
+                    .await?;
+            let now = now_unix();
+            cameras.extend(
+                crate::cpu::run(crate::cpu::Service::Features, move || {
+                    decode::list(source, &bytes, now)
+                })
+                .await?,
+            );
+        }
+        return Ok(cameras);
+    }
     let mut request = client.get(source.list());
     request = match source {
         WebcamSource::Digitraffic => request.header(DIGITRAFFIC_USER_HEADER, DIGITRAFFIC_USER),
@@ -310,52 +259,6 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     .await
 }
 
-use crate::street_photos::Picture;
-
-/// A picked camera's current picture, fetched in the background (by default: none
-/// coming).
-#[derive(Default)]
-pub struct WebcamPick {
-    arrived: Arc<std::sync::Mutex<Arrived>>,
-}
-
-type Arrived = Option<Result<Picture, crate::Error>>;
-
-impl WebcamPick {
-    /// Starts fetching view `view` of `camera`; `repaint` is called when it is done,
-    /// either way.
-    pub fn start(
-        runtime: &crate::runtime::ServiceRuntime,
-        camera: &Webcam,
-        view: usize,
-        repaint: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
-        let arrived: Arc<std::sync::Mutex<Arrived>> = Arc::default();
-        let slot = Arc::clone(&arrived);
-        let address = camera.views.get(view).cloned();
-        let source = camera.source;
-        runtime.spawn(async move {
-            let result = match address {
-                Some(address) => fetch_picture(source, &address).await,
-                None => Err(crate::Error::msg("the camera has no such view")),
-            };
-            if let Err(error) = &result {
-                crate::log_line!("A webcam picture did not load: {error}");
-            }
-            if let Ok(mut slot) = slot.lock() {
-                *slot = Some(result);
-            }
-            repaint();
-        });
-        Self { arrived }
-    }
-
-    /// The picture once it has arrived, handed over once.
-    pub fn take(&self) -> Option<Result<Picture, crate::Error>> {
-        self.arrived.lock().ok()?.take()
-    }
-}
-
 /// Whether `address` is an HTTPS address on one of `source`'s image hosts.
 fn allowed_picture(source: WebcamSource, address: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(address) else {
@@ -363,37 +266,15 @@ fn allowed_picture(source: WebcamSource, address: &str) -> bool {
     };
     url.scheme() == "https"
         && url.port().is_none()
-        && url
-            .host_str()
-            .is_some_and(|host| source.image_hosts().contains(&host))
-}
-
-async fn fetch_picture(source: WebcamSource, address: &str) -> Result<Picture, crate::Error> {
-    if !allowed_picture(source, address) {
-        return Err(crate::Error::msg(format!(
-            "a {} picture outside its image hosts was refused",
-            source.name()
-        )));
-    }
-    let client = crate::http::client(crate::http::Policy::Webcams)?;
-    let bytes = crate::http::body(client.get(address), MAX_PICTURE_BYTES).await?;
-    crate::cpu::run(crate::cpu::Service::Files, move || picture(&bytes)).await
-}
-
-/// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to [`MAX_PICTURE_SIDE`].
-fn picture(bytes: &[u8]) -> Result<Picture, crate::Error> {
-    let mut image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
-    if image.width().max(image.height()) > MAX_PICTURE_SIDE {
-        image = image.resize(
-            MAX_PICTURE_SIDE,
-            MAX_PICTURE_SIDE,
-            image::imageops::FilterType::Triangle,
-        );
-    }
-    let rgba = image.to_rgba8();
-    Ok(Picture {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
+        && url.host_str().is_some_and(|host| {
+            source
+                .image_hosts()
+                .iter()
+                .any(|allowed| match allowed.strip_prefix("*.") {
+                    Some(domain) => host
+                        .strip_suffix(domain)
+                        .is_some_and(|sub| sub.ends_with('.') && sub.len() > 1),
+                    None => host == *allowed,
+                })
+        })
 }

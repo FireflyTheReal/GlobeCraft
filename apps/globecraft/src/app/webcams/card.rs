@@ -1,37 +1,64 @@
-//! The picked camera in the side pane, and its picture large over the globe.
-use super::{SECONDS_PER_MINUTE, Shown};
+//! The picked camera in the side pane: its current picture (fetched again as often as
+//! the camera takes one), its views, the other cameras in its place, its credit and
+//! links; and the polling that keeps the pictures, the sharper one and the archive
+//! coming.
+use super::{SECONDS_PER_MINUTE, SelectedWebcam};
 use crate::app::App;
-use eframe::egui::{self, Sense, vec2};
+use eframe::egui::{self, Rect, Sense, vec2};
+use globecraft_data::webcams::{ArchiveKind, PictureAsk};
 use serde_json::json;
-use std::time::Instant;
 
 impl App {
-    /// The picked camera in the side pane.
-    pub(in crate::app) fn webcam_details(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang;
+    /// Takes the pictures that arrived and asks for the next ones: the current
+    /// picture again once the camera has taken a new one, the sharper one and the
+    /// archive while the large view is open. Called every frame.
+    pub(in crate::app) fn poll_webcam(&mut self, ctx: &egui::Context) {
         let Some(selected) = &mut self.live.webcams.selected else {
             return;
         };
-        if let Some(arrived) = selected.pick.take() {
-            selected.shown = Some(arrived.map_err(|error| error.to_string()).map(|picture| {
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [picture.width as usize, picture.height as usize],
-                    &picture.rgba,
-                );
-                Shown {
-                    texture: ui
-                        .ctx()
-                        .load_texture("webcam", image, egui::TextureOptions::LINEAR),
-                    at: Instant::now(),
+        selected.current.receive(ctx, "webcam");
+        selected.sharper.receive(ctx, "webcam-sharp");
+        selected.archive.receive(ctx);
+        let camera = &selected.camera;
+        let refresh = camera.refresh();
+        if let Some(asked) = selected.current.asked
+            && !selected.current.loading()
+        {
+            let age = asked.elapsed();
+            if age >= refresh {
+                let view = PictureAsk::Current(selected.view);
+                selected.current.ask(&self.runtime, ctx, camera, view);
+                if selected.sharper.asked.is_some() {
+                    let view = PictureAsk::Sharper(selected.view);
+                    selected.sharper.ask(&self.runtime, ctx, camera, view);
                 }
-            }));
+            } else {
+                ctx.request_repaint_after(refresh - age);
+            }
         }
+        if selected.large {
+            if selected.sharper.asked.is_none() && super::has_sharper(camera) {
+                let view = PictureAsk::Sharper(selected.view);
+                selected.sharper.ask(&self.runtime, ctx, camera, view);
+            }
+            selected
+                .archive
+                .list_when_needed(&self.runtime, ctx, camera, selected.view);
+        }
+    }
+
+    /// The picked camera in the side pane.
+    pub(in crate::app) fn webcam_details(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let Some(selected) = &self.live.webcams.selected else {
+            return;
+        };
         let camera = selected.camera.clone();
         let view = selected.view;
         ui.strong(&*camera.name);
         let mut open_large = false;
         let mut reload = None;
-        match &selected.shown {
+        match &selected.current.shown {
             None => {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -45,15 +72,15 @@ impl App {
                 );
             }
             Some(Ok(shown)) => {
-                let size = shown.texture.size_vec2();
-                let width = ui.available_width().min(size.x);
-                let picture = ui
-                    .add(
-                        egui::Image::new(&shown.texture)
-                            .fit_to_exact_size(vec2(width, width * size.y / size.x.max(1.0)))
-                            .sense(Sense::click()),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::ZoomIn);
+                let width = ui.available_width().min(shown.size.x);
+                let size = vec2(width, width * shown.size.y / shown.size.x.max(1.0));
+                let (rect, picture) = ui.allocate_exact_size(size, Sense::click());
+                shown.paint(
+                    ui.painter(),
+                    rect,
+                    Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                );
+                let picture = picture.on_hover_cursor(egui::CursorIcon::ZoomIn);
                 let label = if camera.wide() {
                     "webcam-look-along"
                 } else {
@@ -63,7 +90,12 @@ impl App {
                     open_large = true;
                 }
                 let minutes = shown.at.elapsed().as_secs() / SECONDS_PER_MINUTE;
-                ui.weak(lang.format("webcam-loaded-ago", &[("minutes", minutes.into())]));
+                ui.horizontal(|ui| {
+                    ui.weak(lang.format("webcam-loaded-ago", &[("minutes", minutes.into())]));
+                    if selected.current.loading() {
+                        ui.spinner();
+                    }
+                });
             }
         }
         ui.horizontal(|ui| {
@@ -109,6 +141,12 @@ impl App {
                 None => lang.format("webcam-direction-only", &[("bearing", bearing)]),
             });
         }
+        if ArchiveKind::of(&camera) != ArchiveKind::None {
+            ui.weak(lang.text(match ArchiveKind::of(&camera) {
+                ArchiveKind::Days => "webcam-archive-days",
+                _ => "webcam-archive-recent",
+            }));
+        }
         ui.label(lang.format(
             "webcam-credit",
             &[
@@ -126,11 +164,21 @@ impl App {
                 }
             }
         }
-        if let Some(page) = &camera.page
-            && ui.button(lang.text("webcam-open-page")).clicked()
-        {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(&**page));
-        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(stream) = &camera.stream
+                && ui
+                    .button(lang.text("webcam-watch-live"))
+                    .on_hover_text(lang.text("webcam-watch-live-help"))
+                    .clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&**stream));
+            }
+            if let Some(page) = &camera.page
+                && ui.button(lang.text("webcam-open-page")).clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(&**page));
+            }
+        });
         if let Some((source, id)) = other {
             self.run_reporting("webcam.select", json!({"source": source, "id": &*id}));
         }
@@ -147,6 +195,7 @@ impl App {
 
     /// The picked camera's picture large over the globe.
     pub(in crate::app) fn webcam_window(&mut self, ctx: &egui::Context) {
+        self.poll_webcam(ctx);
         let lang = self.lang;
         let Some(selected) = &mut self.live.webcams.selected else {
             return;
@@ -154,13 +203,31 @@ impl App {
         if !selected.large {
             return;
         }
-        let Some(Ok(shown)) = &selected.shown else {
+        let SelectedWebcam {
+            camera,
+            current,
+            sharper,
+            archive,
+            look,
+            ..
+        } = selected;
+        // The past picture picked on the timeline, else the sharpest present one.
+        let shown = archive
+            .past_picture()
+            .or_else(|| sharper.picture())
+            .or_else(|| current.picture());
+        let Some(shown) = shown else {
             return;
         };
-        let open = selected
-            .look
-            .show(ctx, lang, &selected.camera, &shown.texture);
-        if !open {
+        let timeline = archive.timeline(camera);
+        let outcome = look.show(ctx, lang, camera, shown, timeline);
+        if let Some(step) = outcome.day_step {
+            archive.step_day(step);
+        }
+        if let Some(at) = outcome.frame {
+            archive.pick(&self.runtime, ctx, camera, at);
+        }
+        if !outcome.open {
             selected.large = false;
         }
     }
