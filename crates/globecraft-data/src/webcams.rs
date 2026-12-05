@@ -14,9 +14,6 @@ mod decode;
 #[cfg(test)]
 mod tests;
 
-/// Cameras are drawn only from this altitude down: higher, thousands of markers would
-/// cover whole countries.
-pub const MAX_ALTITUDE_KM: f64 = 3_000.0;
 /// The lists change by the week (a camera added, one taken down): read again after
 /// this, and after a failure this long, then longer.
 const REFRESH: Duration = Duration::from_secs(6 * 60 * 60);

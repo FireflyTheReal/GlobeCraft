@@ -1190,7 +1190,6 @@ webcam-panorama = 360° panorama
 webcams-status = { $count } cameras from { $sources } services
 webcams-source-error = { $source }: { $error }
 webcams-loading-status = Reading the camera lists…
-webcams-hidden-status = Come closer than { $altitude } km to see the cameras.
 pane-satellite-title = Satellite
 pane-ship-title = Ship
 cmd-ui-navigation-controls = Navigator

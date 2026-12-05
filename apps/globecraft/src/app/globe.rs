@@ -329,16 +329,26 @@ impl App {
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
-            && let Some(camera) = resp
+            && let Some(click) = resp
                 .interact_pointer_pos()
                 .filter(|p| rect.contains(*p))
-                .and_then(|p| self.webcam_at(p))
+                .and_then(|p| self.webcam_click(p))
         {
-            let params = serde_json::json!({
-                "source": camera.source.code(),
-                "id": &*camera.id,
-            });
-            self.run_reporting("webcam.select", params);
+            match click {
+                super::webcams::WebcamClick::Camera(source, id) => {
+                    let params = serde_json::json!({"source": source, "id": &*id});
+                    self.run_reporting("webcam.select", params);
+                }
+                super::webcams::WebcamClick::Group {
+                    lat,
+                    lon,
+                    altitude_km,
+                } => {
+                    let params =
+                        serde_json::json!({"lat": lat, "lon": lon, "altitude_km": altitude_km});
+                    self.run_reporting("camera.flyTo", params);
+                }
+            }
         } else if !ruler_captured
             && resp.clicked()
             && (!self.measure.on || self.places.editing.is_some())

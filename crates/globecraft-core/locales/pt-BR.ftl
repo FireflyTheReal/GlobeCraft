@@ -1190,7 +1190,6 @@ webcam-panorama = Panorama de 360°
 webcams-status = { $count } câmeras de { $sources } serviços
 webcams-source-error = { $source }: { $error }
 webcams-loading-status = Lendo as listas de câmeras…
-webcams-hidden-status = Aproxime-se a menos de { $altitude } km para ver as câmeras.
 pane-satellite-title = Satélite
 pane-ship-title = Navio
 cmd-ui-navigation-controls = Navegador

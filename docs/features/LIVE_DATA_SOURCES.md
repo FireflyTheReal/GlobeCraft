@@ -59,8 +59,10 @@ key: Panomax (360° and wide panoramas), Foto-Webcam.eu (Alps), Fintraffic Digit
 (Finnish road weather), DGT (Spanish roads, DATEX II), NZTA (New Zealand roads), TfL
 JamCams (London), USGS AshCam and GeoNet (volcanoes). Each list is read when the layer
 is turned on and every six hours after; a camera's picture is fetched only when it is
-picked (or reloaded), and only from its service's own picture host. Markers show below
-3,000 km, with the way a camera looks and how wide where the service publishes it
+picked (or reloaded), and only from its service's own picture host. Every camera in
+view shows, from any altitude: markers closer than 18 points on screen are drawn as
+one circle with their count (a click flies four times closer). Below 1,500 km a
+camera also shows the way it looks and how wide where the service publishes it
 (Panomax, Foto-Webcam.eu, USGS, GeoNet; compass words for NZTA and TfL). Each
 service's credit shows while its cameras are on screen. Directories of unsecured
 private cameras are never used. Sources, formats and the services checked are in

@@ -6,8 +6,6 @@ use globecraft_core::camera::Basis;
 use globecraft_data::webcams::Webcam;
 
 const METRES_PER_RADIUS: f64 = globecraft_core::EARTH_RADIUS_M;
-/// The most markers drawn: the nearest to the view's centre on screen are kept.
-pub const MAX_MARKERS: usize = 2_000;
 /// How far ahead of a camera its directions are measured (metres). The difference is
 /// taken in double precision, so it holds from a street up to thousands of km.
 const DIRECTION_STEP_M: f64 = 50.0;
@@ -33,8 +31,8 @@ pub struct WebcamMarker {
 }
 
 /// The cameras of `cameras` that show on screen, on the ground (`ground`, else the
-/// surface) and not behind it (`visibility`), at most [`MAX_MARKERS`], nearest to the
-/// screen's centre first.
+/// surface) and not behind it (`visibility`). Every one in view: [`groups`] keeps
+/// what is drawn in hand from far out.
 pub fn markers(
     basis: &Basis,
     rect: Rect,
@@ -90,15 +88,55 @@ pub fn markers(
             index,
         });
     }
-    let centre = rect.center();
-    if markers.len() > MAX_MARKERS {
-        markers.select_nth_unstable_by(MAX_MARKERS, |a, b| {
-            a.at.distance_sq(centre)
-                .total_cmp(&b.at.distance_sq(centre))
-        });
-        markers.truncate(MAX_MARKERS);
-    }
     markers
+}
+
+/// Markers close together on screen, as one: from far out a country's cameras would
+/// cover it. Markers are gathered into square cells `cell` points wide; a cell's
+/// group stands where its markers' middle is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebcamGroup {
+    pub at: Pos2,
+    /// Its markers, as places in the marker list.
+    pub members: Vec<usize>,
+}
+
+/// The markers of `markers` grouped by `cell`-point squares of the screen, in the
+/// order of their cells (the same view gives the same groups).
+pub fn groups(markers: &[WebcamMarker], cell: f32) -> Vec<WebcamGroup> {
+    let cell = cell.max(1.0);
+    let mut cells: std::collections::BTreeMap<(i32, i32), Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (index, marker) in markers.iter().enumerate() {
+        let key = (
+            (marker.at.x / cell).floor() as i32,
+            (marker.at.y / cell).floor() as i32,
+        );
+        cells.entry(key).or_default().push(index);
+    }
+    cells
+        .into_values()
+        .map(|members| {
+            let sum = members
+                .iter()
+                .fold(Vec2::ZERO, |sum, &index| sum + markers[index].at.to_vec2());
+            WebcamGroup {
+                at: (sum / members.len() as f32).to_pos2(),
+                members,
+            }
+        })
+        .collect()
+}
+
+/// The group under `pointer`, within `radius` points, the nearest one.
+pub fn group_at(groups: &[WebcamGroup], pointer: Pos2, radius: f32) -> Option<&WebcamGroup> {
+    groups
+        .iter()
+        .filter(|group| group.at.distance(pointer) <= radius)
+        .min_by(|a, b| {
+            a.at.distance_sq(pointer)
+                .total_cmp(&b.at.distance_sq(pointer))
+        })
 }
 
 /// The marker under `pointer`, within `radius` points, the nearest one.
@@ -174,6 +212,40 @@ mod tests {
         let picked = marker_at(&shown, plain.at + Vec2::new(3.0, 0.0), 8.0).unwrap();
         assert_eq!(picked.index, 2);
         assert!(marker_at(&shown, Pos2::new(5.0, 5.0), 8.0).is_none());
+        // Apart on screen they are groups of one; in a cell wider than the view, one
+        // group in their middle.
+        let apart = groups(&shown, 4.0);
+        assert_eq!(apart.len(), 3);
+        assert!(apart.iter().all(|group| group.members.len() == 1));
+        let one = groups(&shown, 2_000.0);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].members.len(), 3);
+        let middle = shown.iter().fold(Vec2::ZERO, |sum, m| sum + m.at.to_vec2()) / 3.0;
+        assert!(one[0].at.distance(middle.to_pos2()) < 0.01);
+        assert!(group_at(&one, one[0].at + Vec2::new(2.0, 0.0), 8.0).is_some());
+    }
+
+    #[test]
+    fn the_whole_globe_shows_its_near_side() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        let view = Cam {
+            lat: 47.0,
+            lon: 11.0,
+            heading: 0.0,
+            alt: 20_000.0,
+            tilt: 0.0,
+            look_up: 0.0,
+        };
+        let basis = view.basis_for_model(800.0 / 600.0, Default::default());
+        let cameras = [
+            camera(47.0, 11.0, None, None),
+            camera(64.0, 26.0, None, None),
+            camera(40.0, -3.0, None, None),
+            // The far side.
+            camera(-41.0, 174.0, None, None),
+        ];
+        let shown = markers(&basis, rect, None, None, &cameras);
+        assert_eq!(shown.len(), 3);
     }
 
     #[test]
