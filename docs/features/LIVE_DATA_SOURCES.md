@@ -93,7 +93,7 @@ in the direction it moves, 3 behind, 3 at a time, up to 512 MB of textures, the
 furthest dropped first), so dragging through time or playing the day (▶, a picture
 every 0.25 s) shows each at once. Windy cameras link Windy's own timelapse players
 (day, month, year, all) in the browser: its free tier allows opening or embedding the
-player, not taking its pictures out.
+player, not taking its pictures out. Windy's terms also ask that its pictures be shown at their size or smaller and use only image addresses its API gives, so a Windy picture is never drawn larger than a point per pixel (the large view does not zoom past that).
 
 Cameras with a live stream (VDOT, Caltrans) play it in the app (`webcam.video`): the
 HLS playlist is read again as the stream goes on, each new MPEG-TS segment fetched

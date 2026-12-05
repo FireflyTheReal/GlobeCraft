@@ -145,14 +145,21 @@ impl LargeView {
                 ..Self::default()
             };
         }
-        self.zoom = (self.zoom * (scroll * ZOOM_PER_POINT).exp()).clamp(1.0, MAX_ZOOM);
         let picture = shown.size.max(Vec2::splat(1.0));
         // Fitted: a strip to the view's height, else the whole picture.
-        let fit = if camera.wide() {
+        let mut fit = if camera.wide() {
             rect.height() / picture.y
         } else {
             (rect.width() / picture.x).min(rect.height() / picture.y)
         };
+        // A service that forbids stretching: at most a point per pixel, no zoom past it.
+        let max_zoom = if camera.source.may_enlarge() {
+            MAX_ZOOM
+        } else {
+            fit = fit.min(1.0);
+            (1.0 / fit).max(1.0)
+        };
+        self.zoom = (self.zoom * (scroll * ZOOM_PER_POINT).exp()).clamp(1.0, max_zoom);
         let drawn = picture * fit * self.zoom;
         if response.dragged() {
             self.centre -= response.drag_delta() / drawn;
