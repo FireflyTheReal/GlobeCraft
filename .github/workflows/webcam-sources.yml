@@ -1,0 +1,38 @@
+name: Webcam sources check
+
+# Asks every live-webcam endpoint in docs/research/WEBCAM_SOURCES.md for its camera list
+# or a current image and checks the answer. Weekly, manual, and whenever the probe list
+# changes on main. Windy is probed only when the WINDY_API_KEY repository secret is set.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/probe_webcam_sources.py
+      - .github/workflows/webcam-sources.yml
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe every source
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          set -o pipefail
+          python3 scripts/probe_webcam_sources.py | tee probe.txt
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## Webcam sources'
+            echo '```'
+            cat probe.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
