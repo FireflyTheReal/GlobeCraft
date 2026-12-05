@@ -47,6 +47,10 @@ PROBES = [
     ("USGS HVO webcams", "https://volcanoes.usgs.gov/vsc/api/hvoWebcamsApi/cams", b"{", {}),
     ("Singapore traffic images", "https://api.data.gov.sg/v1/transport/traffic-images", b"cameras", {}),
     ("NZTA cameras", "https://trafficnz.info/service/traffic/rest/4/cameras/all", b"camera", {"Accept": "application/json"}),
+    ("Autostrade per l'Italia webcams", "https://viabilita.autostrade.it/json/webcams.json", b'"webcams"', {}),
+    ("Quebec MTMD cameras WFS", "https://ws.mapserver.transports.gouv.qc.ca/swtq?service=wfs&version=2.0.0&request=getfeature&typename=ms:infos_cameras&srsname=EPSG:4326&outputformat=geojson", b"FeatureCollection", {}),
+    ("USGS NIMS river cameras", "https://api.waterdata.usgs.gov/nims/v0/cameras?enabled=true", b"camId", {}),
+    ("eismoinfo.lt cameras", "https://eismoinfo.lt/eismoinfo-backend/camera-info-table", b"roadName", {}),
     ("GeoNet volcano cameras", "https://images.geonet.org.nz/volcano/cameras/all.json", b"azimuth", {}),
 ]
 

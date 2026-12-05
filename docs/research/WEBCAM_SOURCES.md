@@ -1,12 +1,12 @@
 # GlobeCraft: Live Webcam Sources
 
-Compiled 4–5 Dec 2026 (two research rounds plus hands-on endpoint checks). Same structure as [ELEVATION_SOURCES.md](ELEVATION_SOURCES.md): per-country tables first, then the global networks, formats, licences, endpoint health, integration plan and open questions.
+Compiled 4–5 Dec 2026 (three research rounds plus hands-on endpoint checks). Same structure as [ELEVATION_SOURCES.md](ELEVATION_SOURCES.md): per-country tables first, then the global networks, formats, licences, endpoint health, integration plan and open questions.
 
 **Bottom line:** Windy Webcams API v3 is the worldwide baseline (70,507 cams, 126 countries with at least one). On top of that come keyless official feeds (Digitraffic, Caltrans, TfL, DelDOT HLS, USGS AshCam and others) and three panorama networks with public camera lists and full pose: Panomax (701 cams), Foto-Webcam.eu (407) and Roundshot (per-operator lists). Almost everything is JPEG polling every 1–10 minutes; real video (HLS) exists for DelDOT, Statens vegvesen and a few others. Unsecured private cameras (Insecam/Shodan-style directories) are excluded on principle.
 
 ## Every country: Europe A–L
 
-Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 4 Dec 2026). Panomax and Foto-Webcam.eu counts come from their public lists the same day. "Not verified" means no research round has checked the official feeds yet; Windy remains the fallback.
+Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 4 Dec 2026). Panomax and Foto-Webcam.eu counts come from their public lists the same day. "Not verified" means no research round has checked the official feeds yet (round 3 covered part of Europe, North America, Japan, South Africa and Brazil); Windy remains the fallback.
 
 | Country | Windy cams | Official / open feeds | 360° / panorama | Access / endpoint | Licence |
 | --- | --- | --- | --- | --- | --- |
@@ -17,31 +17,31 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Belgium | 99 | **Closed:** Flanders Verkeerscentrum (~1,850 cams, no dataset; HLS needs its own Referer); Wallonia, Brussels not found | Panomax 1 | — | no licence |
 | Bosnia and Herzegovina | 103 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=BA` | Windy terms |
 | Bulgaria | 102 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=BG` | Windy terms |
-| Croatia | 190 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=HR` | Windy terms |
+| Croatia | 190 | HAK: HTML pages only (border crossings, ferries, Zagreb, A2, A7), no JSON or DATEX | — | `m.hak.hr/kamera.asp?g={group}&k={id}` | no terms found |
 | Cyprus | 12 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=CY` | Windy terms |
 | Czechia | 1340 | **Closed:** ŘSD/NDIC registry lists DATEX II feeds under contract; no CCTV feed | Panomax 4; Foto-Webcam.eu 1 | — | contract |
-| Denmark | 48 | Vejdirektoratet: no public camera endpoint found (official SDK needs a key and omits cams) | — | — | unclear |
-| Estonia | 24 | City of Tallinn intersections; Transpordiamet/Tarktee road-weather cams | — | catalogue + frames (see God's Eye View pack) | public |
+| Denmark | 48 | **Closed:** Vejdirektoratet removed webcams from trafikinfo.dk (its FAQ: IT-security cost not worth it; public access ended 2024) | — | — | — |
+| Estonia | 24 | City of Tallinn intersections; Transpordiamet/Tarktee road-weather cams; Tallinn intersections `ristmikud.tallinn.ee` | — | catalogue + frames (see God's Eye View pack) | public |
 | Faroe Islands | 47 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=FO` | Windy terms |
 | Finland | 1709 | Fintraffic Digitraffic weathercams: 808 stations / ~2,275 presets ✅ | Panomax 7 | `tie.digitraffic.fi/api/weathercam/v1/stations` (GeoJSON, keyless; send `Digitraffic-User`); frames `weathercam.digitraffic.fi/{presetId}.jpg`, 10 min | CC BY 4.0 |
 | France | 2203 | No national feed. Lyon Criter 15 cams (open data); APRR/AREA 94, DIR Est 34, DIR Centre-Est 30, départemental Inforoute sites (Alpes-Maritimes 100, Alsace 70, Côte-d'Or 27, Moselle 27); ASFA, VINCI, Sanef block automated access | — | Lyon: data.gouv.fr "Caméras Web Criter" (GeoJSON/WFS); others only via map pages (APRR/DIR Centre-Est serve 25 s MP4 clips) | Lyon Licence Ouverte 2.0; DIR Centre-Est copyright (redistribution only on request) |
-| Germany | 2810 | Autobahn GmbH API: ❌ **0 webcams on all 105 roads** (4 Dec 2026); Stadt Warendorf (1 cam) | Panomax 129; Foto-Webcam.eu 135 | `verkehr.autobahn.de/o/autobahn/{road}/services/webcam` returns empty | — |
+| Germany | 2810 | Autobahn GmbH API: ❌ **0 webcams on all 105 roads** (4 Dec 2026); Stadt Warendorf (1 cam); Straßen.NRW images `www.verkehr.nrw/webcams/{StreamID}.jpg` only from harvested IDs (no catalogue); Bayern, BW, Hessen not checked | Panomax 129; Foto-Webcam.eu 135 | `verkehr.autobahn.de/o/autobahn/{road}/services/webcam` returns empty | — |
 | Gibraltar | 4 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=GI` | Windy terms |
 | Greece | 508 | No official open feed found in round 1; Windy only | Panomax 1 | Windy v3 `countries=GR` | Windy terms |
 | Guernsey | 5 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=GG` | Windy terms |
-| Hungary | 746 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=HU` | Windy terms |
+| Hungary | 746 | **Closed:** kamera.kozut.hu shut 14 Sept 2021; images now only a layer of the Útinform map (which also shows Slovenian and Austrian cams: take those from their NAPs) | — | — | "property of Magyar Közút" |
 | Iceland | 426 | Vegagerðin road cams (hundreds) | — | IRCA web services, JPEG | CC BY 4.0 |
-| Ireland | 33 | TII open data has DATEX II and counters but no camera list | — | — | — |
+| Ireland | 33 | TII traffic stills (~15 min) on an ArcGIS StoryMap; endpoint unconfirmed (a community project uses a TII GraphQL API). Fingal: camera locations only (data.gov.ie). **Closed:** Dublin City cameras (unavailable since 2017) | — | — | unverified |
 | Isle of Man | 14 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=IM` | Windy terms |
-| Italy | 3158 | Autostrada del Brennero A22; INGV Etna/Stromboli volcano cams (visible + thermal, no JSON list); ANAS, Autostrade not found | Panomax 194; Foto-Webcam.eu 44 | A22 via `tourism.api.opendatahub.com`; INGV camera page `ct.ingv.it/…/ubicazione-telecamere` | A22 record CC0; © INGV-OE |
+| Italy | 3158 | Autostrada del Brennero A22; INGV Etna/Stromboli volcano cams (visible + thermal, no JSON list); ANAS, Autostrade not found; **Autostrade per l'Italia: 979 cams ✅** (25 s MP4 clips overwritten in place, direction of travel) | Panomax 194; Foto-Webcam.eu 44 | A22 via `tourism.api.opendatahub.com`; INGV camera page `ct.ingv.it/…/ubicazione-telecamere`; `viabilita.autostrade.it/json/webcams.json` (keyless) → `video.autostrade.it/dt4/{uuid}-{n}.mp4` | A22 record CC0; © INGV-OE; Autostrade: no licence stated (public, unlicensed) |
 | Jersey | 2 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=JE` | Windy terms |
 | Kosovo | 28 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=XK` | Windy terms |
-| Latvia | 42 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=LV` | Windy terms |
+| Latvia | 42 | LVC: 7 traffic cams + road-weather station photos on an internal map (no stable contract); DATEX II station locations | — | `fits2-datex-lvc-prod.azurewebsites.net/rws/location/content.xml`; ArcGIS `gispub.lvceli.lv` | unverified; low value |
 | Liechtenstein | 8 | No official open feed found in round 1; Windy only | Foto-Webcam.eu 1 | Windy v3 `countries=LI` | Windy terms |
-| Lithuania | 20 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=LT` | Windy terms |
+| Lithuania | 20 | Via Lietuva / eismoinfo.lt: ~304 road cams ✅ (website backend; 403 with a foreign Referer, a desktop client sends none) | — | `eismoinfo.lt/eismoinfo-backend/camera-info-table` + `layer-static-features/VKR?lks=false` (WGS84) → `…/image-provider/camera/last?id={id}` | not covered by Via Lietuva's CC BY 4.0 open data; opt-in |
 | Luxembourg | 44 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=LU` | Windy terms |
 | Spain | 1478 | DGT national network (except Basque Country and Catalonia): **1,982 cams ✅**; Servei Català de Trànsit (+ Barcelona, Terrassa) | Panomax 1 | DATEX II v3.7 `nap.dgt.es/datex2/v3/dgt/DevicePublication/camaras_datex2_v37.xml` (keyless, 3.8 MB, lat/lon per camera); images `etraffic.dgt.es/camarasEtraffic/{id}.jpg` | DGT legal notice; Catalan open licence |
-| Switzerland | 1484 | Official road/met cams not verified yet | Panomax 4; Foto-Webcam.eu 10; Roundshot: many (e.g. Zermatt group lists 18) | — | — |
+| Switzerland | 1484 | **Closed (federal):** opentransportdata.swiss has no webcam dataset (DATEX II traffic situations and counters only); cantons not checked | Panomax 4; Foto-Webcam.eu 10; Roundshot: many (e.g. Zermatt group lists 18) | — | FEDRO terms |
 | United Kingdom | 1341 | TfL JamCams: 889 cams ✅ (JPEG + MP4). **Closed:** National Highways (no API; petition 657108 rejected 2024), Traffic Scotland (FTP to approved subscribers only), Traffic Wales (restricted DATEX II), TrafficWatchNI (no API, referer-locked) | Panomax 3 | `api.tfl.gov.uk/Place/Type/JamCam`; images `s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/{id}.jpg|.mp4` | TfL Open Data, attribution | TfL Open Data, attribution |
 
 ## Every country: Europe M–Z
@@ -56,9 +56,9 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | North Macedonia | 18 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=MK` | Windy terms |
 | Norway | 1539 | Statens vegvesen road cams, JPEG + **HLS** | Panomax 8 | DATEX II v3.1 `GetCCTVSiteTable` (free access order); images `kamera.atlas.vegvesen.no/api/images/{id}` ✅ (old `webkamera.atlas…/public/kamera` shut down) | NLOD 2.0 |
 | Poland | 709 | **Closed:** GDDKiA camera layer only for logged-in authorised users; DATEX II needs written registration | — | — | restricted |
-| Portugal | 181 | Official road/met cams not verified yet | Panomax 1 | — | — |
+| Portugal | 181 | **Closed:** Infraestruturas de Portugal: web page only, no documented API, no licence | Panomax 1 | — | — |
 | Romania | 130 | Webcam Romania (Giroc), JPEG + HLS | — | provider pages | provider terms; opt-in |
-| Russia | 476 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=RU` | Windy terms |
+| Russia | 476 | No official open feed found in round 1; Windy only; Krasnoyarsk cam.krk.ru: 281 live HLS cams (list in the homepage) | — | Windy v3 `countries=RU`; — | Windy terms; CC BY-SA |
 | San Marino | 20 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=SM` | Windy terms |
 | Serbia | 50 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=RS` | Windy terms |
 | Slovakia | 302 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=SK` | Windy terms |
@@ -78,7 +78,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Belize | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=BZ` | Windy terms |
 | Bermuda | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=BM` | Windy terms |
 | British Virgin Islands | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=VG` | Windy terms |
-| Canada | 3545 | Ontario 511 (968 cams), Alberta 511 (~340), DriveBC, Calgary, Toronto, York Region, SK, MB, NB, NS, PEI, NL; NAV CANADA sites via FAA | Panomax 2 | IBI 511 `/List/GetData/Cameras` (keyless; `/api/v2/get/cameras` now says "Invalid Key") | OGL-Ontario / OGL-BC / municipal OGL |
+| Canada | 3545 | Ontario 511 (968 cams), Alberta 511 (~340), DriveBC, Calgary, Toronto, York Region, SK, MB, NB, NS, PEI, NL; NAV CANADA sites via FAA; **Québec 511 (MTMD): 683 cams ✅** (CC BY 4.0, daily); Edmonton 57 | Panomax 2 | IBI 511 `/List/GetData/Cameras` (keyless; `/api/v2/get/cameras` now says "Invalid Key"); Québec WFS `ws.mapserver.transports.gouv.qc.ca/swtq?service=wfs&version=2.0.0&request=getfeature&typename=ms:infos_cameras&srsname=EPSG:4326&outputformat=geojson` | OGL-Ontario / OGL-BC / municipal OGL; Québec CC BY 4.0 |
 | Cayman Islands | 6 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=KY` | Windy terms |
 | Costa Rica | 11 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=CR` | Windy terms |
 | Cuba | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
@@ -100,7 +100,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Saint Vincent and the Grenadines | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=VC` | Windy terms |
 | Trinidad and Tobago | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Turks and Caicos | 2 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=TC` | Windy terms |
-| United States | 33281 | Caltrans (2,936 cams, ~1,900 HLS); IBI 511 platform states; **CARS 511x** keyless GeoJSON (New York 1,790 cams / 1,742 HLS, Minnesota, Colorado, Iowa 862); **VDOT 1,710 ✅** (live stream + direction field); **OHGO Ohio** (free key, 5 s stills); Maryland CHART (~550); 511SC (~800); PA, CT, MO, NE, KS, WI, MS, WV, NM; WSDOT; TxDOT; Austin; DelDOT 374 HLS ✅; King County; NYC DOT; Houston TranStar; USGS AshCam 467 ✅; FAA WeatherCams; NPS; AviationWX | Panomax 2; Foto-Webcam.eu 1 | VDOT `511.vdot.virginia.gov/services/511/map/layers/map/cams`; OHGO `publicapi.ohgo.com/api/v1/cameras` (`Authorization: APIKEY …`); Caltrans `cwwp2.dot.ca.gov/data/d{N}/cctv/cctvStatusD{NN}.json`, HLS on `wzmedia.dot.ca.gov`; 511 `/List/GetData/Cameras`; DelDOT `tmc.deldot.gov/json/videocamera.json`; AshCam `volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams`; FAA `/api/redistributable/sites` (token); NPS (key) | mostly public / US public domain; **FL511 personal use only, NYC DOT needs agreement, Houston TranStar no reuse** (ship off) |
+| United States | 33281 | Caltrans (2,936 cams, ~1,900 HLS); IBI 511 platform states; **CARS 511x** keyless GeoJSON (New York 1,790 cams / 1,742 HLS, Minnesota, Colorado, Iowa 862); **VDOT 1,710 ✅** (live stream + direction field); **OHGO Ohio** (free key, 5 s stills); Maryland CHART (~550); 511SC (~800); PA, CT, MO, NE, KS, WI, MS, WV, NM; WSDOT; TxDOT; Austin; DelDOT 374 HLS ✅; King County; NYC DOT; Houston TranStar; USGS AshCam 467 ✅; FAA WeatherCams; NPS; AviationWX; **USGS NIMS river cams: 1,453 ✅** (public domain, newest-image time per cam); Oregon TripCheck (free key); Michigan Mi Drive (~810 stills); Illinois Travel Midwest (1,372); Arkansas (553); South Dakota (40); Massachusetts (306), Arizona (644); ALERTCalifornia wildfire PTZ cams; FL511 personal use only (ship off) | Panomax 2; Foto-Webcam.eu 1 | VDOT `511.vdot.virginia.gov/services/511/map/layers/map/cams`; OHGO `publicapi.ohgo.com/api/v1/cameras` (`Authorization: APIKEY …`); Caltrans `cwwp2.dot.ca.gov/data/d{N}/cctv/cctvStatusD{NN}.json`, HLS on `wzmedia.dot.ca.gov`; 511 `/List/GetData/Cameras`; DelDOT `tmc.deldot.gov/json/videocamera.json`; AshCam `volcview.wr.usgs.gov/ashcam-api/webcamApi/webcams`; FAA `/api/redistributable/sites` (token); NPS (key); NIMS `api.waterdata.usgs.gov/nims/v0/cameras?enabled=true` → `usgs-nims-images.s3.amazonaws.com/720/{camId}/…jpg`; TripCheck `api.odot.state.or.us/tripcheck/Cctv/Inventory` (header `Ocp-Apim-Subscription-Key`); Michigan `mdotjboss.state.mi.us/MiDrive/cameras` (⚠️ answers HTML to a plain request); Arkansas `layers.idrivearkansas.com/cameras.geojson`; ALERTCalifornia `cameras.alertcalifornia.org/public-camera-data/all_cameras-v3.json` | mostly public / US public domain; **FL511 personal use only, NYC DOT needs agreement, Houston TranStar no reuse** (ship off) |
 
 ## Every country: South America
 
@@ -108,7 +108,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | --- | --- | --- | --- | --- | --- |
 | Argentina | 80 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=AR` | Windy terms |
 | Bolivia | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
-| Brazil | 150 | No official open feed found in round 1; Windy only | Panomax 2 | Windy v3 `countries=BR` | Windy terms |
+| Brazil | 150 | São Paulo CET and Rio COR: no official open API (CET snapshots by ID `cameras.cetsp.com.br/Cams/{id}/1.jpg`; COR WebRTC) | Panomax 2 | — | unofficial; not for shipping |
 | Chile | 109 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=CL` | Windy terms |
 | Colombia | 23 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=CO` | Windy terms |
 | Ecuador | 3 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=EC` | Windy terms |
@@ -140,7 +140,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Iran | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Iraq | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Israel | 23 | No official open feed found in round 1; Windy only | Panomax 1 | Windy v3 `countries=IL` | Windy terms |
-| Japan | 1475 | MLIT regional bureaus publish HTML camera lists only; no machine-readable list; NEXCO not checked | Panomax 5 | HTML per office (e.g. cbr.mlit.go.jp/mie/live/list_road.php) | — |
+| Japan | 1475 | MLIT regional bureaus publish HTML camera lists only; no machine-readable list; NEXCO not checked; Weathernews public weather cams (2,913, GeoJSON coordinates on its map); prefectural river/dam cams: Hyogo 325, Osaka 127, Kyoto 58 road + 23 YouTube; Hanshin 13; NEXCO not checked | Panomax 5 | HTML per office (e.g. cbr.mlit.go.jp/mie/live/list_road.php); `weathernews.jp/onebox/livecam/zoom-map/`; `hyogo.kasenkanshi.info`; `osaka-kasen-portal.net` | unverified |
 | Jordan | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Kazakhstan | 19 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=KZ` | Windy terms |
 | Kuwait | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
@@ -214,7 +214,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Seychelles | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=SC` | Windy terms |
 | Sierra Leone | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Somalia | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
-| South Africa | 62 | No official open feed found in round 1; Windy only | Panomax 1 | Windy v3 `countries=ZA` | Windy terms |
+| South Africa | 62 | **SANRAL i-TRAFFIC: ~1,238 cams** (Gauteng, Western Cape, KZN, Eastern Cape) with `DirectionOfTravel` | Panomax 1 | `www.i-traffic.co.za/api/getcameras?key={key}&format=json` (developer key; 10 calls/min) | developer terms |
 | South Sudan | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Sudan | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
 | Tanzania | 4 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=TZ` | Windy terms |
@@ -230,7 +230,7 @@ Windy counts are live totals from the Windy Webcams API v3 (`countries={code}`, 
 | Country | Windy cams | Official / open feeds | 360° / panorama | Access / endpoint | Licence |
 | --- | --- | --- | --- | --- | --- |
 | Antarctica | 16 | Research-station cams (BAS, AAD, AWI) not verified (round 2) | — | — | — |
-| Australia | 1754 | Live Traffic NSW (CC BY 4.0); QLDTraffic webcams + floodcams; VicRoads not checked | Panomax 9 | NSW Live Traffic Cameras API (key); QLD `api.qldtraffic.qld.gov.au/v1/webcams` and `/v1/floodcams` (key; 401 without) or the site's `webcameras.geojson` | CC BY 4.0 |
+| Australia | 1754 | Live Traffic NSW (CC BY 4.0); QLDTraffic webcams + floodcams; VicRoads not checked; **Closed:** VicTraffic (Victoria does not publish its feed), Main Roads WA (no camera layer) | Panomax 9 | NSW Live Traffic Cameras API (key); QLD `api.qldtraffic.qld.gov.au/v1/webcams` and `/v1/floodcams` (key; 401 without) or the site's `webcameras.geojson` | CC BY 4.0 |
 | Cook Islands | 4 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=CK` | Windy terms |
 | Fiji | 1 | No official open feed found in round 1; Windy only | — | Windy v3 `countries=FJ` | Windy terms |
 | Marshall Islands | 0 | Nothing found: no Windy cams, no official feed located | — | — | — |
@@ -384,6 +384,14 @@ Checked live from a browser on 4 Dec 2026.
 | Taiwan Freeway `tisvcloud.freeway.gov.tw` | ⚠️ | no connection from the cloud workspace (may block non-TW traffic); test from the Mac |
 | NDW `cameras.json` | ❌ | 404, dataset withdrawn |
 | Ontario/Alberta `/api/v2/get/cameras` | ❌ | "Invalid Key" |
+| Autostrade per l'Italia `webcams.json` | ✅ | 979 cams (5 Dec) |
+| Québec MTMD WFS (GeoJSON) | ✅ | 683 cams |
+| USGS NIMS `/cameras?enabled=true` | ✅ | 1,453 river cams |
+| eismoinfo.lt `camera-info-table` | ✅ | answers without a Referer |
+| Michigan Mi Drive `/MiDrive/cameras` | ⚠️ | HTML to a plain request; needs the site's AJAX headers |
+| USGS HVO `…/hvo/cams/V1/images/M.jpg` | ❌ | 404: the third-party pattern from round 3 is wrong; HVO stills still need a working address |
+
+**Checked and closed (round 3):** Denmark Vejdirektoratet (webcams removed, 2024), Portugal IP (no API), Switzerland federal (no webcam dataset), VicTraffic and Main Roads WA (not published), Hungary (kamera.kozut.hu closed 2021), Croatia HAK (HTML only), Dublin City (unavailable since 2017), São Paulo CET and Rio COR (no official API), Argus and other RTSP aggregators (excluded: likely unsecured private cameras).
 
 **Checked and closed (round 2):** National Highways (no image API; UK Parliament petition 657108 for one rejected 20 Feb 2024), Traffic Scotland (FTP to approved subscribers only), Traffic Wales (restricted DATEX II and image server), TrafficWatchNI (no API, referer-locked), Flanders (no camera dataset; Referer-protected HLS), Poland GDDKiA (login-only layer, written DATEX registration), Czech ŘSD/NDIC (DATEX under contract, no CCTV), Japan MLIT (HTML only), ASFA/VINCI/Sanef (keys bound to their own sites), Inforoute stills in Alpes-de-Haute-Provence, Doubs, Gard, Lozère, Jura (session-bound), DIR Massif Central (server down).
 
@@ -454,20 +462,24 @@ Key cameras by `(provider, external_id)`; store IDs as strings.
 
 ## Open questions
 
-- [ ] Round 3 research (budget ran out in round 2): Switzerland (ASTRA, cantons), Italy (ANAS, Autostrade), Portugal, Croatia, Hungary, Slovakia, Baltics, Wallonia, Brussels; Latin America; Africa (SANRAL); Middle East, South and Southeast Asia; VicRoads, WA, SA, Tasmania; Québec 511, Oregon TripCheck, Michigan, Illinois, North Carolina.
-- [ ] Register (all free): ASFINAG content portal, Statens vegvesen DATEX node, Korea ITS key, OHGO key, QLDTraffic key.
+- [ ] Round 4 research (round 3 ran out before them): Swiss cantons, ANAS, Trentino, Valle d'Aosta, Bayern/BW/Hessen, the exact TII endpoint, NEXCO, Latin America beyond Brazil, Gulf states, Turkey, Israel, Egypt, Kenya, Morocco, India, Southeast Asia; still from round 3's list: Switzerland (ASTRA, cantons), Italy (ANAS, Autostrade), Portugal, Croatia, Hungary, Slovakia, Baltics, Wallonia, Brussels; Latin America; Africa (SANRAL); Middle East, South and Southeast Asia; VicRoads, WA, SA, Tasmania; Québec 511, Oregon TripCheck, Michigan, Illinois, North Carolina.
+- [ ] Register (all free): Oregon TripCheck, SANRAL i-TRAFFIC, ASFINAG content portal, Statens vegvesen DATEX node, Korea ITS key, OHGO key, QLDTraffic key.
 - [ ] Taiwan Freeway XML: test from the Mac (the cloud workspace can't connect).
-- [ ] Round 3: met services (DWD, MeteoSwiss, GeoSphere, BoM), Icelandic Met Office, JMA, PHIVOLCS volcano cams; Explore.org; all-sky, Antarctic, glacier, coastal, river (USGS HIVIS, Environment Agency) and port cams.
-- [ ] Round 3: Feratel, Bergfex, it-wms, PanoCam, Webcam360, Megapixel formats; EarthCam and SkylineWebcams terms.
+- [ ] Round 4: met services (DWD, MeteoSwiss, GeoSphere, BoM), Icelandic Met Office, JMA, PHIVOLCS volcano cams; Explore.org; all-sky, Antarctic, glacier, coastal, river (USGS HIVIS, Environment Agency) and port cams.
+- [ ] Round 4: Feratel, Bergfex, it-wms, PanoCam, Webcam360, Megapixel formats; EarthCam and SkylineWebcams terms.
 - [ ] Roundshot: find a seed list of operator subdomains (or the app's private list) to crawl.
 - [ ] Singapore: re-check whether LTA restores the ~90 expressway cams (only 8 published on 4 Dec 2026).
 - [ ] Windy: confirm whether `full` 1280×960 images are allowed on the free tier before using them.
 - [ ] FAA WeatherCams: email 9-AJO-WCAM-ProgramOffice@faa.gov for a token (takes time).
+- [ ] Next adapters (keyless): Autostrade (MP4 clips: decode or show the clip's first frame), Québec WFS, USGS NIMS; opt-in: eismoinfo.lt.
+- [ ] USGS HVO Kīlauea stills: find the current image address (the `M.jpg` pattern is 404).
+- [ ] Aggregators as source maps only (never runtime): open-webcam-atlas (110,309 cams, 39 sources), Live-Environment-Streams v4.0.0 (6,903 licence-reviewed streams, CC BY 4.0), livetrafficcam.com.
 - [ ] Wikidata: property is **P4238** ("webcam page URL"); count items with P625 coordinates via SPARQL.
-- [x] CI: `scripts/probe_webcam_sources.py` checks 21 keyless endpoints weekly (`.github/workflows/webcam-sources.yml`); Windy too when the `WINDY_API_KEY` secret is set.
+- [x] CI: `scripts/probe_webcam_sources.py` checks 25 keyless endpoints weekly (round 3 added Autostrade, Québec, USGS NIMS and eismoinfo.lt) (`.github/workflows/webcam-sources.yml`); Windy too when the `WINDY_API_KEY` secret is set.
 
 ## Sources
 
+- Round 3: [Autostrade webcams (MAGDA)](https://github.com/smartm0use/MAGDA), [autobahn-api](https://github.com/bundesAPI/autobahn-api), [Vejdirektoratet FAQ](https://www.vejdirektoratet.dk/faq-svar/hvorfor-kan-jeg-ikke-laengere-se-webkameraer-paa-trafikinfodk), [Québec cameras (Données Québec)](https://www.donneesquebec.ca/recherche/dataset/camera-de-circulation/resource/f55d2a41-4ce1-4ca8-a55c-01c153e2f6c0), [TripCheck API](https://tripcheck.com/Pages/API), [Mi Drive](https://mdotjboss.state.mi.us/MiDrive/cameras), [USGS HIVIS](https://apps.usgs.gov/hivis/), [NIMS API docs](https://api.waterdata.usgs.gov/docs/nims/), [NOAA GML Mauna Loa cam](https://gml.noaa.gov/obop/mlo/livecam/livecam.html), [Global Meteor Network status](https://globalmeteornetwork.org/status/help2.html), [open-webcam-atlas](https://github.com/jaydenbarnescs-tech/open-webcam-atlas), [Live-Environment-Streams v4.0.0](https://github.com/william-ricchiuti/Live-Environment-Streams/releases/tag/v4.0.0), [LVC open data](https://data.lvceli.lv/opendata/TrafficSafety/), [HAK cameras](https://m.hak.hr/kamera.asp?g=2&k=196), [Magyar Közút notice (Slovenian cams)](https://internet.kozut.hu/2022/11/04/mar-a-szloven-forgalomfigyelo-kamerak-kepei-is-elerhetok-az-utinform-weboldalan/), [dublin-cameras](https://github.com/gabrielcnb/dublin-cameras), [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/road-traffic-cookbook/rt-road-traffic-counters/), [Main Roads WA open data](https://portal-mainroads.opendata.arcgis.com/), [riocameras](https://github.com/rbravo/riocameras), [OSIRIS PR 503](https://github.com/simplifaisoul/osiris/pull/503), [SANRAL cams (liveroads)](https://liveroads.co.za/cameras)
 - Round 2: [Taiwan Freeway Bureau](https://tisvcloud.freeway.gov.tw/), [data.gov.tw 37665](https://data.gov.tw/dataset/37665), [THB CCTV XML](https://thbapp.thb.gov.tw/opendata/cctv/info/cctvs.xml), [Korea ITS open data](https://www.its.go.kr/opendata/opendataList?service=cctv), [data.go.kr 15040466](https://www.data.go.kr/data/15040466/openapi.do), [Gyeonggi GITS](https://openapigits.gg.go.kr/api/jsp/manual_getCctvKtictInfo.jsp?m1=2&m2=7), [DGT NAP cameras](https://nap.dgt.es/en/dataset/camaras-dgt-datex2-v3-7), [promet.si developers](https://www.promet.si/portal/en/etd.aspx), [NAP Slovenia](https://www.nap.si/sl/dataset_list), [Lyon Criter](https://www.data.gouv.fr/datasets/cameras-web-criter-de-la-metropole-de-lyon), [DIR Centre-Est webcams](https://www.webcams-dir.centre-est.developpement-durable.gouv.fr/), [Vegvesen webkamera API](https://dataut.vegvesen.no/en/dataservice/webkamera-statuser-api), [Traffic Wales developers](https://traffic.wales/developers), [UK petition 657108](https://petition.parliament.uk/archived/petitions/657108), [OpenHighways](https://github.com/JamesDillonDev/openhighways), [Verkeerscentrum data](https://www.verkeerscentrum.be/data), [ŘSD registry](https://registr.dopravniinfo.cz/en/providers/cz-ndic/), [TII data](https://data.tii.ie/index.html), [OHGO docs](https://publicapi.ohgo.com/docs/v1/cameras), [Maryland CHART feeds](https://chart.maryland.gov/DataFeeds/GetDataFeeds), [QLD traffic GeoJSON API](https://www.data.qld.gov.au/dataset/131940-traffic-and-travel-information-geojson-api), [NZTA open data](https://opendata-nzta.opendata.arcgis.com/maps/ff0c25d3abcc49668703f0e8c2cfdf83/about), [GeoNet cameras](https://www.geonet.org.nz/data/types/camera), [GeoNet API](https://api.geonet.org.nz/), [INGV Etna cameras](https://www.ct.ingv.it/index.php/monitoraggio-e-sorveglianza/segnali-in-tempo-reale/video-sorveglianza-vulcanica-etna/ubicazione-telecamere), [Wikidata P4238](https://www.wikidata.org/wiki/Property:P4238), [SkylineWebcams terms](https://www.skylinewebcams.com/terms-of-use.html), [MLIT Mie cameras](https://www.cbr.mlit.go.jp/mie/live/list_road.php), OSIRIS PRs ([473](https://github.com/simplifaisoul/osiris/pull/473), [489](https://github.com/simplifaisoul/osiris/pull/489), [503](https://github.com/simplifaisoul/osiris/pull/503), [504](https://github.com/simplifaisoul/osiris/pull/504); unofficial leads)
 - God's Eye View: [repo](https://github.com/bilawalsidhu/gods-eye-view), [DATA_SOURCES.md](https://github.com/bilawalsidhu/gods-eye-view/blob/main/DATA_SOURCES.md), [PR 646](https://github.com/bilawalsidhu/gods-eye-view/pull/646), [PR 415](https://github.com/bilawalsidhu/gods-eye-view/pull/415); forks [IdoCohen560](https://github.com/IdoCohen560/gods-eye-worldview), [free edition](https://github.com/electronictechshow-netizen/gods-eye-view-free), [Tuxprogrammer](https://github.com/Tuxprogrammer/gods-eye-view), [noaRoblesLevy](https://github.com/noaRoblesLevy/GodsEye); [rawtip overview](https://rawtip.com/gods-eye-view-open-source-osint-globe/)
 - Windy: [docs](https://api.windy.com/webcams/docs), [pricing](https://api.windy.com/webcams/pricing), [v2→v3 transfer](https://api4.windy.com/webcams/version-transfer), [community thread](https://community.windy.com/topic/46420/webcams-api-v3-in-a-free-open-source-home-assistant-integration-is-this-use-ok), [apis.io plans](https://apis.io/plans/windy/windy-plans-pricing/), [World Monitor webcam layer](https://www.worldmonitor.app/docs/webcam-layer), [windy-api notes](https://github.com/NegativeBounce/api-library/blob/main/apis/marine-weather/windy-api.md)
