@@ -49,11 +49,25 @@ fn foto_webcam_keeps_cameras_that_show_and_their_direction() {
             {"id":"bardolino","name":"Bardolino","title":"Color Hotel - Bardolino",
              "offline":false,"hidden":false,"link":"https://www.foto-webcam.eu/webcam/bardolino/",
              "latitude":45.542968,"longitude":10.725714,"direction":210,"sector":34},
+            {"id":"gstadt","title":"terra-hd.com: Gstadt - Chiemsee","partner":true,
+             "imgurl":"https://terra-hd.com/chiemsee/img/current/400.jpg",
+             "link":"https://terra-hd.com/chiemsee/","latitude":47.88326,"longitude":12.4172},
+            {"id":"elsewhere","title":"Not a partner site","partner":true,
+             "imgurl":"https://example.com/cam/400.jpg","latitude":47,"longitude":11},
             {"id":"gone","title":"Gone","offline":true,"latitude":47,"longitude":11},
             {"id":"../etc","title":"Bad","latitude":47,"longitude":11}
         ]}"#,
     );
-    assert_eq!(cameras.len(), 1);
+    assert_eq!(
+        cameras.len(),
+        2,
+        "a partner off the known sites is left out"
+    );
+    // A partner's picture comes from its own site.
+    assert_eq!(
+        &*cameras[1].views[0],
+        "https://terra-hd.com/chiemsee/img/current/1200.jpg"
+    );
     assert_eq!(&*cameras[0].name, "Color Hotel - Bardolino");
     assert_eq!(cameras[0].heading_deg, Some(210.0));
     assert_eq!(cameras[0].fov_deg, Some(34.0));

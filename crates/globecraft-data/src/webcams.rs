@@ -141,7 +141,17 @@ impl WebcamSource {
     pub fn image_hosts(self) -> &'static [&'static str] {
         match self {
             Self::Panomax => &["live-image.panomax.com"],
-            Self::FotoWebcam => &["www.foto-webcam.eu"],
+            // Its partners' cameras are served by their own sites.
+            Self::FotoWebcam => &[
+                "www.foto-webcam.eu",
+                "www.foto-webcam.net",
+                "foto-webcam.ch",
+                "terra-hd.com",
+                "sauerland.camera",
+                "www.megacam.at",
+                "www.stwo.biz",
+                "www.jens-oerter.de",
+            ],
             Self::Digitraffic => &["weathercam.digitraffic.fi"],
             Self::Dgt => &["etraffic.dgt.es"],
             Self::Nzta => &["www.trafficnz.info"],

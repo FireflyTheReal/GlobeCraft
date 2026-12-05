@@ -189,12 +189,23 @@ fn foto_webcam(json: &Value) -> Vec<Webcam> {
     cams.filter(|cam| cam["offline"] != true && cam["hidden"] != true)
         .filter_map(|cam| {
             let id = cam["id"].as_str()?.to_owned();
+            // A partner's camera (`partner`) is served by its own site, with the same
+            // sizes: its `imgurl` is the 400-pixel picture.
+            let view = cam["imgurl"]
+                .as_str()
+                .and_then(|small| small.strip_suffix("/400.jpg"))
+                .map_or_else(
+                    || {
+                        format!(
+                            "https://www.foto-webcam.eu/webcam/{id}/current/{FOTO_WEBCAM_WIDTH}.jpg"
+                        )
+                    },
+                    |base| format!("{base}/{FOTO_WEBCAM_WIDTH}.jpg"),
+                );
             camera(
                 WebcamSource::FotoWebcam,
                 Fields {
-                    views: vec![format!(
-                        "https://www.foto-webcam.eu/webcam/{id}/current/{FOTO_WEBCAM_WIDTH}.jpg"
-                    )],
+                    views: vec![view],
                     name: cam["title"]
                         .as_str()
                         .or_else(|| cam["name"].as_str())
