@@ -84,12 +84,17 @@ pub enum WebcamSource {
     Vegagerdin,
     /// Sweden's Trafikverket, with the user's key; each camera's direction in degrees.
     Trafikverket,
+    /// The FAA's weather cameras (a token from its program office): bearing and field
+    /// of view for every camera.
+    Faa,
+    /// Statens vegvesen's DATEX II cameras (a user name and password by email).
+    Vegvesen,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 64] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -139,6 +144,8 @@ impl WebcamSource {
         Self::Ibi(Ibi511::Alaska),
         Self::Ibi(Ibi511::Manitoba),
         Self::Ibi(Ibi511::Saskatchewan),
+        Self::Ibi(Ibi511::NovaScotia),
+        Self::Ibi(Ibi511::SouthAfrica),
         Self::Cars(CarsState::Colorado),
         Self::Cars(CarsState::Minnesota),
         Self::Cars(CarsState::NewYork),
@@ -149,6 +156,8 @@ impl WebcamSource {
         Self::AviationWx,
         Self::Vegagerdin,
         Self::Trafikverket,
+        Self::Faa,
+        Self::Vegvesen,
         Self::Windy,
     ];
 
@@ -189,6 +198,8 @@ impl WebcamSource {
             Self::AviationWx => "AviationWX.org (airfields)",
             Self::Vegagerdin => "Vegagerðin (Iceland)",
             Self::Trafikverket => "Trafikverket (Sweden)",
+            Self::Faa => "FAA WeatherCams",
+            Self::Vegvesen => "Statens vegvesen (Norway)",
             Self::Cars(site) => site.site().name,
             Self::Iteris(site) => site.site().name,
             Self::Windy => "Windy Webcams",
@@ -233,6 +244,8 @@ impl WebcamSource {
             Self::AviationWx => "aviationwx",
             Self::Vegagerdin => "vegagerdin",
             Self::Trafikverket => "trafikverket",
+            Self::Faa => "faa",
+            Self::Vegvesen => "vegvesen",
             Self::Cars(site) => site.site().code,
             Self::Iteris(site) => site.site().code,
             Self::Windy => "windy",
@@ -268,6 +281,8 @@ impl WebcamSource {
             Self::KoreaIts => Some(keys::KOREA_ITS),
             Self::Ibi(site) => Some(site.site().key),
             Self::Trafikverket => Some(keys::TRAFIKVERKET),
+            Self::Faa => Some(keys::FAA),
+            Self::Vegvesen => Some(keys::VEGVESEN),
             _ => None,
         }
     }
@@ -320,6 +335,8 @@ impl WebcamSource {
             Self::AviationWx => "Weather data from AviationWX.org",
             Self::Vegagerdin => "Vegagerðin (Icelandic Road and Coastal Administration)",
             Self::Trafikverket => "Trafikverket (Swedish Transport Administration)",
+            Self::Faa => "FAA Weather Camera Program",
+            Self::Vegvesen => "Statens vegvesen (NLOD)",
             Self::Cars(site) => site.site().credit,
             Self::Iteris(site) => site.site().credit,
             Self::Windy => "Webcams provided by windy.com",
@@ -368,6 +385,10 @@ impl WebcamSource {
             Self::AviationWx => "https://aviationwx.org/",
             Self::Vegagerdin => "https://www.vegagerdin.is/",
             Self::Trafikverket => "https://data.trafikverket.se/",
+            Self::Faa => "https://weathercams.faa.gov/",
+            Self::Vegvesen => {
+                "https://www.vegvesen.no/en/fag/technology/open-data/a-selection-of-open-data/what-is-datex/"
+            }
             Self::Cars(site) => site.site().home,
             Self::Iteris(site) => site.site().home,
             Self::Windy => "https://www.windy.com/webcams",
@@ -435,6 +456,10 @@ impl WebcamSource {
                 "https://gagnaveita.vegagerdin.is/geoserver/gis/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=gis:vefmyndavel_2024_1&outputFormat=application/json&srsName=EPSG:4326"
             }
             Self::Trafikverket => "https://api.trafikinfo.trafikverket.se/v2/data.json",
+            Self::Faa => "https://weathercams.faa.gov/api/redistributable/sites",
+            Self::Vegvesen => {
+                "https://datex-server-get-v3-1.atlas.vegvesen.no/datexapi/GetCCTVSiteTable/pullsnapshotdata"
+            }
             Self::Cars(site) => site.site().list,
             Self::Iteris(site) => site.site().list,
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
@@ -514,6 +539,8 @@ impl WebcamSource {
             Self::AviationWx => &["api.aviationwx.org"],
             Self::Vegagerdin => &["www.vegagerdin.is"],
             Self::Trafikverket => &["api.trafikinfo.trafikverket.se"],
+            Self::Faa => &["*.faa.gov"],
+            Self::Vegvesen => &["kamera.atlas.vegvesen.no", "*.vegvesen.no"],
             Self::Cars(site) => site.site().image_hosts,
             Self::Iteris(site) => site.site().image_hosts,
             Self::Windy => &["imgproxy.windy.com"],
@@ -555,7 +582,7 @@ impl WebcamSource {
             | Self::Cars(_)
             | Self::Iteris(_) => 120,
             Self::AviationWx => 60,
-            Self::TxDot | Self::Trafikverket => 300,
+            Self::TxDot | Self::Trafikverket | Self::Vegvesen => 300,
             Self::TripCheck => 300,
             Self::DriveBc => 900,
             Self::Dgt | Self::Lithuania => 300,

@@ -70,6 +70,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [AviationWX.org](https://aviationwx.org/) | Live webcams layer: airfield cameras with headings and their recent frames | Free tier with attribution: "Weather data from AviationWX.org" |
 | [Vegagerðin](https://www.vegagerdin.is/) | Live webcams layer: Icelandic road cameras | Open WFS; the source must be credited |
 | CARS 511 maps (Colorado DOT, Minnesota DOT, NYSDOT), Iteris maps (South Dakota, Montana, South Carolina DOTs), TxDOT ITS | Live webcams layer, when turned on | Their maps' own feeds, no published terms; credited in the app, off by default |
+| FAA Weather Camera Program, Statens vegvesen (NLOD), 511 Nova Scotia, SANRAL i-TRAFFIC | Live webcams layer, with credentials the user asks each for | Each service's terms; credited in the app |
 | [Trafikverket](https://data.trafikverket.se/) | Live webcams layer, with the user's key: Swedish road cameras | Trafikverket open data terms |
 | WSDOT, OHGO (Ohio DOT), TripCheck (Oregon DOT), Live Traffic NSW (CC BY), QLDTraffic (CC BY 4.0), Korea ITS, and the IBI "511" sites | Live webcams layer, with the user's own key for each | Each service's API terms; credited in the app |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |

@@ -38,6 +38,8 @@ pub(super) fn list(
         super::weather::arso(bytes)?
     } else if source == WebcamSource::MetNorway {
         super::weather::met_norway(bytes)
+    } else if source == WebcamSource::Vegvesen {
+        super::keyed_more::vegvesen(bytes)?
     } else if source == WebcamSource::DriveBc {
         super::americas::drivebc(bytes)?
     } else {
@@ -77,12 +79,14 @@ pub(super) fn list(
             WebcamSource::AviationWx => super::weather::aviationwx(&json),
             WebcamSource::Vegagerdin => super::nordic::vegagerdin(&json),
             WebcamSource::Trafikverket => super::nordic::trafikverket(&json),
+            WebcamSource::Faa => super::keyed_more::faa(&json),
             WebcamSource::Windy => super::windy::cameras(&json),
             WebcamSource::Dgt
             | WebcamSource::HongKong
             | WebcamSource::Arso
             | WebcamSource::MetNorway
-            | WebcamSource::DriveBc => unreachable!("read as XML, HTML or CSV above"),
+            | WebcamSource::DriveBc
+            | WebcamSource::Vegvesen => unreachable!("read as XML, HTML or CSV above"),
         }
     };
     if cameras.is_empty() {

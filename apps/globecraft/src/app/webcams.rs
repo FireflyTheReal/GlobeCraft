@@ -169,13 +169,15 @@ impl WebcamKind {
             | WebcamSource::Iteris(_)
             | WebcamSource::TxDot
             | WebcamSource::Vegagerdin
-            | WebcamSource::Trafikverket => Self::Road,
+            | WebcamSource::Trafikverket
+            | WebcamSource::Vegvesen => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
             WebcamSource::UsgsRivers => Self::River,
             WebcamSource::OpenDataHub
             | WebcamSource::Arso
             | WebcamSource::MetNorway
             | WebcamSource::AviationWx
+            | WebcamSource::Faa
             | WebcamSource::Windy => Self::Other,
         }
     }

@@ -393,6 +393,13 @@ pub static SERVICES: &[Service] = &[
             "api.trafikinfo.trafikverket.se",
             "www.manitoba511.ca",
             "hotline.gov.sk.ca",
+            "511.novascotia.ca",
+            "www.i-traffic.co.za",
+            "weathercams.faa.gov",
+            "*.faa.gov",
+            "datex-server-get-v3-1.atlas.vegvesen.no",
+            "kamera.atlas.vegvesen.no",
+            "*.vegvesen.no",
             // Roundshot, when turned on: camera pages and pictures (`storage{N}`).
             "*.roundshot.com",
             // With the user's key only.

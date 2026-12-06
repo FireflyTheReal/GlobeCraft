@@ -16,7 +16,8 @@ pub struct KeyedService {
     /// Display name and what the key is for: translation keys.
     pub name_key: &'static str,
     pub help_key: &'static str,
-    /// Where a key is had (free for all of these).
+    /// Where a key is had (free for all of these): a sign-up page, or an address to
+    /// ask by email.
     pub signup_url: &'static str,
     /// The only hosts an address may name for the key to be filled in: a key is sent
     /// to its own service and nowhere else.
@@ -33,6 +34,8 @@ pub const NSW: &str = "nsw";
 pub const QLD: &str = "qldtraffic";
 pub const KOREA_ITS: &str = "korea_its";
 pub const TRAFIKVERKET: &str = "trafikverket";
+pub const FAA: &str = "faa_weathercams";
+pub const VEGVESEN: &str = "vegvesen_datex";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -264,6 +267,38 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://hotline.gov.sk.ca/developers/doc",
         // Goes in the `key` query of its camera list only.
         hosts: &["hotline.gov.sk.ca"],
+    },
+    KeyedService {
+        id: FAA,
+        name_key: "keys-faa",
+        help_key: "keys-faa-help",
+        signup_url: "mailto:9-AJO-WCAM-ProgramOffice@faa.gov",
+        // Sent as `Authorization: Bearer` to its camera list only.
+        hosts: &["weathercams.faa.gov"],
+    },
+    KeyedService {
+        id: VEGVESEN,
+        name_key: "keys-vegvesen",
+        help_key: "keys-vegvesen-help",
+        signup_url: "mailto:datex@vegvesen.no",
+        // "user:password", sent as HTTP Basic to its camera list only.
+        hosts: &["datex-server-get-v3-1.atlas.vegvesen.no"],
+    },
+    KeyedService {
+        id: "ibi_novascotia",
+        name_key: "keys-ibi-novascotia",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511.novascotia.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511.novascotia.ca"],
+    },
+    KeyedService {
+        id: "ibi_southafrica",
+        name_key: "keys-ibi-southafrica",
+        help_key: "keys-ibi-help",
+        signup_url: "https://www.i-traffic.co.za/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["www.i-traffic.co.za"],
     },
 ];
 

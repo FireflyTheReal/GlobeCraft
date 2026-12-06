@@ -113,7 +113,12 @@ which the app does not read, so its cameras show stills), Iteris maps of South
 Dakota, Montana and South Carolina (South Carolina with live video), and TxDOT's ITS
 website (25 district lists; its snapshots are base64 JPEG inside JSON). With a free
 key: Trafikverket (Sweden, each camera's direction in degrees; the key goes only in
-its query's body), Manitoba 511 and Saskatchewan's Highway Hotline.
+its query's body), Manitoba 511 and Saskatchewan's Highway Hotline. Keys had by email
+or request are supported too: the FAA's WeatherCams (a Bearer token; each camera's
+bearing and view width), Statens vegvesen's DATEX II node (`user:password`, sent as
+HTTP Basic; its CCTV site table), 511 Nova Scotia and SANRAL's i-TRAFFIC (IBI keys).
+Their answers are read as their documentation and web apps describe them; none has
+been tried with real credentials.
 
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger

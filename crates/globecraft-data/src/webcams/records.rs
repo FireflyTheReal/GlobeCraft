@@ -90,6 +90,79 @@ pub(super) fn records(bytes: &[u8], record: &str) -> Result<Vec<Record>, crate::
     Ok(records)
 }
 
+/// A record read whole: its attributes, and the text of every element inside it at
+/// any depth, by element name, in order.
+#[derive(Debug, Default)]
+pub(super) struct Deep {
+    pub(super) attributes: Vec<(String, String)>,
+    pub(super) texts: Vec<(String, String)>,
+}
+
+impl Deep {
+    /// The first text inside an element named `name`.
+    pub(super) fn first(&self, name: &str) -> Option<&str> {
+        self.texts
+            .iter()
+            .find(|(element, text)| element == name && !text.is_empty())
+            .map(|(_, text)| text.as_str())
+    }
+}
+
+/// Every `<{record}>` element, read whole (DATEX II's nested records).
+pub(super) fn deep_records(bytes: &[u8], record: &str) -> Result<Vec<Deep>, crate::Error> {
+    let mut reader = quick_xml::Reader::from_reader(bytes);
+    let mut buffer = Vec::new();
+    let mut records = Vec::new();
+    let mut current: Option<Deep> = None;
+    // The elements open inside the record, innermost last.
+    let mut open: Vec<String> = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buffer)? {
+            Event::Start(element) => {
+                let name = element.local_name().as_ref().to_owned();
+                if current.is_none() {
+                    if name == record {
+                        current = Some(Deep {
+                            attributes: element
+                                .attributes()
+                                .flatten()
+                                .map(|attribute| {
+                                    (
+                                        attribute.key.local_name().as_ref().to_owned(),
+                                        attribute.value.trim().to_owned(),
+                                    )
+                                })
+                                .collect(),
+                            texts: Vec::new(),
+                        });
+                        open.clear();
+                    }
+                } else {
+                    open.push(name);
+                }
+            }
+            Event::Text(text) => {
+                if let (Some(deep), Some(element)) = (current.as_mut(), open.last()) {
+                    let text = text.xml10_content();
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        deep.texts.push((element.clone(), text.to_owned()));
+                    }
+                }
+            }
+            Event::End(element) if current.is_some() => {
+                if open.pop().is_none() && element.local_name().as_ref() == record {
+                    records.extend(current.take());
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+        buffer.clear();
+    }
+    Ok(records)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +182,17 @@ mod tests {
         assert_eq!(cams[1].attribute("view-direction"), Some("s"));
         assert_eq!(cams[1].text, "a_s.jpg");
         assert_eq!(text(&found[1], "key"), Some("B2"));
+    }
+
+    #[test]
+    fn deep_records_hold_every_text_inside() {
+        let found = deep_records(
+            br#"<list><rec id="7"><a><b><latitude>59.9</latitude></b></a><url>x.jpg</url></rec></list>"#,
+            "rec",
+        )
+        .unwrap();
+        assert_eq!(found[0].attributes[0], ("id".to_owned(), "7".to_owned()));
+        assert_eq!(found[0].first("latitude"), Some("59.9"));
+        assert_eq!(found[0].first("url"), Some("x.jpg"));
     }
 }

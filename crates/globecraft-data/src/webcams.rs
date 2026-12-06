@@ -18,6 +18,7 @@ mod cars;
 mod decode;
 mod ibi;
 mod iteris;
+mod keyed_more;
 mod nordic;
 mod opendatahub;
 mod picture;
@@ -381,6 +382,12 @@ fn list_requests(
             .iter()
             .map(|district| client.get(texas::list(district)))
             .collect(),
+        WebcamSource::Faa => vec![request.bearer_auth(key)],
+        // "user:password".
+        WebcamSource::Vegvesen => {
+            let (user, password) = key.split_once(':').unwrap_or((key, ""));
+            vec![request.basic_auth(user, Some(password))]
+        }
         WebcamSource::Trafikverket => vec![
             client
                 .post(source.list())
