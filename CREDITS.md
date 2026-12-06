@@ -58,6 +58,16 @@ the app shows the matching attribution on screen while a source is in use.
 | [Open Data Hub (NOI Techpark)](https://opendatahub.com/) | Live webcams layer: South Tyrol and Dolomites cameras, A22 Brenner motorway | CC0 records; pictures by each camera's operator, credited in the app |
 | [Roundshot](https://www.roundshot.com/) (Seitz Phototechnik) | Live webcams layer, when turned on: 360° livecams | © Roundshot and each camera's owner; credited and linked in the app. Roundshot shares its pictures with others through partners (Windy among them), so the service is off by default |
 | [Delaware DOT (DelDOT)](https://deldot.gov/map/) | Live webcams layer: Delaware road cameras (live video, and a still from it) | Public; credited in the app |
+| [Maryland DOT SHA, CHART](https://chart.maryland.gov/) | Live webcams layer: Maryland road cameras (live video, a still from it) | Public data feeds; credited in the app |
+| [NYC DOT](https://webcams.nyctmc.org/) | Live webcams layer: New York City traffic cameras | Public; credited in the app |
+| [City of Toronto](https://open.toronto.ca/dataset/traffic-cameras/) | Live webcams layer: RESCU traffic cameras | Open Government Licence – Toronto |
+| [City of Calgary](https://data.calgary.ca/) | Live webcams layer: traffic cameras | Open Government Licence – City of Calgary |
+| [DriveBC / DataBC](https://catalogue.data.gov.bc.ca/dataset/6b39a910-6c77-476f-ac96-7b4f18849b1c) | Live webcams layer: British Columbia highway cameras with their direction | Open Government Licence – British Columbia |
+| [Transport Department, HKSAR (DATA.GOV.HK)](https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images) | Live webcams layer: Hong Kong traffic snapshots | DATA.GOV.HK terms of use, attribution |
+| [LTA via data.gov.sg](https://data.gov.sg/) | Live webcams layer: Singapore traffic images | Singapore Open Data Licence 1.0 |
+| [ARSO](https://meteo.arso.gov.si/) | Live webcams layer: Slovenian weather cameras ("Vir: ARSO") | Free reuse with credit |
+| [MET Norway](https://obs-view.met.no/obswebcam/) | Live webcams layer: station cameras | Published for free use outside MET |
+| WSDOT, OHGO (Ohio DOT), TripCheck (Oregon DOT), Live Traffic NSW (CC BY), QLDTraffic (CC BY 4.0), Korea ITS, and the IBI "511" sites | Live webcams layer, with the user's own key for each | Each service's API terms; credited in the app |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |
 | [Windy Webcams](https://www.windy.com/webcams) | Live webcams layer, with the user's key: worldwide webcams | "Webcams provided by windy.com"; Windy's API terms |
 

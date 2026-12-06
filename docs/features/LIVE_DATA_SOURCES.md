@@ -87,6 +87,22 @@ shows while its cameras are on screen. Directories of unsecured private cameras 
 never used. Sources, formats and the services checked are in
 `docs/research/WEBCAM_SOURCES.md`.
 
+Since round 6 of the research (6 Dec 2026) the layer also reads, keyless: Maryland
+CHART (live video, a still taken from it), NYC DOT, Toronto's RESCU cameras and
+Calgary's (Open Government Licences of both cities), DriveBC (the DataBC CSV, with the
+way each camera looks), Hong Kong's Transport Department, Singapore's LTA (8 cameras
+since June 2026; each picture's address is asked for again), ARSO (Slovenia: a camera
+for each way a station looks) and MET Norway's station cameras. HVO's Hawaiian
+cameras, which USGS AshCam lists at 0, 0, are shown at Kīlauea's or Mauna Loa's
+summit without a heading. With a free key in Settings → Keys: WSDOT, OHGO, TripCheck,
+Live Traffic NSW, QLDTraffic (road and flood cameras), Korea ITS (live video) and 17
+"511" sites on IBI's platform (Ontario, Alberta, Yukon, New Brunswick, Newfoundland,
+Georgia, Arizona, Nevada, Utah, Wisconsin, Idaho, Louisiana, Pennsylvania, Florida,
+Connecticut, New England, Alaska), one key each; a list is read only with its key,
+which goes only to that service's list host. Until then they wait, folded under "More
+services with a free key" in the Layers pane. Feratel pictures from the Open Data Hub
+are left out: the hub's licence does not reach its records' pictures.
+
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger
 copy, because the GPU here samples a large texture without mipmaps and would shimmer.

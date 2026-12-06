@@ -964,7 +964,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "camera",
         Live,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","windy"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","maryland","nycdot","toronto","calgary","drivebc","hongkong","singapore","arso","metnorway","wsdot","ohgo","tripcheck","nsw","qld","korea_its","ibi-ontario","ibi-alberta","ibi-yukon","ibi-newbrunswick","ibi-newfoundland","ibi-georgia","ibi-arizona","ibi-nevada","ibi-utah","ibi-wisconsin","ibi-idaho","ibi-louisiana","ibi-pennsylvania","ibi-florida","ibi-connecticut","ibi-newengland","ibi-alaska","windy"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
     ),
     command!(
         "webcam.clear",

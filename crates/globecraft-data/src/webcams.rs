@@ -11,15 +11,20 @@ use globecraft_core::math::now_unix;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod americas;
 mod archive;
+mod asia_pacific;
 mod decode;
+mod ibi;
 mod opendatahub;
 mod picture;
+mod records;
 mod roundshot;
 mod sources;
 #[cfg(test)]
 mod tests;
 mod video;
+mod weather;
 mod windy;
 
 pub use archive::{ArchiveKind, Frame, WebcamArchive};
@@ -189,7 +194,10 @@ impl LiveWebcams {
             }
             feed.fetch.start_when_due(
                 runtime,
-                crate::live::ENABLED && query.enabled && (query.source_on)(source),
+                crate::live::ENABLED
+                    && query.enabled
+                    && (query.source_on)(source)
+                    && source.key().is_none_or(|id| crate::keys::get(id).is_some()),
                 (Some(REFRESH), RETRY),
                 repaint.clone(),
                 move || download(source),
@@ -296,18 +304,76 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     if source == WebcamSource::Roundshot {
         return roundshot::cameras().await;
     }
-    let mut request = client.get(source.list());
-    request = match source {
-        WebcamSource::Digitraffic => request.header(DIGITRAFFIC_USER_HEADER, DIGITRAFFIC_USER),
-        WebcamSource::Nzta => request.header(reqwest::header::ACCEPT, "application/json"),
-        _ => request,
+    let key = match source.key() {
+        Some(id) => Some(
+            crate::keys::get(id)
+                .ok_or_else(|| crate::Error::msg(format!("{} needs a key", source.name())))?,
+        ),
+        None => None,
     };
-    let bytes = crate::http::body(request, MAX_LIST_BYTES).await?;
-    let now = now_unix();
-    crate::cpu::run(crate::cpu::Service::Features, move || {
-        decode::list(source, &bytes, now)
-    })
-    .await
+    let mut cameras = Vec::new();
+    for request in list_requests(&client, source, key.as_deref()) {
+        let bytes = crate::http::body(request, MAX_LIST_BYTES).await?;
+        let now = now_unix();
+        cameras.extend(
+            crate::cpu::run(crate::cpu::Service::Features, move || {
+                decode::list(source, &bytes, now)
+            })
+            .await?,
+        );
+    }
+    Ok(cameras)
+}
+
+/// The requests that read a service's list: usually one, with the user's key in the
+/// way the service asks for it.
+fn list_requests(
+    client: &reqwest::Client,
+    source: WebcamSource,
+    key: Option<&str>,
+) -> Vec<reqwest::RequestBuilder> {
+    let request = client.get(source.list());
+    let key = key.unwrap_or_default();
+    match source {
+        WebcamSource::Digitraffic => {
+            vec![request.header(DIGITRAFFIC_USER_HEADER, DIGITRAFFIC_USER)]
+        }
+        WebcamSource::Nzta => vec![request.header(reqwest::header::ACCEPT, "application/json")],
+        WebcamSource::Ibi(_) => vec![request.query(&[("key", key)])],
+        WebcamSource::Wsdot => vec![request.query(&[("AccessCode", key)])],
+        WebcamSource::Ohgo => {
+            vec![request.header(reqwest::header::AUTHORIZATION, format!("APIKEY {key}"))]
+        }
+        WebcamSource::TripCheck => vec![request.header("Ocp-Apim-Subscription-Key", key)],
+        WebcamSource::Nsw => {
+            vec![request.header(reqwest::header::AUTHORIZATION, format!("apikey {key}"))]
+        }
+        // Road cameras, then flood cameras.
+        WebcamSource::Qld => vec![
+            request.query(&[("apikey", key)]),
+            client
+                .get(sources::QLD_FLOOD_CAMERAS)
+                .query(&[("apikey", key)]),
+        ],
+        // Expressways, then national roads, over the whole country.
+        WebcamSource::KoreaIts => asia_pacific::KOREA_ROAD_KINDS
+            .iter()
+            .map(|kind| {
+                let [west, east, south, north] = asia_pacific::KOREA_BOUNDS;
+                client.get(source.list()).query(&[
+                    ("apiKey", key),
+                    ("type", kind),
+                    ("cctvType", asia_pacific::KOREA_HLS_TYPE),
+                    ("minX", west),
+                    ("maxX", east),
+                    ("minY", south),
+                    ("maxY", north),
+                    ("getType", "json"),
+                ])
+            })
+            .collect(),
+        _ => vec![request],
+    }
 }
 
 /// Whether `address` is an HTTPS address on one of `source`'s image hosts.

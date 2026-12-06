@@ -47,14 +47,16 @@ pub struct LayerPreferences {
     pub webcams_switched: WebcamSwitches,
 }
 
+const _: () = assert!(WebcamSource::ALL.len() <= u64::BITS as usize);
+
 /// Webcam services switched from their default, one bit each in the order of
 /// [`WebcamSource::ALL`]; saved as their codes, so a service added later starts at
 /// its default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WebcamSwitches(u32);
+pub struct WebcamSwitches(u64);
 
 impl WebcamSwitches {
-    fn bit(source: WebcamSource) -> u32 {
+    fn bit(source: WebcamSource) -> u64 {
         let index = WebcamSource::ALL
             .iter()
             .position(|other| *other == source)

@@ -1,5 +1,6 @@
 //! The webcam services: names, credits, lists, picture hosts and how often their
 //! pictures change.
+pub use super::ibi::Ibi511;
 
 /// Who publishes a camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -37,12 +38,44 @@ pub enum WebcamSource {
     /// Roundshot 360° livecams, found by following each camera's list of others; off
     /// until the user turns it on (Roundshot shares its pictures through partners).
     Roundshot,
+    /// Maryland CHART's cameras: live video only, a still taken from it.
+    Maryland,
+    /// New York City DOT's cameras.
+    NycDot,
+    /// Toronto's RESCU traffic cameras (Open Government Licence – Toronto).
+    Toronto,
+    /// Calgary's traffic cameras (Open Government Licence – City of Calgary).
+    Calgary,
+    /// DriveBC's highway cameras (British Columbia), each with the way it looks.
+    DriveBc,
+    /// Hong Kong Transport Department's traffic snapshots.
+    HongKong,
+    /// Singapore LTA's traffic images (the checkpoints and Sentosa since June 2026).
+    Singapore,
+    /// The Slovenian Environment Agency's weather cameras, one for each way a station looks.
+    Arso,
+    /// MET Norway's station cameras (Svalbard, Jan Mayen, the coast and mountains).
+    MetNorway,
+    /// Washington State DOT's cameras, with the user's access code.
+    Wsdot,
+    /// Ohio DOT's OHGO cameras, with the user's key.
+    Ohgo,
+    /// Oregon DOT's TripCheck cameras, with the user's key.
+    TripCheck,
+    /// Transport for NSW's Live Traffic cameras, with the user's key.
+    Nsw,
+    /// Queensland's QLDTraffic road and flood cameras, with the user's key.
+    Qld,
+    /// Korea's national ITS cameras (expressways and national roads): live video, with the user's key.
+    KoreaIts,
+    /// A "511" site on IBI's platform, with the user's key for it.
+    Ibi(Ibi511),
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 48] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -58,6 +91,38 @@ impl WebcamSource {
         Self::Lithuania,
         Self::OpenDataHub,
         Self::Roundshot,
+        Self::Maryland,
+        Self::NycDot,
+        Self::Toronto,
+        Self::Calgary,
+        Self::DriveBc,
+        Self::HongKong,
+        Self::Singapore,
+        Self::Arso,
+        Self::MetNorway,
+        Self::Wsdot,
+        Self::Ohgo,
+        Self::TripCheck,
+        Self::Nsw,
+        Self::Qld,
+        Self::KoreaIts,
+        Self::Ibi(Ibi511::Ontario),
+        Self::Ibi(Ibi511::Alberta),
+        Self::Ibi(Ibi511::Yukon),
+        Self::Ibi(Ibi511::NewBrunswick),
+        Self::Ibi(Ibi511::Newfoundland),
+        Self::Ibi(Ibi511::Georgia),
+        Self::Ibi(Ibi511::Arizona),
+        Self::Ibi(Ibi511::Nevada),
+        Self::Ibi(Ibi511::Utah),
+        Self::Ibi(Ibi511::Wisconsin),
+        Self::Ibi(Ibi511::Idaho),
+        Self::Ibi(Ibi511::Louisiana),
+        Self::Ibi(Ibi511::Pennsylvania),
+        Self::Ibi(Ibi511::Florida),
+        Self::Ibi(Ibi511::Connecticut),
+        Self::Ibi(Ibi511::NewEngland),
+        Self::Ibi(Ibi511::Alaska),
         Self::Windy,
     ];
 
@@ -78,6 +143,22 @@ impl WebcamSource {
             Self::Lithuania => "Via Lietuva (eismoinfo.lt)",
             Self::OpenDataHub => "Open Data Hub (South Tyrol)",
             Self::Roundshot => "Roundshot",
+            Self::Maryland => "Maryland CHART",
+            Self::NycDot => "NYC DOT",
+            Self::Toronto => "Toronto (RESCU)",
+            Self::Calgary => "Calgary",
+            Self::DriveBc => "DriveBC (British Columbia)",
+            Self::HongKong => "Hong Kong Transport Department",
+            Self::Singapore => "Singapore LTA",
+            Self::Arso => "ARSO (Slovenia)",
+            Self::MetNorway => "MET Norway",
+            Self::Wsdot => "WSDOT (Washington)",
+            Self::Ohgo => "OHGO (Ohio)",
+            Self::TripCheck => "TripCheck (Oregon)",
+            Self::Nsw => "Live Traffic NSW",
+            Self::Qld => "QLDTraffic (Queensland)",
+            Self::KoreaIts => "Korea ITS",
+            Self::Ibi(site) => site.site().name,
             Self::Windy => "Windy Webcams",
         }
     }
@@ -100,6 +181,22 @@ impl WebcamSource {
             Self::Lithuania => "lithuania",
             Self::OpenDataHub => "opendatahub",
             Self::Roundshot => "roundshot",
+            Self::Maryland => "maryland",
+            Self::NycDot => "nycdot",
+            Self::Toronto => "toronto",
+            Self::Calgary => "calgary",
+            Self::DriveBc => "drivebc",
+            Self::HongKong => "hongkong",
+            Self::Singapore => "singapore",
+            Self::Arso => "arso",
+            Self::MetNorway => "metnorway",
+            Self::Wsdot => "wsdot",
+            Self::Ohgo => "ohgo",
+            Self::TripCheck => "tripcheck",
+            Self::Nsw => "nsw",
+            Self::Qld => "qld",
+            Self::KoreaIts => "korea_its",
+            Self::Ibi(site) => site.site().code,
             Self::Windy => "windy",
         }
     }
@@ -117,7 +214,18 @@ impl WebcamSource {
 
     /// The user's key it needs, when it needs one.
     pub fn key(self) -> Option<&'static str> {
-        (self == Self::Windy).then_some(crate::keys::WINDY)
+        use crate::keys;
+        match self {
+            Self::Windy => Some(keys::WINDY),
+            Self::Wsdot => Some(keys::WSDOT),
+            Self::Ohgo => Some(keys::OHGO),
+            Self::TripCheck => Some(keys::TRIPCHECK),
+            Self::Nsw => Some(keys::NSW),
+            Self::Qld => Some(keys::QLD),
+            Self::KoreaIts => Some(keys::KOREA_ITS),
+            Self::Ibi(site) => Some(site.site().key),
+            _ => None,
+        }
     }
 
     /// The credit its pictures ask for, as the service words it (not translated).
@@ -140,6 +248,30 @@ impl WebcamSource {
                 "Open Data Hub (NOI Techpark), CC0; pictures by each camera's operator"
             }
             Self::Roundshot => "© Roundshot / Seitz Phototechnik and the camera's owner",
+            Self::Maryland => "Maryland DOT State Highway Administration, CHART",
+            Self::NycDot => "New York City Department of Transportation",
+            Self::Toronto => {
+                "Contains information licensed under the Open Government Licence – Toronto"
+            }
+            Self::Calgary => {
+                "Contains information licensed under the Open Government Licence – City of Calgary"
+            }
+            Self::DriveBc => {
+                "DriveBC, BC Ministry of Transportation and Transit (Open Government Licence – British Columbia)"
+            }
+            Self::HongKong => "Transport Department, HKSAR Government (DATA.GOV.HK)",
+            Self::Singapore => "LTA traffic images via data.gov.sg (Singapore Open Data Licence)",
+            Self::Arso => "Vir: ARSO (Slovenian Environment Agency)",
+            Self::MetNorway => "MET Norway (Meteorologisk institutt)",
+            Self::Wsdot => "Washington State Department of Transportation",
+            Self::Ohgo => "Ohio Department of Transportation, OHGO",
+            Self::TripCheck => "Oregon Department of Transportation, TripCheck",
+            Self::Nsw => "Transport for NSW, Live Traffic NSW (CC BY)",
+            Self::Qld => {
+                "QLDTraffic, Queensland Department of Transport and Main Roads (CC BY 4.0)"
+            }
+            Self::KoreaIts => "National Transport Information Center (ITS Korea)",
+            Self::Ibi(site) => site.site().credit,
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -162,6 +294,26 @@ impl WebcamSource {
             Self::Lithuania => "https://eismoinfo.lt/",
             Self::OpenDataHub => "https://opendatahub.com/",
             Self::Roundshot => "https://www.roundshot.com/en/livecam-references.html/102",
+            Self::Maryland => "https://chart.maryland.gov/",
+            Self::NycDot => "https://webcams.nyctmc.org/",
+            Self::Toronto => "https://open.toronto.ca/dataset/traffic-cameras/",
+            Self::Calgary => {
+                "https://data.calgary.ca/Transportation-Transit/Traffic-Camera-Locations/k7p9-kppz"
+            }
+            Self::DriveBc => "https://www.drivebc.ca/",
+            Self::HongKong => {
+                "https://data.gov.hk/en-data/dataset/hk-td-tis_2-traffic-snapshot-images"
+            }
+            Self::Singapore => "https://data.gov.sg/",
+            Self::Arso => "https://meteo.arso.gov.si/",
+            Self::MetNorway => "https://obs-view.met.no/obswebcam/",
+            Self::Wsdot => "https://wsdot.wa.gov/traffic/api/",
+            Self::Ohgo => "https://publicapi.ohgo.com/",
+            Self::TripCheck => "https://tripcheck.com/Pages/API",
+            Self::Nsw => "https://opendata.transport.nsw.gov.au/",
+            Self::Qld => "https://qldtraffic.qld.gov.au/",
+            Self::KoreaIts => "https://www.its.go.kr/opendata/",
+            Self::Ibi(site) => site.site().home,
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -193,6 +345,32 @@ impl WebcamSource {
             }
             // The first camera page of the crawl (see `roundshot`).
             Self::Roundshot => "https://zermatt.roundshot.com/glacierparadise/settings.json",
+            Self::Maryland => "https://chart.maryland.gov/DataFeeds/GetCamerasJson",
+            Self::NycDot => "https://webcams.nyctmc.org/api/cameras/",
+            Self::Toronto => {
+                "https://gis.toronto.ca/arcgis/rest/services/cot_geospatial2/MapServer/3/query?where=1%3D1&outFields=REC_ID,MAINROAD,CROSSROAD,IMAGEURL,LATITUDE,LONGITUDE&f=geojson"
+            }
+            Self::Calgary => "https://data.calgary.ca/resource/k7p9-kppz.json",
+            Self::DriveBc => {
+                "https://catalogue.data.gov.bc.ca/dataset/6b39a910-6c77-476f-ac96-7b4f18849b1c/resource/a9d52d85-8402-4ce7-b2ac-a2779837c48a/download/webcams.csv"
+            }
+            Self::HongKong => {
+                "https://static.data.gov.hk/td/traffic-snapshot-images/code/Traffic_Camera_Locations_En.xml"
+            }
+            Self::Singapore => "https://api.data.gov.sg/v1/transport/traffic-images",
+            Self::Arso => {
+                "https://meteo.arso.gov.si/uploads/probase/www/observ/surface/text/sl/observationAms_si_latest.xml"
+            }
+            Self::MetNorway => "https://obs-view.met.no/obswebcam/",
+            Self::Wsdot => {
+                "https://wsdot.wa.gov/Traffic/api/HighwayCameras/HighwayCamerasREST.svc/GetCamerasAsJson"
+            }
+            Self::Ohgo => "https://publicapi.ohgo.com/api/v1/cameras?page-all=true",
+            Self::TripCheck => "https://api.odot.state.or.us/tripcheck/Cctv/Inventory",
+            Self::Nsw => "https://api.transport.nsw.gov.au/v1/live/cameras",
+            Self::Qld => "https://api.qldtraffic.qld.gov.au/v1/webcams",
+            Self::KoreaIts => "https://openapi.its.go.kr:9443/cctvInfo",
+            Self::Ibi(site) => site.site().list,
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -228,8 +406,6 @@ impl WebcamSource {
             // The hosts its CC0 cameras' pictures were on (5 Dec 2026); a camera that
             // moves elsewhere is left out until it is added here.
             Self::OpenDataHub => &[
-                "wtvthmb.feratel.com",
-                "wtvpict.feratel.com",
                 "www.autobrennero.it",
                 "vrealcam.com",
                 "4k.realcam.it",
@@ -252,6 +428,22 @@ impl WebcamSource {
             ],
             // Camera pages on the operators' subdomains, pictures on `storage{N}`.
             Self::Roundshot => &["*.roundshot.com"],
+            Self::Maryland => &["*.sha.maryland.gov"],
+            Self::NycDot => &["webcams.nyctmc.org"],
+            Self::Toronto => &["opendata.toronto.ca"],
+            Self::Calgary => &["trafficcam.calgary.ca"],
+            Self::DriveBc => &["www.drivebc.ca"],
+            Self::HongKong => &["tdcctv.data.one.gov.hk"],
+            Self::Singapore => &["images.data.gov.sg"],
+            Self::Arso => &["meteo.arso.gov.si"],
+            Self::MetNorway => &["obs-view.met.no"],
+            Self::Wsdot => &["*.wsdot.wa.gov"],
+            Self::Ohgo => &["*.dot.state.oh.us", "*.ohgo.com"],
+            Self::TripCheck => &["tripcheck.com", "*.tripcheck.com"],
+            Self::Nsw => &["webcams.transport.nsw.gov.au"],
+            Self::Qld => &["qldtraffic.qld.gov.au", "*.qldtraffic.qld.gov.au"],
+            Self::KoreaIts => &["*.ktict.co.kr", "*.its.go.kr"],
+            Self::Ibi(site) => site.site().hosts,
             Self::Windy => &["imgproxy.windy.com"],
         }
     }
@@ -263,6 +455,8 @@ impl WebcamSource {
             Self::Vdot => &["*.vdotcameras.com"],
             Self::Caltrans => &["wzmedia.dot.ca.gov"],
             Self::Deldot => &["video.deldot.gov"],
+            Self::Maryland => &["*.sha.maryland.gov"],
+            Self::KoreaIts => &["*.ktict.co.kr", "*.its.go.kr"],
             _ => &[],
         }
     }
@@ -272,12 +466,29 @@ impl WebcamSource {
     pub fn refresh_secs(self) -> u64 {
         match self {
             Self::Tfl | Self::Nzta | Self::Vdot | Self::Deldot => 120,
+            Self::Maryland
+            | Self::NycDot
+            | Self::Toronto
+            | Self::Calgary
+            | Self::HongKong
+            | Self::Singapore
+            | Self::Wsdot
+            | Self::Ohgo
+            | Self::Nsw
+            | Self::Qld
+            | Self::KoreaIts
+            | Self::Ibi(_) => 120,
+            Self::TripCheck => 300,
+            Self::DriveBc => 900,
             Self::Dgt | Self::Lithuania => 300,
             Self::UsgsRivers => 900,
             _ => 600,
         }
     }
 }
+
+/// QLDTraffic's flood cameras, read after its road cameras.
+pub(super) const QLD_FLOOD_CAMERAS: &str = "https://api.qldtraffic.qld.gov.au/v1/floodcams";
 
 /// Caltrans' districts, each with its own list.
 pub(super) const CALTRANS_DISTRICTS: std::ops::RangeInclusive<u8> = 1..=12;

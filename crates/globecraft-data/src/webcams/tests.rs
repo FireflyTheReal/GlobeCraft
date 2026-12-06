@@ -183,11 +183,17 @@ fn volcano_cameras_that_stopped_are_left_out_and_geonet_is_latitude_first() {
              "currentImageUrl":"https://volcview.wr.usgs.gov/ashcam-api/images/webcams/old/current.jpg"},
             {"webcamCode":"hvo","webcamName":"No place","latitude":0,"longitude":0,
              "lastImageTimestamp":1796470000,
-             "currentImageUrl":"https://volcview.wr.usgs.gov/ashcam-api/images/webcams/hvo/current.jpg"}
+             "currentImageUrl":"https://volcview.wr.usgs.gov/ashcam-api/images/webcams/hvo/current.jpg"},
+            {"webcamCode":"kilauea-k2-cam","webcamName":"kilauea-k2-cam","latitude":0,"longitude":0,
+             "bearingDeg":0,"vnum":"332010","lastImageTimestamp":1796470000,
+             "currentImageUrl":"https://volcview.wr.usgs.gov/ashcam-api/images/webcams/kilauea-k2-cam/current.jpg"}
         ]}"#,
     );
-    assert_eq!(usgs.len(), 1);
+    assert_eq!(usgs.len(), 2);
     assert_eq!(usgs[0].heading_deg, Some(350.0));
+    // HVO's cameras listed at 0, 0: at Kīlauea's summit, no heading.
+    assert_eq!((usgs[1].lat, usgs[1].lon), (19.421, -155.287));
+    assert_eq!(usgs[1].heading_deg, None);
     // A page that is not HTTPS is not offered.
     assert_eq!(usgs[0].page, None);
     let geonet = one(
@@ -300,8 +306,14 @@ fn the_network_table_lists_every_host_the_webcams_use() {
         .find(|service| service.id == "webcams")
         .unwrap();
     for source in WebcamSource::ALL {
-        // Roundshot's pages are on its operators' subdomains (`*.roundshot.com`).
-        assert!(on_hosts(service.hosts, source.list()), "{}", source.list());
+        // Roundshot's pages are on its operators' subdomains (`*.roundshot.com`);
+        // Korea's list is on port 9443.
+        let list = crate::network::host_of_url(source.list()).unwrap();
+        assert!(
+            on_hosts(service.hosts, source.list()) || service.hosts.contains(&list),
+            "{}",
+            source.list()
+        );
         for host in source.image_hosts().iter().chain(source.stream_hosts()) {
             assert!(service.hosts.contains(host), "{host}");
         }
@@ -477,7 +489,7 @@ fn caltrans_and_virginia_cameras_with_their_video_and_caltrans_past_pictures() {
 }
 
 #[test]
-fn open_data_hub_shows_cc0_pictures_and_leaves_viewers_and_other_services_out() {
+fn open_data_hub_shows_cc0_pictures_and_leaves_viewers_feratel_and_other_services_out() {
     let cameras = one(
         WebcamSource::OpenDataHub,
         r#"{"TotalResults":5,"Items":[
@@ -505,16 +517,10 @@ fn open_data_hub_shows_cc0_pictures_and_leaves_viewers_and_other_services_out() 
              "LicenseInfo":{"License":""}}
         ]}"#,
     );
-    assert_eq!(cameras.len(), 2);
+    assert_eq!(cameras.len(), 1, "Feratel thumbnails are left out");
     let a22 = &cameras[0];
     assert_eq!((&*a22.id, &*a22.name), ("A22_68", "Bozen Nord"));
     assert_eq!((a22.lat, a22.lon), (46.53, 11.37));
-    let racing = &cameras[1];
-    assert_eq!(&*racing.name, "3 Zinnen Racing Area");
-    assert_eq!(
-        racing.page.as_deref(),
-        Some("https://webtv.feratel.com/webtv/?design=v4&cam=6202")
-    );
     assert!(allowed_picture(
         WebcamSource::OpenDataHub,
         "https://kastelruth.it-wms.com/panorama1.jpg"
@@ -572,4 +578,75 @@ fn delaware_cameras_are_their_streams() {
     let stream = "https://video.deldot.gov/live/KCAM001.stream/playlist.m3u8";
     assert_eq!(&*cameras[0].views[0], stream);
     assert_eq!(cameras[0].stream.as_deref(), Some(stream));
+}
+#[test]
+fn round_six_road_lists_decode() {
+    let maryland = one(
+        WebcamSource::Maryland,
+        r#"[{"cctvIp":"strmr5.sha.maryland.gov","commMode":"ONLINE","description":"I-270 & Old Hundred Rd (MD 109)(CAM 165)",
+             "id":"7a00a1dc01250075004d823633235daa","lat":39.2773,"lon":-77.3236,"name":"I-270 & Old Hundred Rd",
+             "opStatus":"OK","publicVideoURL":"https://chart.maryland.gov/Video/GetVideo/7a00a1dc01250075004d823633235daa"},
+            {"cctvIp":"strmr3.sha.maryland.gov","id":"0b","lat":39.0,"lon":-77.0,"opStatus":"COMM_FAILURE"},
+            {"cctvIp":"evil.example/x","id":"0c","lat":39.0,"lon":-77.0,"opStatus":"OK"}]"#,
+    );
+    assert_eq!(maryland.len(), 1);
+    let stream =
+        "https://strmr5.sha.maryland.gov/rtplive/7a00a1dc01250075004d823633235daa/playlist.m3u8";
+    assert_eq!(maryland[0].stream.as_deref(), Some(stream));
+    let ontario = one(
+        WebcamSource::Ibi(crate::webcams::sources::Ibi511::Ontario),
+        r#"[{"Id":455,"Source":"COMPASS - Central","Roadway":"Highway 407","Direction":"Unknown",
+             "Latitude":43.992,"Longitude":-78.6864,"Location":"Highway 407 East of Bethesda",
+             "Views":[{"Id":815,"Url":"https://511on.ca/map/Cctv/815","Status":"Enabled","Description":""},
+                      {"Id":816,"Url":"https://511on.ca/map/Cctv/816","Status":"Disabled"}]}]"#,
+    );
+    assert_eq!(&*ontario[0].views[0], "https://511on.ca/map/Cctv/815");
+    assert_eq!(ontario[0].views.len(), 1);
+    let wsdot = one(
+        WebcamSource::Wsdot,
+        r#"[{"CameraID":9007,"Title":"I-5 at NE 45th St","ImageURL":"http://images.wsdot.wa.gov/nw/005vc16952.jpg",
+             "IsActive":true,"DisplayLatitude":47.66,"DisplayLongitude":-122.32,
+             "CameraLocation":{"Latitude":47.66,"Longitude":-122.32}}]"#,
+    );
+    assert_eq!(
+        &*wsdot[0].views[0],
+        "https://images.wsdot.wa.gov/nw/005vc16952.jpg"
+    );
+}
+
+#[test]
+fn round_six_city_and_asia_lists_decode() {
+    let calgary = one(
+        WebcamSource::Calgary,
+        r#"[{"camera_url":{"url":"https://trafficcam.calgary.ca/loc0.jpg","description":"Camera 1"},
+             "quadrant":"SW/SE","camera_location":"Glenmore Trail / Macleod Trail S",
+             "point":{"type":"Point","coordinates":[-114.0715855,50.993989]}}]"#,
+    );
+    assert_eq!((&*calgary[0].id, calgary[0].lat), ("loc0", 50.993989));
+    let drivebc = one(
+        WebcamSource::DriveBc,
+        "\u{feff}id,cam_group,camName,links_camDetailsPage,links_imageURL,highway_number,caption,credit,region_name,orientation,latitude,longitude,elevation\n\
+         999,998,Haney Bypass - SE,https://www.drivebc.ca/cameras/999,https://www.drivebc.ca/images/999.jpg,7,\"Highway 7, near River Road, looking southeast.\",,Lower Mainland,SE,49.211874,-122.602518,15\n",
+    );
+    assert_eq!(&*drivebc[0].name, "Haney Bypass - SE");
+    assert_eq!(drivebc[0].heading_deg, Some(135.0));
+    let hong_kong = one(
+        WebcamSource::HongKong,
+        "<image-list><image><key>H429F</key><description>Aberdeen Praya Road near Fish Market [H429F]</description>\
+         <latitude>22.24845</latitude><longitude>114.1505</longitude>\
+         <url>https://tdcctv.data.one.gov.hk/H429F.JPG</url></image></image-list>",
+    );
+    assert_eq!(
+        &*hong_kong[0].views[0],
+        "https://tdcctv.data.one.gov.hk/H429F.JPG"
+    );
+    let qld = one(
+        WebcamSource::Qld,
+        r#"{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[151.95,-27.56]},
+             "properties":{"id":5,"url":"http://api.qldtraffic.qld.gov.au/v1/webcams/5",
+             "description":"Toowoomba - Down the Range - East","direction":"East",
+             "image_url":"http://qldtraffic.qld.gov.au/cameras/toowoomba_range-east.jpg"}}]}"#,
+    );
+    assert_eq!(qld[0].heading_deg, Some(90.0));
+    assert!(qld[0].views[0].starts_with("https://"));
 }

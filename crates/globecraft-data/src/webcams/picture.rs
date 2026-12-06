@@ -94,7 +94,7 @@ async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<WebcamPicture, crate:
         PictureAsk::Past(address) => (address.to_string(), MAX_SIDE),
     };
     // A camera with only a live stream: a still from it.
-    if address.contains(".m3u8") {
+    if camera.stream.as_deref() == Some(address.as_str()) || address.contains(".m3u8") {
         let still = super::video::still(&address, camera.source.stream_hosts()).await?;
         return crate::cpu::run(crate::cpu::Service::Files, move || {
             Ok(levels(
@@ -128,6 +128,14 @@ async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
         let structure: serde_json::Value = serde_json::from_slice(&bytes)?;
         return super::roundshot::newest(&structure, super::roundshot::SHOWN_SIZE)
             .ok_or_else(|| crate::Error::msg("the Roundshot camera names no panorama"));
+    }
+    if camera.source == WebcamSource::Singapore {
+        // Each picture has an address of its own: the newest one, asked for again.
+        let client = crate::http::client(crate::http::Policy::Webcams)?;
+        let bytes = crate::http::body(client.get(camera.source.list()), MAX_LISTING_BYTES).await?;
+        let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+        return Ok(super::asia_pacific::singapore_newest(&json, &camera.id)
+            .unwrap_or_else(|| view.to_owned()));
     }
     if camera.source != WebcamSource::UsgsRivers {
         return Ok(view.to_owned());

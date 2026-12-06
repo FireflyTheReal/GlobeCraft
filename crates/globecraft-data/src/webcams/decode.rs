@@ -32,6 +32,14 @@ pub(super) fn list(
 ) -> Result<Vec<Webcam>, crate::Error> {
     let cameras = if source == WebcamSource::Dgt {
         dgt(bytes)?
+    } else if source == WebcamSource::HongKong {
+        super::asia_pacific::hong_kong(bytes)?
+    } else if source == WebcamSource::Arso {
+        super::weather::arso(bytes)?
+    } else if source == WebcamSource::MetNorway {
+        super::weather::met_norway(bytes)
+    } else if source == WebcamSource::DriveBc {
+        super::americas::drivebc(bytes)?
     } else {
         let json: Value = serde_json::from_slice(bytes)?;
         match source {
@@ -51,8 +59,24 @@ pub(super) fn list(
             WebcamSource::Roundshot => {
                 super::roundshot::webcams(&super::roundshot::page_entries(&json))
             }
+            WebcamSource::Maryland => super::americas::maryland(&json),
+            WebcamSource::NycDot => super::americas::nyc_dot(&json),
+            WebcamSource::Toronto => super::americas::toronto(&json),
+            WebcamSource::Calgary => super::americas::calgary(&json),
+            WebcamSource::Wsdot => super::americas::wsdot(&json),
+            WebcamSource::Ohgo => super::americas::ohgo(&json),
+            WebcamSource::TripCheck => super::americas::tripcheck(&json),
+            WebcamSource::Singapore => super::asia_pacific::singapore(&json),
+            WebcamSource::Nsw => super::asia_pacific::nsw(&json),
+            WebcamSource::Qld => super::asia_pacific::qld(&json),
+            WebcamSource::KoreaIts => super::asia_pacific::korea(&json),
+            WebcamSource::Ibi(site) => super::ibi::cameras(site, &json),
             WebcamSource::Windy => super::windy::cameras(&json),
-            WebcamSource::Dgt => unreachable!("read as XML above"),
+            WebcamSource::Dgt
+            | WebcamSource::HongKong
+            | WebcamSource::Arso
+            | WebcamSource::MetNorway
+            | WebcamSource::DriveBc => unreachable!("read as XML, HTML or CSV above"),
         }
     };
     if cameras.is_empty() {
@@ -173,9 +197,9 @@ pub(super) fn camera(source: WebcamSource, fields: Fields) -> Option<Webcam> {
         interval_secs: fields.interval_secs,
         stream: fields
             .stream
-            .filter(|stream| {
-                stream.contains(".m3u8") && super::on_hosts(source.stream_hosts(), stream)
-            })
+            // Pinned to the service's stream hosts (Korea's addresses do not all end
+            // in `.m3u8`).
+            .filter(|stream| super::on_hosts(source.stream_hosts(), stream))
             .map(Arc::from),
     })
 }
@@ -371,13 +395,17 @@ fn usgs_ashcam(json: &Value, now: f64) -> Vec<Webcam> {
         number(&cam["lastImageTimestamp"]).is_some_and(|at| now - at <= MAX_PICTURE_AGE_SECS)
     })
     .filter_map(|cam| {
+        let listed = place(number(&cam["latitude"]), number(&cam["longitude"]));
+        // HVO publishes most of its Hawaiian cameras at 0, 0: they are shown at their
+        // volcano's summit, without a heading.
+        let at = listed.or_else(|| volcano_summit(cam["vnum"].as_str()?))?;
         camera(
             WebcamSource::UsgsAshCam,
             Fields {
                 id: cam["webcamCode"].as_str()?.to_owned(),
                 name: cam["webcamName"].as_str().unwrap_or_default().to_owned(),
-                at: place(number(&cam["latitude"]), number(&cam["longitude"]))?,
-                heading_deg: bearing(number(&cam["bearingDeg"])),
+                at,
+                heading_deg: listed.and_then(|_| bearing(number(&cam["bearingDeg"]))),
                 fov_deg: None,
                 views: vec![cam["currentImageUrl"].as_str()?.to_owned()],
                 page: cam["externalUrl"].as_str().map(str::to_owned),
@@ -387,6 +415,18 @@ fn usgs_ashcam(json: &Value, now: f64) -> Vec<Webcam> {
         )
     })
     .collect()
+}
+
+/// The summit of a volcano whose cameras may be listed without a place (Smithsonian
+/// Global Volcanism Program numbers and coordinates).
+fn volcano_summit(vnum: &str) -> Option<(f64, f64)> {
+    match vnum {
+        // Kīlauea.
+        "332010" => Some((19.421, -155.287)),
+        // Mauna Loa.
+        "332020" => Some((19.475, -155.608)),
+        _ => None,
+    }
 }
 
 /// GeoNet's `all.json`: one GeoJSON collection per volcano, each camera a feature

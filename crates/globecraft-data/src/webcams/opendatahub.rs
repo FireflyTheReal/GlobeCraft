@@ -3,15 +3,18 @@
 //! tourism offices. Most of its 2,000 entries link a viewer page rather than a
 //! picture, and many carry no licence; only cameras released as CC0 with a picture
 //! on a known host are shown. Panomax and Foto-Webcam.eu cameras are left to their
-//! own services, which list them with their view.
+//! own services, which list them with their view; Feratel's are left out (licensed
+//! by Feratel, not by the hub).
 use super::decode::{Fields, camera, number, place};
 use super::{Webcam, WebcamSource};
 use serde_json::Value;
 
 /// The only licence a camera is shown under.
 const SHOWN_LICENCE: &str = "CC0";
-/// Picture hosts that belong to a service of their own here.
-const OWN_SERVICES: [&str; 2] = ["panomax.com", "foto-webcam."];
+/// Picture hosts left out: Panomax and Foto-Webcam.eu cameras belong to services of
+/// their own here; Feratel's pictures are licensed by Feratel itself, and the Open
+/// Data Hub's licence does not reach its records' `Webcamurl` (its licensing docs).
+const LEFT_OUT: [&str; 3] = ["panomax.com", "foto-webcam.", "feratel.com"];
 
 /// The `WebcamInfo` answer: `Items[]` with `Id`, `Shortname`, `Webcamname.{en,de,it}`,
 /// `GpsPoints.position.{Latitude,Longitude}`, `Webcamurl` (a picture or a viewer),
@@ -63,5 +66,5 @@ fn is_picture(address: &str) -> bool {
     [".jpg", ".jpeg", ".png"]
         .iter()
         .any(|ending| path.ends_with(ending))
-        && !OWN_SERVICES.iter().any(|own| host.contains(own))
+        && !LEFT_OUT.iter().any(|left| host.contains(left))
 }

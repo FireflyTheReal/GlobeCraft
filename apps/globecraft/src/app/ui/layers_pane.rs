@@ -896,32 +896,39 @@ impl App {
                 }
                 let switches = self.settings.layers.webcams_switched;
                 let mut switched = None;
-                for status in self.live.webcams.feed.sources() {
-                    let source = status.source;
-                    let mut on = switches.on(source);
-                    let keyless = source
-                        .key()
-                        .is_some_and(|key| globecraft_data::keys::get(key).is_none());
+                // Services waiting for a key go under one heading, so the list stays
+                // short until the user has keys.
+                let (waiting, ready): (Vec<_>, Vec<_>) = self
+                    .live
+                    .webcams
+                    .feed
+                    .sources()
+                    .into_iter()
+                    .partition(|status| {
+                        status
+                            .source
+                            .key()
+                            .is_some_and(|key| globecraft_data::keys::get(key).is_none())
+                    });
+                for status in &ready {
+                    webcam_source_row(ui, lang, status, switches, &mut switched, false);
+                }
+                if !waiting.is_empty() {
                     ui.horizontal(|ui| {
                         ui.add_space(INDENT + 46.0);
-                        if ui.checkbox(&mut on, source.name()).changed() {
-                            switched = Some((source, on));
-                        }
-                        let note = if keyless {
-                            lang.text("webcams-source-needs-key").to_owned()
-                        } else if let Some(error) = &status.error {
+                        egui::CollapsingHeader::new(
                             lang.format(
-                                "webcams-source-error-short",
-                                &[("error", error.clone().into())],
-                            )
-                        } else if on && status.cameras > 0 {
-                            status.cameras.to_string()
-                        } else {
-                            String::new()
-                        };
-                        ui.weak(note);
-                        ui.hyperlink_to(egui::RichText::new("ⓘ").size(11.0), source.home())
-                            .on_hover_text(source.credit());
+                                "webcams-more-with-key",
+                                &[("count", waiting.len().into())],
+                            ),
+                        )
+                        .id_salt("webcams-more-with-key")
+                        .show(ui, |ui| {
+                            ui.weak(lang.text("webcams-more-with-key-help"));
+                            for status in &waiting {
+                                webcam_source_row(ui, lang, status, switches, &mut switched, true);
+                            }
+                        });
                     });
                 }
                 if let Some((source, on)) = switched {
@@ -1054,6 +1061,45 @@ impl App {
             }
         });
     }
+}
+
+/// One webcam service's line: its switch, its count or trouble, and its credit.
+fn webcam_source_row(
+    ui: &mut egui::Ui,
+    lang: globecraft_core::language::Lang,
+    status: &globecraft_data::webcams::SourceStatus,
+    switches: globecraft_data::settings::layers::WebcamSwitches,
+    switched: &mut Option<(globecraft_data::webcams::WebcamSource, bool)>,
+    nested: bool,
+) {
+    let source = status.source;
+    let mut on = switches.on(source);
+    let keyless = source
+        .key()
+        .is_some_and(|key| globecraft_data::keys::get(key).is_none());
+    ui.horizontal(|ui| {
+        if !nested {
+            ui.add_space(INDENT + 46.0);
+        }
+        if ui.checkbox(&mut on, source.name()).changed() {
+            *switched = Some((source, on));
+        }
+        let note = if keyless {
+            lang.text("webcams-source-needs-key").to_owned()
+        } else if let Some(error) = &status.error {
+            lang.format(
+                "webcams-source-error-short",
+                &[("error", error.clone().into())],
+            )
+        } else if on && status.cameras > 0 {
+            status.cameras.to_string()
+        } else {
+            String::new()
+        };
+        ui.weak(note);
+        ui.hyperlink_to(egui::RichText::new("ⓘ").size(11.0), source.home())
+            .on_hover_text(source.credit());
+    });
 }
 
 #[cfg(test)]

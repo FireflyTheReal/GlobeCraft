@@ -26,6 +26,12 @@ pub struct KeyedService {
 pub const TOMTOM: &str = "tomtom";
 pub const MAPILLARY: &str = "mapillary";
 pub const WINDY: &str = "windy";
+pub const WSDOT: &str = "wsdot";
+pub const OHGO: &str = "ohgo";
+pub const TRIPCHECK: &str = "tripcheck";
+pub const NSW: &str = "nsw";
+pub const QLD: &str = "qldtraffic";
+pub const KOREA_ITS: &str = "korea_its";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -49,6 +55,190 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://api.windy.com/keys",
         // Sent in the `x-windy-api-key` header of its webcam API only.
         hosts: &["api.windy.com"],
+    },
+    KeyedService {
+        id: WSDOT,
+        name_key: "keys-wsdot",
+        help_key: "keys-wsdot-help",
+        signup_url: "https://wsdot.wa.gov/traffic/api/",
+        // Its access code goes in the `AccessCode` query of its camera list only.
+        hosts: &["wsdot.wa.gov"],
+    },
+    KeyedService {
+        id: OHGO,
+        name_key: "keys-ohgo",
+        help_key: "keys-ohgo-help",
+        signup_url: "https://publicapi.ohgo.com/docs/registration",
+        // Sent in the `Authorization: APIKEY` header of its camera list only.
+        hosts: &["publicapi.ohgo.com"],
+    },
+    KeyedService {
+        id: TRIPCHECK,
+        name_key: "keys-tripcheck",
+        help_key: "keys-tripcheck-help",
+        signup_url: "https://apiportal.odot.state.or.us/",
+        // Sent in the `Ocp-Apim-Subscription-Key` header of its camera list only.
+        hosts: &["api.odot.state.or.us"],
+    },
+    KeyedService {
+        id: NSW,
+        name_key: "keys-nsw",
+        help_key: "keys-nsw-help",
+        signup_url: "https://opendata.transport.nsw.gov.au/",
+        // Sent in the `Authorization: apikey` header of its camera list only.
+        hosts: &["api.transport.nsw.gov.au"],
+    },
+    KeyedService {
+        id: QLD,
+        name_key: "keys-qldtraffic",
+        help_key: "keys-qldtraffic-help",
+        signup_url: "https://qldtraffic.qld.gov.au/more/Developers-and-Data.html",
+        // Goes in the `apikey` query of its camera lists only.
+        hosts: &["api.qldtraffic.qld.gov.au"],
+    },
+    KeyedService {
+        id: KOREA_ITS,
+        name_key: "keys-korea-its",
+        help_key: "keys-korea-its-help",
+        signup_url: "https://www.its.go.kr/opendata/",
+        // Goes in the `apiKey` query of its camera list only.
+        hosts: &["openapi.its.go.kr:9443"],
+    },
+    KeyedService {
+        id: "ibi_ontario",
+        name_key: "keys-ibi-ontario",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511on.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511on.ca"],
+    },
+    KeyedService {
+        id: "ibi_alberta",
+        name_key: "keys-ibi-alberta",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511.alberta.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511.alberta.ca"],
+    },
+    KeyedService {
+        id: "ibi_yukon",
+        name_key: "keys-ibi-yukon",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511yukon.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511yukon.ca"],
+    },
+    KeyedService {
+        id: "ibi_newbrunswick",
+        name_key: "keys-ibi-newbrunswick",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511.gnb.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511.gnb.ca"],
+    },
+    KeyedService {
+        id: "ibi_newfoundland",
+        name_key: "keys-ibi-newfoundland",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511nl.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511nl.ca"],
+    },
+    KeyedService {
+        id: "ibi_georgia",
+        name_key: "keys-ibi-georgia",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511ga.org/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511ga.org"],
+    },
+    KeyedService {
+        id: "ibi_arizona",
+        name_key: "keys-ibi-arizona",
+        help_key: "keys-ibi-help",
+        signup_url: "https://az511.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["az511.gov"],
+    },
+    KeyedService {
+        id: "ibi_nevada",
+        name_key: "keys-ibi-nevada",
+        help_key: "keys-ibi-help",
+        signup_url: "https://www.nvroads.com/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["www.nvroads.com"],
+    },
+    KeyedService {
+        id: "ibi_utah",
+        name_key: "keys-ibi-utah",
+        help_key: "keys-ibi-help",
+        signup_url: "https://udottraffic.utah.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["udottraffic.utah.gov"],
+    },
+    KeyedService {
+        id: "ibi_wisconsin",
+        name_key: "keys-ibi-wisconsin",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511wi.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511wi.gov"],
+    },
+    KeyedService {
+        id: "ibi_idaho",
+        name_key: "keys-ibi-idaho",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511.idaho.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511.idaho.gov"],
+    },
+    KeyedService {
+        id: "ibi_louisiana",
+        name_key: "keys-ibi-louisiana",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511la.org/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511la.org"],
+    },
+    KeyedService {
+        id: "ibi_pennsylvania",
+        name_key: "keys-ibi-pennsylvania",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511pa.com/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511pa.com"],
+    },
+    KeyedService {
+        id: "ibi_florida",
+        name_key: "keys-ibi-florida",
+        help_key: "keys-ibi-help",
+        signup_url: "https://fl511.com/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["fl511.com"],
+    },
+    KeyedService {
+        id: "ibi_connecticut",
+        name_key: "keys-ibi-connecticut",
+        help_key: "keys-ibi-help",
+        signup_url: "https://ctroads.org/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["ctroads.org"],
+    },
+    KeyedService {
+        id: "ibi_newengland",
+        name_key: "keys-ibi-newengland",
+        help_key: "keys-ibi-help",
+        signup_url: "https://newengland511.org/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["newengland511.org"],
+    },
+    KeyedService {
+        id: "ibi_alaska",
+        name_key: "keys-ibi-alaska",
+        help_key: "keys-ibi-help",
+        signup_url: "https://511.alaska.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["511.alaska.gov"],
     },
 ];
 

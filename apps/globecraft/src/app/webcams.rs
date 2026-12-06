@@ -150,10 +150,27 @@ impl WebcamKind {
             | WebcamSource::Caltrans
             | WebcamSource::Vdot
             | WebcamSource::Deldot
-            | WebcamSource::Lithuania => Self::Road,
+            | WebcamSource::Lithuania
+            | WebcamSource::Maryland
+            | WebcamSource::NycDot
+            | WebcamSource::Toronto
+            | WebcamSource::Calgary
+            | WebcamSource::DriveBc
+            | WebcamSource::HongKong
+            | WebcamSource::Singapore
+            | WebcamSource::Wsdot
+            | WebcamSource::Ohgo
+            | WebcamSource::TripCheck
+            | WebcamSource::Nsw
+            | WebcamSource::Qld
+            | WebcamSource::KoreaIts
+            | WebcamSource::Ibi(_) => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
             WebcamSource::UsgsRivers => Self::River,
-            WebcamSource::OpenDataHub | WebcamSource::Windy => Self::Other,
+            WebcamSource::OpenDataHub
+            | WebcamSource::Arso
+            | WebcamSource::MetNorway
+            | WebcamSource::Windy => Self::Other,
         }
     }
 
