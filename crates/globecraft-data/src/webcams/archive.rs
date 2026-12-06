@@ -43,7 +43,8 @@ impl ArchiveKind {
             WebcamSource::Digitraffic
             | WebcamSource::UsgsRivers
             | WebcamSource::Caltrans
-            | WebcamSource::Roundshot => Self::Recent,
+            | WebcamSource::Roundshot
+            | WebcamSource::AviationWx => Self::Recent,
             _ => Self::None,
         }
     }
@@ -133,6 +134,14 @@ async fn frames(camera: &Webcam, view: usize, days_back: u32) -> Result<Vec<Fram
             Ok(river(view, names))
         }
         WebcamSource::Caltrans => Ok(caltrans(view)),
+        WebcamSource::AviationWx => {
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            let history = super::weather::aviationwx_history(view)
+                .ok_or_else(|| crate::Error::msg("an AviationWX camera without a history"))?;
+            Ok(super::weather::aviationwx_frames(
+                &json(client.get(history)).await?,
+            ))
+        }
         WebcamSource::Roundshot => {
             let client = crate::http::client(crate::http::Policy::Webcams)?;
             Ok(super::roundshot::frames(&json(client.get(&**view)).await?))

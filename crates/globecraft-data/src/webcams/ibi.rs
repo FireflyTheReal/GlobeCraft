@@ -27,6 +27,8 @@ pub enum Ibi511 {
     Connecticut,
     NewEngland,
     Alaska,
+    Manitoba,
+    Saskatchewan,
 }
 
 /// What GlobeCraft knows of a site.
@@ -141,9 +143,21 @@ static ALASKA: Site = site!(
     "511.alaska.gov",
     "Alaska DOT&PF, 511"
 );
+static MANITOBA: Site = site!(
+    "manitoba",
+    "Manitoba 511",
+    "www.manitoba511.ca",
+    "Manitoba Transportation and Infrastructure, Manitoba 511"
+);
+static SASKATCHEWAN: Site = site!(
+    "saskatchewan",
+    "Saskatchewan Highway Hotline",
+    "hotline.gov.sk.ca",
+    "Government of Saskatchewan, Highway Hotline"
+);
 
 impl Ibi511 {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Ontario,
         Self::Alberta,
         Self::Yukon,
@@ -161,6 +175,8 @@ impl Ibi511 {
         Self::Connecticut,
         Self::NewEngland,
         Self::Alaska,
+        Self::Manitoba,
+        Self::Saskatchewan,
     ];
 
     pub fn site(self) -> &'static Site {
@@ -182,6 +198,8 @@ impl Ibi511 {
             Self::Connecticut => &CONNECTICUT,
             Self::NewEngland => &NEW_ENGLAND,
             Self::Alaska => &ALASKA,
+            Self::Manitoba => &MANITOBA,
+            Self::Saskatchewan => &SASKATCHEWAN,
         }
     }
 }

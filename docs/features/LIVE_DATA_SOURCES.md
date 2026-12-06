@@ -103,6 +103,18 @@ which goes only to that service's list host. Until then they wait, folded under 
 services with a free key" in the Layers pane. Feratel pictures from the Open Data Hub
 are left out: the hub's licence does not reach its records' pictures.
 
+Round 7 (6 Dec 2026) adds, keyless: AviationWX.org's airfield cameras (each with its
+heading, the last frames on the timeline; "Weather data from AviationWX.org") and
+Vegagerðin's Icelandic road cameras (the way many look, read from "séð til …"). Off
+until turned on, because they are their maps' own feeds without published terms:
+CARS "511x" maps of Colorado, Minnesota and New York State (one camera per view;
+Minnesota's and New York's live video plays; Colorado's streams are fragmented MP4,
+which the app does not read, so its cameras show stills), Iteris maps of South
+Dakota, Montana and South Carolina (South Carolina with live video), and TxDOT's ITS
+website (25 district lists; its snapshots are base64 JPEG inside JSON). With a free
+key: Trafikverket (Sweden, each camera's direction in degrees; the key goes only in
+its query's body), Manitoba 511 and Saskatchewan's Highway Hotline.
+
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger
 copy, because the GPU here samples a large texture without mipmaps and would shimmer.

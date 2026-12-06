@@ -164,12 +164,18 @@ impl WebcamKind {
             | WebcamSource::Nsw
             | WebcamSource::Qld
             | WebcamSource::KoreaIts
-            | WebcamSource::Ibi(_) => Self::Road,
+            | WebcamSource::Ibi(_)
+            | WebcamSource::Cars(_)
+            | WebcamSource::Iteris(_)
+            | WebcamSource::TxDot
+            | WebcamSource::Vegagerdin
+            | WebcamSource::Trafikverket => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
             WebcamSource::UsgsRivers => Self::River,
             WebcamSource::OpenDataHub
             | WebcamSource::Arso
             | WebcamSource::MetNorway
+            | WebcamSource::AviationWx
             | WebcamSource::Windy => Self::Other,
         }
     }

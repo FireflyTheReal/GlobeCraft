@@ -1,6 +1,8 @@
 //! The webcam services: names, credits, lists, picture hosts and how often their
 //! pictures change.
+pub use super::cars::CarsState;
 pub use super::ibi::Ibi511;
+pub use super::iteris::IterisState;
 
 /// Who publishes a camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -70,12 +72,24 @@ pub enum WebcamSource {
     KoreaIts,
     /// A "511" site on IBI's platform, with the user's key for it.
     Ibi(Ibi511),
+    /// A state's map on Castle Rock's CARS "511x" platform (off by default).
+    Cars(CarsState),
+    /// A state's map on Iteris' platform (off by default).
+    Iteris(IterisState),
+    /// TxDOT's ITS website district lists (off by default).
+    TxDot,
+    /// AviationWX.org's airfield cameras, each with its heading.
+    AviationWx,
+    /// Iceland's road administration (Vegagerðin).
+    Vegagerdin,
+    /// Sweden's Trafikverket, with the user's key; each camera's direction in degrees.
+    Trafikverket,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 60] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -123,6 +137,18 @@ impl WebcamSource {
         Self::Ibi(Ibi511::Connecticut),
         Self::Ibi(Ibi511::NewEngland),
         Self::Ibi(Ibi511::Alaska),
+        Self::Ibi(Ibi511::Manitoba),
+        Self::Ibi(Ibi511::Saskatchewan),
+        Self::Cars(CarsState::Colorado),
+        Self::Cars(CarsState::Minnesota),
+        Self::Cars(CarsState::NewYork),
+        Self::Iteris(IterisState::SouthDakota),
+        Self::Iteris(IterisState::Montana),
+        Self::Iteris(IterisState::SouthCarolina),
+        Self::TxDot,
+        Self::AviationWx,
+        Self::Vegagerdin,
+        Self::Trafikverket,
         Self::Windy,
     ];
 
@@ -159,6 +185,12 @@ impl WebcamSource {
             Self::Qld => "QLDTraffic (Queensland)",
             Self::KoreaIts => "Korea ITS",
             Self::Ibi(site) => site.site().name,
+            Self::TxDot => "TxDOT (Texas)",
+            Self::AviationWx => "AviationWX.org (airfields)",
+            Self::Vegagerdin => "Vegagerðin (Iceland)",
+            Self::Trafikverket => "Trafikverket (Sweden)",
+            Self::Cars(site) => site.site().name,
+            Self::Iteris(site) => site.site().name,
             Self::Windy => "Windy Webcams",
         }
     }
@@ -197,6 +229,12 @@ impl WebcamSource {
             Self::Qld => "qld",
             Self::KoreaIts => "korea_its",
             Self::Ibi(site) => site.site().code,
+            Self::TxDot => "txdot",
+            Self::AviationWx => "aviationwx",
+            Self::Vegagerdin => "vegagerdin",
+            Self::Trafikverket => "trafikverket",
+            Self::Cars(site) => site.site().code,
+            Self::Iteris(site) => site.site().code,
             Self::Windy => "windy",
         }
     }
@@ -209,7 +247,12 @@ impl WebcamSource {
     /// reuse. Lithuania's list is its website's and Roundshot shares its pictures
     /// through partners, so they wait to be turned on.
     pub fn default_on(self) -> bool {
-        !matches!(self, Self::Lithuania | Self::Roundshot)
+        // CARS, Iteris and TxDOT lists are their maps' own feeds, without published
+        // terms.
+        !matches!(
+            self,
+            Self::Lithuania | Self::Roundshot | Self::Cars(_) | Self::Iteris(_) | Self::TxDot
+        )
     }
 
     /// The user's key it needs, when it needs one.
@@ -224,6 +267,7 @@ impl WebcamSource {
             Self::Qld => Some(keys::QLD),
             Self::KoreaIts => Some(keys::KOREA_ITS),
             Self::Ibi(site) => Some(site.site().key),
+            Self::Trafikverket => Some(keys::TRAFIKVERKET),
             _ => None,
         }
     }
@@ -272,6 +316,12 @@ impl WebcamSource {
             }
             Self::KoreaIts => "National Transport Information Center (ITS Korea)",
             Self::Ibi(site) => site.site().credit,
+            Self::TxDot => "Texas Department of Transportation (ITS website)",
+            Self::AviationWx => "Weather data from AviationWX.org",
+            Self::Vegagerdin => "Vegagerðin (Icelandic Road and Coastal Administration)",
+            Self::Trafikverket => "Trafikverket (Swedish Transport Administration)",
+            Self::Cars(site) => site.site().credit,
+            Self::Iteris(site) => site.site().credit,
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -314,6 +364,12 @@ impl WebcamSource {
             Self::Qld => "https://qldtraffic.qld.gov.au/",
             Self::KoreaIts => "https://www.its.go.kr/opendata/",
             Self::Ibi(site) => site.site().home,
+            Self::TxDot => "https://its.txdot.gov/",
+            Self::AviationWx => "https://aviationwx.org/",
+            Self::Vegagerdin => "https://www.vegagerdin.is/",
+            Self::Trafikverket => "https://data.trafikverket.se/",
+            Self::Cars(site) => site.site().home,
+            Self::Iteris(site) => site.site().home,
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -371,6 +427,16 @@ impl WebcamSource {
             Self::Qld => "https://api.qldtraffic.qld.gov.au/v1/webcams",
             Self::KoreaIts => "https://openapi.its.go.kr:9443/cctvInfo",
             Self::Ibi(site) => site.site().list,
+            Self::TxDot => {
+                "https://its.txdot.gov/its/DistrictIts/GetCctvStatusListByDistrict?districtCode=AUS"
+            }
+            Self::AviationWx => "https://api.aviationwx.org/v1/weathercam/bulk",
+            Self::Vegagerdin => {
+                "https://gagnaveita.vegagerdin.is/geoserver/gis/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=gis:vefmyndavel_2024_1&outputFormat=application/json&srsName=EPSG:4326"
+            }
+            Self::Trafikverket => "https://api.trafikinfo.trafikverket.se/v2/data.json",
+            Self::Cars(site) => site.site().list,
+            Self::Iteris(site) => site.site().list,
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -444,6 +510,12 @@ impl WebcamSource {
             Self::Qld => &["qldtraffic.qld.gov.au", "*.qldtraffic.qld.gov.au"],
             Self::KoreaIts => &["*.ktict.co.kr", "*.its.go.kr"],
             Self::Ibi(site) => site.site().hosts,
+            Self::TxDot => &["its.txdot.gov"],
+            Self::AviationWx => &["api.aviationwx.org"],
+            Self::Vegagerdin => &["www.vegagerdin.is"],
+            Self::Trafikverket => &["api.trafikinfo.trafikverket.se"],
+            Self::Cars(site) => site.site().image_hosts,
+            Self::Iteris(site) => site.site().image_hosts,
             Self::Windy => &["imgproxy.windy.com"],
         }
     }
@@ -457,6 +529,8 @@ impl WebcamSource {
             Self::Deldot => &["video.deldot.gov"],
             Self::Maryland => &["*.sha.maryland.gov"],
             Self::KoreaIts => &["*.ktict.co.kr", "*.its.go.kr"],
+            Self::Cars(site) => site.site().stream_hosts,
+            Self::Iteris(site) => site.site().stream_hosts,
             _ => &[],
         }
     }
@@ -477,7 +551,11 @@ impl WebcamSource {
             | Self::Nsw
             | Self::Qld
             | Self::KoreaIts
-            | Self::Ibi(_) => 120,
+            | Self::Ibi(_)
+            | Self::Cars(_)
+            | Self::Iteris(_) => 120,
+            Self::AviationWx => 60,
+            Self::TxDot | Self::Trafikverket => 300,
             Self::TripCheck => 300,
             Self::DriveBc => 900,
             Self::Dgt | Self::Lithuania => 300,

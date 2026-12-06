@@ -71,6 +71,12 @@ pub(super) fn list(
             WebcamSource::Qld => super::asia_pacific::qld(&json),
             WebcamSource::KoreaIts => super::asia_pacific::korea(&json),
             WebcamSource::Ibi(site) => super::ibi::cameras(site, &json),
+            WebcamSource::Cars(state) => super::cars::cameras(state, &json),
+            WebcamSource::Iteris(state) => super::iteris::cameras(state, &json),
+            WebcamSource::TxDot => super::texas::cameras(&json),
+            WebcamSource::AviationWx => super::weather::aviationwx(&json),
+            WebcamSource::Vegagerdin => super::nordic::vegagerdin(&json),
+            WebcamSource::Trafikverket => super::nordic::trafikverket(&json),
             WebcamSource::Windy => super::windy::cameras(&json),
             WebcamSource::Dgt
             | WebcamSource::HongKong

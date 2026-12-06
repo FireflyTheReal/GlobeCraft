@@ -14,8 +14,11 @@ use std::time::Duration;
 mod americas;
 mod archive;
 mod asia_pacific;
+mod cars;
 mod decode;
 mod ibi;
+mod iteris;
+mod nordic;
 mod opendatahub;
 mod picture;
 mod records;
@@ -23,6 +26,7 @@ mod roundshot;
 mod sources;
 #[cfg(test)]
 mod tests;
+mod texas;
 mod video;
 mod weather;
 mod windy;
@@ -372,6 +376,17 @@ fn list_requests(
                 ])
             })
             .collect(),
+        // Every district, then its cameras.
+        WebcamSource::TxDot => texas::DISTRICTS
+            .iter()
+            .map(|district| client.get(texas::list(district)))
+            .collect(),
+        WebcamSource::Trafikverket => vec![
+            client
+                .post(source.list())
+                .header(reqwest::header::CONTENT_TYPE, "text/xml")
+                .body(nordic::trafikverket_query(key)),
+        ],
         _ => vec![request],
     }
 }

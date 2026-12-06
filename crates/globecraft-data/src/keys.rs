@@ -32,6 +32,7 @@ pub const TRIPCHECK: &str = "tripcheck";
 pub const NSW: &str = "nsw";
 pub const QLD: &str = "qldtraffic";
 pub const KOREA_ITS: &str = "korea_its";
+pub const TRAFIKVERKET: &str = "trafikverket";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -239,6 +240,30 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://511.alaska.gov/developers/doc",
         // Goes in the `key` query of its camera list only.
         hosts: &["511.alaska.gov"],
+    },
+    KeyedService {
+        id: TRAFIKVERKET,
+        name_key: "keys-trafikverket",
+        help_key: "keys-trafikverket-help",
+        signup_url: "https://data.trafikverket.se/oauth2/Account/register",
+        // Goes in the body of its camera query only.
+        hosts: &["api.trafikinfo.trafikverket.se"],
+    },
+    KeyedService {
+        id: "ibi_manitoba",
+        name_key: "keys-ibi-manitoba",
+        help_key: "keys-ibi-help",
+        signup_url: "https://www.manitoba511.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["www.manitoba511.ca"],
+    },
+    KeyedService {
+        id: "ibi_saskatchewan",
+        name_key: "keys-ibi-saskatchewan",
+        help_key: "keys-ibi-help",
+        signup_url: "https://hotline.gov.sk.ca/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["hotline.gov.sk.ca"],
     },
 ];
 

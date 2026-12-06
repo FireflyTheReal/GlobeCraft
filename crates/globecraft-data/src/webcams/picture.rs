@@ -110,9 +110,18 @@ async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<WebcamPicture, crate:
             camera.source.name()
         )));
     }
+    let camera_source = camera.source;
     let client = crate::http::client(crate::http::Policy::Webcams)?;
     let bytes = crate::http::body(client.get(&address), MAX_PICTURE_BYTES).await?;
     crate::cpu::run(crate::cpu::Service::Files, move || {
+        // TxDOT answers its snapshot as base64 inside JSON.
+        let bytes = if camera_source == WebcamSource::TxDot {
+            let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+            super::texas::snapshot(&json)
+                .ok_or_else(|| crate::Error::msg("TxDOT's answer has no snapshot"))?
+        } else {
+            bytes
+        };
         picture(&bytes, max_side)
     })
     .await

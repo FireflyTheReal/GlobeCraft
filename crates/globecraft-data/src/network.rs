@@ -372,6 +372,27 @@ pub static SERVICES: &[Service] = &[
             "ctroads.org",
             "newengland511.org",
             "511.alaska.gov",
+            // Round 7: AviationWX, Vegagerðin; CARS, Iteris and TxDOT when turned on;
+            // Trafikverket and two more "511" sites with the user's key.
+            "api.aviationwx.org",
+            "gagnaveita.vegagerdin.is",
+            "www.vegagerdin.is",
+            "api-511x-co.carsprogram.org",
+            "api-511x-mn.carsprogram.org",
+            "api-511x-nysdot.carsprogram.org",
+            "cocam.carsprogram.org",
+            "public.carsprogram.org",
+            "video.dot.state.mn.us",
+            "*.nysdot.skyvdn.com",
+            "sd.cdn.iteris-atis.com",
+            "mt.cdn.iteris-atis.com",
+            "sc.cdn.iteris-atis.com",
+            "scdotsnap.us-east-1.skyvdn.com",
+            "*.us-east-1.skyvdn.com",
+            "its.txdot.gov",
+            "api.trafikinfo.trafikverket.se",
+            "www.manitoba511.ca",
+            "hotline.gov.sk.ca",
             // Roundshot, when turned on: camera pages and pictures (`storage{N}`).
             "*.roundshot.com",
             // With the user's key only.

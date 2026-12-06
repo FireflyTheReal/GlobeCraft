@@ -1,7 +1,8 @@
 //! Weather services' cameras: ARSO's (Slovenia), several per station, each looking
-//! one way; and MET Norway's station cameras.
+//! one way; MET Norway's station cameras; and AviationWX.org's airfield cameras.
 use super::americas::compass;
-use super::decode::{Fields, camera, place};
+use super::archive::Frame;
+use super::decode::{Fields, camera, number, place};
 use super::records::{records, text};
 use super::{Webcam, WebcamSource};
 
@@ -96,6 +97,81 @@ pub(super) fn met_norway(bytes: &[u8]) -> Vec<Webcam> {
         .collect()
 }
 
+/// AviationWX.org's site: its API answers relative history addresses on it.
+const AVIATIONWX: &str = "https://api.aviationwx.org";
+/// The picture size shown (its own sizes: 360, 720, 1080 and the original).
+const AVIATIONWX_SIZE: &str = "size=1080";
+
+/// AviationWX.org's `v1/weathercam/bulk`: `airports[]` with `id`, `name`, `lat`, `lon`
+/// and `webcams[]` (`index`, `name`, `image_url`, `refresh_seconds`,
+/// `approximate_heading`, `operator`). Cameras it relays from other operators (WSDOT)
+/// are left to their own services.
+pub(super) fn aviationwx(json: &serde_json::Value) -> Vec<Webcam> {
+    let airports = json["airports"].as_array().into_iter().flatten();
+    airports
+        .flat_map(|airport| {
+            let webcams = airport["webcams"].as_array().cloned().unwrap_or_default();
+            webcams.into_iter().filter_map(move |webcam| {
+                if webcam["operator"] != "aviationwx" {
+                    return None;
+                }
+                let image = webcam["image_url"].as_str()?;
+                camera(
+                    WebcamSource::AviationWx,
+                    Fields {
+                        id: format!(
+                            "{}-{}",
+                            airport["id"].as_str()?,
+                            number(&webcam["index"])? as u32
+                        ),
+                        name: webcam["name"]
+                            .as_str()
+                            .or_else(|| airport["name"].as_str())
+                            .unwrap_or_default()
+                            .to_owned(),
+                        at: place(number(&airport["lat"]), number(&airport["lon"]))?,
+                        heading_deg: number(&webcam["approximate_heading"])
+                            .filter(|h| (0.0..=360.0).contains(h))
+                            .map(|h| h as f32),
+                        fov_deg: None,
+                        views: vec![format!("{image}?{AVIATIONWX_SIZE}")],
+                        page: airport["url"].as_str().map(str::to_owned),
+                        interval_secs: number(&webcam["refresh_seconds"]).map(|s| s as u32),
+                        stream: None,
+                    },
+                )
+            })
+        })
+        .collect()
+}
+
+/// A camera's history list: its view without `/image?size=…`, with `/history`.
+pub(super) fn aviationwx_history(view: &str) -> Option<String> {
+    view.split_once("/image?")
+        .map(|(camera, _)| format!("{camera}/history"))
+}
+
+/// AviationWX's history answer: `frames[]` with `timestamp` and a relative `url`,
+/// newest first; given oldest first.
+pub(super) fn aviationwx_frames(history: &serde_json::Value) -> Vec<Frame> {
+    let frames = history["frames"].as_array().into_iter().flatten();
+    let mut frames: Vec<Frame> = frames
+        .filter_map(|frame| {
+            let at = chrono::DateTime::from_timestamp(frame["timestamp"].as_i64()?, 0)?;
+            let url = frame["url"].as_str()?;
+            url.starts_with("/v1/").then(|| Frame {
+                label: at.format(DATE_CLOCK_UTC).to_string().into(),
+                address: format!("{AVIATIONWX}{url}&{AVIATIONWX_SIZE}").into(),
+            })
+        })
+        .collect();
+    frames.sort_by(|a, b| a.label.cmp(&b.label));
+    frames
+}
+
+/// How AviationWX frame times are labelled.
+const DATE_CLOCK_UTC: &str = "%Y-%m-%d %H:%M UTC";
+
 fn after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
     text.find(marker).map(|at| &text[at + marker.len()..])
 }
@@ -166,6 +242,39 @@ mod tests {
         assert_eq!(
             &*cameras[1].views[0],
             "https://meteo.arso.gov.si/uploads/probase/www/observ/webcam/PTUJ_dir/siwc_PTUJ_s.jpg"
+        );
+    }
+
+    #[test]
+    fn aviationwx_cameras_and_their_history() {
+        let bulk: serde_json::Value = serde_json::from_str(
+            r#"{"airports":[{"id":"02id","name":"Morgan Ranch Airport","lat":44.55117,"lon":-115.30583,
+              "url":"https://02id.aviationwx.org/","webcams":[
+              {"index":0,"name":"02ID - North","image_url":"https://api.aviationwx.org/v1/airports/02id/webcams/0/image",
+               "refresh_seconds":60,"approximate_heading":0,"operator":"aviationwx"},
+              {"index":1,"name":"Relayed","image_url":"https://api.aviationwx.org/v1/airports/02id/webcams/1/image",
+               "approximate_heading":90,"operator":"wsdot"}]}]}"#,
+        )
+        .unwrap();
+        let found = aviationwx(&bulk);
+        assert_eq!(found.len(), 1);
+        assert_eq!(&*found[0].id, "02id-0");
+        assert_eq!(found[0].heading_deg, Some(0.0));
+        let view = &*found[0].views[0];
+        assert_eq!(
+            aviationwx_history(view).as_deref(),
+            Some("https://api.aviationwx.org/v1/airports/02id/webcams/0/history")
+        );
+        let history: serde_json::Value = serde_json::from_str(
+            r#"{"frames":[{"timestamp":1796566560,"url":"/v1/airports/02id/webcams/0/history?ts=1796566560"},
+              {"timestamp":1796566260,"url":"/v1/airports/02id/webcams/0/history?ts=1796566260"}]}"#,
+        )
+        .unwrap();
+        let frames = aviationwx_frames(&history);
+        assert_eq!(&*frames[0].label, "2026-12-06 14:11 UTC");
+        assert_eq!(
+            &*frames[1].address,
+            "https://api.aviationwx.org/v1/airports/02id/webcams/0/history?ts=1796566560&size=1080"
         );
     }
 
