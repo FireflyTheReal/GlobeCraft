@@ -133,15 +133,7 @@ async fn fetch(
     segments: tokio::sync::mpsc::Sender<Fetched>,
 ) -> Result<(), crate::Error> {
     let client = crate::http::client(crate::http::Policy::Webcams)?;
-    let address = within(hosts, reqwest::Url::parse(stream).map_err(bad_address)?)?;
-    let media_address = match read_playlist(&client, &address).await? {
-        playlist::Playlist::Variants(variants) => {
-            let variant = playlist::pick(&variants, MAX_BANDWIDTH_BPS)
-                .ok_or_else(|| crate::Error::msg("the stream lists no variant"))?;
-            within(hosts, address.join(&variant.uri).map_err(bad_address)?)?
-        }
-        playlist::Playlist::Media(_) => address,
-    };
+    let media_address = media_playlist(&client, stream, hosts).await?;
     let mut next = None;
     loop {
         let playlist::Playlist::Media(media) = read_playlist(&client, &media_address).await? else {
@@ -178,6 +170,53 @@ async fn fetch(
         let wait = Duration::from_secs_f64(media.target_secs.max(0.0) / 2.0);
         tokio::time::sleep(wait.max(MIN_PLAYLIST_WAIT)).await;
     }
+}
+
+/// The media playlist of `stream`: itself, or the variant played when it lists them.
+async fn media_playlist(
+    client: &reqwest::Client,
+    stream: &str,
+    hosts: &[&str],
+) -> Result<reqwest::Url, crate::Error> {
+    let address = within(hosts, reqwest::Url::parse(stream).map_err(bad_address)?)?;
+    Ok(match read_playlist(client, &address).await? {
+        playlist::Playlist::Variants(variants) => {
+            let variant = playlist::pick(&variants, MAX_BANDWIDTH_BPS)
+                .ok_or_else(|| crate::Error::msg("the stream lists no variant"))?;
+            within(hosts, address.join(&variant.uri).map_err(bad_address)?)?
+        }
+        playlist::Playlist::Media(_) => address,
+    })
+}
+
+/// A still of a camera that has only a live stream: the first picture of its newest
+/// segment (segments start with a key frame).
+pub(super) async fn still(stream: &str, hosts: &[&str]) -> Result<Picture, crate::Error> {
+    let client = crate::http::client(crate::http::Policy::Webcams)?;
+    let media_address = media_playlist(&client, stream, hosts).await?;
+    let playlist::Playlist::Media(media) = read_playlist(&client, &media_address).await? else {
+        return Err(crate::Error::msg(
+            "the stream's playlist lists variants again",
+        ));
+    };
+    let newest = media
+        .segments
+        .last()
+        .ok_or_else(|| crate::Error::msg("the stream has no segment yet"))?;
+    let address = within(hosts, media_address.join(&newest.uri).map_err(bad_address)?)?;
+    let bytes = crate::http::body(client.get(address), MAX_SEGMENT_BYTES).await?;
+    crate::cpu::run(crate::cpu::Service::Features, move || {
+        let mut decoder = openh264::decoder::Decoder::new().map_err(decoder_error)?;
+        for unit in ts::access_units(&bytes)? {
+            if let Ok(Some(picture)) = decode(&mut decoder, &unit.nal) {
+                return Ok(picture);
+            }
+        }
+        Err(crate::Error::msg(
+            "the stream's newest segment showed no picture",
+        ))
+    })
+    .await
 }
 
 async fn read_playlist(

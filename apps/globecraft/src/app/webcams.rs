@@ -149,6 +149,7 @@ impl WebcamKind {
             | WebcamSource::Tfl
             | WebcamSource::Caltrans
             | WebcamSource::Vdot
+            | WebcamSource::Deldot
             | WebcamSource::Lithuania => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
             WebcamSource::UsgsRivers => Self::River,

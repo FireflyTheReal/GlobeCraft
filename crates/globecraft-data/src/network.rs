@@ -294,6 +294,8 @@ pub static SERVICES: &[Service] = &[
             "cwwp2.dot.ca.gov",
             "511.vdot.virginia.gov",
             "snapshot.vdotcameras.com",
+            "tmc.deldot.gov",
+            "video.deldot.gov",
             // Live video, played in the app for the picked camera only.
             "*.vdotcameras.com",
             "wzmedia.dot.ca.gov",

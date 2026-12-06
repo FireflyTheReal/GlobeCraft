@@ -964,7 +964,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "camera",
         Live,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","lithuania","opendatahub","roundshot","windy"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","windy"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
     ),
     command!(
         "webcam.clear",
@@ -980,7 +980,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "camera",
         Live,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","lithuania","opendatahub","roundshot","windy"],"description":"The webcam service"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","windy"],"description":"The webcam service"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
         "webcam.large",

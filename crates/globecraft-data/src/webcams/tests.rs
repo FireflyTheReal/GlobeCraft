@@ -550,3 +550,26 @@ fn windy_cameras_link_their_timelapse_players() {
     };
     assert!(panomax.timelapses().is_empty());
 }
+
+#[test]
+fn delaware_cameras_are_their_streams() {
+    let cameras = one(
+        WebcamSource::Deldot,
+        r#"{"cameraCount":3,"videoCameras":[
+            {"urls":{"m3u8":"http://video.deldot.gov:1935/live/KCAM001.stream/playlist.m3u8",
+                     "m3u8s":"https://video.deldot.gov:443/live/KCAM001.stream/playlist.m3u8"},
+             "id":"KCAM001","title":"DE 1 @ MILFORD NECK RD (NORTH OFF)","county":"Kent",
+             "lat":38.990956,"lon":-75.448636,"enabled":true,"status":"Active"},
+            {"urls":{"m3u8s":"https://video.deldot.gov/live/KCAM002.stream/playlist.m3u8"},
+             "id":"KCAM002","title":"Down","lat":39.0,"lon":-75.5,"enabled":true,
+             "status":"Unavailable"},
+            {"urls":{"m3u8s":"https://elsewhere.example/live/x/playlist.m3u8"},
+             "id":"KCAM003","title":"Elsewhere","lat":39.0,"lon":-75.5,"enabled":true,
+             "status":"Active"}
+        ]}"#,
+    );
+    assert_eq!(cameras.len(), 1);
+    let stream = "https://video.deldot.gov/live/KCAM001.stream/playlist.m3u8";
+    assert_eq!(&*cameras[0].views[0], stream);
+    assert_eq!(cameras[0].stream.as_deref(), Some(stream));
+}

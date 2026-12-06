@@ -57,6 +57,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [Virginia DOT (511 Virginia)](https://511.vdot.virginia.gov/) | Live webcams layer: Virginia road cameras | VDOT terms; credited in the app |
 | [Open Data Hub (NOI Techpark)](https://opendatahub.com/) | Live webcams layer: South Tyrol and Dolomites cameras, A22 Brenner motorway | CC0 records; pictures by each camera's operator, credited in the app |
 | [Roundshot](https://www.roundshot.com/) (Seitz Phototechnik) | Live webcams layer, when turned on: 360° livecams | © Roundshot and each camera's owner; credited and linked in the app. Roundshot shares its pictures with others through partners (Windy among them), so the service is off by default |
+| [Delaware DOT (DelDOT)](https://deldot.gov/map/) | Live webcams layer: Delaware road cameras (live video, and a still from it) | Public; credited in the app |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |
 | [Windy Webcams](https://www.windy.com/webcams) | Live webcams layer, with the user's key: worldwide webcams | "Webcams provided by windy.com"; Windy's API terms |
 

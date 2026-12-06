@@ -45,6 +45,7 @@ pub(super) fn list(
             WebcamSource::UsgsRivers => usgs_rivers(&json, now),
             WebcamSource::Caltrans => caltrans(&json),
             WebcamSource::Vdot => vdot(&json),
+            WebcamSource::Deldot => deldot(&json),
             WebcamSource::Lithuania => lithuania(&json),
             WebcamSource::OpenDataHub => super::opendatahub::cameras(&json),
             WebcamSource::Roundshot => {
@@ -541,6 +542,35 @@ fn vdot(json: &Value) -> Vec<Webcam> {
                     page: None,
                     interval_secs: None,
                     stream: properties["https_url"].as_str().map(str::to_owned),
+                },
+            )
+        })
+        .collect()
+}
+
+/// DelDOT's `videocamera.json`: `videoCameras[]` with `id`, `title`, `lat`, `lon`,
+/// `enabled`, `status` and `urls.m3u8s` (HTTPS HLS). It has no still pictures: the
+/// stream is its view, and a still is taken from it.
+fn deldot(json: &Value) -> Vec<Webcam> {
+    let cameras = json["videoCameras"].as_array().into_iter().flatten();
+    cameras
+        .filter(|cam| cam["enabled"] == true && cam["status"] == "Active")
+        .filter_map(|cam| {
+            let stream = cam["urls"]["m3u8s"].as_str()?;
+            // `https://video.deldot.gov:443/…`: the default port written out.
+            let stream = reqwest::Url::parse(stream).ok()?.to_string();
+            camera(
+                WebcamSource::Deldot,
+                Fields {
+                    id: cam["id"].as_str()?.to_owned(),
+                    name: cam["title"].as_str().unwrap_or_default().to_owned(),
+                    at: place(number(&cam["lat"]), number(&cam["lon"]))?,
+                    heading_deg: None,
+                    fov_deg: None,
+                    views: vec![stream.clone()],
+                    page: None,
+                    interval_secs: None,
+                    stream: Some(stream),
                 },
             )
         })

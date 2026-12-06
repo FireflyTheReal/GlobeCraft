@@ -93,6 +93,17 @@ async fn fetch(camera: &Webcam, ask: PictureAsk) -> Result<WebcamPicture, crate:
         }
         PictureAsk::Past(address) => (address.to_string(), MAX_SIDE),
     };
+    // A camera with only a live stream: a still from it.
+    if address.contains(".m3u8") {
+        let still = super::video::still(&address, camera.source.stream_hosts()).await?;
+        return crate::cpu::run(crate::cpu::Service::Files, move || {
+            Ok(levels(
+                image::RgbaImage::from_raw(still.width, still.height, still.rgba)
+                    .ok_or_else(|| crate::Error::msg("a video picture of the wrong size"))?,
+            ))
+        })
+        .await;
+    }
     if !allowed_picture(camera.source, &address) {
         return Err(crate::Error::msg(format!(
             "a {} picture outside its image hosts was refused",
@@ -168,7 +179,11 @@ pub(super) fn picture(bytes: &[u8], max_side: u32) -> Result<WebcamPicture, crat
     if image.width().max(image.height()) > max_side {
         image = image.resize(max_side, max_side, image::imageops::FilterType::Triangle);
     }
-    let mut level = image.to_rgba8();
+    Ok(levels(image.to_rgba8()))
+}
+
+/// A picture and its halvings down to `MIN_LEVEL_SIDE`.
+fn levels(mut level: image::RgbaImage) -> WebcamPicture {
     let mut levels = Vec::new();
     loop {
         let (width, height) = level.dimensions();
@@ -191,5 +206,5 @@ pub(super) fn picture(bytes: &[u8], max_side: u32) -> Result<WebcamPicture, crat
             None => break,
         }
     }
-    Ok(WebcamPicture { levels })
+    WebcamPicture { levels }
 }

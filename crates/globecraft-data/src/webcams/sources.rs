@@ -26,6 +26,8 @@ pub enum WebcamSource {
     Caltrans,
     /// Virginia DOT's 511 cameras.
     Vdot,
+    /// Delaware DOT's cameras: live video only, a still taken from it.
+    Deldot,
     /// Lithuania's road cameras (Via Lietuva, eismoinfo.lt): its website's own list,
     /// not an open-data release, so off until the user turns it on.
     Lithuania,
@@ -40,7 +42,7 @@ pub enum WebcamSource {
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -52,6 +54,7 @@ impl WebcamSource {
         Self::UsgsRivers,
         Self::Caltrans,
         Self::Vdot,
+        Self::Deldot,
         Self::Lithuania,
         Self::OpenDataHub,
         Self::Roundshot,
@@ -71,6 +74,7 @@ impl WebcamSource {
             Self::UsgsRivers => "USGS river cameras",
             Self::Caltrans => "Caltrans",
             Self::Vdot => "Virginia 511 (VDOT)",
+            Self::Deldot => "DelDOT (Delaware)",
             Self::Lithuania => "Via Lietuva (eismoinfo.lt)",
             Self::OpenDataHub => "Open Data Hub (South Tyrol)",
             Self::Roundshot => "Roundshot",
@@ -92,6 +96,7 @@ impl WebcamSource {
             Self::UsgsRivers => "usgs_rivers",
             Self::Caltrans => "caltrans",
             Self::Vdot => "vdot",
+            Self::Deldot => "deldot",
             Self::Lithuania => "lithuania",
             Self::OpenDataHub => "opendatahub",
             Self::Roundshot => "roundshot",
@@ -129,6 +134,7 @@ impl WebcamSource {
             Self::UsgsRivers => "USGS HIVIS (public domain)",
             Self::Caltrans => "Caltrans",
             Self::Vdot => "Virginia Department of Transportation (511 Virginia)",
+            Self::Deldot => "Delaware Department of Transportation (DelDOT)",
             Self::Lithuania => "Via Lietuva, eismoinfo.lt",
             Self::OpenDataHub => {
                 "Open Data Hub (NOI Techpark), CC0; pictures by each camera's operator"
@@ -152,6 +158,7 @@ impl WebcamSource {
             Self::UsgsRivers => "https://apps.usgs.gov/hivis/",
             Self::Caltrans => "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm",
             Self::Vdot => "https://511.vdot.virginia.gov/",
+            Self::Deldot => "https://deldot.gov/map/",
             Self::Lithuania => "https://eismoinfo.lt/",
             Self::OpenDataHub => "https://opendatahub.com/",
             Self::Roundshot => "https://www.roundshot.com/en/livecam-references.html/102",
@@ -176,6 +183,7 @@ impl WebcamSource {
             // District 1's; `CALTRANS_DISTRICTS` are read alike.
             Self::Caltrans => "https://cwwp2.dot.ca.gov/data/d1/cctv/cctvStatusD01.json",
             Self::Vdot => "https://511.vdot.virginia.gov/services/511/map/layers/map/cams",
+            Self::Deldot => "https://tmc.deldot.gov/json/videocamera.json",
             Self::Lithuania => {
                 "https://eismoinfo.lt/eismoinfo-backend/layer-static-features/VKR?lks=false"
             }
@@ -214,6 +222,8 @@ impl WebcamSource {
             Self::UsgsRivers => &["usgs-nims-images.s3.amazonaws.com"],
             Self::Caltrans => &["cwwp2.dot.ca.gov"],
             Self::Vdot => &["snapshot.vdotcameras.com"],
+            // Its stream, a still taken from it (see `stream_hosts`).
+            Self::Deldot => &["video.deldot.gov"],
             Self::Lithuania => &["eismoinfo.lt"],
             // The hosts its CC0 cameras' pictures were on (5 Dec 2026); a camera that
             // moves elsewhere is left out until it is added here.
@@ -252,6 +262,7 @@ impl WebcamSource {
             // `media-sfs{N}.vdotcameras.com`.
             Self::Vdot => &["*.vdotcameras.com"],
             Self::Caltrans => &["wzmedia.dot.ca.gov"],
+            Self::Deldot => &["video.deldot.gov"],
             _ => &[],
         }
     }
@@ -260,7 +271,7 @@ impl WebcamSource {
     /// after this (seconds).
     pub fn refresh_secs(self) -> u64 {
         match self {
-            Self::Tfl | Self::Nzta | Self::Vdot => 120,
+            Self::Tfl | Self::Nzta | Self::Vdot | Self::Deldot => 120,
             Self::Dgt | Self::Lithuania => 300,
             Self::UsgsRivers => 900,
             _ => 600,

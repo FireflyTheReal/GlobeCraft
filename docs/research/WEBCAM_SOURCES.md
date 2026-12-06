@@ -6,7 +6,7 @@ Compiled 4–5 Dec 2026 (four research rounds plus hands-on endpoint checks). Sa
 
 **Round 4 (5 Dec 2026):** South Tyrol's Open Data Hub `WebcamInfo` is the best new keyless list (2,012 entries; 124 CC0 cameras with a direct picture, now in the app). German traffic webcams are switched off **nationwide**, Länder included, for security reasons since 2022, which explains Autobahn GmbH's empty list. Roundshot has a global list, but it is not public (partner API behind login and IP whitelist); its terms route redistribution through sharing partners such as Windy.
 
-**In GlobeCraft (5 Dec 2026):** Panomax, Foto-Webcam.eu (with partners), Digitraffic, DGT, NZTA, TfL, USGS AshCam, GeoNet, USGS HIVIS rivers, Caltrans, VDOT, Lithuania (opt-in), Open Data Hub, Roundshot (opt-in, crawled) and Windy with the user's key. Archives and the timeline cover Panomax, Foto-Webcam.eu, Digitraffic, USGS rivers, Caltrans and Roundshot. VDOT and Caltrans live video (HLS, H.264) plays inside the app (OpenH264).
+**In GlobeCraft (5 Dec 2026):** Panomax, Foto-Webcam.eu (with partners), Digitraffic, DGT, NZTA, TfL, USGS AshCam, GeoNet, USGS HIVIS rivers, Caltrans, VDOT, Lithuania (opt-in), Open Data Hub, Roundshot (opt-in, crawled) and Windy with the user's key. Archives and the timeline cover Panomax, Foto-Webcam.eu, Digitraffic, USGS rivers, Caltrans and Roundshot. VDOT, Caltrans and DelDOT live video (HLS, H.264) plays inside the app (OpenH264); DelDOT (356 active cameras, video only) shows a still taken from its stream.
 
 ## Every country: Europe A–L
 

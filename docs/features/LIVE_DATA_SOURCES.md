@@ -57,7 +57,9 @@ complete, instantaneous global tracking. Marker extrapolation is limited to
 **Live webcams:** public cameras from official or operator-run lists: Panomax (360°
 and wide panoramas), Foto-Webcam.eu and its partners (Alps), Fintraffic Digitraffic
 (Finnish road weather), DGT (Spanish roads, DATEX II), NZTA (New Zealand roads), TfL
-JamCams (London), Caltrans (California, twelve district lists), Virginia 511, USGS
+JamCams (London), Caltrans (California, twelve district lists), Virginia 511, DelDOT
+(Delaware: live video only, so its card's picture is the first picture of the stream's
+newest segment), USGS
 AshCam and GeoNet (volcanoes) and USGS HIVIS (river gauges), none needing a key;
 South Tyrol's Open Data Hub (Dolomites ski areas and the A22 Brenner motorway; only
 cameras it releases as CC0 with a picture, not a viewer page); Lithuania's road
@@ -95,7 +97,7 @@ every 0.25 s) shows each at once. Windy cameras link Windy's own timelapse playe
 (day, month, year, all) in the browser: its free tier allows opening or embedding the
 player, not taking its pictures out.
 
-Cameras with a live stream (VDOT, Caltrans) play it in the app (`webcam.video`): the
+Cameras with a live stream (VDOT, Caltrans, DelDOT) play it in the app (`webcam.video`): the
 HLS playlist is read again as the stream goes on, each new MPEG-TS segment fetched
 from the service's stream hosts only (`*.vdotcameras.com`, `wzmedia.dot.ca.gov`) and
 its H.264 pictures decoded with OpenH264 on the CPU workers, one picture at a time,
