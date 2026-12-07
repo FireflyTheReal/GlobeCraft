@@ -148,6 +148,16 @@ async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
     }
     match camera.source {
         // The picture on its page (Vancouver's), or the newest one its page lists (JMA's).
+        // A Vancouver camera whose page did not answer when its list was read.
+        WebcamSource::Vancouver if !view.ends_with(".htm") => return Ok(view.to_owned()),
+        WebcamSource::OnTheSnow => {
+            let key = camera
+                .source
+                .key()
+                .and_then(crate::keys::get)
+                .ok_or_else(|| crate::Error::msg("OnTheSnow needs a key"))?;
+            return super::onthesnow::newest(&camera.id, &key).await;
+        }
         WebcamSource::Vancouver | WebcamSource::JmaVolcano => {
             let client = crate::http::client(crate::http::Policy::Webcams)?;
             let bytes = crate::http::body(client.get(view), MAX_LISTING_BYTES).await?;

@@ -21,6 +21,7 @@ mod ibi;
 mod iteris;
 mod keyed_more;
 mod nordic;
+mod onthesnow;
 mod opendatahub;
 mod picture;
 mod records;
@@ -30,6 +31,7 @@ mod sources;
 #[cfg(test)]
 mod tests;
 mod texas;
+mod us_maps;
 mod video;
 mod weather;
 mod windy;
@@ -324,6 +326,9 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
         ),
         None => None,
     };
+    if source == WebcamSource::OnTheSnow {
+        return onthesnow::cameras(key.as_deref().unwrap_or_default()).await;
+    }
     let mut cameras = Vec::new();
     for request in list_requests(&client, source, key.as_deref()) {
         let bytes = crate::http::body(request, MAX_LIST_BYTES).await?;
@@ -334,6 +339,9 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
             })
             .await?,
         );
+    }
+    if source == WebcamSource::Vancouver {
+        return Ok(americas_more::vancouver_views(cameras).await);
     }
     Ok(cameras)
 }

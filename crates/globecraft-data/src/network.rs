@@ -430,6 +430,11 @@ pub static SERVICES: &[Service] = &[
             "ipcamlive.com",
             "*.ipcamlive.com",
             "www.drivenc.gov",
+            // Kentucky and NMRoads when turned on; OnTheSnow with the user's key.
+            "www.trimarc.org",
+            "servicev5.nmroads.com",
+            "partner-api.onthesnow.com",
+            "ots-webcams.s3.amazonaws.com",
             // Roundshot, when turned on: camera pages and pictures (`storage{N}`).
             "*.roundshot.com",
             // With the user's key only.

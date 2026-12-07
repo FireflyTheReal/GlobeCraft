@@ -179,7 +179,9 @@ impl WebcamKind {
             | WebcamSource::Seattle
             | WebcamSource::Vancouver
             | WebcamSource::Ottawa
-            | WebcamSource::Montenegro => Self::Road,
+            | WebcamSource::Montenegro
+            | WebcamSource::Kentucky
+            | WebcamSource::NmRoads => Self::Road,
             WebcamSource::UsgsAshCam | WebcamSource::GeoNet | WebcamSource::JmaVolcano => {
                 Self::Volcano
             }
@@ -192,6 +194,7 @@ impl WebcamKind {
             | WebcamSource::Nps
             | WebcamSource::NdbcBuoys
             | WebcamSource::NoaaGml
+            | WebcamSource::OnTheSnow
             | WebcamSource::Windy => Self::Other,
         }
     }

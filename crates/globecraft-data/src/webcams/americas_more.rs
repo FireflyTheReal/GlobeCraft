@@ -16,6 +16,9 @@ const SEATTLE_PICTURES: &str = "https://www.seattle.gov/trafficcams/images/";
 /// is added when the picture is fetched (see `ottawa_picture`). Its optional `id`, a
 /// user id, is left out; one id may ask for a camera once a minute.
 const OTTAWA_PICTURES: &str = "https://traffic.ottawa.ca/opendata/camera";
+/// Vancouver camera pages read at once, and the largest read.
+const VANCOUVER_PARALLEL_PAGES: usize = 4;
+const VANCOUVER_MAX_PAGE_BYTES: u64 = 256 * 1024;
 /// Ottawa numbers the province's (MTO) cameras on its map from here on; its open
 /// data serves only the city's.
 const OTTAWA_FIRST_PROVINCIAL_NUMBER: u64 = 2000;
@@ -227,8 +230,8 @@ pub(super) fn seattle(json: &Value) -> Vec<Webcam> {
 }
 
 /// Vancouver's open dataset `web-cam-url-links`: `[{mapid, name, url, geo_point_2d:
-/// {lat, lon}}]`, `url` a page with the intersection's pictures (see
-/// `vancouver_picture`).
+/// {lat, lon}}]`, `url` a page with the intersection's pictures, which become its
+/// views (see `vancouver_views`).
 pub(super) fn vancouver(json: &Value) -> Vec<Webcam> {
     let cameras = json.as_array().into_iter().flatten();
     cameras
@@ -255,17 +258,69 @@ pub(super) fn vancouver(json: &Value) -> Vec<Webcam> {
         .collect()
 }
 
-/// The first camera picture on a Vancouver camera page (`<img
-/// src="cameraimages/….jpg">`), as an address.
+/// The camera pictures on a Vancouver camera page (`<img src="cameraimages/….jpg">`),
+/// one for each way the intersection's cameras look, as addresses.
+pub(super) fn vancouver_pictures(page: &str, html: &str) -> Vec<String> {
+    let Ok(base) = reqwest::Url::parse(page) else {
+        return Vec::new();
+    };
+    html.split("src=\"")
+        .skip(1)
+        .filter_map(|rest| {
+            let source = &rest[..rest.find('"')?];
+            source
+                .starts_with("cameraimages/")
+                .then(|| base.join(source).ok().map(String::from))
+                .flatten()
+        })
+        .collect()
+}
+
+/// The first camera picture on a Vancouver camera page.
 pub(super) fn vancouver_picture(page: &str, html: &str) -> Option<String> {
-    let base = reqwest::Url::parse(page).ok()?;
-    html.split("src=\"").skip(1).find_map(|rest| {
-        let source = &rest[..rest.find('"')?];
-        source
-            .starts_with("cameraimages/")
-            .then(|| base.join(source).ok().map(String::from))
-            .flatten()
-    })
+    vancouver_pictures(page, html).into_iter().next()
+}
+
+/// Vancouver's cameras with their pages' pictures as their views, the pages read a
+/// few at a time; a camera whose page did not answer keeps its page, read again when
+/// it is shown.
+pub(super) async fn vancouver_views(cameras: Vec<Webcam>) -> Vec<Webcam> {
+    let Ok(client) = crate::http::client(crate::http::Policy::Webcams) else {
+        return cameras;
+    };
+    let mut pending = cameras.into_iter().enumerate();
+    let mut pages = tokio::task::JoinSet::new();
+    let mut done = Vec::new();
+    loop {
+        while pages.len() < VANCOUVER_PARALLEL_PAGES {
+            let Some((index, cam)) = pending.next() else {
+                break;
+            };
+            let request = client.get(&*cam.views[0]);
+            pages.spawn(async move {
+                let html = crate::http::body(request, VANCOUVER_MAX_PAGE_BYTES).await;
+                (index, cam, html)
+            });
+        }
+        let Some(Ok((index, mut cam, html))) = pages.join_next().await else {
+            break;
+        };
+        if let Ok(html) = html {
+            let page = cam.views[0].to_string();
+            let views: Vec<std::sync::Arc<str>> =
+                vancouver_pictures(&page, &String::from_utf8_lossy(&html))
+                    .into_iter()
+                    .filter(|view| super::allowed_picture(WebcamSource::Vancouver, view))
+                    .map(std::sync::Arc::from)
+                    .collect();
+            if !views.is_empty() {
+                cam.views = views.into();
+            }
+        }
+        done.push((index, cam));
+    }
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, cam)| cam).collect()
 }
 
 /// Ottawa's camera list: `{cameras: [{id, camera_number, name, latitude, longitude}]}`;
@@ -391,6 +446,14 @@ mod tests {
             "geo_point_2d": {"lon": -123.0337, "lat": 49.2581}}]),
         );
         assert_eq!(vancouver_cams.len(), 1);
+        assert_eq!(
+            vancouver_pictures(
+                "https://trafficcams.vancouver.ca/grandview4.htm",
+                r#"<img src="cameraimages/A.jpg" /><img src="cameraimages/B.jpg" /><img src="../x.jpg" />"#
+            )
+            .len(),
+            2
+        );
         assert_eq!(
             vancouver_picture(
                 "https://trafficcams.vancouver.ca/grandview4.htm",

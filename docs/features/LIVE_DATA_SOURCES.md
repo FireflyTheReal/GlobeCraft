@@ -136,6 +136,12 @@ DriveNC (IBI), the National Park Service (`X-Api-Key`; the pictures its webcam p
 show) and the City of Ottawa (a certificate from the city, added to each picture's
 address only when it is fetched). HLS in fragmented MP4 (`#EXT-X-MAP`) plays too:
 Iowa's and Colorado's streams.
+Kentucky's GoKY cameras and New Mexico's NMRoads (pictures asked for by camera
+name over HTTPS) wait to be turned on as well. OnTheSnow's ski-resort webcams come
+with a Mountain News Partner API key (licensed by its sales team): the webcams are
+placed at their resorts' profiles, and a picture is asked for again when shown, as
+each address names its time. Vancouver's intersections show every way they look (850
+pictures on 221 pages, read four at a time when its list is read).
 
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger

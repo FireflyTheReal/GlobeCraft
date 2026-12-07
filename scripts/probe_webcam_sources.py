@@ -86,6 +86,9 @@ PROBES = [
     ("JMA volcano camera index", "https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php", b"VC=", {}),
     ("NOAA GML Mauna Loa camera", "https://gml.noaa.gov/webdata/mlo/webcam/northcam.jpg", JPEG_MAGIC, {}),
     ("IPCamLive Montenegro snapshot", "https://ipcamlive.com/player/snapshot.php?alias=matesevo", JPEG_MAGIC, {}),
+    ("Kentucky GoKY cameras", "https://services2.arcgis.com/CcI36Pduqd0OR4W9/ArcGIS/rest/services/trafficCamerasCur_Prd/FeatureServer/0/query?where=1%3D1&outFields=snapshot&returnGeometry=false&resultRecordCount=5&f=json", b"trimarc", {}),
+    ("NMRoads camera list", "https://servicev5.nmroads.com/RealMapWAR/GetCameraInfo", b"cameraInfo", {}),
+    ("NMRoads camera picture", "https://servicev5.nmroads.com/RealMapWAR/GetCameraImage?cameraName=US550%40I-25", JPEG_MAGIC, {}),
 ]
 
 WINDY_KEY = os.environ.get("WINDY_API_KEY", "").strip()

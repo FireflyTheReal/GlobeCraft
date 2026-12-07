@@ -38,6 +38,7 @@ pub const FAA: &str = "faa_weathercams";
 pub const VEGVESEN: &str = "vegvesen_datex";
 pub const OTTAWA: &str = "ottawa_opendata";
 pub const NPS: &str = "nps";
+pub const ONTHESNOW: &str = "onthesnow_partner";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -325,6 +326,14 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://www.nps.gov/subjects/developer/get-started.htm",
         // Sent in the `X-Api-Key` header of its webcam list only.
         hosts: &["developer.nps.gov"],
+    },
+    KeyedService {
+        id: ONTHESNOW,
+        name_key: "keys-onthesnow",
+        help_key: "keys-onthesnow-help",
+        signup_url: "https://www.mountainnews.com/#contact",
+        // Sent in the `x-api-key` header to its Partner API only.
+        hosts: &["partner-api.onthesnow.com"],
     },
 ];
 

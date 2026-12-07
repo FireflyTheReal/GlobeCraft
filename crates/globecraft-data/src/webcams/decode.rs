@@ -94,6 +94,10 @@ pub(super) fn list(
             WebcamSource::Vancouver => super::americas_more::vancouver(&json),
             WebcamSource::Ottawa => super::americas_more::ottawa(&json),
             WebcamSource::Nps => super::keyed_more::nps(&json),
+            WebcamSource::Kentucky => super::us_maps::kentucky(&json),
+            WebcamSource::NmRoads => super::us_maps::nmroads(&json),
+            // Read by `onthesnow::cameras`, joined with its resorts.
+            WebcamSource::OnTheSnow => Vec::new(),
             WebcamSource::NoaaGml | WebcamSource::Montenegro => {
                 super::science::fixed(source).unwrap_or_default()
             }

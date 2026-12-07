@@ -115,12 +115,18 @@ pub enum WebcamSource {
     NoaaGml,
     /// Montenegro's motorway and Sozina tunnel cameras on IPCamLive (off by default).
     Montenegro,
+    /// Kentucky's GoKY map cameras (off by default).
+    Kentucky,
+    /// New Mexico's NMRoads map cameras (off by default).
+    NmRoads,
+    /// OnTheSnow's ski-resort webcams, with a Partner API key licensed by Mountain News.
+    OnTheSnow,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 81] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -198,6 +204,9 @@ impl WebcamSource {
         Self::JmaVolcano,
         Self::NoaaGml,
         Self::Montenegro,
+        Self::Kentucky,
+        Self::NmRoads,
+        Self::OnTheSnow,
         Self::Windy,
     ];
 
@@ -255,6 +264,9 @@ impl WebcamSource {
             Self::JmaVolcano => "JMA volcano cameras (Japan)",
             Self::NoaaGml => "NOAA GML observatories",
             Self::Montenegro => "Montenegro (Monteput, IPCamLive)",
+            Self::Kentucky => "GoKY (Kentucky)",
+            Self::NmRoads => "NMRoads (New Mexico)",
+            Self::OnTheSnow => "OnTheSnow ski resorts",
             Self::Windy => "Windy Webcams",
         }
     }
@@ -314,6 +326,9 @@ impl WebcamSource {
             Self::JmaVolcano => "jma_volcano",
             Self::NoaaGml => "noaa_gml",
             Self::Montenegro => "montenegro",
+            Self::Kentucky => "kentucky",
+            Self::NmRoads => "nmroads",
+            Self::OnTheSnow => "onthesnow",
             Self::Windy => "windy",
         }
     }
@@ -326,7 +341,8 @@ impl WebcamSource {
     /// reuse. Lithuania's list is its website's and Roundshot shares its pictures
     /// through partners, so they wait to be turned on.
     pub fn default_on(self) -> bool {
-        // CARS, Iteris, TxDOT, North Dakota, MoDOT and Seattle lists are their maps'
+        // CARS, Iteris, TxDOT, North Dakota, MoDOT, Seattle, Kentucky and NMRoads
+        // lists are their maps'
         // own feeds, and Montenegro's cameras are shown for viewing, without published
         // terms.
         !matches!(
@@ -340,6 +356,8 @@ impl WebcamSource {
                 | Self::MoDot
                 | Self::Seattle
                 | Self::Montenegro
+                | Self::Kentucky
+                | Self::NmRoads
         )
     }
 
@@ -360,6 +378,7 @@ impl WebcamSource {
             Self::Vegvesen => Some(keys::VEGVESEN),
             Self::Ottawa => Some(keys::OTTAWA),
             Self::Nps => Some(keys::NPS),
+            Self::OnTheSnow => Some(keys::ONTHESNOW),
             _ => None,
         }
     }
@@ -433,6 +452,9 @@ impl WebcamSource {
             Self::JmaVolcano => "Source: Japan Meteorological Agency website",
             Self::NoaaGml => "NOAA Global Monitoring Laboratory (public domain)",
             Self::Montenegro => "Monteput / Government of Montenegro, via IPCamLive",
+            Self::Kentucky => "Kentucky Transportation Cabinet, GoKY (TRIMARC)",
+            Self::NmRoads => "New Mexico Department of Transportation, NMRoads",
+            Self::OnTheSnow => "OnTheSnow (Mountain News)",
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -500,6 +522,9 @@ impl WebcamSource {
             Self::JmaVolcano => "https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php",
             Self::NoaaGml => "https://gml.noaa.gov/obop/",
             Self::Montenegro => "https://www.ipcamlive.com/",
+            Self::Kentucky => "https://goky.ky.gov/",
+            Self::NmRoads => "https://nmroads.com/",
+            Self::OnTheSnow => "https://www.onthesnow.com/",
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -594,6 +619,12 @@ impl WebcamSource {
             // Listed by GlobeCraft itself (see `science::fixed`): their pages.
             Self::NoaaGml => "https://gml.noaa.gov/obop/mlo/livecam/livecam.html",
             Self::Montenegro => "https://ipcamlive.com/player/snapshot.php?alias=sozina",
+            Self::Kentucky => {
+                "https://services2.arcgis.com/CcI36Pduqd0OR4W9/ArcGIS/rest/services/trafficCamerasCur_Prd/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID,name,description,direction,snapshot,status,latitude,longitude&returnGeometry=false&f=json"
+            }
+            Self::NmRoads => "https://servicev5.nmroads.com/RealMapWAR/GetCameraInfo",
+            // Its resorts' profiles, then their webcams (see `onthesnow`).
+            Self::OnTheSnow => "https://partner-api.onthesnow.com/resorts/webcams",
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -692,6 +723,9 @@ impl WebcamSource {
             Self::NoaaGml => &["gml.noaa.gov"],
             // Its snapshot endpoint answers with the camera's server (`s{N}`).
             Self::Montenegro => &["ipcamlive.com", "*.ipcamlive.com"],
+            Self::Kentucky => &["www.trimarc.org"],
+            Self::NmRoads => &["servicev5.nmroads.com"],
+            Self::OnTheSnow => &["ots-webcams.s3.amazonaws.com"],
             Self::Windy => &["imgproxy.windy.com"],
         }
     }
@@ -740,7 +774,10 @@ impl WebcamSource {
             | Self::Seattle
             | Self::Ottawa
             | Self::JmaVolcano
-            | Self::Montenegro => 120,
+            | Self::Montenegro
+            | Self::Kentucky
+            | Self::NmRoads => 120,
+            Self::OnTheSnow => 900,
             Self::AviationWx => 60,
             // "Updated approximately every 5 minutes".
             Self::Vancouver | Self::NorthDakota => 300,
