@@ -108,8 +108,7 @@ heading, the last frames on the timeline; "Weather data from AviationWX.org") an
 Vegagerðin's Icelandic road cameras (the way many look, read from "séð til …"). Off
 until turned on, because they are their maps' own feeds without published terms:
 CARS "511x" maps of Colorado, Minnesota and New York State (one camera per view;
-Minnesota's and New York's live video plays; Colorado's streams are fragmented MP4,
-which the app does not read, so its cameras show stills), Iteris maps of South
+Minnesota's, New York's and, since round 8, Colorado's live video plays), Iteris maps of South
 Dakota, Montana and South Carolina (South Carolina with live video), and TxDOT's ITS
 website (25 district lists; its snapshots are base64 JPEG inside JSON). With a free
 key: Trafikverket (Sweden, each camera's direction in degrees; the key goes only in
@@ -119,6 +118,24 @@ bearing and view width), Statens vegvesen's DATEX II node (`user:password`, sent
 HTTP Basic; its CCTV site table), 511 Nova Scotia and SANRAL's i-TRAFFIC (IBI keys).
 Their answers are read as their documentation and web apps describe them; none has
 been tried with real credentials.
+
+Rounds 8 to 10 (7 Dec 2026) add, keyless: Iowa DOT (CC BY 4.0; about half its
+cameras with live video), Illinois DOT's Gateway layer (CC BY-SA 2.0, read 1,000
+cameras a page; the way each looks), the City of Austin (public domain), the City of
+Vancouver (OGL-Vancouver; each intersection's page is read for its picture when the
+camera is shown), NOAA's NDBC BuoyCAMs (a six-camera strip around each buoy, shown as
+a panorama; buoys without a picture for three days are left out), the Japan
+Meteorological Agency's volcano cameras (placed at the volcano each watches, as their
+own places are not published; the pictures of the last hour on the timeline; "Source:
+Japan Meteorological Agency website") and NOAA GML's Mauna Loa, Mauna Kea, South Pole
+and Utqiaġvik observatory cameras (listed by the app). Off until turned on, as their
+maps' own feeds or cameras shown for viewing: North Dakota DOT (each site's views in
+turn), MoDOT (live video only, a still taken from it), Seattle DOT's own cameras and
+Montenegro's motorway and Sozina tunnel cameras (IPCamLive snapshots). With a key:
+DriveNC (IBI), the National Park Service (`X-Api-Key`; the pictures its webcam pages
+show) and the City of Ottawa (a certificate from the city, added to each picture's
+address only when it is fetched). HLS in fragmented MP4 (`#EXT-X-MAP`) plays too:
+Iowa's and Colorado's streams.
 
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger

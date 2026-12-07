@@ -1,6 +1,6 @@
 //! A camera's live video, played inside the app: its HLS playlist is read again as
-//! the stream goes on, each new MPEG-TS segment fetched from the service's stream
-//! hosts, and its H.264 pictures decoded (OpenH264) one at a time on the CPU workers,
+//! the stream goes on, each new segment (MPEG-TS, or fragmented MP4 after its
+//! initialization section) fetched from the service's stream hosts, and its H.264 pictures decoded (OpenH264) one at a time on the CPU workers,
 //! each shown at its presentation time. Only the picked camera plays; dropping the
 //! [`WebcamVideo`] stops it.
 use super::{Webcam, on_hosts};
@@ -8,6 +8,7 @@ use crate::street_photos::Picture;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod mp4;
 mod playlist;
 mod ts;
 
@@ -48,6 +49,38 @@ struct Shared {
 struct Fetched {
     bytes: Vec<u8>,
     duration_secs: f64,
+    /// Its initialization, when it is fragmented MP4.
+    init: Option<Arc<mp4::Init>>,
+}
+
+/// A segment's access units: MPEG-TS, or fragmented MP4 read with its initialization.
+fn access_units(
+    bytes: &[u8],
+    init: Option<&mp4::Init>,
+) -> Result<Vec<ts::AccessUnit>, crate::Error> {
+    match init {
+        Some(init) => mp4::access_units(init, bytes),
+        None => ts::access_units(bytes),
+    }
+}
+
+/// A playlist's initialization section, read when it names one other than `known`'s.
+async fn initialization(
+    client: &reqwest::Client,
+    media_address: &reqwest::Url,
+    hosts: &[&str],
+    media: &playlist::Media,
+    known: Option<(String, Arc<mp4::Init>)>,
+) -> Result<Option<(String, Arc<mp4::Init>)>, crate::Error> {
+    let Some(uri) = &media.init else {
+        return Ok(None);
+    };
+    if let Some(known) = known.filter(|(known, _)| known == uri) {
+        return Ok(Some(known));
+    }
+    let address = within(hosts, media_address.join(uri).map_err(bad_address)?)?;
+    let bytes = crate::http::body(client.get(address), MAX_PLAYLIST_BYTES).await?;
+    Ok(Some((uri.clone(), Arc::new(mp4::init(&bytes)?))))
 }
 
 impl WebcamVideo {
@@ -135,12 +168,14 @@ async fn fetch(
     let client = crate::http::client(crate::http::Policy::Webcams)?;
     let media_address = media_playlist(&client, stream, hosts).await?;
     let mut next = None;
+    let mut init = None;
     loop {
         let playlist::Playlist::Media(media) = read_playlist(&client, &media_address).await? else {
             return Err(crate::Error::msg(
                 "the stream's playlist lists variants again",
             ));
         };
+        init = initialization(&client, &media_address, hosts, &media, init).await?;
         let newest = media.segments.last().map(|segment| segment.sequence);
         // Live: begin with the newest segment; after a restart, again.
         if next.is_none() || newest.is_some_and(|newest| newest + 1 < next.unwrap_or(0)) {
@@ -158,6 +193,7 @@ async fn fetch(
             let fetched = Fetched {
                 bytes,
                 duration_secs: segment.duration_secs,
+                init: init.as_ref().map(|(_, init)| Arc::clone(init)),
             };
             if segments.send(fetched).await.is_err() {
                 return Ok(());
@@ -203,18 +239,20 @@ pub(super) async fn still(stream: &str, hosts: &[&str]) -> Result<Picture, crate
         .segments
         .last()
         .ok_or_else(|| crate::Error::msg("the stream has no segment yet"))?;
+    let init = initialization(&client, &media_address, hosts, &media, None).await?;
     let address = within(hosts, media_address.join(&newest.uri).map_err(bad_address)?)?;
     let bytes = crate::http::body(client.get(address), MAX_SEGMENT_BYTES).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
-        let mut decoder = openh264::decoder::Decoder::new().map_err(decoder_error)?;
-        for unit in ts::access_units(&bytes)? {
+        let mut decoder = decoder().map_err(decoder_error)?;
+        for unit in access_units(&bytes, init.as_ref().map(|(_, init)| &**init))? {
             if let Ok(Some(picture)) = decode(&mut decoder, &unit.nal) {
                 return Ok(picture);
             }
         }
-        Err(crate::Error::msg(
-            "the stream's newest segment showed no picture",
-        ))
+        remaining(&mut decoder)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| crate::Error::msg("the stream's newest segment showed no picture"))
     })
     .await
 }
@@ -243,13 +281,13 @@ async fn play(
     mut segments: tokio::sync::mpsc::Receiver<Fetched>,
     show: impl Fn(Picture),
 ) -> Result<(), crate::Error> {
-    let mut decoder = Some(openh264::decoder::Decoder::new().map_err(decoder_error)?);
+    let mut decoder = Some(decoder().map_err(decoder_error)?);
     // When the next picture is due; the decoder hands pictures over in display order,
     // so they are timed by the segment's picture rate, not each one's own time.
     let mut due: Option<Instant> = None;
     while let Some(fetched) = segments.recv().await {
         let units = crate::cpu::run(crate::cpu::Service::Features, move || {
-            ts::access_units(&fetched.bytes)
+            access_units(&fetched.bytes, fetched.init.as_deref())
         })
         .await?;
         let step = frame_step(&units, fetched.duration_secs);
@@ -307,26 +345,51 @@ fn decode(
     decoder: &mut openh264::decoder::Decoder,
     nal: &[u8],
 ) -> Result<Option<Picture>, crate::Error> {
-    use openh264::formats::YUVSource;
     let mut newest = None;
     for packet in openh264::nal_units(nal) {
         if let Some(yuv) = decoder.decode(packet).map_err(decoder_error)? {
-            let (width, height) = yuv.dimensions();
-            if width == 0 || height == 0 || width * height > MAX_PIXELS {
-                return Err(crate::Error::msg(format!(
-                    "a {width} × {height} video picture is too large"
-                )));
-            }
-            let mut rgba = vec![0; width * height * 4];
-            yuv.write_rgba8(&mut rgba);
-            newest = Some(Picture {
-                width: width as u32,
-                height: height as u32,
-                rgba,
-            });
+            newest = Some(rgba_picture(&yuv)?);
         }
     }
     Ok(newest)
+}
+
+/// The pictures the decoder still holds (waiting for later ones to come out in order).
+fn remaining(decoder: &mut openh264::decoder::Decoder) -> Result<Vec<Picture>, crate::Error> {
+    decoder
+        .flush_remaining()
+        .map_err(decoder_error)?
+        .iter()
+        .map(rgba_picture)
+        .collect()
+}
+
+fn rgba_picture(yuv: &openh264::decoder::DecodedYUV<'_>) -> Result<Picture, crate::Error> {
+    use openh264::formats::YUVSource;
+    let (width, height) = yuv.dimensions();
+    if width == 0 || height == 0 || width * height > MAX_PIXELS {
+        return Err(crate::Error::msg(format!(
+            "a {width} × {height} video picture is too large"
+        )));
+    }
+    let mut rgba = vec![0; width * height * 4];
+    yuv.write_rgba8(&mut rgba);
+    Ok(Picture {
+        width: width as u32,
+        height: height as u32,
+        rgba,
+    })
+}
+
+/// A decoder that hands a picture over when it is decoded and never forces one out
+/// early: forcing frames out after every packet ran OpenH264 out of picture buffers
+/// on streams that keep a single reference (Iowa's, Colorado's).
+fn decoder() -> Result<openh264::decoder::Decoder, openh264::Error> {
+    openh264::decoder::Decoder::with_api_config(
+        openh264::OpenH264API::from_source(),
+        openh264::decoder::DecoderConfig::new()
+            .flush_after_decode(openh264::decoder::Flush::NoFlush),
+    )
 }
 
 fn bad_address(error: impl std::fmt::Display) -> crate::Error {
@@ -344,13 +407,15 @@ mod tests {
     #[test]
     fn a_segment_decodes_to_its_pictures() {
         let segment = include_bytes!("../../tests/fixtures/webcam-video-64x48.ts");
-        let mut decoder = openh264::decoder::Decoder::new().unwrap();
+        let mut decoder = decoder().unwrap();
         let mut pictures = Vec::new();
         for unit in ts::access_units(segment).unwrap() {
             if let Some(picture) = decode(&mut decoder, &unit.nal).unwrap() {
                 pictures.push(picture);
             }
         }
+        // Pictures before B-frames wait for them; the rest come out at the end.
+        pictures.extend(remaining(&mut decoder).unwrap());
         assert_eq!(pictures.len(), 5);
         let first = &pictures[0];
         assert_eq!((first.width, first.height), (64, 48));
@@ -362,6 +427,24 @@ mod tests {
                 .chunks_exact(4)
                 .any(|pixel| pixel != &first.rgba[..4])
         );
+    }
+
+    #[test]
+    fn a_fragmented_mp4_segment_decodes_with_its_initialization() {
+        let init = mp4::init(include_bytes!(
+            "../../tests/fixtures/webcam-video-64x48-init.mp4"
+        ))
+        .unwrap();
+        let segment = include_bytes!("../../tests/fixtures/webcam-video-64x48.m4s");
+        let units = access_units(segment, Some(&init)).unwrap();
+        let mut decoder = decoder().unwrap();
+        let pictures = units
+            .iter()
+            .filter_map(|unit| decode(&mut decoder, &unit.nal).unwrap())
+            .count()
+            + remaining(&mut decoder).unwrap().len();
+        assert_eq!(pictures, 5);
+        assert_eq!(frame_step(&units, 1.0), Duration::from_millis(200));
     }
 
     #[test]

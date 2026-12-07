@@ -74,6 +74,18 @@ PROBES = [
     ("TxDOT Austin district", "https://its.txdot.gov/its/DistrictIts/GetCctvStatusListByDistrict?districtCode=AUS", b"roadwayCctvStatuses", {}),
     ("Open Data Hub WebcamInfo", "https://tourism.api.opendatahub.com/v1/WebcamInfo?pagesize=1&active=true", b"TotalResults", {}),
     ("A22 Brenner motorway image", "https://www.autobrennero.it/WebCamImg/km68.jpg", JPEG_MAGIC, {}),
+    ("Iowa DOT cameras", "https://services.arcgis.com/8lRhdTsQyJpO52F1/arcgis/rest/services/Traffic_Cameras_View/FeatureServer/0/query?where=1%3D1&outFields=COMMON_ID&resultRecordCount=1&f=geojson", b"FeatureCollection", {}),
+    ("Illinois DOT cameras", "https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/services/TrafficCamerasTM_Public/FeatureServer/0/query?where=1%3D1&outFields=SnapShot&resultRecordCount=1&returnGeometry=false&f=json", b"SnapShot", {}),
+    ("North Dakota DOT cameras", "https://travelfiles.dot.nd.gov/geojson_nc/cameras.json", b"FullPath", {}),
+    ("MoDOT streaming cameras", "https://traveler.modot.org/timconfig/feed/desktop/StreamingCams2.json", b"playlist.m3u8", {}),
+    ("Austin traffic cameras", "https://data.austintexas.gov/resource/b4k4-adkb.json?$limit=1", b"screenshot_address", {}),
+    ("Seattle traveler cameras", "https://web.seattle.gov/Travelers/api/Map/Data?zoomId=13&type=2", b"ImageUrl", {}),
+    ("Vancouver web cam links", "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/web-cam-url-links/records?limit=1", b"trafficcams", {}),
+    ("Ottawa camera list", "https://traffic.ottawa.ca/map/service/camera", b"camera_number", {}),
+    ("NDBC BuoyCAM KML", "https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php", b"Placemark", {}),
+    ("JMA volcano camera index", "https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php", b"VC=", {}),
+    ("NOAA GML Mauna Loa camera", "https://gml.noaa.gov/webdata/mlo/webcam/northcam.jpg", JPEG_MAGIC, {}),
+    ("IPCamLive Montenegro snapshot", "https://ipcamlive.com/player/snapshot.php?alias=matesevo", JPEG_MAGIC, {}),
 ]
 
 WINDY_KEY = os.environ.get("WINDY_API_KEY", "").strip()

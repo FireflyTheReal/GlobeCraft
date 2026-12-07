@@ -89,12 +89,38 @@ pub enum WebcamSource {
     Faa,
     /// Statens vegvesen's DATEX II cameras (a user name and password by email).
     Vegvesen,
+    /// Iowa DOT's cameras (CC BY 4.0), about half with live video.
+    IowaDot,
+    /// Illinois DOT's Gateway cameras, with the regional partners' (CC BY-SA 2.0).
+    Illinois,
+    /// North Dakota DOT's travel map cameras, each way a site looks (off by default).
+    NorthDakota,
+    /// MoDOT's traveler map: live video only, a still taken from it (off by default).
+    MoDot,
+    /// The City of Austin's traffic cameras (public domain).
+    Austin,
+    /// Seattle DOT's own cameras on its traveler map (off by default).
+    Seattle,
+    /// The City of Vancouver's traffic cameras (Open Government Licence – Vancouver).
+    Vancouver,
+    /// The City of Ottawa's traffic cameras, with the user's open-data certificate.
+    Ottawa,
+    /// The National Park Service's webcams, with the user's key.
+    Nps,
+    /// NOAA NDBC's BuoyCAMs: six cameras around each buoy, joined in a strip.
+    NdbcBuoys,
+    /// The Japan Meteorological Agency's volcano cameras, each at the volcano it watches.
+    JmaVolcano,
+    /// NOAA GML's baseline observatories (Mauna Loa, the South Pole, Utqiaġvik).
+    NoaaGml,
+    /// Montenegro's motorway and Sozina tunnel cameras on IPCamLive (off by default).
+    Montenegro,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 78] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -146,6 +172,7 @@ impl WebcamSource {
         Self::Ibi(Ibi511::Saskatchewan),
         Self::Ibi(Ibi511::NovaScotia),
         Self::Ibi(Ibi511::SouthAfrica),
+        Self::Ibi(Ibi511::NorthCarolina),
         Self::Cars(CarsState::Colorado),
         Self::Cars(CarsState::Minnesota),
         Self::Cars(CarsState::NewYork),
@@ -158,6 +185,19 @@ impl WebcamSource {
         Self::Trafikverket,
         Self::Faa,
         Self::Vegvesen,
+        Self::IowaDot,
+        Self::Illinois,
+        Self::NorthDakota,
+        Self::MoDot,
+        Self::Austin,
+        Self::Seattle,
+        Self::Vancouver,
+        Self::Ottawa,
+        Self::Nps,
+        Self::NdbcBuoys,
+        Self::JmaVolcano,
+        Self::NoaaGml,
+        Self::Montenegro,
         Self::Windy,
     ];
 
@@ -202,6 +242,19 @@ impl WebcamSource {
             Self::Vegvesen => "Statens vegvesen (Norway)",
             Self::Cars(site) => site.site().name,
             Self::Iteris(site) => site.site().name,
+            Self::IowaDot => "Iowa DOT",
+            Self::Illinois => "Illinois DOT (Gateway)",
+            Self::NorthDakota => "NDDOT (North Dakota)",
+            Self::MoDot => "MoDOT (Missouri)",
+            Self::Austin => "Austin Transportation",
+            Self::Seattle => "Seattle DOT",
+            Self::Vancouver => "City of Vancouver",
+            Self::Ottawa => "City of Ottawa",
+            Self::Nps => "National Park Service",
+            Self::NdbcBuoys => "NOAA NDBC BuoyCAM",
+            Self::JmaVolcano => "JMA volcano cameras (Japan)",
+            Self::NoaaGml => "NOAA GML observatories",
+            Self::Montenegro => "Montenegro (Monteput, IPCamLive)",
             Self::Windy => "Windy Webcams",
         }
     }
@@ -248,6 +301,19 @@ impl WebcamSource {
             Self::Vegvesen => "vegvesen",
             Self::Cars(site) => site.site().code,
             Self::Iteris(site) => site.site().code,
+            Self::IowaDot => "iowa_dot",
+            Self::Illinois => "illinois",
+            Self::NorthDakota => "nddot",
+            Self::MoDot => "modot",
+            Self::Austin => "austin",
+            Self::Seattle => "seattle",
+            Self::Vancouver => "vancouver",
+            Self::Ottawa => "ottawa",
+            Self::Nps => "nps",
+            Self::NdbcBuoys => "ndbc",
+            Self::JmaVolcano => "jma_volcano",
+            Self::NoaaGml => "noaa_gml",
+            Self::Montenegro => "montenegro",
             Self::Windy => "windy",
         }
     }
@@ -260,11 +326,20 @@ impl WebcamSource {
     /// reuse. Lithuania's list is its website's and Roundshot shares its pictures
     /// through partners, so they wait to be turned on.
     pub fn default_on(self) -> bool {
-        // CARS, Iteris and TxDOT lists are their maps' own feeds, without published
+        // CARS, Iteris, TxDOT, North Dakota, MoDOT and Seattle lists are their maps'
+        // own feeds, and Montenegro's cameras are shown for viewing, without published
         // terms.
         !matches!(
             self,
-            Self::Lithuania | Self::Roundshot | Self::Cars(_) | Self::Iteris(_) | Self::TxDot
+            Self::Lithuania
+                | Self::Roundshot
+                | Self::Cars(_)
+                | Self::Iteris(_)
+                | Self::TxDot
+                | Self::NorthDakota
+                | Self::MoDot
+                | Self::Seattle
+                | Self::Montenegro
         )
     }
 
@@ -283,6 +358,8 @@ impl WebcamSource {
             Self::Trafikverket => Some(keys::TRAFIKVERKET),
             Self::Faa => Some(keys::FAA),
             Self::Vegvesen => Some(keys::VEGVESEN),
+            Self::Ottawa => Some(keys::OTTAWA),
+            Self::Nps => Some(keys::NPS),
             _ => None,
         }
     }
@@ -339,6 +416,23 @@ impl WebcamSource {
             Self::Vegvesen => "Statens vegvesen (NLOD)",
             Self::Cars(site) => site.site().credit,
             Self::Iteris(site) => site.site().credit,
+            Self::IowaDot => "Iowa Department of Transportation (CC BY 4.0)",
+            Self::Illinois => "Illinois Department of Transportation (CC BY-SA 2.0)",
+            Self::NorthDakota => "North Dakota Department of Transportation",
+            Self::MoDot => "Missouri Department of Transportation",
+            Self::Austin => "City of Austin Transportation and Public Works (public domain)",
+            Self::Seattle => "Seattle Department of Transportation",
+            Self::Vancouver => {
+                "Contains information licensed under the Open Government Licence – Vancouver"
+            }
+            Self::Ottawa => {
+                "Contains information licensed under the Open Government Licence – City of Ottawa"
+            }
+            Self::Nps => "National Park Service",
+            Self::NdbcBuoys => "NOAA National Data Buoy Center (public domain)",
+            Self::JmaVolcano => "Source: Japan Meteorological Agency website",
+            Self::NoaaGml => "NOAA Global Monitoring Laboratory (public domain)",
+            Self::Montenegro => "Monteput / Government of Montenegro, via IPCamLive",
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -391,6 +485,21 @@ impl WebcamSource {
             }
             Self::Cars(site) => site.site().home,
             Self::Iteris(site) => site.site().home,
+            Self::IowaDot => "https://www.511ia.org/",
+            Self::Illinois => "https://www.gettingaroundillinois.com/",
+            Self::NorthDakota => "https://travel.dot.nd.gov/",
+            Self::MoDot => "https://traveler.modot.org/",
+            Self::Austin => "https://data.austintexas.gov/d/b4k4-adkb",
+            Self::Seattle => "https://web.seattle.gov/Travelers/",
+            Self::Vancouver => "https://opendata.vancouver.ca/explore/dataset/web-cam-url-links/",
+            Self::Ottawa => {
+                "https://traffic.ottawa.ca/en/traffic-map-data-lists-and-resources/about-the-data"
+            }
+            Self::Nps => "https://www.nps.gov/subjects/developer/",
+            Self::NdbcBuoys => "https://www.ndbc.noaa.gov/buoycams.shtml",
+            Self::JmaVolcano => "https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php",
+            Self::NoaaGml => "https://gml.noaa.gov/obop/",
+            Self::Montenegro => "https://www.ipcamlive.com/",
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -462,6 +571,29 @@ impl WebcamSource {
             }
             Self::Cars(site) => site.site().list,
             Self::Iteris(site) => site.site().list,
+            Self::IowaDot => {
+                "https://services.arcgis.com/8lRhdTsQyJpO52F1/arcgis/rest/services/Traffic_Cameras_View/FeatureServer/0/query?where=1%3D1&outFields=COMMON_ID,device_id,Desc_,latitude,longitude,ImageURL,VideoURL&f=geojson"
+            }
+            // Read page by page (see `americas_more::ILLINOIS_PAGE_SIZE`).
+            Self::Illinois => {
+                "https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/services/TrafficCamerasTM_Public/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID,CameraLocation,CameraDirection,SnapShot,ImgPath,TooOld,x,y&returnGeometry=false&f=json"
+            }
+            Self::NorthDakota => "https://travelfiles.dot.nd.gov/geojson_nc/cameras.json",
+            Self::MoDot => "https://traveler.modot.org/timconfig/feed/desktop/StreamingCams2.json",
+            Self::Austin => {
+                "https://data.austintexas.gov/resource/b4k4-adkb.json?camera_status=TURNED_ON&$limit=5000"
+            }
+            Self::Seattle => "https://web.seattle.gov/Travelers/api/Map/Data?zoomId=13&type=2",
+            Self::Vancouver => {
+                "https://opendata.vancouver.ca/api/explore/v2.1/catalog/datasets/web-cam-url-links/exports/json"
+            }
+            Self::Ottawa => "https://traffic.ottawa.ca/map/service/camera",
+            Self::Nps => "https://developer.nps.gov/api/v1/webcams?limit=1000",
+            Self::NdbcBuoys => "https://www.ndbc.noaa.gov/kml/buoycams_as_kml.php",
+            Self::JmaVolcano => "https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php",
+            // Listed by GlobeCraft itself (see `science::fixed`): their pages.
+            Self::NoaaGml => "https://gml.noaa.gov/obop/mlo/livecam/livecam.html",
+            Self::Montenegro => "https://ipcamlive.com/player/snapshot.php?alias=sozina",
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -543,6 +675,23 @@ impl WebcamSource {
             Self::Vegvesen => &["kamera.atlas.vegvesen.no", "*.vegvesen.no"],
             Self::Cars(site) => site.site().image_hosts,
             Self::Iteris(site) => site.site().image_hosts,
+            Self::IowaDot => &["atmsqf.iowadot.gov"],
+            Self::Illinois => &["cctv.travelmidwest.com", "www.lakecountypassage.com"],
+            Self::NorthDakota => &["www.dot.nd.gov"],
+            // Its stream, a still taken from it (see `stream_hosts`).
+            Self::MoDot => &["*.modot.mo.gov", "*.ozarkstrafficoneview.com"],
+            Self::Austin => &["cctv.austinmobility.io"],
+            Self::Seattle => &["www.seattle.gov"],
+            // Its camera pages, and the pictures on them.
+            Self::Vancouver => &["trafficcams.vancouver.ca"],
+            Self::Ottawa => &["traffic.ottawa.ca"],
+            Self::Nps => &["www.nps.gov"],
+            Self::NdbcBuoys => &["www.ndbc.noaa.gov"],
+            // Its camera pages, and the pictures they list.
+            Self::JmaVolcano => &["www.data.jma.go.jp"],
+            Self::NoaaGml => &["gml.noaa.gov"],
+            // Its snapshot endpoint answers with the camera's server (`s{N}`).
+            Self::Montenegro => &["ipcamlive.com", "*.ipcamlive.com"],
             Self::Windy => &["imgproxy.windy.com"],
         }
     }
@@ -558,6 +707,9 @@ impl WebcamSource {
             Self::KoreaIts => &["*.ktict.co.kr", "*.its.go.kr"],
             Self::Cars(site) => site.site().stream_hosts,
             Self::Iteris(site) => site.site().stream_hosts,
+            // HLS in fragmented MP4.
+            Self::IowaDot => &["video.iowadot.gov"],
+            Self::MoDot => &["*.modot.mo.gov", "*.ozarkstrafficoneview.com"],
             _ => &[],
         }
     }
@@ -580,8 +732,20 @@ impl WebcamSource {
             | Self::KoreaIts
             | Self::Ibi(_)
             | Self::Cars(_)
-            | Self::Iteris(_) => 120,
+            | Self::Iteris(_)
+            | Self::IowaDot
+            | Self::Illinois
+            | Self::MoDot
+            | Self::Austin
+            | Self::Seattle
+            | Self::Ottawa
+            | Self::JmaVolcano
+            | Self::Montenegro => 120,
             Self::AviationWx => 60,
+            // "Updated approximately every 5 minutes".
+            Self::Vancouver | Self::NorthDakota => 300,
+            Self::NoaaGml => 900,
+            Self::NdbcBuoys | Self::Nps => 3600,
             Self::TxDot | Self::Trafikverket | Self::Vegvesen => 300,
             Self::TripCheck => 300,
             Self::DriveBc => 900,

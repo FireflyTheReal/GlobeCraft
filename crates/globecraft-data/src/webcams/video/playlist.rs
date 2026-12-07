@@ -25,6 +25,8 @@ pub(super) struct Media {
     pub(super) segments: Vec<Segment>,
     /// Whether it is over (a recording rather than a live stream).
     pub(super) ended: bool,
+    /// Its initialization section (`#EXT-X-MAP`), when its segments are fragmented MP4.
+    pub(super) init: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -52,6 +54,7 @@ pub(super) fn parse(text: &str) -> Result<Playlist, crate::Error> {
         first_sequence: 0,
         segments: Vec::new(),
         ended: false,
+        init: None,
     };
     let mut duration = None;
     for line in lines {
@@ -64,6 +67,8 @@ pub(super) fn parse(text: &str) -> Result<Playlist, crate::Error> {
         } else if let Some(value) = line.strip_prefix("#EXTINF:") {
             let seconds = value.split(',').next().unwrap_or_default();
             duration = seconds.trim().parse::<f64>().ok().filter(|d| d.is_finite());
+        } else if let Some(attributes) = line.strip_prefix("#EXT-X-MAP:") {
+            media.init = quoted(attributes, "URI");
         } else if line == "#EXT-X-ENDLIST" {
             media.ended = true;
         } else if !line.starts_with('#') {
@@ -94,6 +99,13 @@ fn attribute(attributes: &str, name: &str) -> Option<u64> {
         let (key, value) = pair.split_once('=')?;
         (key.trim() == name).then(|| value.trim().parse().ok())?
     })
+}
+
+/// A quoted attribute (`URI="init.mp4"`) of a tag.
+fn quoted(attributes: &str, name: &str) -> Option<String> {
+    let start = attributes.find(&format!("{name}=\""))? + name.len() + 2;
+    let rest = &attributes[start..];
+    Some(rest[..rest.find('"')?].to_owned())
 }
 
 /// The variant to play: the sharpest within `max_bandwidth`, else the lightest.
@@ -153,6 +165,21 @@ mod tests {
                 uri: "media_w1079845799_11694.ts".into()
             }
         );
+    }
+
+    #[test]
+    fn fragmented_mp4_segments_name_their_initialization() {
+        // Iowa DOT's (video.iowadot.gov), 7 Dec 2026.
+        let Playlist::Media(media) = parse(
+            "#EXTM3U\n#EXT-X-VERSION:10\n#EXT-X-TARGETDURATION:2\n\
+             #EXT-X-MEDIA-SEQUENCE:171782\n#EXT-X-MAP:URI=\"2db0dce1be62_init.mp4\"\n\
+             #EXTINF:2.20001,\n2db0dce1be62_seg171782.mp4\n",
+        )
+        .unwrap() else {
+            panic!("a media playlist");
+        };
+        assert_eq!(media.init.as_deref(), Some("2db0dce1be62_init.mp4"));
+        assert_eq!(media.segments[0].sequence, 171_782);
     }
 
     #[test]

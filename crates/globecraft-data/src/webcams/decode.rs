@@ -42,6 +42,10 @@ pub(super) fn list(
         super::keyed_more::vegvesen(bytes)?
     } else if source == WebcamSource::DriveBc {
         super::americas::drivebc(bytes)?
+    } else if source == WebcamSource::NdbcBuoys {
+        super::science::ndbc(bytes, now)?
+    } else if source == WebcamSource::JmaVolcano {
+        super::science::jma(bytes)
     } else {
         let json: Value = serde_json::from_slice(bytes)?;
         match source {
@@ -81,12 +85,26 @@ pub(super) fn list(
             WebcamSource::Trafikverket => super::nordic::trafikverket(&json),
             WebcamSource::Faa => super::keyed_more::faa(&json),
             WebcamSource::Windy => super::windy::cameras(&json),
+            WebcamSource::IowaDot => super::americas_more::iowa(&json),
+            WebcamSource::Illinois => super::americas_more::illinois(&json),
+            WebcamSource::NorthDakota => super::americas_more::north_dakota(&json),
+            WebcamSource::MoDot => super::americas_more::modot(&json),
+            WebcamSource::Austin => super::americas_more::austin(&json),
+            WebcamSource::Seattle => super::americas_more::seattle(&json),
+            WebcamSource::Vancouver => super::americas_more::vancouver(&json),
+            WebcamSource::Ottawa => super::americas_more::ottawa(&json),
+            WebcamSource::Nps => super::keyed_more::nps(&json),
+            WebcamSource::NoaaGml | WebcamSource::Montenegro => {
+                super::science::fixed(source).unwrap_or_default()
+            }
             WebcamSource::Dgt
             | WebcamSource::HongKong
             | WebcamSource::Arso
             | WebcamSource::MetNorway
             | WebcamSource::DriveBc
-            | WebcamSource::Vegvesen => unreachable!("read as XML, HTML or CSV above"),
+            | WebcamSource::Vegvesen
+            | WebcamSource::NdbcBuoys
+            | WebcamSource::JmaVolcano => unreachable!("read as XML, HTML, KML or CSV above"),
         }
     };
     if cameras.is_empty() {

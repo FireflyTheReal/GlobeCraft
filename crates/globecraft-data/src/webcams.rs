@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod americas;
+mod americas_more;
 mod archive;
 mod asia_pacific;
 mod cars;
@@ -24,6 +25,7 @@ mod opendatahub;
 mod picture;
 mod records;
 mod roundshot;
+mod science;
 mod sources;
 #[cfg(test)]
 mod tests;
@@ -309,6 +311,12 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     if source == WebcamSource::Roundshot {
         return roundshot::cameras().await;
     }
+    if let Some(cameras) = science::fixed(source) {
+        return Ok(cameras);
+    }
+    if source == WebcamSource::Illinois {
+        return illinois(&client).await;
+    }
     let key = match source.key() {
         Some(id) => Some(
             crate::keys::get(id)
@@ -326,6 +334,38 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
             })
             .await?,
         );
+    }
+    Ok(cameras)
+}
+
+/// Illinois' layer, a page of cameras at a time until it says no more follow.
+async fn illinois(client: &reqwest::Client) -> Result<Vec<Webcam>, crate::Error> {
+    let mut cameras = Vec::new();
+    for page in 0..americas_more::ILLINOIS_MAX_PAGES {
+        let offset = (page * americas_more::ILLINOIS_PAGE_SIZE).to_string();
+        let request = client.get(WebcamSource::Illinois.list()).query(&[
+            ("resultOffset", offset.as_str()),
+            (
+                "resultRecordCount",
+                &americas_more::ILLINOIS_PAGE_SIZE.to_string(),
+            ),
+        ]);
+        let bytes = crate::http::body(request, MAX_LIST_BYTES).await?;
+        let (found, more) = crate::cpu::run(crate::cpu::Service::Features, move || {
+            let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+            Ok::<_, crate::Error>((
+                americas_more::illinois(&json),
+                americas_more::illinois_more(&json),
+            ))
+        })
+        .await?;
+        cameras.extend(found);
+        if !more {
+            break;
+        }
+    }
+    if cameras.is_empty() {
+        return Err(crate::Error::msg("Illinois DOT listed no cameras"));
     }
     Ok(cameras)
 }
@@ -383,6 +423,7 @@ fn list_requests(
             .map(|district| client.get(texas::list(district)))
             .collect(),
         WebcamSource::Faa => vec![request.bearer_auth(key)],
+        WebcamSource::Nps => vec![request.header("X-Api-Key", key)],
         // "user:password".
         WebcamSource::Vegvesen => {
             let (user, password) = key.split_once(':').unwrap_or((key, ""));

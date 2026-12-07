@@ -36,3 +36,9 @@
   `ffmpeg -f lavfi -i testsrc=size=64x48:rate=5 -t 1 -c:v libx264 -profile:v main
   -pix_fmt yuv420p -g 5 -f mpegts webcam-video-64x48.ts`. The webcam video tests demux
   and decode it; any short H.264 MPEG-TS would do.
+- `webcam-video-64x48-init.mp4` and `webcam-video-64x48.m4s`: the same second of
+  `testsrc` (with B-frames) as HLS in fragmented MP4, made with ffmpeg 6.1.1:
+  `ffmpeg -f lavfi -i testsrc=size=64x48:rate=5 -t 1 -c:v libx264 -profile:v main
+  -pix_fmt yuv420p -g 5 -bf 2 -f hls -hls_segment_type fmp4 -hls_time 2
+  -hls_fmp4_init_filename init.mp4 -hls_segment_filename 'seg%d.m4s' out.m3u8`, the
+  two files renamed. The fragmented MP4 tests read and decode them.

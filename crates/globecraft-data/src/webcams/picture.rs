@@ -146,8 +146,33 @@ async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
         return Ok(super::asia_pacific::singapore_newest(&json, &camera.id)
             .unwrap_or_else(|| view.to_owned()));
     }
-    if camera.source != WebcamSource::UsgsRivers {
-        return Ok(view.to_owned());
+    match camera.source {
+        // The picture on its page (Vancouver's), or the newest one its page lists (JMA's).
+        WebcamSource::Vancouver | WebcamSource::JmaVolcano => {
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            let bytes = crate::http::body(client.get(view), MAX_LISTING_BYTES).await?;
+            let html = String::from_utf8_lossy(&bytes);
+            let newest = if camera.source == WebcamSource::Vancouver {
+                super::americas_more::vancouver_picture(view, &html)
+            } else {
+                super::science::jma_newest(&html)
+            };
+            return newest.ok_or_else(|| {
+                crate::Error::msg(format!("a {} page named no picture", camera.source.name()))
+            });
+        }
+        // The user's certificate, kept out of the camera list.
+        WebcamSource::Ottawa => {
+            let certificate = camera
+                .source
+                .key()
+                .and_then(crate::keys::get)
+                .ok_or_else(|| crate::Error::msg("City of Ottawa needs a certificate"))?;
+            return super::americas_more::ottawa_picture(view, &certificate)
+                .ok_or_else(|| crate::Error::msg("an Ottawa camera address did not parse"));
+        }
+        WebcamSource::UsgsRivers => {}
+        _ => return Ok(view.to_owned()),
     }
     let names = river_pictures(&camera.id, 1).await?;
     let name = names

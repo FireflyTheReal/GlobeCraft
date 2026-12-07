@@ -31,6 +31,7 @@ pub enum Ibi511 {
     Saskatchewan,
     NovaScotia,
     SouthAfrica,
+    NorthCarolina,
 }
 
 /// What GlobeCraft knows of a site.
@@ -169,9 +170,15 @@ static SOUTH_AFRICA: Site = site!(
     "www.i-traffic.co.za",
     "SANRAL, i-TRAFFIC"
 );
+static NORTH_CAROLINA: Site = site!(
+    "northcarolina",
+    "DriveNC (North Carolina)",
+    "www.drivenc.gov",
+    "North Carolina DOT, DriveNC"
+);
 
 impl Ibi511 {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Ontario,
         Self::Alberta,
         Self::Yukon,
@@ -193,6 +200,7 @@ impl Ibi511 {
         Self::Saskatchewan,
         Self::NovaScotia,
         Self::SouthAfrica,
+        Self::NorthCarolina,
     ];
 
     pub fn site(self) -> &'static Site {
@@ -218,6 +226,7 @@ impl Ibi511 {
             Self::Saskatchewan => &SASKATCHEWAN,
             Self::NovaScotia => &NOVA_SCOTIA,
             Self::SouthAfrica => &SOUTH_AFRICA,
+            Self::NorthCarolina => &NORTH_CAROLINA,
         }
     }
 }

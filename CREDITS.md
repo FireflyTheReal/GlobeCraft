@@ -71,6 +71,12 @@ the app shows the matching attribution on screen while a source is in use.
 | [Vegagerðin](https://www.vegagerdin.is/) | Live webcams layer: Icelandic road cameras | Open WFS; the source must be credited |
 | CARS 511 maps (Colorado DOT, Minnesota DOT, NYSDOT), Iteris maps (South Dakota, Montana, South Carolina DOTs), TxDOT ITS | Live webcams layer, when turned on | Their maps' own feeds, no published terms; credited in the app, off by default |
 | FAA Weather Camera Program, Statens vegvesen (NLOD), 511 Nova Scotia, SANRAL i-TRAFFIC | Live webcams layer, with credentials the user asks each for | Each service's terms; credited in the app |
+| [Iowa DOT](https://www.511ia.org/), [Illinois DOT](https://www.gettingaroundillinois.com/) | Live webcams layer: road cameras (Iowa's live video too) | CC BY 4.0 (Iowa); CC BY-SA 2.0 (Illinois) |
+| [City of Austin](https://data.austintexas.gov/d/b4k4-adkb), [City of Vancouver](https://opendata.vancouver.ca/explore/dataset/web-cam-url-links/) | Live webcams layer: traffic cameras | Public domain (Austin); Open Government Licence – Vancouver |
+| [NOAA NDBC](https://www.ndbc.noaa.gov/buoycams.shtml), [NOAA GML](https://gml.noaa.gov/obop/) | Live webcams layer: buoy cameras, observatory cameras | US Government work, public domain |
+| [Japan Meteorological Agency](https://www.data.jma.go.jp/vois/data/obs/volcam/volcam.php) | Live webcams layer: volcano cameras and their last hour | JMA website terms (Government of Japan Standard Terms of Use, CC BY 4.0 compatible): "Source: Japan Meteorological Agency website" |
+| North Dakota DOT, MoDOT, Seattle DOT, Monteput / Government of Montenegro (IPCamLive) | Live webcams layer, when turned on | Their maps' own feeds or cameras shown for viewing, no published terms; credited in the app, off by default |
+| National Park Service, City of Ottawa, DriveNC (NCDOT) | Live webcams layer, with the user's key or certificate | Each service's terms (Ottawa: Open Government Licence – City of Ottawa); credited in the app |
 | [Trafikverket](https://data.trafikverket.se/) | Live webcams layer, with the user's key: Swedish road cameras | Trafikverket open data terms |
 | WSDOT, OHGO (Ohio DOT), TripCheck (Oregon DOT), Live Traffic NSW (CC BY), QLDTraffic (CC BY 4.0), Korea ITS, and the IBI "511" sites | Live webcams layer, with the user's own key for each | Each service's API terms; credited in the app |
 | [Via Lietuva (eismoinfo.lt)](https://eismoinfo.lt/) | Live webcams layer, when turned on: Lithuanian road cameras | Its website's list; credited in the app |

@@ -25,7 +25,7 @@ pub struct CarsSite {
     pub home: &'static str,
     pub list: &'static str,
     pub image_hosts: &'static [&'static str],
-    /// Hosts of streams the app can play (MPEG-TS HLS); Colorado's are fragmented MP4.
+    /// Hosts of its streams (HLS: MPEG-TS, or Colorado's fragmented MP4).
     pub stream_hosts: &'static [&'static str],
 }
 
@@ -36,7 +36,8 @@ static COLORADO: CarsSite = CarsSite {
     home: "https://maps.cotrip.org/",
     list: "https://api-511x-co.carsprogram.org/cameras/map-features",
     image_hosts: &["cocam.carsprogram.org"],
-    stream_hosts: &[],
+    // `publicstreamer{N}.cotrip.org`.
+    stream_hosts: &["*.cotrip.org"],
 };
 
 static MINNESOTA: CarsSite = CarsSite {

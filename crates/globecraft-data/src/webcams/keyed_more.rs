@@ -1,7 +1,8 @@
 //! Services whose key is had by email or request: the FAA's WeatherCams (a token from
 //! its program office) and Statens vegvesen's DATEX II node (a user name and password
-//! from datex@vegvesen.no). Their answers are read from the services' documentation
-//! and their own web app; neither has been read here with credentials.
+//! from datex@vegvesen.no), and the National Park Service's webcams (a key from its
+//! developer site). Their answers are read from the services' documentation and their
+//! own web apps; none has been read here with credentials.
 use super::decode::{Fields, camera, number, place, text_or_number};
 use super::records::deep_records;
 use super::{Webcam, WebcamSource};
@@ -114,6 +115,43 @@ pub(super) fn vegvesen(bytes: &[u8]) -> Result<Vec<Webcam>, crate::Error> {
         .collect())
 }
 
+/// The National Park Service's `webcams`: `{data: [{id, title, url, status, isStreaming,
+/// latitude, longitude, images: [{url}], relatedParks: [{fullName}]}]}`. Its pictures
+/// are the ones each webcam's page shows beside its live view; cameras not marked
+/// active are left out.
+pub(super) fn nps(json: &Value) -> Vec<Webcam> {
+    let cameras = json["data"].as_array().into_iter().flatten();
+    cameras
+        .filter(|cam| cam["status"].as_str() == Some("Active"))
+        .filter_map(|cam| {
+            let park = cam["relatedParks"][0]["fullName"].as_str();
+            let title = cam["title"].as_str().unwrap_or_default();
+            camera(
+                WebcamSource::Nps,
+                Fields {
+                    id: cam["id"].as_str()?.to_owned(),
+                    name: match park {
+                        Some(park) if !title.is_empty() => format!("{title} ({park})"),
+                        _ => title.to_owned(),
+                    },
+                    at: place(number(&cam["latitude"]), number(&cam["longitude"]))?,
+                    heading_deg: None,
+                    fov_deg: None,
+                    views: cam["images"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|image| image["url"].as_str().map(str::to_owned))
+                        .collect(),
+                    page: cam["url"].as_str().map(str::to_owned),
+                    interval_secs: None,
+                    stream: None,
+                },
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,5 +191,19 @@ mod tests {
             &*found[0].views[0],
             "https://kamera.atlas.vegvesen.no/api/images/0329001_1"
         );
+    }
+
+    #[test]
+    fn nps_active_webcams_with_a_picture() {
+        let cams = nps(&serde_json::json!({"data": [
+            {"id": "6FD2A6E1-0D56-4B4E-8E47-6A3E2B9F7C11", "title": "Old Faithful",
+             "url": "https://www.nps.gov/yell/learn/photosmultimedia/webcams.htm",
+             "status": "Active", "latitude": 44.4605, "longitude": -110.8281,
+             "images": [{"url": "https://www.nps.gov/common/uploads/cropped_image/oldfaithful.jpg"}],
+             "relatedParks": [{"fullName": "Yellowstone National Park"}]},
+            {"id": "2", "status": "Inactive", "latitude": 40.0, "longitude": -105.0,
+             "images": [{"url": "https://www.nps.gov/x.jpg"}]}]}));
+        assert_eq!(cams.len(), 1);
+        assert_eq!(&*cams[0].name, "Old Faithful (Yellowstone National Park)");
     }
 }

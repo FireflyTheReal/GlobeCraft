@@ -36,6 +36,8 @@ pub const KOREA_ITS: &str = "korea_its";
 pub const TRAFIKVERKET: &str = "trafikverket";
 pub const FAA: &str = "faa_weathercams";
 pub const VEGVESEN: &str = "vegvesen_datex";
+pub const OTTAWA: &str = "ottawa_opendata";
+pub const NPS: &str = "nps";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -239,7 +241,7 @@ pub static SERVICES: &[KeyedService] = &[
     KeyedService {
         id: "ibi_alaska",
         name_key: "keys-ibi-alaska",
-        help_key: "keys-ibi-help",
+        help_key: "keys-ibi-alaska-help",
         signup_url: "https://511.alaska.gov/developers/doc",
         // Goes in the `key` query of its camera list only.
         hosts: &["511.alaska.gov"],
@@ -299,6 +301,30 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://www.i-traffic.co.za/developers/doc",
         // Goes in the `key` query of its camera list only.
         hosts: &["www.i-traffic.co.za"],
+    },
+    KeyedService {
+        id: "ibi_northcarolina",
+        name_key: "keys-ibi-northcarolina",
+        help_key: "keys-ibi-help",
+        signup_url: "https://www.drivenc.gov/developers/doc",
+        // Goes in the `key` query of its camera list only.
+        hosts: &["www.drivenc.gov"],
+    },
+    KeyedService {
+        id: OTTAWA,
+        name_key: "keys-ottawa",
+        help_key: "keys-ottawa-help",
+        signup_url: "https://traffic.ottawa.ca/en/traffic-map-data-lists-and-resources/certificate-request-form",
+        // The certificate goes in the `certificate` query of a camera's picture only.
+        hosts: &["traffic.ottawa.ca"],
+    },
+    KeyedService {
+        id: NPS,
+        name_key: "keys-nps",
+        help_key: "keys-nps-help",
+        signup_url: "https://www.nps.gov/subjects/developer/get-started.htm",
+        // Sent in the `X-Api-Key` header of its webcam list only.
+        hosts: &["developer.nps.gov"],
     },
 ];
 

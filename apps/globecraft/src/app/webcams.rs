@@ -170,14 +170,28 @@ impl WebcamKind {
             | WebcamSource::TxDot
             | WebcamSource::Vegagerdin
             | WebcamSource::Trafikverket
-            | WebcamSource::Vegvesen => Self::Road,
-            WebcamSource::UsgsAshCam | WebcamSource::GeoNet => Self::Volcano,
+            | WebcamSource::Vegvesen
+            | WebcamSource::IowaDot
+            | WebcamSource::Illinois
+            | WebcamSource::NorthDakota
+            | WebcamSource::MoDot
+            | WebcamSource::Austin
+            | WebcamSource::Seattle
+            | WebcamSource::Vancouver
+            | WebcamSource::Ottawa
+            | WebcamSource::Montenegro => Self::Road,
+            WebcamSource::UsgsAshCam | WebcamSource::GeoNet | WebcamSource::JmaVolcano => {
+                Self::Volcano
+            }
             WebcamSource::UsgsRivers => Self::River,
             WebcamSource::OpenDataHub
             | WebcamSource::Arso
             | WebcamSource::MetNorway
             | WebcamSource::AviationWx
             | WebcamSource::Faa
+            | WebcamSource::Nps
+            | WebcamSource::NdbcBuoys
+            | WebcamSource::NoaaGml
             | WebcamSource::Windy => Self::Other,
         }
     }
