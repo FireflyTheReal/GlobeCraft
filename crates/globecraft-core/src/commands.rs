@@ -633,6 +633,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","gibs_true_colour","ozone","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
     ),
     command!(
+        "data.terrain",
+        "data-terrain",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m, Queensland 1 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+    ),
+    command!(
         "data.search",
         "data-search",
         "search",

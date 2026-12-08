@@ -995,6 +995,13 @@ sky-software-credits = Licenças do software de transformação celeste
 layers-terrain-toggle = Relevo 3D real (Mapterhorn)
 layers-terrain-exaggeration = Exagero vertical
 layers-terrain-help = Relevo na superfície do globo. Aproxime para até 150 km de altitude; os dados precisam de internet.
+data-sources-regional-terrain = Relevo LiDAR regional, posto sobre o relevo onde há alturas
+terrain-regional-ahn = Relevo dos Países Baixos a 0,5 m (AHN4)
+terrain-regional-gugik = Relevo da Polônia a 1 m (GUGiK NMT)
+terrain-regional-cuzk = Relevo da Tchéquia a 2 m (ČÚZK DMR 5G)
+terrain-regional-south-tyrol = Relevo do Tirol do Sul a 0,5 m
+terrain-regional-emilia-romagna = Relevo da Emília-Romanha a 0,5 m (DTM RER 2023–24)
+terrain-regional-queensland = Relevo de Queensland a 1 m (QldDem)
 
 # Interface do GlobeCraft 0.3
 ribbon-tab-explore = Explorar
@@ -1136,6 +1143,8 @@ cmd-data-show = Mostrar camada do usuário
 cmd-data-show-help = Mostra ou oculta uma camada que você adicionou.
 cmd-data-source = Mostrar fonte da biblioteca
 cmd-data-source-help = Mostra ou oculta uma fonte da biblioteca de dados; na primeira vez adiciona a camada.
+cmd-data-terrain = Usar relevo regional
+cmd-data-terrain-help = Usa ou deixa de fora um modelo de terreno LiDAR nacional, posto sobre o relevo onde ele tem alturas (no início todos são usados).
 cmd-data-opacity = Opacidade da camada do usuário
 cmd-data-opacity-help = Define a opacidade de uma camada que você adicionou.
 cmd-data-move = Mover camada do usuário

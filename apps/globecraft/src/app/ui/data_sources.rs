@@ -6,7 +6,9 @@
 use super::theme::Tokens;
 use crate::app::App;
 use eframe::egui::{self, Sense, Ui, vec2};
+use globecraft_core::layers::MapLayer;
 use globecraft_data::keys;
+use globecraft_data::tiles::regional;
 use globecraft_data::user_data::presets::{self, Longevity};
 use serde_json::json;
 
@@ -15,6 +17,8 @@ const SWITCH_SIZE: egui::Vec2 = vec2(34.0, 18.0);
 /// Room for the switch and the key field beside a row's text (points).
 const SWITCH_COLUMN_POINTS: f32 = 48.0;
 const KEY_FIELD_POINTS: f32 = 260.0;
+/// How far the regional terrain models' rows sit in, under Terrain's (points).
+const REGIONAL_INDENT_POINTS: f32 = 24.0;
 /// The size of a row's small print.
 const SMALL_PRINT_POINTS: f32 = 11.0;
 /// The colour of a note that a key is missing.
@@ -59,6 +63,9 @@ impl App {
             ui.separator();
             for downloaded in layers {
                 self.built_in_row(ui, downloaded);
+                if downloaded.layer == MapLayer::Terrain {
+                    self.regional_terrain_rows(ui);
+                }
             }
             for code in topic.buttons.iter().chain(topic.menu) {
                 if let Some(preset) = presets::find(code) {
@@ -91,6 +98,40 @@ impl App {
         });
         if clicked {
             self.run_reporting("layer.show", json!({"layer": layer.code(), "visible": !on}));
+        }
+        ui.add_space(4.0);
+    }
+
+    /// The regional terrain models under Terrain, each with its switch and credit
+    /// (`data.terrain`).
+    fn regional_terrain_rows(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        ui.horizontal(|ui| {
+            ui.add_space(REGIONAL_INDENT_POINTS);
+            ui.label(
+                egui::RichText::new(lang.text("data-sources-regional-terrain"))
+                    .size(SMALL_PRINT_POINTS)
+                    .weak(),
+            );
+        });
+        for source in regional::sources() {
+            let on = self.settings.layers.regional_terrain_off.on(source);
+            let mut clicked = false;
+            ui.horizontal(|ui| {
+                ui.add_space(REGIONAL_INDENT_POINTS);
+                clicked = switch(ui, on, source.name(lang)).clicked();
+                ui.vertical(|ui| {
+                    ui.label(source.name(lang));
+                    ui.label(
+                        egui::RichText::new(source.attribution(lang))
+                            .size(SMALL_PRINT_POINTS)
+                            .weak(),
+                    );
+                });
+            });
+            if clicked {
+                self.run_reporting("data.terrain", json!({"source": source.code(), "on": !on}));
+            }
         }
         ui.add_space(4.0);
     }

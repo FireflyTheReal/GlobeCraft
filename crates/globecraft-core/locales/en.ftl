@@ -995,6 +995,13 @@ sky-software-credits = Celestial transform software licenses
 layers-terrain-toggle = Real 3D terrain (Mapterhorn)
 layers-terrain-exaggeration = Vertical exaggeration
 layers-terrain-help = Terrain on the globe. Zoom below 150 km altitude; elevation tiles need internet.
+data-sources-regional-terrain = Regional LiDAR terrain, laid over the relief where it has heights
+terrain-regional-ahn = Netherlands 0.5 m terrain (AHN4)
+terrain-regional-gugik = Poland 1 m terrain (GUGiK NMT)
+terrain-regional-cuzk = Czechia 2 m terrain (ČÚZK DMR 5G)
+terrain-regional-south-tyrol = South Tyrol 0.5 m terrain
+terrain-regional-emilia-romagna = Emilia-Romagna 0.5 m terrain (DTM RER 2023–24)
+terrain-regional-queensland = Queensland 1 m terrain (QldDem)
 
 # GlobeCraft 0.3 interface
 ribbon-tab-explore = Explore
@@ -1136,6 +1143,8 @@ cmd-data-show = Show User Layer
 cmd-data-show-help = Show or hide a layer you added.
 cmd-data-source = Show Library Source
 cmd-data-source-help = Show or hide a source of the data library; the first time adds its layer.
+cmd-data-terrain = Use Regional Terrain
+cmd-data-terrain-help = Use or leave out a national LiDAR terrain model, laid over the relief where it has heights (all are used at first).
 cmd-data-opacity = User Layer Opacity
 cmd-data-opacity-help = Set how opaque a layer you added is.
 cmd-data-move = Move User Layer

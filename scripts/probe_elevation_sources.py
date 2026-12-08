@@ -59,6 +59,13 @@ PROBES = [
     ("Rio LiDAR 2019 MapServer", "https://pgeo3.rio.rj.gov.br/arcgis/rest/services/Cartografia/Modelo_Digital_de_Terreno__Lidar_2019__escala_1_10_000_/MapServer?f=json", b"currentVersion"),
     ("PLATEAU catalogue", "https://api.plateauview.mlit.go.jp/datacatalog/plateau-datasets", b"datasets"),
     ("GSI dem_png tile", "https://cyberjapandata.gsi.go.jp/xyz/dem_png/5/28/12.png", b"\x89PNG"),
+    # The regional terrain models GlobeCraft streams (tiles/sources.json): one zoom-14 tile each.
+    ("AHN GetCoverage tile", "https://service.pdok.nl/rws/ahn/wcs/v1_0?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=dtm_05m&CRS=EPSG:3857&RESPONSE_CRS=EPSG:3857&BBOX=543008.649,6865879.629,545454.634,6868325.614&WIDTH=512&HEIGHT=512&FORMAT=GEOTIFF", b"II*"),
+    ("GUGiK NMT GetCoverage tile", "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModelFormatTIFF?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/3857&OUTPUTCRS=http://www.opengis.net/def/crs/EPSG/0/3857&COVERAGEID=DTM_PL-KRON86-NH_TIFF&SUBSET=x(2218508.309,2220954.294)&SUBSET=y(6454954.165,6457400.150)&SCALESIZE=x(512),y(512)&FORMAT=image/tiff", b"II*"),
+    ("CUZK DMR5G exportImage tile", "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer/exportImage?bbox=1604566.098,6459846.134,1607012.083,6462292.119&bboxSR=3857&imageSR=3857&size=512,512&format=tiff&pixelType=F32&f=image", b"II*"),
+    ("South Tyrol GetCoverage tile", "https://geoservices9.civis.bz.it/geoserver/ows?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/3857&OUTPUTCRS=http://www.opengis.net/def/crs/EPSG/0/3857&COVERAGEID=p_bz-Elevation__DigitalElevationModel-0.5m&SUBSET=X(1262128.211,1264574.196)&SUBSET=Y(5860579.833,5863025.818)&SCALESIZE=i(512),j(512)&FORMAT=image/tiff", b"MM\x00*"),  # big-endian TIFF
+    ("Emilia-Romagna exportImage tile", "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2023_24/ImageServer/exportImage?bbox=1222992.453,5518141.946,1225438.437,5520587.931&bboxSR=3857&imageSR=3857&size=512,512&format=tiff&pixelType=F32&f=image", b"II*"),
+    ("Queensland QldDem exportImage tile", "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer/exportImage?bbox=17033838.879,-3184672.346,17036284.864,-3182226.362&bboxSR=3857&imageSR=3857&size=512,512&format=tiff&pixelType=F32&f=image", b"II*"),
     ("INEGI CEM tile", "https://gaia.inegi.org.mx/geoserver/gwc/service/wmts/rest/cem_dinamico:terranium/default/EPSG:3857/EPSG:3857:5/14/7?format=image/png", b"\x89PNG"),
 ]
 

@@ -354,6 +354,19 @@ Keep Mapterhorn as the base pyramid. Add a registry of regional overlays that wi
    6. The DSM layer: 3DEP, IGN, LINZ, HRDEM, ArcticDEM/REMA.
    7. ANADEM as the forest DTM for South America.
 
+### Implementation status (8 Dec 2026)
+
+Built (`crates/globecraft-data/src/tiles/regional.rs`, `sources.json` ids 11 to 16): the registry is `sources.json` itself. Each regional model is a `regional_elevation` source with a `bbox` access, coverage boxes and an optional `nodata` value. Licence classes are kept in the notes and in `CREDITS.md`.
+
+- **Streamed now:** AHN 0.5 m, GUGiK NMT 1 m, ČÚZK DMR 5G (new `arcgis2` host), South Tyrol 0.5 m, Emilia-Romagna 0.5 m (its WCS is an ArcGIS ImageServer; `exportImage` used) and Queensland QldDem (CC BY-SA, cache only).
+- **No reprojection on our side:** every one of them projects to EPSG:3857 on request. This is the plan's preferred route, so no PROJ grids are needed for these.
+- **Vertical datums:** left as served (NAP, PL-KRON86-NH, Bpv and so on). The differences to Mapterhorn's mix are well under a metre, and the 32-texel feather hides them.
+- **Gaps:** gaps in a DTM (buildings, water: AHN covers half of central Amsterdam) are filled from the model itself up to about 300 m wide, so cities are not left to the base.
+- **Seams:** requests are 512 pixels with no border, matching Mapterhorn's texel grid instead of the plan's 514. The relief reads across tile edges already.
+- **Fixes in the work order:** ČÚZK's URL is fixed (`arcgis2`). basemap.de's `lod2_4326_null.json` is already what the probe uses. GSI tiles are not used by the app, so there is nothing to purge.
+
+Not built yet: Portugal and Spain 0.5 m, which would need self-hosting, against Julien's upstream-only rule; the plan's alternative is to propose them upstream to Mapterhorn. Still open: COG/STAC streaming (LINZ, HRDEM, 3DEP, ArcticDEM/REMA, NOAA, Wales, ANADEM), bathymetry (Open Waters as an opt-in Seafloor layer, Julien 8 Dec), the DSM layer, 3D Tiles buildings and point clouds. Julien approved `tiff`, `gltf` + `meshopt` and `las` + `laz` on 8 Dec 2026.
+
 ## Open questions
 
 - [ ] NOAA coastal S3 STAC: answers from the cloud fetcher (served as binary/octet-stream); the CI probe confirms it on each run.

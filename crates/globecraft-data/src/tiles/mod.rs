@@ -115,7 +115,7 @@ impl Provider {
         let source = self.source();
         match source.access {
             Access::Wayback => wayback_tile_url(rel, z, x, y),
-            Access::Xyz { .. } | Access::Plain { .. } => {
+            Access::Xyz { .. } | Access::Bbox { .. } | Access::Plain { .. } => {
                 source.tile_url(z, x, y, rel).unwrap_or_default()
             }
         }
@@ -463,6 +463,7 @@ mod downloads;
 pub mod source;
 pub use source::{Access, Prefetch, SourceKind, TileSource};
 mod elevation;
+pub mod regional;
 pub use cache::{
     CacheBudgets, DEFAULT_TILE_CACHE_BUDGET_BYTES, FINE_IMAGERY_ZOOM, LoadedElevation, Lookup,
     MAX_INFLIGHT, SourceQueue, TileCache,

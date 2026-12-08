@@ -56,9 +56,20 @@ ahead; "visible only" means the source's policy forbids it.
 | Streets (OpenStreetMap) | `tile.openstreetmap.org` | up to 2 at once | visible only | same as above |
 | Terrain/Topography (OpenTopoMap) | `tile.opentopomap.org` | up to 2 at once | visible only | same as above |
 | Mapterhorn DEM | `tiles.mapterhorn.com` | up to 6 at once | prefetch | same as above |
+| Netherlands 0.5 m terrain (AHN4) | `service.pdok.nl` | up to 2 at once | with the elevation tile it refines | same as above |
+| Poland 1 m terrain (GUGiK NMT) | `mapy.geoportal.gov.pl` | up to 2 at once | with the elevation tile it refines | same as above |
+| Czechia 2 m terrain (ČÚZK DMR 5G) | `ags.cuzk.gov.cz` | up to 2 at once | with the elevation tile it refines | same as above |
+| South Tyrol 0.5 m terrain | `geoservices9.civis.bz.it` | up to 2 at once | with the elevation tile it refines | same as above |
+| Emilia-Romagna 0.5 m terrain | `servizigis.regione.emilia-romagna.it` | up to 2 at once | with the elevation tile it refines | same as above |
+| Queensland 1 m terrain (QldDem) | `spatial-img.information.qld.gov.au` | up to 2 at once | with the elevation tile it refines | same as above |
 | Earth at Night (NASA Black Marble) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
 | Arctic imagery (NASA Blue Marble, polar) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
 | Antarctic imagery (NASA MODIS Terra, polar) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
+
+The regional terrain models (`tiles/regional.rs`) are asked only for elevation tiles of
+zoom 13 to 17 inside their coverage, once per tile and kept on disk; each answer may take up
+to 60 s (ČÚZK took 13 to 24 s on 2026-12-08), so an elevation tile is shown from Mapterhorn
+first and replaced when they arrive. Data Sources › Earth switches each off (`data.terrain`).
 
 ## Built-in services
 

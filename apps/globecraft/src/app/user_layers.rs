@@ -5,6 +5,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 use globecraft_core::camera::Basis;
 use globecraft_core::commands::DataCommand;
+use globecraft_data::tiles::regional;
 use globecraft_data::user_data::{
     FeatureSet, RasterSnapshot, RasterTiles, UserLayer, UserSource, VectorLayer,
 };
@@ -531,6 +532,18 @@ const ZOOM_TO_MAX_KM: f64 = 12_000.0;
 const ZOOM_TO_MIN_KM: f64 = 2.0;
 
 impl super::App {
+    /// Hands the regional terrain models' switches to the tile service; elevation
+    /// tiles made with a model now left out (or without one now used) are made again.
+    pub(super) fn apply_regional_terrain(&mut self) {
+        let switches = self.settings.layers.regional_terrain_off;
+        let changed = regional::sources().fold(false, |changed, source| {
+            regional::set_on(source, switches.on(source)) | changed
+        });
+        if changed {
+            self.tiles.cache.forget_elevation();
+        }
+    }
+
     /// Adds a layer on top of the user's layers; returns its id.
     pub(super) fn add_user_layer(&mut self, mut layer: UserLayer) -> u64 {
         layer.id = self
@@ -707,6 +720,18 @@ impl super::App {
                     }
                     None => self.run("data.add", json!({"preset": preset.code}))?,
                 }
+            }
+            DataCommand::Terrain(p) => {
+                let source = regional::sources()
+                    .find(|source| source.code() == p.source)
+                    .ok_or(
+                        "source: one of the regional terrain models (see the command's schema)",
+                    )?;
+                let switches = &mut self.settings.layers.regional_terrain_off;
+                let on = p.on.unwrap_or(!switches.on(source));
+                switches.set(source, on);
+                self.apply_regional_terrain();
+                json!({"source": source.code(), "on": on})
             }
             DataCommand::Show(p) => {
                 let index = self.user_layer_index(p.id)?;

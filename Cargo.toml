@@ -82,6 +82,8 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
 sgp4 = { version = "2.4.0", default-features = false, features = ["std", "serde"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+# Float GeoTIFF heights from national elevation services (regional terrain).
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

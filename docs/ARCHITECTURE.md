@@ -193,6 +193,18 @@ linearly between exact measurements, and a hit is refined by secant steps and sh
 local slope. Missing tiles are requested with screen priority and drawn at sea level until
 they arrive.
 
+Regional terrain models (`tiles::regional`, `docs/research/ELEVATION_SOURCES.md`) refine
+the elevation tiles of zoom 13 to 17 inside their coverage: `regional_elevation` sources in
+`sources.json`, asked for the tile's box in Web Mercator at 512 pixels (WCS `GetCoverage` or
+ArcGIS `exportImage`, so the server projects and Mapterhorn's texel grid is kept), decoded
+from float GeoTIFF and kept on disk as lossless Terrarium WebP with no data transparent. Gaps
+up to about 300 m wide (buildings, water) are filled from the model's own heights; past them
+the model fades into the base over 32 texels. Where Mapterhorn has no tile that fine, its
+finest coarser one stands in under the model. A tile whose models are on disk is merged at
+once; otherwise it is shown from Mapterhorn and replaced in the cache when the models arrive
+(`upgrade_with_regional_terrain`), so slow national servers never hold a base download
+slot. Everything reading elevation sees the merged tile under the `TerrainDem` key.
+
 The camera looks at the terrain height under the view centre (`Cam::basis_over_ground`,
 eased in `App::follow_ground`), a tilted camera is kept 150 m above the ground beneath it,
 and borders, names and live vector layers (roads, railways, ferries, airports, rivers,

@@ -2117,6 +2117,7 @@ dependencies = [
  "serde_json",
  "sgp4",
  "thiserror 2.0.21",
+ "tiff",
  "tokio",
  "tokio-rusqlite",
  "zip",

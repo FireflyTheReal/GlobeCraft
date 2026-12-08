@@ -370,6 +370,7 @@ impl App {
         };
         app.map_data.buildings.gpu = cc.wgpu_render_state.clone();
         app.restore_kml_session();
+        app.apply_regional_terrain();
         if let Some(error) = &app.updates.restart.error {
             app.status = error.clone();
         }

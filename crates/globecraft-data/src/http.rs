@@ -39,7 +39,12 @@ pub(crate) enum Policy {
     Wind,
     /// Live webcams: the services' camera lists, and a picked camera's picture.
     Webcams,
+    /// National terrain models (`tiles::regional`): their servers cut and project each
+    /// tile on request, which took ČÚZK 13 to 24 s a tile on 2026-12-08.
+    RegionalTerrain,
 }
+/// A regional terrain tile's whole request, at most.
+const REGIONAL_TERRAIN_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Redirects followed at most, as reqwest's own policy.
 const MAX_REDIRECTS: usize = 10;
 
@@ -83,7 +88,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     }
     let mut builder = reqwest::Client::builder();
     let agent = match policy {
-        Policy::Tile => TILE_USER_AGENT,
+        Policy::Tile | Policy::RegionalTerrain => TILE_USER_AGENT,
         Policy::Search => SEARCH_USER_AGENT,
         Policy::Boundary => BOUNDARY_USER_AGENT,
         Policy::Wayback => WAYBACK_USER_AGENT,
@@ -103,6 +108,11 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     builder = builder.user_agent(agent);
     match policy {
         Policy::Tile => builder = builder.timeout(Duration::from_secs(15)),
+        Policy::RegionalTerrain => {
+            builder = builder
+                .connect_timeout(JSON_CONNECT_TIMEOUT)
+                .timeout(REGIONAL_TERRAIN_TOTAL_TIMEOUT)
+        }
         Policy::Boundary => {
             builder = builder
                 .connect_timeout(JSON_CONNECT_TIMEOUT)

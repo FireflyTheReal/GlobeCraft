@@ -415,6 +415,12 @@ params! {
         pub visible: Option<bool>,
     }
 
+    /// `data.terrain`: a regional terrain model used or not.
+    pub struct SwitchTerrainSource {
+        pub source: String,
+        pub on: Option<bool>,
+    }
+
     /// `data.show`
     pub struct ShowData {
         pub id: u64,

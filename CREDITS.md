@@ -28,6 +28,12 @@ the app shows the matching attribution on screen while a source is in use.
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Streets basemap, place details, road geometry (Overpass) | ODbL; [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) |
 | [OpenTopoMap](https://opentopomap.org/about) | Topographic basemap | CC BY-SA; data © OpenStreetMap contributors, SRTM |
 | [Mapterhorn](https://mapterhorn.com/) | 3D terrain elevation | See the Mapterhorn attribution page (Copernicus DEM and national elevation models) |
+| [AHN](https://www.ahn.nl/), Rijkswaterstaat, via PDOK | Netherlands 0.5 m terrain over Mapterhorn | CC0 |
+| [NMT](https://www.geoportal.gov.pl/), Główny Urząd Geodezji i Kartografii | Poland 1 m terrain over Mapterhorn | CC BY 4.0 |
+| [DMR 5G](https://geoportal.cuzk.gov.cz/), ČÚZK | Czechia 2 m terrain over Mapterhorn | CC BY 4.0 |
+| [DTM](https://geoservices9.civis.bz.it/), Autonome Provinz Bozen – Südtirol | South Tyrol 0.5 m terrain over Mapterhorn | CC0 |
+| [DTM RER 2023–24](https://geoportale.regione.emilia-romagna.it/), Regione Emilia-Romagna | Emilia-Romagna 0.5 m terrain over Mapterhorn | CC BY 4.0 |
+| [QldDem](https://www.qld.gov.au/environment/land/title/mapping), State of Queensland | Queensland 1 m terrain over Mapterhorn | CC BY-SA 4.0 (streamed and cached on the user's computer only) |
 | [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/) | Night lights layer (VIIRS Black Marble 2016); the polar caps past the Web Mercator limit (the Arctic: Blue Marble with shaded relief and bathymetry, EPSG:3413; the Antarctic: MODIS Terra true colour of 21 December 2025, EPSG:3031), streamed and, at about 1.6 km a pixel, built into the app (`crates/globecraft-render/assets/polar/`) | NASA imagery is not copyrighted; credit NASA Earth Observatory / GIBS |
 | [NASA SVS 4851](https://svs.gsfc.nasa.gov/4851/) — NASA/Goddard Space Flight Center Scientific Visualization Studio | Milky Way background (bundled, reduced) | NASA media guidelines; see [assets/sky/README.md](assets/sky/README.md) |
 | [Yale Bright Star Catalogue, 5th revised edition](http://tdc-www.harvard.edu/catalogs/bsc5.html) — Hoffleit & Warren, Yale University Observatory; copy by the Harvard-Smithsonian CfA Telescope Data Center | The 9,096 naked-eye stars (bundled, reduced) | Freely distributed by its compilers and NASA HEASARC / CDS; see [crates/globecraft-render/assets/stars/README.md](crates/globecraft-render/assets/stars/README.md) |

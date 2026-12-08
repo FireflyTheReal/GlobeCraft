@@ -42,7 +42,27 @@ fn row_height(painter: &egui::Painter, font: &FontId) -> f32 {
         .y
 }
 
+/// Below this altitude the regional terrain models under the view centre are credited:
+/// their tiles start at zoom `REGIONAL_TERRAIN_CREDIT_ZOOM`, about 5 km across.
+const REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM: f64 = 60.0;
+const REGIONAL_TERRAIN_CREDIT_ZOOM: u8 = 13;
+
 impl App {
+    /// The regional terrain models in use under the view centre.
+    fn regional_terrain_credits(&self, lg: Lang) -> Vec<String> {
+        let n = f64::from(1u32 << REGIONAL_TERRAIN_CREDIT_ZOOM);
+        let x = ((self.cam.lon + 180.0) / 360.0 * n).clamp(0.0, n - 1.0) as u32;
+        let y = ((1.0 - self.cam.lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+            .clamp(0.0, n - 1.0) as u32;
+        globecraft_data::tiles::regional::sources()
+            .filter(|source| {
+                self.settings.layers.regional_terrain_off.on(*source)
+                    && source.source().covers(REGIONAL_TERRAIN_CREDIT_ZOOM, x, y)
+            })
+            .map(|source| source.attribution(lg).to_owned())
+            .collect()
+    }
+
     /// Every source drawn now, each credited once, the base map first.
     pub(super) fn map_credits(&self, lg: Lang, basis: &Basis, rect: Rect) -> Vec<String> {
         let mut credits: Vec<String> = Vec::new();
@@ -63,6 +83,9 @@ impl App {
             credits.push(base);
         }
         let earth = self.explorer.on_earth();
+        if self.terrain_active() && self.cam.alt <= REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM {
+            credits.extend(self.regional_terrain_credits(lg));
+        }
         if self.layer(MapLayer::NightLights) {
             credits.push(self.night_lights_credit(lg));
         }

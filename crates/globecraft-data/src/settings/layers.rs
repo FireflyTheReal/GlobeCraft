@@ -45,6 +45,61 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_webcams"
     )]
     pub webcams_switched: WebcamSwitches,
+    /// The regional terrain models left out (`data.terrain`); all are used at first.
+    #[serde(
+        serialize_with = "serialize_regional",
+        deserialize_with = "deserialize_regional"
+    )]
+    pub regional_terrain_off: RegionalTerrainOff,
+}
+
+/// Regional terrain models left out, one bit per tile source id; saved as their codes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegionalTerrainOff(u32);
+
+impl RegionalTerrainOff {
+    /// Whether `source` is used.
+    pub fn on(self, source: Provider) -> bool {
+        self.0 & (1 << source.id()) == 0
+    }
+
+    pub fn set(&mut self, source: Provider, on: bool) {
+        if on {
+            self.0 &= !(1 << source.id());
+        } else {
+            self.0 |= 1 << source.id();
+        }
+    }
+}
+
+fn serialize_regional<S: Serializer>(
+    off: &RegionalTerrainOff,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        crate::tiles::regional::sources()
+            .filter(|source| !off.on(*source))
+            .map(Provider::code),
+    )
+}
+
+fn deserialize_regional<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RegionalTerrainOff, D::Error> {
+    // Unknown or broken entries are passed over: those models stay in use.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut off = RegionalTerrainOff::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(source) = crate::tiles::regional::sources().find(|s| s.code() == code) {
+            off.set(source, false);
+        }
+    }
+    Ok(off)
 }
 
 const _: () = assert!(WebcamSource::ALL.len() <= u128::BITS as usize);
@@ -174,6 +229,7 @@ impl Default for LayerPreferences {
             cloud_resolution_px: DEFAULT_CLOUD_RESOLUTION_PX,
             opacity: LayerOpacity::default(),
             webcams_switched: WebcamSwitches::default(),
+            regional_terrain_off: RegionalTerrainOff::default(),
         }
     }
 }
@@ -226,6 +282,30 @@ impl LayerPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regional_terrain_left_out_is_kept_by_code() {
+        let ahn = crate::tiles::regional::sources()
+            .find(|s| s.code() == "regional_ahn")
+            .unwrap();
+        let mut prefs = LayerPreferences::default();
+        assert!(prefs.regional_terrain_off.on(ahn));
+        prefs.regional_terrain_off.set(ahn, false);
+        let json = serde_json::to_value(prefs).unwrap();
+        assert_eq!(
+            json["regional_terrain_off"],
+            serde_json::json!(["regional_ahn"])
+        );
+        let mut loaded = LayerPreferences::default();
+        loaded.apply(&serde_json::json!({"regional_terrain_off": ["regional_ahn", "gone", 7]}));
+        assert!(!loaded.regional_terrain_off.on(ahn));
+        assert_eq!(
+            crate::tiles::regional::sources()
+                .filter(|s| !loaded.regional_terrain_off.on(*s))
+                .count(),
+            1
+        );
+    }
 
     #[test]
     fn webcam_services_keep_their_switch_and_new_ones_start_at_their_default() {

@@ -798,3 +798,77 @@ fn plain_tiles_are_made_at_once_without_downloads() {
     assert!(px.chunks_exact(4).all(|p| p[..3] == colour && p[3] == 255));
     assert!(cache.ready_tiles(plain, 0).iter().any(|(k, _)| *k == key));
 }
+
+/// Live check of regional terrain through the whole cache (run by hand: `cargo test -p
+/// globecraft-data live_regional_terrain -- --ignored --nocapture`): an elevation tile
+/// in Prague is shown from Mapterhorn at once and replaced by the one with ČÚZK's
+/// heights once they are downloaded; one finer than Mapterhorn's in Amsterdam comes
+/// from AHN over Mapterhorn's coarser tile.
+#[test]
+#[ignore = "asks public map services"]
+fn live_regional_terrain_replaces_the_base_tile() {
+    let runtime = crate::runtime::ServiceRuntime::new().unwrap();
+    let root = std::env::temp_dir().join(format!("globecraft-regional-{}", std::process::id()));
+    let cache = TileCache::with_cache_dir(|| {}, runtime.handle(), root.clone());
+    let tile_of = |lat: f64, lon: f64, z: u8| {
+        let n = f64::from(1u32 << z);
+        let x = ((lon + 180.0) / 360.0 * n) as u32;
+        let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n) as u32;
+        make_key(Provider::TerrainDem, z, x, y, 0)
+    };
+    for (place, key) in [
+        ("Prague z15", tile_of(50.087, 14.421, 15)),
+        ("Amsterdam z17", tile_of(52.373, 4.893, 17)),
+    ] {
+        let started = Instant::now();
+        assert!(cache.request(key));
+        let mut first: Option<(Duration, Arc<Tile>)> = None;
+        let mut unavailable_at = None;
+        loop {
+            match cache.lookup(key) {
+                Lookup::Ready(tile) => match &first {
+                    None => first = Some((started.elapsed(), tile)),
+                    Some((_, shown)) if !Arc::ptr_eq(shown, &tile) => {
+                        let (old, new) = (
+                            shown.elevation().unwrap().heights(),
+                            tile.elevation().unwrap().heights(),
+                        );
+                        let changed = old.iter().zip(new).filter(|(a, b)| (*a - *b).abs() > 0.05);
+                        println!(
+                            "{place}: base at {:?}, regional at {:?}, {} of {} heights changed, {:.1} to {:.1} m",
+                            first.as_ref().unwrap().0,
+                            started.elapsed(),
+                            changed.count(),
+                            new.len(),
+                            new.iter().copied().fold(f32::INFINITY, f32::min),
+                            new.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+                        );
+                        break;
+                    }
+                    Some(_) => {}
+                },
+                Lookup::Unavailable if unavailable_at.is_none() => {
+                    unavailable_at = Some(started.elapsed());
+                    println!("{place}: no Mapterhorn tile, shown after {unavailable_at:?}");
+                }
+                _ => {}
+            }
+            if let (Some((_, tile)), Some(_)) = (&first, unavailable_at) {
+                let heights = tile.elevation().unwrap().heights();
+                println!(
+                    "{place}: regional only at {:?}, {:.1} to {:.1} m",
+                    started.elapsed(),
+                    heights.iter().copied().fold(f32::INFINITY, f32::min),
+                    heights.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+                );
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(120),
+                "{place}: timed out"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
