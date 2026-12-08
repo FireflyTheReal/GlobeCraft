@@ -7,8 +7,9 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Image(#[from] image::ImageError),
+    /// Its address without the query: several services carry the user's key there.
     #[error(transparent)]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
     #[error(transparent)]
     Png(#[from] png::EncodingError),
     #[error(transparent)]
@@ -43,6 +44,14 @@ pub enum Error {
     #[error("{0}")]
     Message(String),
 }
+impl From<reqwest::Error> for Error {
+    fn from(mut error: reqwest::Error) -> Self {
+        if let Some(address) = error.url_mut() {
+            address.set_query(None);
+        }
+        Self::Http(error)
+    }
+}
 impl Error {
     /// An [`Error::Message`]. There is deliberately no `From<String>`, so `?` cannot
     /// turn a plain string into an error by accident.
@@ -62,5 +71,18 @@ mod tests {
         assert!(matches!(error, Error::Io(_)));
         // Transparent errors delegate their display to the original cause.
         assert!(error.source().is_none());
+    }
+    #[tokio::test]
+    async fn http_errors_leave_out_the_query_with_its_key() {
+        // Nothing listens on port 9 of the local machine: the request fails at once.
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let failed = client
+            .get("http://127.0.0.1:9/list?key=SECRET")
+            .send()
+            .await
+            .unwrap_err();
+        let shown = Error::from(failed).to_string();
+        assert!(shown.contains("127.0.0.1:9/list"), "{shown}");
+        assert!(!shown.contains("SECRET"), "{shown}");
     }
 }

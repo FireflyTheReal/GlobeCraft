@@ -397,7 +397,13 @@ async fn download() -> Result<Storms, crate::Error> {
             crate::log_line!("Cyclones: {} not read from {url}", listed.name);
             continue;
         };
-        let json = crate::http::parse_json(bytes).await?;
+        let json = match crate::http::parse_json(bytes).await {
+            Ok(json) => json,
+            Err(error) => {
+                crate::log_line!("Cyclones: {} did not parse: {error}", listed.name);
+                continue;
+            }
+        };
         match crate::cpu::run(crate::cpu::Service::Features, move || storm(&json, &listed)).await {
             Ok(storm) => storms.push(storm),
             Err(error) => crate::log_line!("Cyclones: {error}"),

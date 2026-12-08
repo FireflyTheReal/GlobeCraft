@@ -124,8 +124,6 @@ impl Webcam {
         self.fov_deg.is_some_and(|fov| fov >= WIDE_DEG)
     }
 
-    /// How long its picture stays current: a shown picture is fetched again after
-    /// this.
     /// Its service's own timelapse players, when it offers them (Windy's free tier
     /// lets them be opened or embedded, not their pictures taken out), by span.
     pub fn timelapses(&self) -> Vec<(TimelapseSpan, String)> {
@@ -138,6 +136,8 @@ impl Webcam {
             .collect()
     }
 
+    /// How long its picture stays current: a shown picture is fetched again after
+    /// this.
     pub fn refresh(&self) -> Duration {
         Duration::from_secs(
             self.interval_secs
@@ -295,12 +295,24 @@ pub struct SourceStatus {
 async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::Webcams)?;
     if source == WebcamSource::Caltrans {
-        // Twelve lists, one per district, read one after another.
+        // Twelve lists, one per district, read one after another; a district that
+        // fails leaves the others, and only all failing is an error.
         let mut cameras = Vec::new();
+        let mut last_error = None;
         for district in sources::CALTRANS_DISTRICTS {
-            let bytes =
-                crate::http::body(client.get(sources::caltrans_list(district)), MAX_LIST_BYTES)
-                    .await?;
+            let bytes = match crate::http::body(
+                client.get(sources::caltrans_list(district)),
+                MAX_LIST_BYTES,
+            )
+            .await
+            {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    crate::log_line!("Caltrans district {district} did not load: {error}");
+                    last_error = Some(error);
+                    continue;
+                }
+            };
             let now = now_unix();
             cameras.extend(
                 crate::cpu::run(crate::cpu::Service::Features, move || {
@@ -309,7 +321,10 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
                 .await?,
             );
         }
-        return Ok(cameras);
+        return match last_error {
+            Some(error) if cameras.is_empty() => Err(error),
+            _ => Ok(cameras),
+        };
     }
     if source == WebcamSource::Roundshot {
         return roundshot::cameras().await;
