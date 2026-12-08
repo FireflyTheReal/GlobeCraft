@@ -24,6 +24,7 @@ mod nordic;
 mod onthesnow;
 mod opendatahub;
 mod picture;
+mod polar;
 mod records;
 mod roundshot;
 mod science;
@@ -313,7 +314,7 @@ async fn download(source: WebcamSource) -> Result<Vec<Webcam>, crate::Error> {
     if source == WebcamSource::Roundshot {
         return roundshot::cameras().await;
     }
-    if let Some(cameras) = science::fixed(source) {
+    if let Some(cameras) = science::fixed(source).or_else(|| polar::cameras(source)) {
         return Ok(cameras);
     }
     if source == WebcamSource::Illinois {

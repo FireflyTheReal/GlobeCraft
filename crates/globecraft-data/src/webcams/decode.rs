@@ -101,6 +101,9 @@ pub(super) fn list(
             WebcamSource::NoaaGml | WebcamSource::Montenegro => {
                 super::science::fixed(source).unwrap_or_default()
             }
+            WebcamSource::Usap | WebcamSource::Bas | WebcamSource::Aad | WebcamSource::Amrdc => {
+                super::polar::cameras(source).unwrap_or_default()
+            }
             WebcamSource::Dgt
             | WebcamSource::HongKong
             | WebcamSource::Arso

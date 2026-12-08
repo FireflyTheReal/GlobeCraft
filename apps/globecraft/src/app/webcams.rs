@@ -195,6 +195,10 @@ impl WebcamKind {
             | WebcamSource::NdbcBuoys
             | WebcamSource::NoaaGml
             | WebcamSource::OnTheSnow
+            | WebcamSource::Usap
+            | WebcamSource::Bas
+            | WebcamSource::Aad
+            | WebcamSource::Amrdc
             | WebcamSource::Windy => Self::Other,
         }
     }

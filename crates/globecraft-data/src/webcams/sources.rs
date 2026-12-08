@@ -121,12 +121,20 @@ pub enum WebcamSource {
     NmRoads,
     /// OnTheSnow's ski-resort webcams, with a Partner API key licensed by Mountain News.
     OnTheSnow,
+    /// The US Antarctic Program's cameras at McMurdo, the South Pole and Palmer.
+    Usap,
+    /// The British Antarctic Survey's station cameras (personal use; off by default).
+    Bas,
+    /// The Australian Antarctic Division's station cameras (personal use; off by default).
+    Aad,
+    /// AMRDC's weather-station cameras around McMurdo.
+    Amrdc,
     /// Windy's worldwide catalogue, with the user's key (Settings › Keys).
     Windy,
 }
 
 impl WebcamSource {
-    pub const ALL: [Self; 81] = [
+    pub const ALL: [Self; 85] = [
         Self::Panomax,
         Self::FotoWebcam,
         Self::Digitraffic,
@@ -207,6 +215,10 @@ impl WebcamSource {
         Self::Kentucky,
         Self::NmRoads,
         Self::OnTheSnow,
+        Self::Usap,
+        Self::Bas,
+        Self::Aad,
+        Self::Amrdc,
         Self::Windy,
     ];
 
@@ -267,6 +279,10 @@ impl WebcamSource {
             Self::Kentucky => "GoKY (Kentucky)",
             Self::NmRoads => "NMRoads (New Mexico)",
             Self::OnTheSnow => "OnTheSnow ski resorts",
+            Self::Usap => "US Antarctic Program",
+            Self::Bas => "British Antarctic Survey",
+            Self::Aad => "Australian Antarctic Division",
+            Self::Amrdc => "AMRDC weather stations (McMurdo)",
             Self::Windy => "Windy Webcams",
         }
     }
@@ -329,6 +345,10 @@ impl WebcamSource {
             Self::Kentucky => "kentucky",
             Self::NmRoads => "nmroads",
             Self::OnTheSnow => "onthesnow",
+            Self::Usap => "usap",
+            Self::Bas => "bas",
+            Self::Aad => "aad",
+            Self::Amrdc => "amrdc",
             Self::Windy => "windy",
         }
     }
@@ -358,6 +378,8 @@ impl WebcamSource {
                 | Self::Montenegro
                 | Self::Kentucky
                 | Self::NmRoads
+                | Self::Bas
+                | Self::Aad
         )
     }
 
@@ -455,6 +477,14 @@ impl WebcamSource {
             Self::Kentucky => "Kentucky Transportation Cabinet, GoKY (TRIMARC)",
             Self::NmRoads => "New Mexico Department of Transportation, NMRoads",
             Self::OnTheSnow => "OnTheSnow (Mountain News)",
+            Self::Usap => "U.S. Antarctic Program, National Science Foundation",
+            Self::Bas => "© British Antarctic Survey (UKRI); research and personal use",
+            Self::Aad => {
+                "© Commonwealth of Australia (Australian Antarctic Division); personal use"
+            }
+            Self::Amrdc => {
+                "Antarctic Meteorological Research and Data Center, University of Wisconsin–Madison (NSF); NIWC"
+            }
             Self::Windy => "Webcams provided by windy.com",
         }
     }
@@ -525,6 +555,12 @@ impl WebcamSource {
             Self::Kentucky => "https://goky.ky.gov/",
             Self::NmRoads => "https://nmroads.com/",
             Self::OnTheSnow => "https://www.onthesnow.com/",
+            Self::Usap => "https://www.usap.gov/videoclipsandmaps/",
+            Self::Bas => "https://files.bas.ac.uk/webcams/pub/",
+            Self::Aad => "https://www.antarctica.gov.au/antarctic-operations/webcams/",
+            Self::Amrdc => {
+                "https://amrdc.ssec.wisc.edu/real-time-data/surface/niwc-aws-webcam-images"
+            }
             Self::Windy => "https://www.windy.com/webcams",
         }
     }
@@ -625,6 +661,13 @@ impl WebcamSource {
             Self::NmRoads => "https://servicev5.nmroads.com/RealMapWAR/GetCameraInfo",
             // Its resorts' profiles, then their webcams (see `onthesnow`).
             Self::OnTheSnow => "https://partner-api.onthesnow.com/resorts/webcams",
+            // Listed by GlobeCraft itself (see `polar`): their pages.
+            Self::Usap => "https://www.usap.gov/videoclipsandmaps/mcmwebcam.cfm",
+            Self::Bas => "https://files.bas.ac.uk/webcams/pub/",
+            Self::Aad => "https://www.antarctica.gov.au/antarctic-operations/webcams/",
+            Self::Amrdc => {
+                "https://amrdc.ssec.wisc.edu/real-time-data/surface/niwc-aws-webcam-images"
+            }
             Self::Windy => "https://api.windy.com/webcams/api/v3/webcams",
         }
     }
@@ -726,6 +769,12 @@ impl WebcamSource {
             Self::Kentucky => &["www.trimarc.org"],
             Self::NmRoads => &["servicev5.nmroads.com"],
             Self::OnTheSnow => &["ots-webcams.s3.amazonaws.com"],
+            // Its current-picture answers, and the pictures they name.
+            Self::Usap => &["www.usap.gov"],
+            Self::Bas => &["files.bas.ac.uk"],
+            // Its station pages, and the pictures they name.
+            Self::Aad => &["www.antarctica.gov.au", "images.antarctica.gov.au"],
+            Self::Amrdc => &["amrdc.ssec.wisc.edu"],
             Self::Windy => &["imgproxy.windy.com"],
         }
     }
@@ -778,6 +827,8 @@ impl WebcamSource {
             | Self::Kentucky
             | Self::NmRoads => 120,
             Self::OnTheSnow => 900,
+            Self::Usap => 60,
+            Self::Bas | Self::Aad | Self::Amrdc => 600,
             Self::AviationWx => 60,
             // "Updated approximately every 5 minutes".
             Self::Vancouver | Self::NorthDakota => 300,

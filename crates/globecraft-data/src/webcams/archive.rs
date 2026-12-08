@@ -1,7 +1,8 @@
 //! A camera's past pictures, where its service keeps them: Panomax and Foto-Webcam.eu
 //! by the day (back to when the camera started), Digitraffic and the USGS river
 //! cameras for the last day, Caltrans its last eight pictures, Roundshot the last day
-//! of panoramas, JMA's volcano cameras the pictures their pages list.
+//! of panoramas, JMA's volcano cameras the pictures their pages list, BAS's stations
+//! a day of their half-hourly archive.
 use super::{Webcam, WebcamSource, allowed_picture};
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
 use std::sync::Arc;
@@ -45,7 +46,8 @@ impl ArchiveKind {
             | WebcamSource::Caltrans
             | WebcamSource::Roundshot
             | WebcamSource::AviationWx
-            | WebcamSource::JmaVolcano => Self::Recent,
+            | WebcamSource::JmaVolcano
+            | WebcamSource::Bas => Self::Recent,
             _ => Self::None,
         }
     }
@@ -146,6 +148,17 @@ async fn frames(camera: &Webcam, view: usize, days_back: u32) -> Result<Vec<Fram
         WebcamSource::Roundshot => {
             let client = crate::http::client(crate::http::Policy::Webcams)?;
             Ok(super::roundshot::frames(&json(client.get(&**view)).await?))
+        }
+        // Its archive's month folder lists a picture every half hour.
+        WebcamSource::Bas => {
+            let folder = super::polar::bas_archive(view, globecraft_core::math::now_unix())
+                .ok_or_else(|| crate::Error::msg("a BAS camera address without its station"))?;
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            let bytes = crate::http::body(client.get(&folder), MAX_LISTING_BYTES).await?;
+            Ok(super::polar::bas_frames(
+                &folder,
+                &String::from_utf8_lossy(&bytes),
+            ))
         }
         // Its page lists its pictures of the last hours.
         WebcamSource::JmaVolcano => {

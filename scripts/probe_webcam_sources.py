@@ -89,6 +89,10 @@ PROBES = [
     ("Kentucky GoKY cameras", "https://services2.arcgis.com/CcI36Pduqd0OR4W9/ArcGIS/rest/services/trafficCamerasCur_Prd/FeatureServer/0/query?where=1%3D1&outFields=snapshot&returnGeometry=false&resultRecordCount=5&f=json", b"trimarc", {}),
     ("NMRoads camera list", "https://servicev5.nmroads.com/RealMapWAR/GetCameraInfo", b"cameraInfo", {}),
     ("NMRoads camera picture", "https://servicev5.nmroads.com/RealMapWAR/GetCameraImage?cameraName=US550%40I-25", JPEG_MAGIC, {}),
+    ("USAP South Pole camera answer", "https://www.usap.gov/components/webcams.cfc?method=outputCurrentCamImage&cameraLocation=South%20Pole&camera=aro", b".jpg", {}),
+    ("BAS Rothera picture", "https://files.bas.ac.uk/webcams/pub/rothera/latest/latest.jpg", JPEG_MAGIC, {}),
+    ("AAD Casey page", "https://www.antarctica.gov.au/antarctic-operations/webcams/casey/", b"images.antarctica.gov.au/webcams/casey/", {}),
+    ("AMRDC Cape Royds picture", "https://amrdc.ssec.wisc.edu/web_products/niwc/webcam/C106_latest.jpg", JPEG_MAGIC, {}),
 ]
 
 WINDY_KEY = os.environ.get("WINDY_API_KEY", "").strip()

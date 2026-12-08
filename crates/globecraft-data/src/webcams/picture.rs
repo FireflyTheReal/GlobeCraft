@@ -158,6 +158,19 @@ async fn current(camera: &Webcam, view: &str) -> Result<String, crate::Error> {
                 .ok_or_else(|| crate::Error::msg("OnTheSnow needs a key"))?;
             return super::onthesnow::newest(&camera.id, &key).await;
         }
+        // The name of its current picture, asked for each time.
+        WebcamSource::Usap => {
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            let bytes = crate::http::body(client.get(view), MAX_LISTING_BYTES).await?;
+            return super::polar::usap_picture(&String::from_utf8_lossy(&bytes));
+        }
+        // The newest picture its station's page names.
+        WebcamSource::Aad => {
+            let client = crate::http::client(crate::http::Policy::Webcams)?;
+            let bytes = crate::http::body(client.get(view), MAX_LISTING_BYTES).await?;
+            return super::polar::aad_picture(&String::from_utf8_lossy(&bytes))
+                .ok_or_else(|| crate::Error::msg("an AAD station page named no picture"));
+        }
         WebcamSource::Vancouver | WebcamSource::JmaVolcano => {
             let client = crate::http::client(crate::http::Policy::Webcams)?;
             let bytes = crate::http::body(client.get(view), MAX_LISTING_BYTES).await?;

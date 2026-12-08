@@ -430,6 +430,12 @@ pub static SERVICES: &[Service] = &[
             "ipcamlive.com",
             "*.ipcamlive.com",
             "www.drivenc.gov",
+            // Round 11: USAP and AMRDC; BAS and AAD when turned on.
+            "www.usap.gov",
+            "amrdc.ssec.wisc.edu",
+            "files.bas.ac.uk",
+            "www.antarctica.gov.au",
+            "images.antarctica.gov.au",
             // Kentucky and NMRoads when turned on; OnTheSnow with the user's key.
             "www.trimarc.org",
             "servicev5.nmroads.com",

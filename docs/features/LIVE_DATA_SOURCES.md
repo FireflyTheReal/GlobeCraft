@@ -143,6 +143,14 @@ placed at their resorts' profiles, and a picture is asked for again when shown, 
 each address names its time. Vancouver's intersections show every way they look (850
 pictures on 221 pages, read four at a time when its list is read).
 
+Round 11 adds the Antarctic research stations, listed by the app: the US Antarctic
+Program's seven cameras at McMurdo, the South Pole and Palmer (each picture's name is
+asked for when it is shown; a camera out for the season or waiting for its satellite
+says so), AMRDC's weather-station cameras around McMurdo, and, off until turned on
+as their terms allow personal use only, the British Antarctic Survey's six stations
+(with the last day of their half-hourly archive on the timeline) and the Australian
+Antarctic Division's four (the newest picture read from each station's page).
+
 Pictures are kept on the GPU at their size and halved down to 256 pixels (made on the
 CPU workers): one drawn much smaller than its size is drawn from the nearest larger
 copy, because the GPU here samples a large texture without mipmaps and would shimmer.
