@@ -114,6 +114,8 @@ the app shows the matching attribution on screen while a source is in use.
 | [RainViewer](https://www.rainviewer.com/) | Precipitation radar | Free for personal, educational and small community use; attribution |
 | [Matt Eason's cloud map](https://clouds.matteason.co.uk/) (from EUMETSAT and other satellite data) | Global clouds | Attribution |
 | [TomTom](https://developer.tomtom.com/) | Traffic flow (your own API key) | TomTom terms |
+| [GDACS](https://www.gdacs.org/) — Global Disaster Alert and Coordination System (European Commission JRC, UN OCHA), from JTWC, NHC and the regional centres' advisories | Tropical cyclones: tracks, forecast cones, wind radii | Free use with credit (GDACS terms) |
+| [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/), GHRSST MUR (JPL PO.DAAC) | Sea ice of the day (library) | NASA open data |
 
 ## AI assistant providers
 

@@ -1,8 +1,9 @@
 use crate::network::{
     AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT, CLOUD_USER_AGENT,
-    RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
-    SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
-    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT, WIND_USER_AGENT,
+    CYCLONES_USER_AGENT, RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT,
+    STREET_PHOTOS_USER_AGENT, SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT,
+    USER_DATA_USER_AGENT, VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT,
+    WIND_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -39,6 +40,8 @@ pub(crate) enum Policy {
     Wind,
     /// Live webcams: the services' camera lists, and a picked camera's picture.
     Webcams,
+    /// Tropical cyclones (GDACS).
+    Cyclones,
     /// National terrain models (`tiles::regional`): their servers cut and project each
     /// tile on request, which took ČÚZK 13 to 24 s a tile on 2026-12-08.
     RegionalTerrain,
@@ -99,6 +102,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Aircraft => AIRCRAFT_USER_AGENT,
         Policy::Vessels => VESSELS_USER_AGENT,
         Policy::Aurora => AURORA_USER_AGENT,
+        Policy::Cyclones => CYCLONES_USER_AGENT,
         Policy::Satellites => SATELLITES_USER_AGENT,
         Policy::UserData => USER_DATA_USER_AGENT,
         Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
@@ -131,9 +135,11 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Suggest => builder = builder.timeout(Duration::from_secs(8)),
         Policy::Cloud => builder = builder.timeout(Duration::from_secs(65)),
         Policy::Radar | Policy::Traffic => builder = builder.timeout(Duration::from_secs(12)),
-        Policy::Aircraft | Policy::Aurora | Policy::Satellites | Policy::Wind => {
-            builder = builder.timeout(Duration::from_secs(25))
-        }
+        Policy::Aircraft
+        | Policy::Aurora
+        | Policy::Cyclones
+        | Policy::Satellites
+        | Policy::Wind => builder = builder.timeout(Duration::from_secs(25)),
         // The worldwide ship snapshot is tens of megabytes.
         Policy::Vessels => {
             builder = builder

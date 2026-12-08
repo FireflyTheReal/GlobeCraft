@@ -50,6 +50,7 @@ pub(crate) const AIRCRAFT_USER_AGENT: &str =
 pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
+pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDACS");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
@@ -249,6 +250,15 @@ pub static SERVICES: &[Service] = &[
         hosts: &["services.swpc.noaa.gov"],
         user_agent: Some(AURORA_USER_AGENT),
         limit: RequestLimit::Every(10 * 60),
+    },
+    Service {
+        id: "gdacs-cyclones",
+        name: "GDACS tropical cyclones",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["www.gdacs.org"],
+        user_agent: Some(CYCLONES_USER_AGENT),
+        limit: RequestLimit::Every(30 * 60),
     },
     Service {
         id: "noaa-gfs",

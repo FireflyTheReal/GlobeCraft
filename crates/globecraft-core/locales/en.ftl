@@ -579,6 +579,15 @@ flat-earth-image-error = Could not load the hidden illustration.
 layers-vessels-toggle = Worldwide AIS ships
 layers-webcams-toggle = Live webcams (panoramas, roads, volcanoes)
 layers-aurora-toggle = Aurora (NOAA forecast)
+layers-cyclones-toggle = Tropical cyclones (GDACS)
+ribbon-layer-cyclones = Cyclones
+cyclones-loading-status = Loading the active storms from GDACS…
+cyclones-loaded-status = { $count ->
+        [one] One active storm
+       *[other] { $count } active storms
+    }, read { $minutes } min ago. The track follows the timeline: solid where observed, dashed forecast, the cone and the 34/50/64 kt winds at the time shown.
+cyclones-credit = Tropical cyclones: GDACS (EC JRC, UN OCHA)
+cyclones-label = { $name } · { $wind }
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Loading the aurora forecast…
 aurora-loaded-status = Forecast for { $time } (in { $minutes } min) • highest chance { $peak } % • shown near the present only

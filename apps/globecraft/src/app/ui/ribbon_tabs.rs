@@ -324,6 +324,9 @@ impl App {
             "live.hazards",
             lang.text("ribbon-group-hazards"),
             |ui, app| {
+                if cfg!(feature = "live") {
+                    app.layer_big(ui, MapLayer::Cyclones);
+                }
                 for (code, icon, label) in HAZARDS {
                     app.source_big(ui, code, icon, label);
                 }
@@ -622,5 +625,6 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Pressure => "ribbon-layer-pressure",
         MapLayer::Precipitation => "ribbon-layer-precipitation",
         MapLayer::Webcams => "ribbon-layer-webcams",
+        MapLayer::Cyclones => "ribbon-layer-cyclones",
     })
 }

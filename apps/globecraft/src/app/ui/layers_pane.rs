@@ -1015,6 +1015,10 @@ impl App {
                     "https://github.com/evansiroky/timezone-boundary-builder",
                 );
             }
+            MapLayer::Cyclones => {
+                note(ui, t, &self.live.cyclones.status(lang));
+                credit(ui, "GDACS", "https://www.gdacs.org/");
+            }
             MapLayer::Aurora => {
                 note(ui, t, &self.live.aurora.status(lang));
                 credit(

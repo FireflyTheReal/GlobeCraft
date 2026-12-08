@@ -466,3 +466,38 @@ fn sea_ice_screenshot() {
     settle(&mut h, 8.0);
     save(&mut h, &dir, "40-sea-ice");
 }
+
+/// Today's tropical cyclones from GDACS over the Indian Ocean (F7): tracks, cones and
+/// the wind radii at the app's time. Manual: asks GDACS.
+#[test]
+#[ignore = "manual: renders the live tropical cyclones from GDACS"]
+fn cyclones_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.run("layer.show", json!({"layer": "cyclones", "visible": true}))
+        .expect("cyclones");
+    for _ in 0..60 {
+        if h.state().live.cyclones.storms().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let storms = h.state().live.cyclones.storms().expect("storms from GDACS");
+    println!("{} storms", storms.storms.len());
+    let (lat, lon) = storms
+        .storms
+        .first()
+        .and_then(|storm| storm.track.last())
+        .map_or((-10.0, 80.0), |point| (point.lat, point.lon));
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": 5000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "41-cyclones");
+}

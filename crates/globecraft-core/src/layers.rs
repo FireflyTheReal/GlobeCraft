@@ -65,6 +65,9 @@ pub enum MapLayer {
     Coastlines,
     /// Public webcams (panoramas, road and volcano cameras) with their current picture.
     Webcams,
+    /// Tropical cyclones: tracks, forecast cones and wind radii (GDACS), following the
+    /// timeline.
+    Cyclones,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -101,7 +104,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -118,6 +121,7 @@ impl MapLayer {
         Self::Radar,
         Self::Clouds,
         Self::Aurora,
+        Self::Cyclones,
         Self::Flights,
         Self::Vessels,
         Self::Satellites,
@@ -181,6 +185,7 @@ impl MapLayer {
             Self::Precipitation => "precipitation",
             Self::Coastlines => "coastlines",
             Self::Webcams => "webcams",
+            Self::Cyclones => "cyclones",
         }
     }
 
@@ -228,6 +233,7 @@ impl MapLayer {
             Self::Precipitation => "layers-precipitation-toggle",
             Self::Coastlines => "layers-coastlines-toggle",
             Self::Webcams => "layers-webcams-toggle",
+            Self::Cyclones => "layers-cyclones-toggle",
         }
     }
 
@@ -270,6 +276,7 @@ impl MapLayer {
             Self::Precipitation => "rain",
             Self::Coastlines => "coast",
             Self::Webcams => "camera",
+            Self::Cyclones => "cyclone",
         }
     }
 
@@ -298,7 +305,8 @@ impl MapLayer {
             | Self::Wind
             | Self::Temperature
             | Self::Pressure
-            | Self::Precipitation => LayerGroup::Weather,
+            | Self::Precipitation
+            | Self::Cyclones => LayerGroup::Weather,
             Self::Flights | Self::Vessels | Self::Satellites | Self::Webcams => {
                 LayerGroup::LiveObjects
             }
@@ -339,6 +347,7 @@ impl MapLayer {
                 | Self::Pressure
                 | Self::Precipitation
                 | Self::Webcams
+                | Self::Cyclones
         )
     }
 
@@ -360,6 +369,7 @@ impl MapLayer {
                 | Self::Satellites
                 | Self::Traffic
                 | Self::Webcams
+                | Self::Cyclones
         )
     }
 
@@ -501,7 +511,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 12);
+        assert_eq!(feeds.len(), 13);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");

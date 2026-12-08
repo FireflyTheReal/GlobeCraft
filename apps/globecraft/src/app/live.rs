@@ -25,6 +25,7 @@ pub(super) struct LiveQuery<'a> {
     pub(super) vessels: bool,
     pub(super) satellites: bool,
     pub(super) aurora: bool,
+    pub(super) cyclones: bool,
     pub(super) wind: bool,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
@@ -52,6 +53,7 @@ pub(super) struct LiveState {
     /// The vessels and satellites as drawn.
     pub(super) world_shapes: live_layers::WorldShapes,
     pub(super) aurora: globecraft_data::aurora::LiveAurora,
+    pub(super) cyclones: globecraft_data::cyclones::LiveCyclones,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
     pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
@@ -113,6 +115,8 @@ impl LiveState {
             .update(runtime, query.earth && query.satellites, wake());
         self.aurora
             .update(runtime, query.earth && query.aurora, wake());
+        self.cyclones
+            .update(runtime, query.earth && query.cyclones, wake());
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
         self.temperature.update(
@@ -170,6 +174,7 @@ impl LiveState {
             satellites: Default::default(),
             world_shapes: Default::default(),
             aurora: Default::default(),
+            cyclones: Default::default(),
             wind: Default::default(),
             wind_overlay: Default::default(),
             temperature: Default::default(),

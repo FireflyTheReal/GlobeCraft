@@ -579,6 +579,15 @@ flat-earth-image-error = Não foi possível carregar a ilustração secreta.
 layers-vessels-toggle = Navios AIS do mundo inteiro
 layers-webcams-toggle = Webcams ao vivo (panoramas, estradas, vulcões)
 layers-aurora-toggle = Aurora (previsão da NOAA)
+layers-cyclones-toggle = Ciclones tropicais (GDACS)
+ribbon-layer-cyclones = Ciclones
+cyclones-loading-status = Carregando as tempestades ativas do GDACS…
+cyclones-loaded-status = { $count ->
+        [one] Uma tempestade ativa
+       *[other] { $count } tempestades ativas
+    }, lidas há { $minutes } min. A trajetória segue a linha do tempo: contínua onde observada, tracejada na previsão, o cone e os ventos de 34/50/64 nós no momento mostrado.
+cyclones-credit = Ciclones tropicais: GDACS (CE JRC, ONU OCHA)
+cyclones-label = { $name } · { $wind }
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Carregando a previsão de aurora…
 aurora-loaded-status = Previsão para { $time } (em { $minutes } min) • maior chance { $peak } % • mostrada só perto do presente

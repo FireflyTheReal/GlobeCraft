@@ -162,6 +162,15 @@ impl App {
                 credits.push(lg.text("live-radar-credit").to_owned());
             }
         }
+        if self.layer(MapLayer::Cyclones)
+            && self
+                .live
+                .cyclones
+                .storms()
+                .is_some_and(|storms| !storms.storms.is_empty())
+        {
+            credits.push(lg.text("cyclones-credit").to_owned());
+        }
         if self.layer(MapLayer::Aurora) && self.live.aurora.grid().is_some() {
             credits.push(lg.text("aurora-credit").to_owned());
         }

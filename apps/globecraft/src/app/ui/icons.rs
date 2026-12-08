@@ -732,6 +732,22 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 Some((1.2, ink)),
             );
         }
+        "cyclone" => {
+            // The storm's symbol: an eye with two arms curling out of it.
+            let arm = |start: f32| -> Vec<(f32, f32)> {
+                (0..=14)
+                    .map(|step| {
+                        let t = step as f32 / 14.0;
+                        let angle = start + t * 1.4 * std::f32::consts::PI;
+                        let radius = 3.0 + t * 6.5;
+                        (12.0 + radius * angle.cos(), 12.0 + radius * angle.sin())
+                    })
+                    .collect()
+            };
+            p.line(&arm(0.0), 2.2, SKY);
+            p.line(&arm(std::f32::consts::PI), 2.2, SKY);
+            p.circle(12.0, 12.0, 3.0, None, Some((1.8, ink)));
+        }
         "wind" => {
             // Three gusts, each a stroke ending in a curl (up, up, down).
             let gust = |from: f32, y: f32, curl: (f32, f32), up: bool| {

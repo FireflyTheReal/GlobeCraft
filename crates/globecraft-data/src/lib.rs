@@ -8,6 +8,7 @@ pub mod boundaries;
 mod bounded;
 pub mod buildings;
 mod cpu;
+pub mod cyclones;
 pub mod download_stats;
 mod error;
 mod features;

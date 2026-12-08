@@ -31,6 +31,7 @@ mod chrome;
 mod commands;
 mod controllers;
 mod credits;
+mod cyclones;
 mod diagnostics;
 mod explorer;
 mod files;
@@ -573,6 +574,7 @@ impl eframe::App for App {
                 vessels: self.layer(MapLayer::Vessels),
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
+                cyclones: self.layer(MapLayer::Cyclones),
                 wind: self.layer(MapLayer::Wind),
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),

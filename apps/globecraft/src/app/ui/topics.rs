@@ -117,7 +117,11 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
     Topic {
         group: "live.hazards",
         title: "ribbon-group-hazards",
-        layers: &[],
+        layers: &[downloaded(
+            MapLayer::Cyclones,
+            "GDACS (EC JRC, UN OCHA): JTWC, NHC and regional centres",
+            None,
+        )],
         buttons: &["earthquakes", "active_fires", "gdacs_alerts"],
         menu: &[],
     },
