@@ -42,3 +42,7 @@
   -pix_fmt yuv420p -g 5 -bf 2 -f hls -hls_segment_type fmp4 -hls_time 2
   -hls_fmp4_init_filename init.mp4 -hls_segment_filename 'seg%d.m4s' out.m3u8`, the
   two files renamed. The fragmented MP4 tests read and decode them.
+- `glm-goes18-20263421242.nc`: NOAA's GOES-18 Geostationary Lightning Mapper L2 file
+  of 8 Dec 2026 12:42:20–12:42:40 UTC, unchanged from
+  `noaa-goes18/GLM-L2-LCFA/2026/342/12/OR_GLM-L2-LCFA_G18_s20263421242200_e20263421242400_c20263421242414.nc`
+  (US government data). A quiet one (165 KB); the lightning tests read its flashes.

@@ -19,7 +19,7 @@ instead of keeping its own copy, so a new tile source appears there automaticall
 | The globe is visible | The selected basemap's tile host; OpenStreetMap vectors for borders and names come from GlobeCraft's map-data release on GitHub |
 | Buildings are on and the camera is below 4 km | Overture Maps' tile bucket on Amazon S3: its folder list once, to find the newest monthly release, then that release's `buildings.pmtiles` |
 | The user searches | Nominatim for results; Photon for suggestions while typing |
-| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic, NOAA SWPC, GDACS, NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
+| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic, NOAA SWPC, GDACS, NOAA GOES (AWS), OpenAQ (with a key), NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
 | Sunlight is on (live builds) | Matt Eason's water map, for the sun's glint on the sea |
 | The user opens historical imagery | Esri Wayback's tile service and its release list |
 | A release build checks for updates | GitHub's release API and asset hosts (one check at startup; disabled for development builds and installs the updater cannot replace) |
@@ -93,6 +93,8 @@ the authority; `CREDITS.md` links to them.
 | Digitraffic AIS (fallback) | `meri.digitraffic.fi` | normally one request every 2 min | same as OpenSeaFeed |
 | NOAA SWPC aurora | `services.swpc.noaa.gov` | normally one request every 10 min | `GlobeCraft/<version> (aurora forecast; NOAA SWPC)` |
 | GDACS tropical cyclones | `www.gdacs.org` | the RSS feed and each active storm's GeoJSON every 30 min while Cyclones is on | `GlobeCraft/<version> (tropical cyclones; GDACS)` |
+| NOAA GOES lightning | `noaa-goes19.s3.amazonaws.com`, `noaa-goes18.s3.amazonaws.com` | the listing of the hour's GLM files and each new file (~350 KB, one per satellite every 20 s) while Lightning is on | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |
+| OpenAQ air quality | `api.openaq.org` | the newest PM2.5 values (about nine pages of 1,000) every 30 min while Air quality is on and a key is set; the key in `X-API-Key` | `GlobeCraft/<version> (air quality; OpenAQ)` |
 | CelesTrak | `celestrak.org` | normally one request every 6 h | `GlobeCraft/<version> (satellite orbits; CelesTrak)` |
 | RainViewer | `api.rainviewer.com`, `tilecache.rainviewer.com` | normally one request every 10 min for the metadata, then visible radar tiles | `GlobeCraft/<version> (radar viewer)` |
 | Live Cloud Maps (Matt Eason, EUMETSAT) | `clouds.matteason.co.uk` | normally one request every 3 h for the clouds, and one for the water map while Sunlight is on | `GlobeCraft/<version> (attribution: Matt Eason, EUMETSAT)` |
