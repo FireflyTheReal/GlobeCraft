@@ -22,6 +22,7 @@ pub enum Command {
     Flights(FlightCommand),
     Satellites(SatelliteCommand),
     Vessels(VesselCommand),
+    Airports(AirportCommand),
     Photos(PhotoCommand),
     Webcams(WebcamCommand),
     Legend(LegendCommand),
@@ -186,6 +187,13 @@ pub enum SatelliteCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum VesselCommand {
     Select(SelectVessel),
+    Clear,
+}
+
+/// An airport's board (F8): `airport.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AirportCommand {
+    Board(AirportBoard),
     Clear,
 }
 
@@ -419,6 +427,8 @@ command_table! {
     "satellite.clear" => Satellites(SatelliteCommand::Clear),
     "vessel.select" => Vessels(VesselCommand::Select(SelectVessel)),
     "vessel.clear" => Vessels(VesselCommand::Clear),
+    "airport.board" => Airports(AirportCommand::Board(AirportBoard)),
+    "airport.clear" => Airports(AirportCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),

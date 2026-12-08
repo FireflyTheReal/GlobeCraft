@@ -21,6 +21,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+mod airport_board;
 mod antarctica;
 #[cfg(feature = "assistant")]
 mod assistant;
@@ -585,7 +586,9 @@ impl eframe::App for App {
                 webcams_switched: self.settings.layers.webcams_switched,
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()
-                    || !self.search.query.trim().is_empty(),
+                    || !self.search.query.trim().is_empty()
+                    || self.picked.airport.shown()
+                    || (self.layer(MapLayer::Airports) && self.layer(MapLayer::Flights)),
                 tomtom_key: self.keys.get(globecraft_data::keys::TOMTOM),
             },
         );

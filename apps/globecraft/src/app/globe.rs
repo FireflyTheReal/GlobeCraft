@@ -358,6 +358,16 @@ impl App {
                 .is_some_and(|at| self.click_places(rect, aspect, at))
         {
             // A path or polygon was picked: its points are being edited.
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
+            && let Some(code) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.airport_at(&basis, rect, p))
+        {
+            // Last of the things on the map: an airport's board (F8).
+            self.run_reporting("airport.board", serde_json::json!({"code": code}));
         } else if !ruler_captured && resp.clicked() && !self.measure.on {
             // A click beside the planes, ships and satellites closes what was selected
             // (the places' selection was cleared above).

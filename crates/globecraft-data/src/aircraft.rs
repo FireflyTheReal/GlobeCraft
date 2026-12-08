@@ -1,6 +1,7 @@
 //! Bounded live telemetry; the desktop only swaps immutable snapshots.
 #[cfg(test)]
 mod benchmarks;
+pub mod board;
 pub(crate) mod decode;
 pub mod history;
 pub mod route;

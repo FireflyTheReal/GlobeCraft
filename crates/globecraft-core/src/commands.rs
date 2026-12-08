@@ -958,6 +958,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "airport.board",
+        "airport-board",
+        "airport",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"code":{"type":"string","description":"The airport's IATA or ICAO code, such as FRA or EDDF"}},"required":["code"]}"#
+    ),
+    command!(
+        "airport.clear",
+        "airport-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
         "flight.clear",
         "flight-clear",
         "close",

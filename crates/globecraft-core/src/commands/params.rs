@@ -528,6 +528,11 @@ params! {
         pub mmsi: Identifier,
     }
 
+    /// `airport.board`: an airport by its IATA or ICAO code.
+    pub struct AirportBoard {
+        pub code: String,
+    }
+
     /// `photo.select`
     pub struct SelectPhoto {
         pub source: String,

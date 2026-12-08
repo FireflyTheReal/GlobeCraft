@@ -76,6 +76,7 @@ impl App {
             Command::Flights(command) => self.run_flight(command)?,
             Command::Satellites(command) => self.run_satellite(command)?,
             Command::Vessels(command) => self.run_vessel(command)?,
+            Command::Airports(command) => self.run_airport(command)?,
             Command::Photos(command) => self.run_photo(command)?,
             Command::Webcams(command) => self.run_webcam(command)?,
             Command::Legend(command) => self.run_legend(command),

@@ -136,6 +136,10 @@ impl Airports {
         self.airports.push(airport);
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &Airport> {
+        self.airports.iter()
+    }
+
     pub fn len(&self) -> usize {
         self.airports.len()
     }
