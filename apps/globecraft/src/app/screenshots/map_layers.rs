@@ -823,6 +823,39 @@ fn relief_loading_probe() {
     }
 }
 
+/// The Moon beside the Earth (F4): the camera 12° off the point opposite it, 40,000 km
+/// out, with its phase. Manual.
+#[test]
+#[ignore = "manual: renders the Moon among the stars"]
+fn moon_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    // Two days before the first quarter of 17 December 2026: a fat crescent.
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-12-15T12:00:00Z"}))
+        .expect("time");
+    let unix = h.state_mut().scene_unix();
+    let frame = globecraft_core::celestial::CelestialFrame::at_unix(unix).expect("frame");
+    let moon = frame.earth_fixed(frame.sky_bodies()[0].position_km);
+    let (lat, lon) = (
+        moon.z.atan2(moon.x.hypot(moon.y)).to_degrees(),
+        moon.y.atan2(moon.x).to_degrees(),
+    );
+    let app = h.state_mut();
+    app.run("layer.show", json!({"layer": "stars", "visible": true}))
+        .expect("stars");
+    app.run(
+        "camera.set",
+        json!({"lat": -lat + 12.0, "lon": (lon + 360.0).rem_euclid(360.0) - 180.0, "altitude_km": 40000.0}),
+    )
+    .expect("camera");
+    settle(&mut h, 6.0);
+    save(&mut h, &dir, "34d-moon-beside-the-earth");
+}
+
 /// Space behind the globe (the sky layer): the stars and the limb's glow at rest,
 /// then mid-flight, where the frame renders at a fraction of the size but the stars
 /// must stay sharp and in place. Manual.

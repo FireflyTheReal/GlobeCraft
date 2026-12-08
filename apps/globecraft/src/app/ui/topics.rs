@@ -112,7 +112,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
         ],
         // In the Rain Radar's menu (Julien, 2026-11-30).
         buttons: &[RAIN_FROM_SPACE],
-        menu: &["ozone"],
+        menu: &["ozone", "aerosols"],
     },
     Topic {
         group: "live.hazards",

@@ -2,8 +2,10 @@
 //! for) into predicted positions, with their altitude. Element sets older than 14
 //! days are not shown; a set SGP4 rejects falls back to a two-body estimate.
 pub(crate) mod decode;
+mod passes;
 use decode::parse_omm;
 use globecraft_core::math::now_unix;
+pub use passes::Pass;
 use std::{
     sync::Arc,
     time::{Duration, Instant},

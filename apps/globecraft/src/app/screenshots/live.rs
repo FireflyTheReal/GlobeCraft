@@ -349,6 +349,11 @@ fn live_symbols_screenshot() {
                 "32-satellite-docked",
                 json!({"lat": at.lat, "lon": at.lon, "altitude_km": 800.0, "tilt_deg": 0.0}),
             ),
+            // Its next passes over the view's centre, Berlin (F3).
+            (
+                "32-satellite-passes",
+                json!({"lat": 52.52, "lon": 13.40, "altitude_km": 3_000.0, "tilt_deg": 0.0}),
+            ),
         ] {
             h.state_mut().run("camera.set", camera).expect("camera");
             settle(&mut h, 4.0);

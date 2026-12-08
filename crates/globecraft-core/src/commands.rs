@@ -630,7 +630,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         View,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","sea_ice","gibs_true_colour","ozone","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","sea_ice","gibs_true_colour","ozone","aerosols","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
     ),
     command!(
         "data.terrain",

@@ -467,6 +467,30 @@ fn sea_ice_screenshot() {
     save(&mut h, &dir, "40-sea-ice");
 }
 
+/// The smoke and dust of the day before the app's time over Africa and the Atlantic
+/// (F10). Manual: asks NASA GIBS.
+#[test]
+#[ignore = "manual: renders the aerosols from NASA GIBS"]
+fn aerosols_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 15.0, "lon": 0.0, "altitude_km": 12000.0}),
+    );
+    app.run(
+        "data.source",
+        json!({"preset": "aerosols", "visible": true}),
+    )
+    .expect("aerosols");
+    settle(&mut h, 8.0);
+    save(&mut h, &dir, "42-aerosols");
+}
+
 /// Today's tropical cyclones from GDACS over the Indian Ocean (F7): tracks, cones and
 /// the wind radii at the app's time. Manual: asks GDACS.
 #[test]

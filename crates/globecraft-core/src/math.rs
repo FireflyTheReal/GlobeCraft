@@ -123,6 +123,26 @@ pub fn in_earths_shadow(lat: f64, lon: f64, altitude_km: f64, unix: f64) -> bool
     along < 0.0 && (point - sun * along).length() < 1.0
 }
 
+/// How high above the horizon (degrees) a point `altitude_km` over `(lat, lon)` stands
+/// for someone on the ground at `(from_lat, from_lon)` (a sphere).
+pub fn elevation_deg(from_lat: f64, from_lon: f64, lat: f64, lon: f64, altitude_km: f64) -> f64 {
+    let up = ll_to_v3(from_lat, from_lon);
+    let point = ll_to_v3(lat, lon) * (1.0 + altitude_km / EARTH_RADIUS_KM);
+    above_horizon_deg(up, point - up)
+}
+
+/// The angle (degrees) of direction `to` above the plane square to `up` (a unit vector).
+fn above_horizon_deg(up: DVec3, to: DVec3) -> f64 {
+    let along = to.dot(up);
+    along.atan2((to - up * along).length()).to_degrees()
+}
+
+/// How high the sun stands above the horizon at `(lat, lon)` at `unix`, degrees.
+pub fn sun_elevation_deg(lat: f64, lon: f64, unix: f64) -> f64 {
+    let (sun_lat, sun_lon) = subsolar(unix);
+    above_horizon_deg(ll_to_v3(lat, lon), ll_to_v3(sun_lat, sun_lon))
+}
+
 /// The radius (km, along the ground) of the circle a satellite `altitude_km` up sees
 /// down to its horizon: where it stands above the horizon.
 pub fn footprint_radius_km(altitude_km: f64) -> f64 {
@@ -171,6 +191,20 @@ mod destination_tests {
 
 #[cfg(test)]
 mod shadow_tests {
+    #[test]
+    fn heights_above_the_horizon() {
+        // Straight overhead, and on the horizon from where its footprint ends.
+        assert!((elevation_deg(10.0, 20.0, 10.0, 20.0, 400.0) - 90.0).abs() < 1e-9);
+        let edge_deg = (footprint_radius_km(400.0) / EARTH_RADIUS_KM).to_degrees();
+        assert!(elevation_deg(0.0, 0.0, 0.0, edge_deg, 400.0).abs() < 1e-6);
+        assert!(elevation_deg(0.0, 0.0, 0.0, edge_deg + 1.0, 400.0) < 0.0);
+        // The sun at the subsolar point is overhead, and below the horizon opposite.
+        let unix = 1_781_870_400.0;
+        let (lat, lon) = subsolar(unix);
+        assert!((sun_elevation_deg(lat, lon, unix) - 90.0).abs() < 1e-6);
+        assert!((sun_elevation_deg(-lat, wrap_lon(lon + 180.0), unix) + 90.0).abs() < 1e-6);
+    }
+
     use super::*;
 
     #[test]
