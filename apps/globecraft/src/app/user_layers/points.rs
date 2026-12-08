@@ -41,6 +41,39 @@ const PULSE_REACH: f32 = 3.5;
 /// Redraws while pulses run, about 30 a second.
 const PULSE_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 
+/// The library's earthquake feed (USGS): its points' third coordinate is the depth of
+/// the focus in kilometres (F5).
+pub(in crate::app) const EARTHQUAKES_PRESET: &str = "earthquakes";
+/// Earthquakes by the depth of their focus (km), shallow to deep, as USGS colours them:
+/// the deepest band past the last limit.
+pub(in crate::app) const DEPTH_BANDS_KM: [f64; 5] = [35.0, 70.0, 150.0, 300.0, 500.0];
+const DEPTH_COLOURS: [[u8; 3]; 6] = [
+    [230, 60, 40],
+    [245, 150, 40],
+    [240, 215, 60],
+    [80, 195, 90],
+    [60, 140, 230],
+    [140, 80, 200],
+];
+/// An earthquake as old as the feed's span is drawn at this share of its opacity;
+/// newer ones stronger (F5: fading with age on the timeline).
+const OLDEST_QUAKE_OPACITY: f32 = 0.35;
+/// The span of USGS's week feed (seconds), when the timeline shows no window.
+const QUAKE_FEED_SPAN_SECS: f64 = 7.0 * 24.0 * 3600.0;
+/// A stem from an earthquake down to its focus is drawn when it is at least this long
+/// on screen (points): in a tilted view the focus shows below the ground.
+const MIN_STEM_POINTS: f32 = 3.0;
+
+/// The colour of an earthquake `depth_km` deep.
+pub(in crate::app) fn depth_colour(depth_km: f64) -> Color32 {
+    let band = DEPTH_BANDS_KM
+        .iter()
+        .position(|&limit| depth_km < limit)
+        .unwrap_or(DEPTH_BANDS_KM.len());
+    let [r, g, b] = DEPTH_COLOURS[band];
+    Color32::from_rgb(r, g, b)
+}
+
 /// A marker or badge that pulses: where, its radius, colour and how strongly (1 for
 /// a point at the app's moment, falling to 0 a day before).
 #[derive(Clone, Copy, Debug)]
@@ -159,12 +192,35 @@ pub(super) fn layer_points(
             .then(|| 1.0 - (age / PULSE_RECENT_SECS) as f32)
     };
     let mut pulses: Vec<(f64, Pulse)> = Vec::new();
+    let quakes = layer.preset.as_deref() == Some(EARTHQUAKES_PRESET);
+    let span = time.time.window_secs().unwrap_or(QUAKE_FEED_SPAN_SECS);
     for group in cluster(&inputs, CLUSTER_RADIUS_POINTS * scale) {
         let (leader, at) = on_screen[group.leader];
         let members: Vec<usize> = group.members.iter().map(|&m| on_screen[m].0).collect();
         let radius = if members.len() == 1 {
             let point = &features.points[leader];
             let radius = marker_radius(point.value, features.value_range) * scale;
+            let color = match (quakes, point.z) {
+                // By its depth, fainter with age, with a stem down to its focus.
+                (true, Some(depth_km)) => {
+                    let age = point.time_ms.map_or(0.0, |ms| scene - ms as f64 / 1000.0);
+                    let fresh = 1.0 - (age / span).clamp(0.0, 1.0) as f32;
+                    let opacity = OLDEST_QUAKE_OPACITY + (1.0 - OLDEST_QUAKE_OPACITY) * fresh;
+                    let color = depth_colour(depth_km).gamma_multiply(layer.opacity * opacity);
+                    if let Some(focus) = basis.project(
+                        basis.raised_position(point.lat, point.lon, -depth_km.max(0.0)),
+                        rect,
+                    ) && (focus - at).length() >= MIN_STEM_POINTS * scale
+                    {
+                        out.markers
+                            .push(Shape::line_segment([at, focus], Stroke::new(scale, color)));
+                        out.markers
+                            .push(Shape::circle_filled(focus, 1.5 * scale, color));
+                    }
+                    color
+                }
+                _ => color,
+            };
             out.markers.push(Shape::circle_filled(at, radius, color));
             out.markers.push(Shape::circle_stroke(
                 at,
@@ -321,6 +377,14 @@ pub(super) fn hover_text(lang: Lang, features: &FeatureSet, hit: &Hit) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earthquakes_are_coloured_by_the_depth_of_their_focus() {
+        assert_eq!(depth_colour(10.0), Color32::from_rgb(230, 60, 40));
+        assert_eq!(depth_colour(35.0), Color32::from_rgb(245, 150, 40));
+        assert_eq!(depth_colour(200.0), Color32::from_rgb(80, 195, 90));
+        assert_eq!(depth_colour(650.0), Color32::from_rgb(140, 80, 200));
+    }
 
     #[test]
     fn markers_grow_with_their_value_and_badges_with_their_count() {

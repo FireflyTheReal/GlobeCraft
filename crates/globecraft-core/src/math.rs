@@ -111,6 +111,24 @@ pub fn subsolar(unix: f64) -> (f64, f64) {
     let gmst = (SIDEREAL_ANGLE_AT_J2000_DEG + SIDEREAL_RATE_DEG_PER_DAY * n).rem_euclid(360.0);
     (dec.to_degrees(), wrap_lon(ra - gmst))
 }
+
+/// Whether a point `altitude_km` over `(lat, lon)` lies in the Earth's shadow at `unix`:
+/// on the night side and within the cylinder the Earth casts away from the sun (a
+/// sphere; the penumbra, a few seconds of a low orbit, is ignored).
+pub fn in_earths_shadow(lat: f64, lon: f64, altitude_km: f64, unix: f64) -> bool {
+    let (sun_lat, sun_lon) = subsolar(unix);
+    let sun = ll_to_v3(sun_lat, sun_lon);
+    let point = ll_to_v3(lat, lon) * (1.0 + altitude_km / crate::EARTH_RADIUS_KM);
+    let along = point.dot(sun);
+    along < 0.0 && (point - sun * along).length() < 1.0
+}
+
+/// The radius (km, along the ground) of the circle a satellite `altitude_km` up sees
+/// down to its horizon: where it stands above the horizon.
+pub fn footprint_radius_km(altitude_km: f64) -> f64 {
+    let r = crate::EARTH_RADIUS_KM;
+    r * (r / (r + altitude_km.max(0.0))).acos()
+}
 pub fn now_unix() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -148,5 +166,27 @@ mod destination_tests {
                 assert!((haversine_km((lat, lon), next) - 100.0).abs() < 0.000001);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::*;
+
+    #[test]
+    fn a_satellite_behind_the_earth_from_the_sun_is_in_its_shadow() {
+        let unix = 1_766_000_000.0;
+        let (lat, lon) = subsolar(unix);
+        // Over the subsolar point: lit; over its antipode, low or high: in the shadow.
+        assert!(!in_earths_shadow(lat, lon, 400.0, unix));
+        assert!(in_earths_shadow(-lat, lon + 180.0, 400.0, unix));
+        assert!(in_earths_shadow(-lat, lon + 180.0, 36_000.0, unix));
+        // Over the terminator, high up: beside the shadow, in the sun.
+        let (side_lat, side_lon) = destination(lat, lon, 90.0, 90.0 * 111.195);
+        assert!(!in_earths_shadow(side_lat, side_lon, 2_000.0, unix));
+        // The ISS (408 km) sees the ground about 2,250 km around it.
+        let radius = footprint_radius_km(408.0);
+        assert!((2_200.0..2_300.0).contains(&radius), "{radius}");
+        assert_eq!(footprint_radius_km(0.0), 0.0);
     }
 }

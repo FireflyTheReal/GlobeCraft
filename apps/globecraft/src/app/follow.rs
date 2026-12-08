@@ -29,6 +29,18 @@ const UNKNOWN_FLIGHT_ALTITUDE_KM: f64 = 10.0;
 const SHIP_BRIDGE_KM: f64 = 0.03;
 /// A satellite's heading is taken over this time (seconds).
 const HEADING_SPAN_SECS: f64 = 1.0;
+/// A new position report moves the followed craft from where it was shown to where
+/// the report puts it over the time between reports (Julien 2026-12-03: no choppy
+/// jumps): the gap shrinks to 1/e every this share of that time (5 % left at the next).
+const GLIDE_SHARE_OF_INTERVAL: f64 = 1.0 / 3.0;
+/// The time between reports a glide takes, at least and at most (seconds), and before
+/// two reports were seen.
+const MIN_REPORT_INTERVAL_SECS: f64 = 1.0;
+const MAX_REPORT_INTERVAL_SECS: f64 = 30.0;
+const FIRST_REPORT_INTERVAL_SECS: f64 = 5.0;
+/// A report farther than this from where the craft was shown is a jump to make at once
+/// (km): a new track, not a correction.
+const MAX_GLIDE_KM: f64 = 50.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Craft {
@@ -37,13 +49,96 @@ enum Craft {
     Vessel,
 }
 
+/// Where a followed craft is now: its ground point, height (km), heading (degrees) and
+/// the time of the position report that is from (none for a satellite, whose orbit
+/// moves it smoothly).
+struct CraftNow {
+    at: (f64, f64),
+    height_km: f64,
+    heading: f64,
+    report_unix: Option<f64>,
+}
+
 /// The craft followed, how, and when the camera was last put behind it.
 pub(super) struct Following {
     craft: Craft,
     cockpit: bool,
     moved: Instant,
-    /// Where the craft was at the last frame, and when: how fast the ground slides.
+    /// Where the craft was shown at the last frame, and when: how fast the ground
+    /// slides.
     last: Option<((f64, f64), Instant)>,
+    /// The heading shown at the last frame.
+    last_heading: f64,
+    /// The gliding toward the latest position report.
+    glide: Option<Glide>,
+}
+
+/// Where the craft was shown against where its latest report puts it, when that report
+/// came, and how long reports take to come.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Glide {
+    /// Shown minus reported at the report's arrival: latitude, longitude (degrees) and
+    /// heading (degrees, −180 to 180).
+    offset: [f64; 3],
+    report_unix: f64,
+    interval_secs: f64,
+    arrived: Instant,
+}
+
+impl Glide {
+    /// The glide after this frame's report `report_unix` with the craft reported at
+    /// `reported` and shown at `shown` last frame (both position and heading).
+    fn next(
+        previous: Option<Glide>,
+        report_unix: f64,
+        reported: ((f64, f64), f64),
+        shown: Option<((f64, f64), f64)>,
+        now: Instant,
+    ) -> Glide {
+        match previous {
+            Some(glide) if glide.report_unix == report_unix => glide,
+            _ => {
+                let interval_secs = previous.map_or(FIRST_REPORT_INTERVAL_SECS, |glide| {
+                    (report_unix - glide.report_unix)
+                        .clamp(MIN_REPORT_INTERVAL_SECS, MAX_REPORT_INTERVAL_SECS)
+                });
+                let offset = match shown {
+                    Some(((lat, lon), heading))
+                        if globecraft_core::math::haversine_km((lat, lon), reported.0)
+                            <= MAX_GLIDE_KM =>
+                    {
+                        [
+                            lat - reported.0.0,
+                            (lon - reported.0.1 + 540.0).rem_euclid(360.0) - 180.0,
+                            (heading - reported.1 + 540.0).rem_euclid(360.0) - 180.0,
+                        ]
+                    }
+                    _ => [0.0; 3],
+                };
+                Glide {
+                    offset,
+                    report_unix,
+                    interval_secs,
+                    arrived: now,
+                }
+            }
+        }
+    }
+
+    /// Where to show the craft reported at `reported`, at `now`.
+    fn shown(&self, reported: ((f64, f64), f64), now: Instant) -> ((f64, f64), f64) {
+        let elapsed = now.duration_since(self.arrived).as_secs_f64();
+        let left = (-elapsed / (self.interval_secs * GLIDE_SHARE_OF_INTERVAL)).exp();
+        let [lat, lon, heading] = self.offset.map(|part| part * left);
+        let ((reported_lat, reported_lon), reported_heading) = reported;
+        (
+            (
+                (reported_lat + lat).clamp(-90.0, 90.0),
+                (reported_lon + lon + 540.0).rem_euclid(360.0) - 180.0,
+            ),
+            (reported_heading + heading).rem_euclid(360.0),
+        )
+    }
 }
 
 /// The initial bearing from `a` to `b` (degrees clockwise from north).
@@ -56,8 +151,8 @@ fn bearing_deg(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 impl App {
-    /// Where the craft is now: ground point, height (km) and heading (degrees).
-    fn craft_now(&self, craft: Craft) -> Option<((f64, f64), f64, f64)> {
+    /// Where the craft is now.
+    fn craft_now(&self, craft: Craft) -> Option<CraftNow> {
         match craft {
             Craft::Flight => {
                 let aircraft = self.picked.flight.selected()?.position.as_ref()?;
@@ -74,13 +169,23 @@ impl App {
                     .map_or(UNKNOWN_FLIGHT_ALTITUDE_KM, |feet| {
                         feet.max(0.0) * super::selected_flight::KM_PER_FOOT
                     });
-                Some((at, height, heading))
+                Some(CraftNow {
+                    at,
+                    height_km: height,
+                    heading,
+                    report_unix: Some(aircraft.observed_unix),
+                })
             }
             Craft::Vessel => {
                 let ship = self.selected_vessel_now()?;
                 let at =
                     super::selected_vessel::sailed_on(&ship, globecraft_core::math::now_unix());
-                Some((at, SHIP_BRIDGE_KM, ship.course))
+                Some(CraftNow {
+                    at,
+                    height_km: SHIP_BRIDGE_KM,
+                    heading: ship.course,
+                    report_unix: Some(ship.observed_unix),
+                })
             }
             Craft::Satellite => {
                 let satellite = self.selected_satellite()?;
@@ -88,7 +193,12 @@ impl App {
                 let here = satellite.position(now)?;
                 let next = satellite.position(now + HEADING_SPAN_SECS)?;
                 let heading = bearing_deg((here.lat, here.lon), (next.lat, next.lon));
-                Some(((here.lat, here.lon), here.altitude_km, heading))
+                Some(CraftNow {
+                    at: (here.lat, here.lon),
+                    height_km: here.altitude_km,
+                    heading,
+                    report_unix: None,
+                })
             }
         }
     }
@@ -98,11 +208,13 @@ impl App {
         let Some(following) = &self.motion.follow else {
             return;
         };
-        let (craft, cockpit, moved, last) = (
+        let (craft, cockpit, moved, last, last_heading, glide) = (
             following.craft,
             following.cockpit,
             following.moved,
             following.last,
+            following.last_heading,
+            following.glide,
         );
         let (escape, dragging) = ctx.input(|input| {
             (
@@ -111,7 +223,13 @@ impl App {
             )
         });
         let touched = self.frame.last_input > moved;
-        let Some(((lat, lon), height, heading)) = self.craft_now(craft) else {
+        let Some(CraftNow {
+            at: reported_at,
+            height_km: height,
+            heading: reported_heading,
+            report_unix: report,
+        }) = self.craft_now(craft)
+        else {
             self.motion.follow = None;
             return;
         };
@@ -119,6 +237,13 @@ impl App {
             self.motion.follow = None;
             return;
         }
+        let now = Instant::now();
+        let reported = (reported_at, reported_heading);
+        let glide = report.map(|report_unix| {
+            let shown = last.map(|(at, _)| (at, last_heading));
+            Glide::next(glide, report_unix, reported, shown, now)
+        });
+        let ((lat, lon), heading) = glide.map_or(reported, |glide| glide.shown(reported, now));
         let mut cam = self.cam;
         if cockpit {
             // The camera at the craft's height over its ground point, looking ahead.
@@ -144,7 +269,6 @@ impl App {
         }
         cam.heading = heading;
         // The ground slides by the craft's speed over its nearest distance from the eye.
-        let now = Instant::now();
         let speed_km_s = last.map_or(0.0, |(at, when)| {
             globecraft_core::math::haversine_km(at, (lat, lon))
                 / now
@@ -168,6 +292,8 @@ impl App {
         if let Some(following) = &mut self.motion.follow {
             following.moved = now;
             following.last = Some(((lat, lon), now));
+            following.last_heading = heading;
+            following.glide = glide;
         }
         ctx.request_repaint_after(wait);
     }
@@ -198,7 +324,10 @@ impl App {
             Some("cockpit") => return Err("a satellite is followed from behind".into()),
             Some(other) => return Err(format!("view: behind or cockpit, not '{other}'")),
         };
-        let Some((_, height, _)) = self.craft_now(craft) else {
+        let Some(CraftNow {
+            height_km: height, ..
+        }) = self.craft_now(craft)
+        else {
             return Err(match craft {
                 Craft::Flight => "select a plane with a position first".into(),
                 Craft::Vessel => "select a ship first".into(),
@@ -214,6 +343,8 @@ impl App {
             cockpit,
             moved: Instant::now(),
             last: None,
+            last_heading: 0.0,
+            glide: None,
         });
         self.update_follow(&self.ctx.clone());
         Ok(json!({"following": true, "cockpit": cockpit}))
@@ -243,6 +374,50 @@ const MIN_COCKPIT_HEIGHT_KM: f64 = 0.05;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new report glides the craft from where it was shown: at once nothing moves,
+    /// a third of the time between reports later a third (1/e) of the gap is left,
+    /// and at the next report hardly any; a far jump is made at once.
+    #[test]
+    fn a_new_report_glides_the_craft_over_the_time_between_reports() {
+        let start = Instant::now();
+        let first = Glide::next(None, 100.0, ((50.0, 8.0), 90.0), None, start);
+        assert_eq!(first.offset, [0.0; 3]);
+        // Ten seconds later a report puts it 0.01° north and 10° to the right of where
+        // it was shown.
+        let later = start + Duration::from_secs(10);
+        let shown = Some(((50.0, 8.0), 90.0));
+        let glide = Glide::next(Some(first), 110.0, ((49.99, 8.0), 80.0), shown, later);
+        assert_eq!(glide.interval_secs, 10.0);
+        let at =
+            |secs: f64| glide.shown(((49.99, 8.0), 80.0), later + Duration::from_secs_f64(secs));
+        let ((lat, _), heading) = at(0.0);
+        assert!((lat - 50.0).abs() < 1e-9 && (heading - 90.0).abs() < 1e-9);
+        let ((lat, _), _) = at(10.0 / 3.0);
+        assert!(
+            (lat - (49.99 + 0.01 / std::f64::consts::E)).abs() < 1e-6,
+            "{lat}"
+        );
+        let ((lat, _), heading) = at(10.0);
+        assert!((lat - 49.99).abs() < 0.001 && (heading - 80.0).abs() < 1.0);
+        // The same report on the next frame keeps the glide.
+        assert_eq!(
+            Glide::next(Some(glide), 110.0, ((49.99, 8.0), 80.0), shown, later),
+            glide
+        );
+        // Across the antimeridian the heading and longitude take the short way.
+        let wrap = Glide::next(
+            Some(glide),
+            120.0,
+            ((0.0, 179.99), 359.0),
+            Some(((0.0, -179.99), 1.0)),
+            later,
+        );
+        assert!((wrap.offset[1] - 0.02).abs() < 1e-9 && (wrap.offset[2] - 2.0).abs() < 1e-9);
+        // A report 100 km away is a jump.
+        let far = Glide::next(Some(glide), 130.0, ((51.0, 8.0), 80.0), shown, later);
+        assert_eq!(far.offset, [0.0; 3]);
+    }
 
     #[test]
     fn the_bearing_points_the_way_of_travel() {

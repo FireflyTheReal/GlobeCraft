@@ -222,6 +222,9 @@ satellite-card-catalogue = NORAD { $norad } • { $group }
 satellite-card-height = Altura { $height }
 satellite-card-speed = Velocidade { $speed }
 satellite-card-over = Sobre { $place }
+satellite-card-sunlit = Iluminado pelo Sol
+satellite-card-in-shadow = Na sombra da Terra
+satellite-card-footprint = Visível do solo num raio de { $radius } (o anel)
 satellite-card-orbit = Uma órbita em { $period } min • inclinação { $inclination }°
 satellite-card-source = { $model ->
         [sgp4] Prevista com SGP4 a partir de elementos da CelesTrak de { $days } dias
@@ -1706,6 +1709,7 @@ add-data-added-status = “{ $name }” foi adicionada às suas camadas.
 user-point-time = Hora: { $time }
 user-cluster-hover = { $count } pontos aqui
 layers-user-legend-size = Tamanho por { $field }: { $low } a { $high }
+layers-quake-depth = Profundidade (km):
 layers-user-legend = { $points ->
         [one] 1 ponto
        *[other] { $points } pontos

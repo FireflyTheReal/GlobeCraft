@@ -6,7 +6,7 @@
 //! satellite itself enlarged, and a card with what it is and how it moves. The orbit
 //! is predicted with SGP4 from the elements already loaded: nothing is downloaded.
 use super::App;
-use super::live_layers::{satellite_colour, satellite_symbol};
+use super::live_layers::{lit_satellite_symbol, satellite_colour};
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
 use globecraft_core::{camera::Basis, commands::SatelliteCommand};
 use globecraft_data::satellites::{Satellite, SatellitePosition};
@@ -14,6 +14,11 @@ use serde_json::{Value, json};
 
 /// Points along one revolution: enough for a smooth curve at any zoom.
 const ORBIT_SAMPLES: usize = 360;
+/// Points around the selected satellite's footprint (F2): the ground it stands above
+/// the horizon of.
+const FOOTPRINT_SAMPLES: usize = 120;
+const FOOTPRINT_POINTS: f32 = 1.5;
+const FOOTPRINT_ALPHA: f32 = 0.7;
 const ORBIT_POINTS: f32 = 2.0;
 const CASING_POINTS: f32 = 2.0;
 const CASING: Color32 = Color32::from_rgba_premultiplied(8, 10, 16, 200);
@@ -172,12 +177,32 @@ impl App {
             shapes.push(Shape::line(run.clone(), casing));
             shapes.push(Shape::line(run, stroke));
         }
-        if let Some(at) = satellite
-            .position(now)
-            .and_then(|at| orbit_point(basis, rect, &at, heights))
-        {
-            let size = SYMBOL_POINTS * SELECTED_SCALE * scale;
-            shapes.extend(satellite_symbol(satellite.group, at, size, scale));
+        if let Some(here) = satellite.position(now) {
+            // The circle of ground that sees it above the horizon.
+            let radius_km = globecraft_core::math::footprint_radius_km(here.altitude_km);
+            let ring = (0..=FOOTPRINT_SAMPLES).map(|i| {
+                let bearing = i as f64 * 360.0 / FOOTPRINT_SAMPLES as f64;
+                let (lat, lon) =
+                    globecraft_core::math::destination(here.lat, here.lon, bearing, radius_km);
+                basis.project(basis.surface_position(lat, lon), rect)
+            });
+            let ring_stroke = Stroke::new(
+                FOOTPRINT_POINTS * scale,
+                colour.gamma_multiply(FOOTPRINT_ALPHA),
+            );
+            for run in runs(ring) {
+                shapes.push(Shape::line(run, ring_stroke));
+            }
+            if let Some(at) = orbit_point(basis, rect, &here, heights) {
+                let size = SYMBOL_POINTS * SELECTED_SCALE * scale;
+                let lit = !globecraft_core::math::in_earths_shadow(
+                    here.lat,
+                    here.lon,
+                    here.altitude_km,
+                    now,
+                );
+                shapes.extend(lit_satellite_symbol(satellite.group, at, size, scale, lit));
+            }
         }
         painter.extend(shapes);
     }
@@ -219,6 +244,27 @@ impl App {
             if let Ok(place) = self.settings.coordinate_display.format(at.lat, at.lon) {
                 lines.push(lang.format("satellite-card-over", &[("place", place.into())]));
             }
+            let shadow =
+                globecraft_core::math::in_earths_shadow(at.lat, at.lon, at.altitude_km, now);
+            lines.push(
+                lang.text(if shadow {
+                    "satellite-card-in-shadow"
+                } else {
+                    "satellite-card-sunlit"
+                })
+                .to_owned(),
+            );
+            lines.push(
+                lang.format(
+                    "satellite-card-footprint",
+                    &[(
+                        "radius",
+                        units
+                            .distance(globecraft_core::math::footprint_radius_km(at.altitude_km))
+                            .into(),
+                    )],
+                ),
+            );
         }
         // The craft docked to it (or flying with it), drawn as this one.
         if let Some(here) = position {

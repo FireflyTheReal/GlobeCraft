@@ -184,6 +184,31 @@ fn note(ui: &mut Ui, t: &Tokens, text: &str) {
 
 /// A feature layer's legend: its marker and line in the layer colour, and how many
 /// points and lines it holds.
+/// The earthquakes' colours by the depth of their focus (F5).
+fn quake_depth_legend(ui: &mut Ui, t: &Tokens, lang: globecraft_core::language::Lang) {
+    use crate::app::user_layers::{DEPTH_BANDS_KM, depth_colour};
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(INDENT + 24.0);
+        ui.label(
+            egui::RichText::new(lang.text("layers-quake-depth"))
+                .size(11.0)
+                .color(t.text_dim),
+        );
+        let mut low = 0.0;
+        for band in 0..=DEPTH_BANDS_KM.len() {
+            let text = match DEPTH_BANDS_KM.get(band) {
+                Some(high) => format!("{low:.0}–{high:.0}"),
+                None => format!("{low:.0}+"),
+            };
+            let (swatch, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            ui.painter()
+                .circle_filled(swatch.center(), 4.0, depth_colour(low + 1.0));
+            ui.label(egui::RichText::new(text).size(11.0).color(t.text_dim));
+            low = DEPTH_BANDS_KM.get(band).copied().unwrap_or(low);
+        }
+    });
+}
+
 fn feature_legend(
     ui: &mut Ui,
     t: &Tokens,
@@ -654,6 +679,9 @@ impl App {
             });
             if feature && let Some(features) = self.user_layers.feature_set(layer.id) {
                 feature_legend(ui, t, layer.rgb(), &features, lang);
+            }
+            if layer.preset.as_deref() == Some(crate::app::user_layers::EARTHQUAKES_PRESET) {
+                quake_depth_legend(ui, t, lang);
             }
             if !feature
                 && let Some(texture) = self

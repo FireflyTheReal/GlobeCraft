@@ -238,6 +238,9 @@ pub struct ProjectedSatellite {
     /// The point on the ground below it, when that is in front of the camera.
     pub ground: Option<Pos2>,
     pub altitude_km: f64,
+    /// Whether the sun shines on it (outside the Earth's shadow, F2): those catching
+    /// the light over a dark ground are the ones seen at dusk.
+    pub sunlit: bool,
     /// Whether the satellite itself is in the view. Satellites out of it are kept
     /// when the ground below them is in it, for the line down to it (user,
     /// 2026-11-08): only that line is drawn.
@@ -516,6 +519,12 @@ fn project_satellites(input: &LiveInput) -> Vec<ProjectedSatellite> {
                 position,
                 ground,
                 altitude_km: at.altitude_km,
+                sunlit: !globecraft_core::math::in_earths_shadow(
+                    at.lat,
+                    at.lon,
+                    at.altitude_km,
+                    input.satellite_unix(),
+                ),
                 in_view,
                 together: std::mem::take(&mut together[k]),
             })

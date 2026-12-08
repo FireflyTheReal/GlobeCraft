@@ -144,6 +144,13 @@ fn point_layer_screenshot() {
     );
     settle(&mut h, 3.0);
     save(&mut h, &dir, "17-point-layer-close");
+    // Tilted over the Andes: each quake's stem down to its focus, coloured by depth.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": -30.0, "lon": -72.0, "altitude_km": 1500.0, "tilt_deg": 70.0}),
+    );
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "18-point-layer-depth");
 }
 
 /// A WMS layer's legend in the Layers pane. `GLOBECRAFT_SHOT_WMS` is the service's

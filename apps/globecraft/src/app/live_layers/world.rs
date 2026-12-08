@@ -193,7 +193,23 @@ pub(in crate::app) fn satellite_symbol(
     size: f32,
     scale: f32,
 ) -> Vec<Shape> {
-    let fill = satellite_colour(group);
+    lit_satellite_symbol(group, at, size, scale, true)
+}
+
+/// A satellite in the Earth's shadow is drawn this much fainter (F2), so the sunlit
+/// ones (the ones seen at dusk) stand out.
+pub(in crate::app) const SHADOWED_SATELLITE_ALPHA: f32 = 0.3;
+
+/// `satellite_symbol`, faint while in the Earth's shadow (`lit` false).
+pub(in crate::app) fn lit_satellite_symbol(
+    group: SatelliteGroup,
+    at: Pos2,
+    size: f32,
+    scale: f32,
+    lit: bool,
+) -> Vec<Shape> {
+    let fill =
+        satellite_colour(group).gamma_multiply(if lit { 1.0 } else { SHADOWED_SATELLITE_ALPHA });
     let stroke = Stroke::new(scale, edge(fill));
     let s = size;
     let polygon = |points: Vec<Vec2>| {
@@ -519,11 +535,12 @@ fn build_satellites(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Sha
         .filter(|projected| projected.in_view);
     for (index, projected) in in_view.enumerate() {
         let satellite = &satellites[projected.source_index];
-        shapes.extend(satellite_symbol(
+        shapes.extend(lit_satellite_symbol(
             satellite.group,
             projected.position,
             size,
             scale,
+            projected.sunlit,
         ));
         if geometry.input.view.altitude_km < SATELLITE_LABEL_ALTITUDE_KM
             && index < SATELLITE_LABEL_LIMIT
@@ -534,12 +551,17 @@ fn build_satellites(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Sha
             } else {
                 format!("{} +{}", satellite.name, projected.together.len())
             };
+            let alpha = if projected.sunlit {
+                1.0
+            } else {
+                SHADOWED_SATELLITE_ALPHA
+            };
             shapes.push(label(
                 painter,
                 projected.position,
                 &name,
                 scale,
-                satellite_colour(satellite.group),
+                satellite_colour(satellite.group).gamma_multiply(alpha),
             ));
         }
     }

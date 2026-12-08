@@ -10,7 +10,8 @@ mod poi;
 mod poi_icons;
 pub(super) use poi_icons::Group as PoiGroup;
 pub(super) use world::{
-    VesselClass, satellite_colour, satellite_symbol, vessel_symbol, vessel_tooltip,
+    VesselClass, lit_satellite_symbol, satellite_colour, satellite_symbol, vessel_symbol,
+    vessel_tooltip,
 };
 mod poi_memory;
 mod shapes;

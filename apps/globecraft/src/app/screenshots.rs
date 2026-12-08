@@ -245,11 +245,11 @@ fn quake_sample() -> std::path::PathBuf {
         };
         let mag = 2.5 + (i.wrapping_mul(40503) % 50) as f64 / 10.0;
         features.push(format!(
-            r#"{{"type":"Feature","properties":{{"title":"M {mag:.1} - Quake {i}","mag":{mag:.1},"time":{},"depth":{}}},"geometry":{{"type":"Point","coordinates":[{},{}]}}}}"#,
+            r#"{{"type":"Feature","properties":{{"title":"M {mag:.1} - Quake {i}","mag":{mag:.1},"time":{}}},"geometry":{{"type":"Point","coordinates":[{},{},{}]}}}}"#,
             1_793_785_080_000i64 - i64::from(i) * 86_400_000 / 40,
-            10 + i % 600,
             lon + jitter(1),
             lat + jitter(2),
+            10 + i % 600,
         ));
     }
     let file = std::env::temp_dir().join("globecraft-quakes.geojson");
@@ -278,7 +278,8 @@ fn quake_layer(file: &std::path::Path) -> globecraft_data::user_data::UserLayer 
         opacity: 1.0,
         attribution: "Synthetic sample".into(),
         color: "#ff6a3d".into(),
-        preset: None,
+        // Drawn as the library's earthquakes are: by depth, with stems (F5).
+        preset: Some("earthquakes".into()),
     }
 }
 
