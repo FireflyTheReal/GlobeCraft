@@ -184,7 +184,7 @@ and the redirect/third-party limits.
 ## Terrain
 
 `globecraft-render::terrain` marches each view ray through the Mapterhorn Terrarium
-elevation (at most z15) until it meets the ground, so relief hides what lies behind it and
+elevation (at most z17) until it meets the ground, so relief hides what lies behind it and
 reaches the horizon. Elevation tiles decode into heights plus a pyramid of block maxima
 (`globecraft_data::tiles::Elevation`); while a ray is above a block's maximum it jumps to
 the block's edge, and only the last texels before the ground are walked one by one. The

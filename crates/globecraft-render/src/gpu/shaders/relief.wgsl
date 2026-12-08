@@ -82,7 +82,7 @@ const NUDGE_DROP_M: f32 = 1.0;
 // the walk ends without an answer.
 const NEAR_LEVEL: i32 = 13;
 const COARSE_COORDINATE_LEVEL: i32 = 14;
-const NEAR_ZOOM: i32 = 15;
+const NEAR_ZOOM: i32 = MAX_ZOOM;
 // The exact piece's root is bracketed this closely (share of the way along the piece)
 // for the refinement, which measures the ground there itself.
 const ROOT_BRACKET: f32 = 0.01;
@@ -342,7 +342,8 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         let d = rel + dir * t;
         let p = relief.camera.xyz + d;
         let h = height_near(d);
-        if t >= end || h <= 0.0 {
+        // The floor: the sea's surface, or with the Seafloor 11 km under it (`q.w`).
+        if t >= end || h <= relief.q.w {
             if !loose { result.above = t; }
             return result;
         }
@@ -725,7 +726,7 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
         let d = dir * t;
         let p = relief.camera.xyz + d;
         let h = height_near(d);
-        if t >= end || h <= 0.0 { return t; }
+        if t >= end || h <= relief.q.w { return t; }
         let at = spot(p, dir);
         if at.past_limit || at.latitude_cosine < MIN_LATITUDE_COSINE { return t; }
         let zoom = log2(2.0 * PI * EARTH_RADIUS_M * at.latitude_cosine / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
@@ -836,7 +837,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let shell = span(camera, dir, relief.axes.xyz + vec3<f32>(relief.axes.w));
     if shell.x > shell.y || shell.y <= 0.0 { starts[i] = 0.0; starts[4u * count + i] = SKY; return; }
     var end = shell.y;
-    let floor_hit = span(camera, dir, relief.axes.xyz);
+    // As the CPU's march: the Seafloor's deep floor where the ray meets it, else the
+    // sea's surface.
+    var floor_hit = span(camera, dir, relief.axes.xyz + vec3<f32>(relief.q.w));
+    if floor_hit.x > floor_hit.y { floor_hit = span(camera, dir, relief.axes.xyz); }
     let floor_met = floor_hit.x <= floor_hit.y && floor_hit.x > 0.0;
     if floor_met { end = min(end, floor_hit.x); }
     // Where the block's cone ended (`cone`), every ray of the block is over the maxima.

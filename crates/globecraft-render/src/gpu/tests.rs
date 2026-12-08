@@ -373,6 +373,21 @@ fn the_self_check_accepts_rounding_and_refuses_wrong_pictures() {
 #[test]
 #[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
 fn gpu_relief_march_keeps_the_cpu_picture() {
+    relief_march_keeps_the_cpu_picture(false);
+}
+
+/// The same with the Seafloor: the mountains 6.5 km under the sea's surface, every one
+/// of them below it, the walk going on to the 11 km floor as the CPU's march does.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_march_keeps_the_cpu_picture_under_the_sea() {
+    relief_march_keeps_the_cpu_picture(true);
+}
+
+/// Heights this far down for the Seafloor's walk: under the sea everywhere.
+const UNDER_THE_SEA_M: f32 = -6_500.0;
+
+fn relief_march_keeps_the_cpu_picture(seafloor: bool) {
     relief_variant();
     use std::sync::Mutex;
     let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
@@ -385,7 +400,8 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
         let mut tiles = tiles.lock().unwrap();
         Lookup::Ready(Arc::clone(tiles.entry(key).or_insert_with(|| {
             if provider == Provider::TerrainDem {
-                crate::tests::probe_dem_tile(z, x, y)
+                let shift = if seafloor { UNDER_THE_SEA_M } else { 0.0 };
+                crate::tests::probe_dem_tile_shifted(z, x, y, shift)
             } else {
                 crate::tests::probe_image_tile(z, x, y)
             }
@@ -426,7 +442,12 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
         };
         let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
         cfg.grid = false;
-        cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+        let relief = crate::TerrainCfg::new(1.0, 1.0);
+        cfg.terrain = Some(if seafloor {
+            relief.with_seafloor()
+        } else {
+            relief
+        });
         // A low sun in the west: long shadows.
         cfg.sun = Some(globecraft_core::math::ll_to_v3(15.0, -10.0));
         let request = RenderRequest {

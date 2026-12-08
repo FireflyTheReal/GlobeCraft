@@ -63,8 +63,11 @@ pub fn relief_fade(altitude_km: f64, smooth: bool) -> f32 {
 pub const MIN_EXAGGERATION: f32 = 0.5;
 pub const MAX_EXAGGERATION: f32 = 3.0;
 
-/// Finest elevation zoom requested; finer imagery reuses its relief.
-pub(crate) const DEM_MAX_ZOOM: i32 = 15;
+/// Finest elevation zoom requested (Mapterhorn's and the 0.5 m regional models' finest:
+/// ~0.4 m a texel in Europe); finer imagery reuses its relief. Each level asked for
+/// only as close as its texels cover two pixels, so a finer one adds tiles only
+/// near a low camera (15 before 8 Dec, Julien: "raise zoom limit").
+pub(crate) const DEM_MAX_ZOOM: i32 = 17;
 /// Elevation texels per screen pixel along the ray: relief varies slowly, so a texel
 /// may cover two pixels.
 pub(crate) const DEM_PIXELS_PER_TEXEL: f64 = 2.0;
@@ -155,6 +158,10 @@ impl TerrainCfg {
             floor_m: -SEAFLOOR_DEPTH_M,
             ..self
         }
+    }
+    /// How far down rays go (metres, ≤ 0): the sea's surface, or the Seafloor's depth.
+    pub(crate) fn floor_m(self) -> f64 {
+        self.floor_m
     }
     /// Whether the ground may lie below the sea's surface (`with_seafloor`).
     pub fn below_sea(self) -> bool {

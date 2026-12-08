@@ -528,6 +528,12 @@ fn probe_height(lat: f64, lon: f64) -> f32 {
 }
 
 pub(crate) fn probe_dem_tile(z: u8, tx: u32, ty: u32) -> Arc<Tile> {
+    probe_dem_tile_shifted(z, tx, ty, 0.0)
+}
+
+/// [`probe_dem_tile`] with every height `shift_m` higher (lower when negative: the
+/// mountains as a sea's floor).
+pub(crate) fn probe_dem_tile_shifted(z: u8, tx: u32, ty: u32, shift_m: f32) -> Arc<Tile> {
     let size = 512;
     let n = f64::from(1u32 << z);
     let heights = (0..size * size)
@@ -537,7 +543,7 @@ pub(crate) fn probe_dem_tile(z: u8, tx: u32, ty: u32) -> Arc<Tile> {
             let v = (f64::from(ty) + py / size as f64) / n;
             let lon = u * 360.0 - 180.0;
             let lat = (PI * (1.0 - 2.0 * v)).sinh().atan().to_degrees();
-            probe_height(lat, lon)
+            probe_height(lat, lon) + shift_m
         })
         .collect();
     Arc::new(Tile::from_elevation(
