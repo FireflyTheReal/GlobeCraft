@@ -100,6 +100,12 @@ pub struct TileSource {
     /// own `GDAL_NODATA`.
     #[serde(default)]
     pub nodata: Option<f32>,
+    /// For a regional source whose heights are over the ellipsoid (ArcticDEM, REMA):
+    /// the geoid's height in the same box, as a `bbox` template answered at
+    /// `GEOID_SIDE` pixels, taken off its heights so they are over the sea like the
+    /// base's.
+    #[serde(default)]
+    pub geoid: Option<String>,
 }
 
 /// 2000-01-01 in days since 1970: the first day a daily source's release index counts.
@@ -109,6 +115,17 @@ const DAILY_EPOCH_DAYS: i64 = 10_957;
 pub fn daily_edition(unix: f64) -> u16 {
     let day = (unix / globecraft_core::time::DAY_SECS).floor() as i64 - DAILY_EPOCH_DAYS;
     u16::try_from(day.max(0)).unwrap_or(u16::MAX)
+}
+
+/// A `bbox` template filled for tile `z/x/y` at `size` pixels a side.
+pub fn fill_box(template: &str, (z, x, y): (u8, u32, u32), size: u16) -> String {
+    let [xmin, ymin, xmax, ymax] = mercator_box(z, x, y);
+    template
+        .replace("{xmin}", &format!("{xmin:.3}"))
+        .replace("{ymin}", &format!("{ymin:.3}"))
+        .replace("{xmax}", &format!("{xmax:.3}"))
+        .replace("{ymax}", &format!("{ymax:.3}"))
+        .replace("{size}", &size.to_string())
 }
 
 /// Half the Web Mercator world's width, in metres (EPSG:3857).
@@ -258,17 +275,7 @@ impl TileSource {
                 }
                 Some(url)
             }
-            Access::Bbox { template } => {
-                let [xmin, ymin, xmax, ymax] = mercator_box(z, x, y);
-                Some(
-                    template
-                        .replace("{xmin}", &format!("{xmin:.3}"))
-                        .replace("{ymin}", &format!("{ymin:.3}"))
-                        .replace("{xmax}", &format!("{xmax:.3}"))
-                        .replace("{ymax}", &format!("{ymax:.3}"))
-                        .replace("{size}", &self.tile_px.to_string()),
-                )
-            }
+            Access::Bbox { template } => Some(fill_box(template, (z, x, y), self.tile_px)),
             Access::Wayback | Access::Plain { .. } => None,
         }
     }
@@ -412,6 +419,7 @@ mod tests {
             daily: false,
             coverage: Vec::new(),
             nodata: None,
+            geoid: None,
         };
         assert_eq!(
             source.tile_url(3, 5, 2, 0).as_deref(),

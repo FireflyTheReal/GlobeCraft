@@ -638,7 +638,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "terrain",
         Map,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m, Queensland 1 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland","regional_usgs_3dep","regional_ign_france","regional_arcticdem","regional_rema"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m, Queensland 1 m, USA 3DEP up to 1 m, France IGN 1 m, ArcticDEM 2 m, Antarctica REMA 2 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
         "data.search",

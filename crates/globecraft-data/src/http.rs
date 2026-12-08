@@ -108,8 +108,12 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     builder = builder.user_agent(agent);
     match policy {
         Policy::Tile => builder = builder.timeout(Duration::from_secs(15)),
+        // HTTP/1.1 only: South Tyrol's GeoServer sends a tile over HTTP/2 in so many
+        // small frames that the h2 client ends the connection as a flood
+        // ("too_many_data_frames", 2026-12-08).
         Policy::RegionalTerrain => {
             builder = builder
+                .http1_only()
                 .connect_timeout(JSON_CONNECT_TIMEOUT)
                 .timeout(REGIONAL_TERRAIN_TOTAL_TIMEOUT)
         }

@@ -33,6 +33,9 @@ const HIGHEST_HEIGHT_M: f32 = 9_000.0;
 const SEA_LEVEL_M: f32 = 0.0;
 /// Most bytes one answer may have: an uncompressed 512 × 512 float32 GeoTIFF is 1 MB.
 const MAX_ANSWER_BYTES: u64 = 4_000_000;
+/// Pixels a side the geoid is asked for over a tile (`TileSource::geoid`): it changes
+/// by well under a metre across one.
+const GEOID_SIDE: u16 = 16;
 /// Terrarium's offset (`Elevation::from_terrarium`), for the stored copies.
 const TERRARIUM_OFFSET_M: f32 = 32_768.0;
 /// Fractions of a metre a stored height keeps (Terrarium's blue channel).
@@ -151,9 +154,29 @@ pub(super) async fn heights(
         }
     };
     crate::download_stats::record(crate::download_stats::DownloadKind::Imagery, bytes.len());
+    let geoid = match &provider.source().geoid {
+        Some(template) => {
+            let url = super::source::fill_box(template, (z, x, y), GEOID_SIDE);
+            let request = client.get(url.as_str());
+            match crate::http::body(request, MAX_ANSWER_BYTES).await {
+                Ok(bytes) => Some(bytes),
+                Err(error) => {
+                    super::cache::report_first_failure(provider, &url, &error.to_string());
+                    return Layer::Missing;
+                }
+            }
+        }
+        None => None,
+    };
     let nodata = provider.source().nodata;
     let decoded = crate::cpu::run(crate::cpu::Service::Tiles, move || {
-        let heights = read_geotiff(&bytes, nodata)?;
+        let mut heights = read_geotiff(&bytes, SIDE, nodata)?;
+        if let Some(geoid) = geoid {
+            over_the_geoid(
+                &mut heights,
+                &read_geotiff(&geoid, usize::from(GEOID_SIDE), None)?,
+            )?;
+        }
         let stored = store(&heights)?;
         Ok((heights, stored))
     })
@@ -175,16 +198,45 @@ pub(super) async fn heights(
     Layer::Heights(heights)
 }
 
-/// Heights from a single-band float or integer GeoTIFF of `SIDE` × `SIDE` pixels, NaN
+/// Heights over the ellipsoid made heights over the geoid: `geoid` is its height over
+/// the same box at a coarser square grid, read bilinearly.
+fn over_the_geoid(heights: &mut [f32], geoid: &[f32]) -> Result<(), crate::Error> {
+    let side = usize::from(GEOID_SIDE);
+    if geoid.iter().any(|n| n.is_nan()) {
+        return Err(crate::Error::msg("geoid heights missing"));
+    }
+    let at = |x: isize, y: isize| {
+        let clamp = |c: isize| c.clamp(0, side as isize - 1) as usize;
+        geoid[clamp(y) * side + clamp(x)]
+    };
+    let scale = side as f32 / SIDE as f32;
+    for (i, height) in heights.iter_mut().enumerate() {
+        let fx = ((i % SIDE) as f32 + 0.5) * scale - 0.5;
+        let fy = ((i / SIDE) as f32 + 0.5) * scale - 0.5;
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - x0, fy - y0);
+        let (x0, y0) = (x0 as isize, y0 as isize);
+        let top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+        let bottom = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+        *height -= top + (bottom - top) * ty;
+    }
+    Ok(())
+}
+
+/// Heights from a single-band float or integer GeoTIFF of `side` × `side` pixels, NaN
 /// where it has none (its `GDAL_NODATA`, the source's `nodata`, NaN, fill values). A
 /// file whose strips or tiles are all empty (GDAL's sparse files, what an ImageServer
 /// sends outside its data) has none anywhere.
-pub(super) fn read_geotiff(bytes: &[u8], nodata: Option<f32>) -> Result<Vec<f32>, crate::Error> {
+pub(super) fn read_geotiff(
+    bytes: &[u8],
+    side: usize,
+    nodata: Option<f32>,
+) -> Result<Vec<f32>, crate::Error> {
     use tiff::decoder::{Decoder, DecodingResult};
     use tiff::tags::Tag;
     let failed = |error: tiff::TiffError| crate::Error::msg(format!("GeoTIFF: {error}"));
     let mut decoder = Decoder::new(std::io::Cursor::new(bytes)).map_err(failed)?;
-    if decoder.dimensions().map_err(failed)? != (SIDE as u32, SIDE as u32) {
+    if decoder.dimensions().map_err(failed)? != (side as u32, side as u32) {
         return Err(crate::Error::msg("GeoTIFF: not the size asked for"));
     }
     let counts = decoder
@@ -192,7 +244,7 @@ pub(super) fn read_geotiff(bytes: &[u8], nodata: Option<f32>) -> Result<Vec<f32>
         .or_else(|_| decoder.get_tag_u64_vec(Tag::TileByteCounts))
         .map_err(failed)?;
     if counts.iter().all(|&count| count == 0) {
-        return Ok(vec![f32::NAN; SIDE * SIDE]);
+        return Ok(vec![f32::NAN; side * side]);
     }
     let gdal_nodata = decoder
         .get_tag_ascii_string(Tag::GdalNodata)
@@ -206,7 +258,7 @@ pub(super) fn read_geotiff(bytes: &[u8], nodata: Option<f32>) -> Result<Vec<f32>
         DecodingResult::I32(values) => values.into_iter().map(|v| v as f32).collect(),
         _ => return Err(crate::Error::msg("GeoTIFF: not a height grid")),
     };
-    if values.len() != SIDE * SIDE {
+    if values.len() != side * side {
         return Err(crate::Error::msg("GeoTIFF: more than one band"));
     }
     Ok(values
@@ -457,12 +509,30 @@ mod tests {
         values[3] = f32::NAN;
         values[4] = 0.0;
         values[5] = 7.0;
-        let heights = read_geotiff(&geotiff(&values, Some("7")), Some(0.0)).unwrap();
+        let heights = read_geotiff(&geotiff(&values, Some("7")), SIDE, Some(0.0)).unwrap();
         assert_eq!(heights[0], 12.5);
         assert!(heights[1..6].iter().all(|h| h.is_nan()));
         assert_eq!(heights[6], 12.5);
         // Another size than asked for is refused.
-        assert!(read_geotiff(b"not a tiff", None).is_err());
+        assert!(read_geotiff(b"not a tiff", SIDE, None).is_err());
+    }
+
+    #[test]
+    fn heights_over_the_ellipsoid_come_down_by_the_geoid() {
+        // The geoid 30 m high in the west of the tile, 40 m in the east.
+        let side = usize::from(GEOID_SIDE);
+        let geoid: Vec<f32> = (0..side * side)
+            .map(|i| 30.0 + 10.0 * (i % side) as f32 / (side - 1) as f32)
+            .collect();
+        let mut heights = vec![100.0_f32; SIDE * SIDE];
+        over_the_geoid(&mut heights, &geoid).unwrap();
+        assert!((heights[0] - 70.0).abs() < 0.5, "{}", heights[0]);
+        assert!(
+            (heights[SIDE - 1] - 60.0).abs() < 0.5,
+            "{}",
+            heights[SIDE - 1]
+        );
+        assert!(over_the_geoid(&mut heights, &vec![f32::NAN; side * side]).is_err());
     }
 
     #[test]
@@ -552,13 +622,17 @@ mod tests {
     #[test]
     #[ignore = "asks public map services"]
     fn live_regional_sources_answer_heights() {
-        const PLACES: [(&str, f64, f64); 6] = [
+        const PLACES: [(&str, f64, f64); 10] = [
             ("regional_ahn", 52.37, 4.89),
             ("regional_gugik", 50.06, 19.94),
             ("regional_cuzk", 50.08, 14.42),
             ("regional_south_tyrol", 46.50, 11.35),
             ("regional_emilia_romagna", 44.35, 11.00),
             ("regional_queensland", -27.47, 153.02),
+            ("regional_usgs_3dep", 37.745, -119.533),
+            ("regional_ign_france", 45.83, 6.86),
+            ("regional_arcticdem", 78.22, 15.65),
+            ("regional_rema", -77.85, 166.67),
         ];
         let runtime = tokio::runtime::Runtime::new().unwrap();
         for (code, lat, lon) in PLACES {
@@ -576,9 +650,22 @@ mod tests {
                         crate::http::client(crate::http::Policy::RegionalTerrain)?.get(&url);
                     crate::http::body(request, MAX_ANSWER_BYTES).await
                 })
+                .unwrap_or_else(|error| panic!("{code}: {error:?}"));
+            let mut heights = read_geotiff(&bytes, SIDE, provider.source().nodata)
                 .unwrap_or_else(|error| panic!("{code}: {error}"));
-            let heights = read_geotiff(&bytes, provider.source().nodata)
-                .unwrap_or_else(|error| panic!("{code}: {error}"));
+            if let Some(template) = &provider.source().geoid {
+                let url = super::super::source::fill_box(template, (14, x, y), GEOID_SIDE);
+                let geoid = runtime
+                    .block_on(async {
+                        let request =
+                            crate::http::client(crate::http::Policy::RegionalTerrain)?.get(&url);
+                        crate::http::body(request, MAX_ANSWER_BYTES).await
+                    })
+                    .unwrap();
+                let geoid = read_geotiff(&geoid, usize::from(GEOID_SIDE), None).unwrap();
+                println!("{code}: geoid {:.1} m", geoid[0]);
+                over_the_geoid(&mut heights, &geoid).unwrap();
+            }
             let valid: Vec<f32> = heights.iter().copied().filter(|h| !h.is_nan()).collect();
             let stored = store(&heights).unwrap().len();
             println!(
@@ -600,10 +687,13 @@ mod tests {
         let ahn = Provider::all()
             .find(|p| p.code() == "regional_ahn")
             .unwrap();
-        // Amsterdam at zoom 14 and 12; Paris at 14.
+        // Amsterdam at zoom 14 and 12; Paris at 14 (France's own model only); the
+        // middle of the Atlantic.
         assert!(covering(14, 8414, 5384).contains(&ahn));
         assert!(!covering(12, 8414 >> 2, 5384 >> 2).contains(&ahn));
-        assert!(covering(14, 8299, 5636).is_empty());
+        let paris: Vec<&str> = covering(14, 8299, 5636).iter().map(|p| p.code()).collect();
+        assert_eq!(paris, ["regional_ign_france"]);
+        assert!(covering(14, 6000, 6000).is_empty());
         assert!(set_on(ahn, false));
         assert!(!covering(14, 8414, 5384).contains(&ahn));
         assert!(!set_on(ahn, false));

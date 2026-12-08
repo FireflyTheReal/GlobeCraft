@@ -1002,6 +1002,10 @@ terrain-regional-cuzk = Czechia 2 m terrain (ČÚZK DMR 5G)
 terrain-regional-south-tyrol = South Tyrol 0.5 m terrain
 terrain-regional-emilia-romagna = Emilia-Romagna 0.5 m terrain (DTM RER 2023–24)
 terrain-regional-queensland = Queensland 1 m terrain (QldDem)
+terrain-regional-usgs-3dep = USA terrain (USGS 3DEP, up to 1 m)
+terrain-regional-ign-france = France 1 m terrain (IGN RGE ALTI)
+terrain-regional-arcticdem = Arctic 2 m terrain (ArcticDEM)
+terrain-regional-rema = Antarctic 2 m terrain (REMA)
 
 # GlobeCraft 0.3 interface
 ribbon-tab-explore = Explore

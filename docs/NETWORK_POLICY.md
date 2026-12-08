@@ -62,6 +62,9 @@ ahead; "visible only" means the source's policy forbids it.
 | South Tyrol 0.5 m terrain | `geoservices9.civis.bz.it` | up to 2 at once | with the elevation tile it refines | same as above |
 | Emilia-Romagna 0.5 m terrain | `servizigis.regione.emilia-romagna.it` | up to 2 at once | with the elevation tile it refines | same as above |
 | Queensland 1 m terrain (QldDem) | `spatial-img.information.qld.gov.au` | up to 2 at once | with the elevation tile it refines | same as above |
+| USA terrain (USGS 3DEP) | `elevation.nationalmap.gov` | up to 2 at once | with the elevation tile it refines | same as above |
+| France 1 m terrain (IGN RGE ALTI) | `data.geopf.fr` | up to 2 at once | with the elevation tile it refines | same as above |
+| Arctic and Antarctic 2 m terrain (ArcticDEM, REMA) and the EGM2008 geoid | `di-pgc.img.arcgis.com` | up to 2 at once | with the elevation tile it refines | same as above |
 | Earth at Night (NASA Black Marble) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
 | Arctic imagery (NASA Blue Marble, polar) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
 | Antarctic imagery (NASA MODIS Terra, polar) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |

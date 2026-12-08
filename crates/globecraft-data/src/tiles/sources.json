@@ -331,6 +331,111 @@
       "max_parallel": 2,
       "coverage": [[137.9, -29.6, 154.0, -9.1]],
       "notes": "LiDAR DEMs of 0.5 to 5 m in Web Mercator. Streamed and cached only, never redistributed (share-alike)."
+    },
+    {
+      "id": 17,
+      "code": "regional_usgs_3dep",
+      "name": "USA terrain (USGS 3DEP, up to 1 m)",
+      "name_key": "terrain-regional-usgs-3dep",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_usgs_3dep",
+      "attribution": "3DEP, U.S. Geological Survey (public domain)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-125.0, 24.4, -66.9, 49.4],
+        [-180.0, 51.0, -129.0, 71.5],
+        [-160.3, 18.9, -154.8, 22.3],
+        [-67.3, 17.6, -64.5, 18.6]
+      ],
+      "notes": "The National Map's dynamic 3DEP service: the best resolution there is at each place (1 m LiDAR where flown, 1/3 arc-second elsewhere), in NAVD88. Checked 2026-12-08: about 8 s a zoom-14 tile in Yosemite."
+    },
+    {
+      "id": 18,
+      "code": "regional_ign_france",
+      "name": "France 1 m terrain (IGN RGE ALTI)",
+      "name_key": "terrain-regional-ign-france",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:3857&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={size}&HEIGHT={size}&FORMAT=image/geotiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_ign_france",
+      "attribution": "RGE ALTI, IGN (Licence Ouverte 2.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-5.3, 41.3, 9.7, 51.2],
+        [55.2, -21.4, 55.9, -20.8],
+        [-61.9, 15.8, -61.0, 16.6],
+        [-61.3, 14.3, -60.8, 14.9],
+        [-54.7, 2.1, -51.6, 5.8],
+        [45.0, -13.1, 45.3, -12.6]
+      ],
+      "notes": "Géoplateforme WMS-R, raw float GeoTIFF (GDAL_NODATA -99999), metropolitan France and the overseas departments, in IGN69 and the local datums. Checked 2026-12-08: 1.7 s a zoom-14 tile on Mont Blanc."
+    },
+    {
+      "id": 19,
+      "code": "regional_arcticdem",
+      "name": "Arctic 2 m terrain (ArcticDEM)",
+      "name_key": "terrain-regional-arcticdem",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_arcticdem",
+      "attribution": "ArcticDEM, Polar Geospatial Center, NSF (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-74.0, 59.5, -10.0, 84.0],
+        [-25.0, 63.0, -13.0, 67.0],
+        [10.0, 76.0, 66.0, 82.0],
+        [-141.0, 68.0, -60.0, 84.0],
+        [30.0, 68.5, 180.0, 82.0],
+        [-180.0, 64.0, -169.0, 72.0]
+      ],
+      "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "PGC's ArcticDEM mosaic ImageServer (EPSG:3413, projected by the server), a surface model over the ellipsoid: the geoid (PGC's EGM2008 service) is taken off. Only treeless land Mapterhorn has at 30 m or so: Greenland, Iceland, Svalbard, the Canadian and Russian Arctic; never Alaska (its ArcticDEM is not CC BY)."
+    },
+    {
+      "id": 20,
+      "code": "regional_rema",
+      "name": "Antarctic 2 m terrain (REMA)",
+      "name_key": "terrain-regional-rema",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/rema_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_rema",
+      "attribution": "REMA, Polar Geospatial Center, NSF (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[-180.0, -85.06, 180.0, -60.0]],
+      "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "PGC's REMA mosaic ImageServer (EPSG:3031, projected by the server), over the ellipsoid: the geoid is taken off as for ArcticDEM. Checked 2026-12-08: under 1 s a tile at McMurdo."
     }
   ]
 }

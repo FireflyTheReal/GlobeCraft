@@ -1002,6 +1002,10 @@ terrain-regional-cuzk = Relevo da Tchéquia a 2 m (ČÚZK DMR 5G)
 terrain-regional-south-tyrol = Relevo do Tirol do Sul a 0,5 m
 terrain-regional-emilia-romagna = Relevo da Emília-Romanha a 0,5 m (DTM RER 2023–24)
 terrain-regional-queensland = Relevo de Queensland a 1 m (QldDem)
+terrain-regional-usgs-3dep = Relevo dos EUA (USGS 3DEP, até 1 m)
+terrain-regional-ign-france = Relevo da França a 1 m (IGN RGE ALTI)
+terrain-regional-arcticdem = Relevo do Ártico a 2 m (ArcticDEM)
+terrain-regional-rema = Relevo da Antártida a 2 m (REMA)
 
 # Interface do GlobeCraft 0.3
 ribbon-tab-explore = Explorar
