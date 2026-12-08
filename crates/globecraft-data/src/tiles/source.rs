@@ -106,6 +106,11 @@ pub struct TileSource {
     /// base's.
     #[serde(default)]
     pub geoid: Option<String>,
+    /// For a regional source that also has a surface model (DSM: roofs, trees and
+    /// bridges as measured): its `bbox` template, used while the surface is shown
+    /// (`regional::set_surface`).
+    #[serde(default)]
+    pub surface: Option<String>,
 }
 
 /// 2000-01-01 in days since 1970: the first day a daily source's release index counts.
@@ -420,6 +425,7 @@ mod tests {
             coverage: Vec::new(),
             nodata: None,
             geoid: None,
+            surface: None,
         };
         assert_eq!(
             source.tile_url(3, 5, 2, 0).as_deref(),

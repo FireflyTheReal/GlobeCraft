@@ -18,7 +18,7 @@ use super::{
 };
 use std::sync::{
     LazyLock,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 /// Texels per side regional models are asked for and merged at: Mapterhorn's.
@@ -43,6 +43,11 @@ const TERRARIUM_STEPS_PER_M: f32 = 256.0;
 
 /// Regional sources switched off (Data Sources), one bit per source id.
 static SWITCHED_OFF: AtomicU32 = AtomicU32::new(0);
+/// Whether the regional sources with a surface model use it (`set_surface`).
+static SURFACE: AtomicBool = AtomicBool::new(false);
+/// The tile key release a regional source's surface model is kept under on disk (its
+/// terrain model's is 0).
+const SURFACE_RELEASE: u16 = 1;
 
 /// Every regional source, in the order they are laid on (the last wins).
 pub fn sources() -> impl Iterator<Item = Provider> {
@@ -63,6 +68,30 @@ pub fn set_on(provider: Provider, on: bool) -> bool {
         SWITCHED_OFF.fetch_or(bit(provider), Ordering::Relaxed)
     };
     (before & bit(provider) == 0) != on
+}
+
+/// Shows the surface models (DSM: roofs, trees and bridges as measured) of the
+/// regional sources that have one instead of their terrain, for the tiles made from now
+/// on; returns whether that changed anything (the caller then drops the elevation
+/// tiles already made).
+pub fn set_surface(on: bool) -> bool {
+    SURFACE.swap(on, Ordering::Relaxed) != on
+}
+
+/// Whether the surface models are shown.
+pub fn surface() -> bool {
+    SURFACE.load(Ordering::Relaxed)
+}
+
+/// The template a regional source is asked with now, and the release its answers are
+/// kept under: its surface model while the surface is shown and it has one.
+fn template(provider: Provider) -> (String, u16) {
+    let source = provider.source();
+    match (&source.surface, &source.access) {
+        (Some(model), _) if surface() => (model.clone(), SURFACE_RELEASE),
+        (_, super::Access::Bbox { template }) => (template.clone(), 0),
+        _ => (String::new(), 0),
+    }
 }
 
 fn bit(provider: Provider) -> u32 {
@@ -114,7 +143,8 @@ pub(super) async fn heights(
     disk: &DiskCache,
     download: Option<&(dyn Fn() -> bool + Sync)>,
 ) -> Layer {
-    let Ok(path) = disk.path(make_key(provider, z, x, y, 0)) else {
+    let (template, release) = template(provider);
+    let Ok(path) = disk.path(make_key(provider, z, x, y, release)) else {
         return Layer::Missing;
     };
     if let Some((bytes, _)) = disk.read(&path).await {
@@ -135,7 +165,7 @@ pub(super) async fn heights(
     let Some(wanted) = download else {
         return Layer::NotStored;
     };
-    let url = provider.url(z, x, y, 0);
+    let url = super::source::fill_box(&template, (z, x, y), provider.source().tile_px);
     let Ok(_permit) = PERMITS[provider.id() as usize].acquire().await else {
         return Layer::Missing;
     };
@@ -680,6 +710,34 @@ mod tests {
             );
             assert!(valid.len() > heights.len() / 4, "{code}");
         }
+    }
+
+    #[test]
+    fn the_surface_is_asked_for_and_kept_apart_where_a_model_has_one() {
+        let ahn = Provider::all()
+            .find(|p| p.code() == "regional_ahn")
+            .unwrap();
+        let gugik = Provider::all()
+            .find(|p| p.code() == "regional_gugik")
+            .unwrap();
+        assert!(!surface());
+        assert!(template(ahn).0.contains("dtm_05m") && template(ahn).1 == 0);
+        assert!(set_surface(true));
+        assert!(!set_surface(true));
+        assert!(template(ahn).0.contains("dsm_05m"));
+        assert_eq!(template(ahn).1, SURFACE_RELEASE);
+        // Poland has no surface model here: its terrain stays.
+        assert_eq!(template(gugik).1, 0);
+        assert!(set_surface(false));
+        let disk = DiskCache::new(std::env::temp_dir().join("globecraft-surface-path"));
+        let ground = disk.path(make_key(ahn, 15, 1, 2, 0)).unwrap();
+        let surface = disk.path(make_key(ahn, 15, 1, 2, SURFACE_RELEASE)).unwrap();
+        assert!(
+            surface
+                .to_string_lossy()
+                .contains("regional_ahn/surface/15")
+        );
+        assert_ne!(ground, surface);
     }
 
     #[test]

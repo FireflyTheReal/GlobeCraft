@@ -126,6 +126,7 @@ pub enum LayerCommand {
     Solo(SoloLayer),
     TerrainExaggeration(Amount),
     FlatLiveObjects(Switch),
+    Surface(Switch),
     StateAltitude(StateAltitude),
 }
 
@@ -393,6 +394,7 @@ command_table! {
     "layer.solo" => Layers(LayerCommand::Solo(SoloLayer)),
     "layer.terrainExaggeration" => Layers(LayerCommand::TerrainExaggeration(Amount)),
     "layer.flatLiveObjects" => Layers(LayerCommand::FlatLiveObjects(Switch)),
+    "layer.surface" => Layers(LayerCommand::Surface(Switch)),
     "layer.stateAltitude" => Layers(LayerCommand::StateAltitude(StateAltitude)),
     "world.earthModel" => Worlds(WorldCommand::EarthModel(SetEarthModel)),
     "world.body" => Worlds(WorldCommand::Body(SetBody)),

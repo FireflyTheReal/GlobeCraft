@@ -60,7 +60,7 @@ ahead; "visible only" means the source's policy forbids it.
 | Poland 1 m terrain (GUGiK NMT) | `mapy.geoportal.gov.pl` | up to 2 at once | with the elevation tile it refines | same as above |
 | Czechia 2 m terrain (ČÚZK DMR 5G) | `ags.cuzk.gov.cz` | up to 2 at once | with the elevation tile it refines | same as above |
 | South Tyrol 0.5 m terrain | `geoservices9.civis.bz.it` | up to 2 at once | with the elevation tile it refines | same as above |
-| Emilia-Romagna 0.5 m terrain | `servizigis.regione.emilia-romagna.it` | up to 2 at once | with the elevation tile it refines | same as above |
+| Emilia-Romagna 0.5 m terrain (four models, 2 at once each) | `servizigis.regione.emilia-romagna.it` | up to 2 at once | with the elevation tile it refines | same as above |
 | Queensland 1 m terrain (QldDem) | `spatial-img.information.qld.gov.au` | up to 2 at once | with the elevation tile it refines | same as above |
 | USA terrain (USGS 3DEP) | `elevation.nationalmap.gov` | up to 2 at once | with the elevation tile it refines | same as above |
 | France 1 m terrain (IGN RGE ALTI) | `data.geopf.fr` | up to 2 at once | with the elevation tile it refines | same as above |

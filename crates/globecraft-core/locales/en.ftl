@@ -995,6 +995,8 @@ sky-software-credits = Celestial transform software licenses
 layers-terrain-toggle = Real 3D terrain (Mapterhorn)
 layers-terrain-exaggeration = Vertical exaggeration
 layers-terrain-help = Terrain on the globe. Zoom below 150 km altitude; elevation tiles need internet.
+layers-terrain-surface = Surface: roofs and trees as measured
+layers-terrain-surface-help = Where a regional model has a surface model (Netherlands, Czechia, France, the Arctic), its roofs, trees and bridges replace the bare ground. 3D buildings turn off meanwhile, so roofs are not doubled.
 data-sources-regional-terrain = Regional LiDAR terrain, laid over the relief where it has heights
 terrain-regional-ahn = Netherlands 0.5 m terrain (AHN4)
 terrain-regional-gugik = Poland 1 m terrain (GUGiK NMT)
@@ -1006,6 +1008,9 @@ terrain-regional-usgs-3dep = USA terrain (USGS 3DEP, up to 1 m)
 terrain-regional-ign-france = France 1 m terrain (IGN RGE ALTI)
 terrain-regional-arcticdem = Arctic 2 m terrain (ArcticDEM)
 terrain-regional-rema = Antarctic 2 m terrain (REMA)
+terrain-regional-emilia-romagna-2022 = Emilia-Romagna 0.5 m terrain (DTM RER 2022)
+terrain-regional-emilia-romagna-2026 = Emilia-Romagna 0.5 m terrain (DTM RER 2025–26)
+terrain-regional-bologna = Bologna 0.5 m terrain (2023)
 
 # GlobeCraft 0.3 interface
 ribbon-tab-explore = Explore
@@ -1186,6 +1191,8 @@ cmd-layer-terrain-exaggeration = Exaggeration
 cmd-layer-terrain-exaggeration-help = Set the vertical exaggeration of 3D terrain.
 cmd-layer-flat-live-objects = Aircraft and Satellites on the Ground
 cmd-layer-flat-live-objects-help = Draw aircraft and satellites flat on the ground below them instead of at their real height.
+cmd-layer-surface = Terrain Surface (Roofs and Trees)
+cmd-layer-surface-help = Show the regional terrain models' measured surface, with roofs, trees and bridges, instead of the bare ground where they have one (Netherlands, Czechia, France, the Arctic). The 3D buildings are turned off with it.
 cmd-layer-state-altitude = States Visible Below
 cmd-layer-state-altitude-help = Set the camera altitude below which state and province borders are drawn.
 cmd-world-earth-model = Earth Model

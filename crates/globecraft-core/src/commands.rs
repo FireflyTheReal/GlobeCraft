@@ -638,7 +638,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "terrain",
         Map,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland","regional_usgs_3dep","regional_ign_france","regional_arcticdem","regional_rema"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m, Queensland 1 m, USA 3DEP up to 1 m, France IGN 1 m, ArcticDEM 2 m, Antarctica REMA 2 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland","regional_usgs_3dep","regional_ign_france","regional_arcticdem","regional_rema","regional_emilia_romagna_2022","regional_emilia_romagna_2026","regional_bologna"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m (flights of 2022, 2023–24 and 2025–26, and Bologna 2023), Queensland 1 m, USA 3DEP up to 1 m, France IGN 1 m, ArcticDEM 2 m, Antarctica REMA 2 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
         "data.search",
@@ -761,6 +761,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: aircraft and satellites drawn on the ground; false: at their height. Omit to toggle"}}}"#
+    ),
+    command!(
+        "layer.surface",
+        "layer-surface",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the regional terrain models' surface (roofs, trees and bridges as measured: Netherlands, Czechia, France, the Arctic) instead of their bare ground, with the 3D buildings off; false: bare ground. Omit to toggle"}}}"#
     ),
     command!(
         "layer.stateAltitude",

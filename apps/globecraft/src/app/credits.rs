@@ -60,7 +60,13 @@ impl App {
                     && source.source().covers(REGIONAL_TERRAIN_CREDIT_ZOOM, x, y)
             })
             .map(|source| source.attribution(lg).to_owned())
-            .collect()
+            .fold(Vec::new(), |mut credits, credit| {
+                // A region's flights share one credit.
+                if !credits.contains(&credit) {
+                    credits.push(credit);
+                }
+                credits
+            })
     }
 
     /// Every source drawn now, each credited once, the base map first.

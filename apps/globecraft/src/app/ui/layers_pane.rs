@@ -759,6 +759,16 @@ impl App {
                     );
                 });
                 note(ui, t, lang.text("layers-terrain-help"));
+                let surface = self.settings.layers.terrain_surface;
+                let mut checked = surface;
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    ui.checkbox(&mut checked, lang.text("layers-terrain-surface"))
+                        .on_hover_text(lang.text("layers-terrain-surface-help"));
+                });
+                if checked != surface {
+                    self.run_reporting("layer.surface", json!({"on": checked}));
+                }
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {

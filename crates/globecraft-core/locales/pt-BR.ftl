@@ -995,6 +995,8 @@ sky-software-credits = Licenças do software de transformação celeste
 layers-terrain-toggle = Relevo 3D real (Mapterhorn)
 layers-terrain-exaggeration = Exagero vertical
 layers-terrain-help = Relevo na superfície do globo. Aproxime para até 150 km de altitude; os dados precisam de internet.
+layers-terrain-surface = Superfície: telhados e árvores medidos
+layers-terrain-surface-help = Onde um modelo regional tem modelo de superfície (Países Baixos, Tchéquia, França, Ártico), telhados, árvores e pontes substituem o solo nu. Os edifícios 3D ficam desligados enquanto isso, para os telhados não aparecerem em dobro.
 data-sources-regional-terrain = Relevo LiDAR regional, posto sobre o relevo onde há alturas
 terrain-regional-ahn = Relevo dos Países Baixos a 0,5 m (AHN4)
 terrain-regional-gugik = Relevo da Polônia a 1 m (GUGiK NMT)
@@ -1006,6 +1008,9 @@ terrain-regional-usgs-3dep = Relevo dos EUA (USGS 3DEP, até 1 m)
 terrain-regional-ign-france = Relevo da França a 1 m (IGN RGE ALTI)
 terrain-regional-arcticdem = Relevo do Ártico a 2 m (ArcticDEM)
 terrain-regional-rema = Relevo da Antártida a 2 m (REMA)
+terrain-regional-emilia-romagna-2022 = Relevo da Emília-Romanha a 0,5 m (DTM RER 2022)
+terrain-regional-emilia-romagna-2026 = Relevo da Emília-Romanha a 0,5 m (DTM RER 2025–26)
+terrain-regional-bologna = Relevo de Bolonha a 0,5 m (2023)
 
 # Interface do GlobeCraft 0.3
 ribbon-tab-explore = Explorar
@@ -1186,6 +1191,8 @@ cmd-layer-terrain-exaggeration = Exagero
 cmd-layer-terrain-exaggeration-help = Define o exagero vertical do relevo 3D.
 cmd-layer-flat-live-objects = Aeronaves e satélites no chão
 cmd-layer-flat-live-objects-help = Desenha aeronaves e satélites planos no chão abaixo deles, em vez de na altura real.
+cmd-layer-surface = Superfície do relevo (telhados e árvores)
+cmd-layer-surface-help = Mostra a superfície medida dos modelos de terreno regionais, com telhados, árvores e pontes, em vez do solo nu onde houver uma (Países Baixos, Tchéquia, França, Ártico). Os edifícios 3D são desligados junto.
 cmd-layer-state-altitude = Estados visíveis abaixo
 cmd-layer-state-altitude-help = Define a altitude da câmera abaixo da qual os limites de estados e províncias aparecem.
 cmd-world-earth-model = Modelo da Terra

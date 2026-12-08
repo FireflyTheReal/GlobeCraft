@@ -125,6 +125,11 @@ impl App {
                 }
                 let visible = p.visible.unwrap_or(!self.layer(layer));
                 self.settings.set_layer_visible(layer, visible);
+                // Buildings on the measured surface would stand on its roofs.
+                if visible && layer == MapLayer::Buildings && self.settings.layers.terrain_surface {
+                    self.settings.layers.terrain_surface = false;
+                    self.apply_regional_terrain();
+                }
                 // A refinement is useless without its parent.
                 if visible && let Some(parent) = layer.parent() {
                     self.settings.set_layer_visible(parent, true);
@@ -161,6 +166,15 @@ impl App {
                 let layers = &mut self.settings.layers;
                 layers.flat_live_objects = p.toggled(layers.flat_live_objects);
                 json!({"flat": layers.flat_live_objects})
+            }
+            LayerCommand::Surface(p) => {
+                let on = p.toggled(self.settings.layers.terrain_surface);
+                self.settings.layers.terrain_surface = on;
+                if on {
+                    self.settings.set_layer_visible(MapLayer::Buildings, false);
+                }
+                self.apply_regional_terrain();
+                json!({"surface": on})
             }
             LayerCommand::StateAltitude(p) => {
                 // Finite: the parameter reader refuses anything else.

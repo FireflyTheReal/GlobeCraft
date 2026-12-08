@@ -32,7 +32,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [NMT](https://www.geoportal.gov.pl/), Główny Urząd Geodezji i Kartografii | Poland 1 m terrain over Mapterhorn | CC BY 4.0 |
 | [DMR 5G](https://geoportal.cuzk.gov.cz/), ČÚZK | Czechia 2 m terrain over Mapterhorn | CC BY 4.0 |
 | [DTM](https://geoservices9.civis.bz.it/), Autonome Provinz Bozen – Südtirol | South Tyrol 0.5 m terrain over Mapterhorn | CC0 |
-| [DTM RER 2023–24](https://geoportale.regione.emilia-romagna.it/), Regione Emilia-Romagna | Emilia-Romagna 0.5 m terrain over Mapterhorn | CC BY 4.0 |
+| [DTM RER 2022, 2023–24 and 2025–26, and Bologna's 2023 DTM](https://geoportale.regione.emilia-romagna.it/), Regione Emilia-Romagna | Emilia-Romagna 0.5 m terrain over Mapterhorn | CC BY 4.0 |
 | [QldDem](https://www.qld.gov.au/environment/land/title/mapping), State of Queensland | Queensland 1 m terrain over Mapterhorn | CC BY-SA 4.0 (streamed and cached on the user's computer only) |
 | [3DEP](https://www.usgs.gov/3d-elevation-program), U.S. Geological Survey (The National Map) | USA terrain, up to 1 m, over Mapterhorn | Public domain |
 | [RGE ALTI](https://geoservices.ign.fr/rgealti), IGN, via the Géoplateforme | France 1 m terrain over Mapterhorn | Licence Ouverte 2.0 |

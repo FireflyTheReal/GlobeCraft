@@ -51,6 +51,9 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_regional"
     )]
     pub regional_terrain_off: RegionalTerrainOff,
+    /// The regional models' surface (DSM: roofs, trees and bridges as measured)
+    /// instead of their bare ground, where they have one (`layer.surface`).
+    pub terrain_surface: bool,
 }
 
 /// Regional terrain models left out, one bit per tile source id; saved as their codes.
@@ -230,6 +233,7 @@ impl Default for LayerPreferences {
             opacity: LayerOpacity::default(),
             webcams_switched: WebcamSwitches::default(),
             regional_terrain_off: RegionalTerrainOff::default(),
+            terrain_surface: false,
         }
     }
 }
