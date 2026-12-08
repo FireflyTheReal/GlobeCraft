@@ -525,3 +525,87 @@ fn cyclones_screenshot() {
     settle(&mut h, 4.0);
     save(&mut h, &dir, "41-cyclones");
 }
+
+/// The last five minutes of lightning from NOAA's GOES mappers, over the busiest
+/// place (F9). Manual: reads NOAA's buckets.
+#[test]
+#[ignore = "manual: renders the live lightning from NOAA"]
+fn lightning_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run("layer.show", json!({"layer": "lightning", "visible": true}))
+        .expect("lightning");
+    for _ in 0..60 {
+        if h.state().live.lightning.flashes().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let flashes = h
+        .state()
+        .live
+        .lightning
+        .flashes()
+        .expect("flashes from NOAA");
+    println!("{} flashes", flashes.flashes.len());
+    // The middle of the flashes, as the camera's target.
+    let n = flashes.flashes.len().max(1) as f64;
+    let (lat, lon) = flashes
+        .flashes
+        .iter()
+        .fold((0.0, 0.0), |(lat, lon), flash| {
+            (
+                lat + f64::from(flash.lat) / n,
+                lon + f64::from(flash.lon) / n,
+            )
+        });
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": 6000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "43-lightning");
+}
+
+/// Air quality stations over northern India and Europe's PM2.5 (F10). Manual: needs
+/// `GLOBECRAFT_OPENAQ_KEY` and reads OpenAQ.
+#[test]
+#[ignore = "manual: renders OpenAQ's stations with GLOBECRAFT_OPENAQ_KEY"]
+fn air_quality_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run(
+            "layer.show",
+            json!({"layer": "air_quality", "visible": true}),
+        )
+        .expect("air quality");
+    for _ in 0..60 {
+        if h.state().live.air_quality.readings().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let readings = h
+        .state()
+        .live
+        .air_quality
+        .readings()
+        .expect("readings from OpenAQ");
+    println!("{} stations", readings.readings.len());
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 35.0, "lon": 50.0, "altitude_km": 9000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "44-air-quality");
+}

@@ -1097,6 +1097,8 @@ impl App {
         self.user_layers.paint_features(painter);
         self.paint_day_night_line(painter, &display_basis, rect);
         self.paint_cyclones(painter, &display_basis, rect);
+        self.paint_air_quality(painter, &display_basis, rect);
+        self.paint_lightning(painter, &display_basis, rect);
         self.user_layers.hover(painter, rect, self.lang);
         self.paint_pressure(painter, &display_basis, rect);
         self.paint_wind(painter, &display_basis, rect);

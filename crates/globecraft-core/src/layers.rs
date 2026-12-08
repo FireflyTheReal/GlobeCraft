@@ -68,6 +68,11 @@ pub enum MapLayer {
     /// Tropical cyclones: tracks, forecast cones and wind radii (GDACS), following the
     /// timeline.
     Cyclones,
+    /// Lightning flashes of the last five minutes (NOAA GOES GLM: the Americas, the
+    /// Atlantic and the Pacific).
+    Lightning,
+    /// Air quality stations: their newest PM2.5 reading (OpenAQ, with the user's key).
+    AirQuality,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -104,7 +109,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 40] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -122,6 +127,8 @@ impl MapLayer {
         Self::Clouds,
         Self::Aurora,
         Self::Cyclones,
+        Self::Lightning,
+        Self::AirQuality,
         Self::Flights,
         Self::Vessels,
         Self::Satellites,
@@ -186,6 +193,8 @@ impl MapLayer {
             Self::Coastlines => "coastlines",
             Self::Webcams => "webcams",
             Self::Cyclones => "cyclones",
+            Self::Lightning => "lightning",
+            Self::AirQuality => "air_quality",
         }
     }
 
@@ -234,6 +243,8 @@ impl MapLayer {
             Self::Coastlines => "layers-coastlines-toggle",
             Self::Webcams => "layers-webcams-toggle",
             Self::Cyclones => "layers-cyclones-toggle",
+            Self::Lightning => "layers-lightning-toggle",
+            Self::AirQuality => "layers-air-quality-toggle",
         }
     }
 
@@ -277,6 +288,8 @@ impl MapLayer {
             Self::Coastlines => "coast",
             Self::Webcams => "camera",
             Self::Cyclones => "cyclone",
+            Self::Lightning => "lightning",
+            Self::AirQuality => "air_quality",
         }
     }
 
@@ -306,7 +319,9 @@ impl MapLayer {
             | Self::Temperature
             | Self::Pressure
             | Self::Precipitation
-            | Self::Cyclones => LayerGroup::Weather,
+            | Self::Cyclones
+            | Self::Lightning
+            | Self::AirQuality => LayerGroup::Weather,
             Self::Flights | Self::Vessels | Self::Satellites | Self::Webcams => {
                 LayerGroup::LiveObjects
             }
@@ -348,6 +363,8 @@ impl MapLayer {
                 | Self::Precipitation
                 | Self::Webcams
                 | Self::Cyclones
+                | Self::Lightning
+                | Self::AirQuality
         )
     }
 
@@ -370,6 +387,8 @@ impl MapLayer {
                 | Self::Traffic
                 | Self::Webcams
                 | Self::Cyclones
+                | Self::Lightning
+                | Self::AirQuality
         )
     }
 
@@ -511,7 +530,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 13);
+        assert_eq!(feeds.len(), 15);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");

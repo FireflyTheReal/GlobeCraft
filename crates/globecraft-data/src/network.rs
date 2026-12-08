@@ -51,6 +51,8 @@ pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDACS");
+pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES GLM");
+pub(crate) const AIR_QUALITY_USER_AGENT: &str = user_agent!("air quality; OpenAQ");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
@@ -258,6 +260,27 @@ pub static SERVICES: &[Service] = &[
         category: Category::Live,
         hosts: &["www.gdacs.org"],
         user_agent: Some(CYCLONES_USER_AGENT),
+        limit: RequestLimit::Every(30 * 60),
+    },
+    Service {
+        id: "noaa-glm",
+        name: "NOAA GOES lightning (GLM)",
+        name_key: None,
+        category: Category::Live,
+        hosts: &[
+            "noaa-goes19.s3.amazonaws.com",
+            "noaa-goes18.s3.amazonaws.com",
+        ],
+        user_agent: Some(LIGHTNING_USER_AGENT),
+        limit: RequestLimit::Every(20),
+    },
+    Service {
+        id: "openaq",
+        name: "OpenAQ air quality",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["api.openaq.org"],
+        user_agent: Some(AIR_QUALITY_USER_AGENT),
         limit: RequestLimit::Every(30 * 60),
     },
     Service {

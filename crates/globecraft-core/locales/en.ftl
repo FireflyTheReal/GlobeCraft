@@ -597,6 +597,26 @@ cyclones-loaded-status = { $count ->
     }, read { $minutes } min ago. The track follows the timeline: solid where observed, dashed forecast, the cone and the 34/50/64 kt winds at the time shown.
 cyclones-credit = Tropical cyclones: GDACS (EC JRC, UN OCHA)
 cyclones-label = { $name } · { $wind }
+layers-lightning-toggle = Lightning (NOAA GOES)
+ribbon-layer-lightning = Lightning
+lightning-loading-status = Loading the last five minutes of flashes from NOAA…
+lightning-loaded-status = { $count ->
+    [one] One flash in the last five minutes. The Americas, the Atlantic and the Pacific only.
+   *[other] { $count } flashes in the last five minutes. The Americas, the Atlantic and the Pacific only.
+}
+lightning-credit = Lightning: NOAA GOES GLM
+layers-air-quality-toggle = Air quality (OpenAQ)
+ribbon-layer-air-quality = Air Quality
+air-quality-no-key-status = Needs your free OpenAQ key: Settings → Keys.
+air-quality-loading-status = Loading the stations' newest readings from OpenAQ…
+air-quality-loaded-status = { $count ->
+    [one] One station's fine particles (PM2.5) of the last three hours.
+   *[other] { $count } stations' fine particles (PM2.5) of the last three hours.
+}
+air-quality-legend = Colours: the US EPA's PM2.5 categories, from good (green, up to 9 µg/m³) to hazardous (maroon, over 225).
+air-quality-credit = Air quality: OpenAQ and its providers
+keys-openaq = OpenAQ
+keys-openaq-help = Air quality stations (Layers → Air quality).
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Loading the aurora forecast…
 aurora-loaded-status = Forecast for { $time } (in { $minutes } min) • highest chance { $peak } % • shown near the present only

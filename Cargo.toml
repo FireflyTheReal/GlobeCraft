@@ -84,6 +84,8 @@ sgp4 = { version = "2.4.0", default-features = false, features = ["std", "serde"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 # Float GeoTIFF heights from national elevation services (regional terrain).
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
+# NOAA's lightning flashes (GOES GLM, NetCDF-4 files): a pure-Rust, read-only HDF5 reader.
+hdf5-reader = { version = "0.13.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

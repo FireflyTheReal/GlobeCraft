@@ -109,6 +109,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Pressure, "NOAA GFS", None),
             downloaded(MapLayer::Precipitation, "NOAA GFS", None),
             downloaded(MapLayer::Aurora, "NOAA SWPC", None),
+            downloaded(MapLayer::AirQuality, "OpenAQ (with your key)", None),
         ],
         // In the Rain Radar's menu (Julien, 2026-11-30).
         buttons: &[RAIN_FROM_SPACE],
@@ -117,11 +118,18 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
     Topic {
         group: "live.hazards",
         title: "ribbon-group-hazards",
-        layers: &[downloaded(
-            MapLayer::Cyclones,
-            "GDACS (EC JRC, UN OCHA): JTWC, NHC and regional centres",
-            None,
-        )],
+        layers: &[
+            downloaded(
+                MapLayer::Cyclones,
+                "GDACS (EC JRC, UN OCHA): JTWC, NHC and regional centres",
+                None,
+            ),
+            downloaded(
+                MapLayer::Lightning,
+                "NOAA GOES-19 and GOES-18 lightning mappers (GLM), on AWS",
+                None,
+            ),
+        ],
         buttons: &["earthquakes", "active_fires", "gdacs_alerts"],
         menu: &[],
     },

@@ -39,6 +39,7 @@ pub const VEGVESEN: &str = "vegvesen_datex";
 pub const OTTAWA: &str = "ottawa_opendata";
 pub const NPS: &str = "nps";
 pub const ONTHESNOW: &str = "onthesnow_partner";
+pub const OPENAQ: &str = "openaq";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -334,6 +335,14 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://www.mountainnews.com/#contact",
         // Sent in the `x-api-key` header to its Partner API only.
         hosts: &["partner-api.onthesnow.com"],
+    },
+    KeyedService {
+        id: OPENAQ,
+        name_key: "keys-openaq",
+        help_key: "keys-openaq-help",
+        signup_url: "https://explore.openaq.org/register",
+        // Sent in the `X-API-Key` header of its v3 API only.
+        hosts: &["api.openaq.org"],
     },
 ];
 

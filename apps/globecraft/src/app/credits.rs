@@ -171,6 +171,24 @@ impl App {
         {
             credits.push(lg.text("cyclones-credit").to_owned());
         }
+        if self.layer(MapLayer::AirQuality)
+            && self
+                .live
+                .air_quality
+                .readings()
+                .is_some_and(|readings| !readings.readings.is_empty())
+        {
+            credits.push(lg.text("air-quality-credit").to_owned());
+        }
+        if self.layer(MapLayer::Lightning)
+            && self
+                .live
+                .lightning
+                .flashes()
+                .is_some_and(|flashes| !flashes.flashes.is_empty())
+        {
+            credits.push(lg.text("lightning-credit").to_owned());
+        }
         if self.layer(MapLayer::Aurora) && self.live.aurora.grid().is_some() {
             credits.push(lg.text("aurora-credit").to_owned());
         }

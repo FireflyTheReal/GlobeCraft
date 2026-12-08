@@ -21,6 +21,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+mod air_quality;
 mod airport_board;
 mod antarctica;
 #[cfg(feature = "assistant")]
@@ -47,6 +48,7 @@ mod here;
 mod keys;
 mod layer_solo;
 mod legend;
+mod lightning;
 mod live;
 mod live_geometry;
 mod live_layers;
@@ -576,6 +578,8 @@ impl eframe::App for App {
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
                 cyclones: self.layer(MapLayer::Cyclones),
+                lightning: self.layer(MapLayer::Lightning),
+                air_quality: self.layer(MapLayer::AirQuality),
                 wind: self.layer(MapLayer::Wind),
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),

@@ -732,6 +732,28 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 Some((1.2, ink)),
             );
         }
+        "air_quality" => {
+            // Haze: three wavy lines over a dot.
+            for (row, colour) in [(7.0, SKY), (12.0, AMBER), (17.0, RED)] {
+                let wave: Vec<(f32, f32)> = (0..=12)
+                    .map(|step| {
+                        let x = 4.0 + step as f32 * (16.0 / 12.0);
+                        (x, row + 1.5 * (x * 0.8).sin())
+                    })
+                    .collect();
+                p.line(&wave, 2.0, colour);
+            }
+        }
+        "lightning" => {
+            // A bolt: two wedges, the upper one down to the left, the lower one on
+            // from its middle down to a point.
+            let upper = [(14.5, 2.0), (6.0, 13.5), (13.0, 12.0)];
+            let lower = [(11.0, 10.5), (18.5, 9.5), (9.0, 22.0)];
+            p.poly(&upper, AMBER);
+            p.poly(&lower, AMBER);
+            p.line(&[upper[0], upper[1], (11.0, 12.6)], 1.0, ink);
+            p.line(&[(13.0, 10.3), lower[1], lower[2]], 1.0, ink);
+        }
         "cyclone" => {
             // The storm's symbol: an eye with two arms curling out of it.
             let arm = |start: f32| -> Vec<(f32, f32)> {

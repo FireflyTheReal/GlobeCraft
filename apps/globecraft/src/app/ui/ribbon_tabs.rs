@@ -302,6 +302,7 @@ impl App {
                     app.layer_big(ui, MapLayer::Wind);
                     app.layer_big(ui, MapLayer::Temperature);
                     app.layer_big(ui, MapLayer::Pressure);
+                    app.layer_big(ui, MapLayer::AirQuality);
                 },
             );
             group(
@@ -326,6 +327,7 @@ impl App {
             |ui, app| {
                 if cfg!(feature = "live") {
                     app.layer_big(ui, MapLayer::Cyclones);
+                    app.layer_big(ui, MapLayer::Lightning);
                 }
                 for (code, icon, label) in HAZARDS {
                     app.source_big(ui, code, icon, label);
@@ -626,5 +628,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::Precipitation => "ribbon-layer-precipitation",
         MapLayer::Webcams => "ribbon-layer-webcams",
         MapLayer::Cyclones => "ribbon-layer-cyclones",
+        MapLayer::Lightning => "ribbon-layer-lightning",
+        MapLayer::AirQuality => "ribbon-layer-air-quality",
     })
 }

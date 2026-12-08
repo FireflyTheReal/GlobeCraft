@@ -597,6 +597,26 @@ cyclones-loaded-status = { $count ->
     }, lidas há { $minutes } min. A trajetória segue a linha do tempo: contínua onde observada, tracejada na previsão, o cone e os ventos de 34/50/64 nós no momento mostrado.
 cyclones-credit = Ciclones tropicais: GDACS (CE JRC, ONU OCHA)
 cyclones-label = { $name } · { $wind }
+layers-lightning-toggle = Raios (NOAA GOES)
+ribbon-layer-lightning = Raios
+lightning-loading-status = Carregando os raios dos últimos cinco minutos da NOAA…
+lightning-loaded-status = { $count ->
+    [one] Um raio nos últimos cinco minutos. Só as Américas, o Atlântico e o Pacífico.
+   *[other] { $count } raios nos últimos cinco minutos. Só as Américas, o Atlântico e o Pacífico.
+}
+lightning-credit = Raios: NOAA GOES GLM
+layers-air-quality-toggle = Qualidade do ar (OpenAQ)
+ribbon-layer-air-quality = Qualidade do Ar
+air-quality-no-key-status = Precisa da sua chave gratuita do OpenAQ: Configurações → Chaves.
+air-quality-loading-status = Carregando as leituras mais recentes das estações do OpenAQ…
+air-quality-loaded-status = { $count ->
+    [one] Partículas finas (PM2.5) de uma estação nas últimas três horas.
+   *[other] Partículas finas (PM2.5) de { $count } estações nas últimas três horas.
+}
+air-quality-legend = Cores: as categorias de PM2.5 da EPA dos EUA, de boa (verde, até 9 µg/m³) a perigosa (vinho, acima de 225).
+air-quality-credit = Qualidade do ar: OpenAQ e seus provedores
+keys-openaq = OpenAQ
+keys-openaq-help = Estações de qualidade do ar (Camadas → Qualidade do ar).
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Carregando a previsão de aurora…
 aurora-loaded-status = Previsão para { $time } (em { $minutes } min) • maior chance { $peak } % • mostrada só perto do presente

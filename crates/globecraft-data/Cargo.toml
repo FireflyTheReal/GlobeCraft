@@ -28,6 +28,7 @@ serde_json.workspace = true
 grib.workspace = true
 image.workspace = true
 tiff.workspace = true
+hdf5-reader.workspace = true
 png.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true

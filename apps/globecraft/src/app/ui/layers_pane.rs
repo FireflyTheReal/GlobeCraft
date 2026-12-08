@@ -1019,6 +1019,19 @@ impl App {
                 note(ui, t, &self.live.cyclones.status(lang));
                 credit(ui, "GDACS", "https://www.gdacs.org/");
             }
+            MapLayer::AirQuality => {
+                note(ui, t, &self.live.air_quality.status(lang));
+                note(ui, t, lang.text("air-quality-legend"));
+                credit(ui, "OpenAQ", "https://openaq.org/");
+            }
+            MapLayer::Lightning => {
+                note(ui, t, &self.live.lightning.status(lang));
+                credit(
+                    ui,
+                    "NOAA GOES GLM",
+                    "https://registry.opendata.aws/noaa-goes/",
+                );
+            }
             MapLayer::Aurora => {
                 note(ui, t, &self.live.aurora.status(lang));
                 credit(
