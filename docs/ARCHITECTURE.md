@@ -206,6 +206,12 @@ once; otherwise it is shown from Mapterhorn and replaced in the cache when the m
 (`upgrade_with_regional_terrain`), so slow national servers never hold a base download
 slot. Everything reading elevation sees the merged tile under the `TerrainDem` key.
 
+The Seafloor (`layer.seafloor`, `regional::set_seafloor`) lays the bathymetry source's depths
+(Open Waters Terrarium, `kind: bathymetry`) into the elevation tiles where they stand at the
+sea's surface, keeps every height below sea level, and lets the CPU march go on under the
+surface to `SEAFLOOR_DEPTH_M` (`TerrainCfg::with_seafloor`). The GPU walk stops at the sea's
+surface, so relief frames are drawn by the CPU alone while it is shown.
+
 The camera looks at the terrain height under the view centre (`Cam::basis_over_ground`,
 eased in `App::follow_ground`), a tilted camera is kept 150 m above the ground beneath it,
 and borders, names and live vector layers (roads, railways, ferries, airports, rivers,

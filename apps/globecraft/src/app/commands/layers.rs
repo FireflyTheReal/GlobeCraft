@@ -176,6 +176,12 @@ impl App {
                 self.apply_regional_terrain();
                 json!({"surface": on})
             }
+            LayerCommand::Seafloor(p) => {
+                let on = p.toggled(self.settings.layers.seafloor);
+                self.settings.layers.seafloor = on;
+                self.apply_regional_terrain();
+                json!({"seafloor": on})
+            }
             LayerCommand::StateAltitude(p) => {
                 // Finite: the parameter reader refuses anything else.
                 self.settings.state_max_altitude_km =

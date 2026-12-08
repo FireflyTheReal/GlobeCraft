@@ -769,6 +769,16 @@ impl App {
                 if checked != surface {
                     self.run_reporting("layer.surface", json!({"on": checked}));
                 }
+                let seafloor = self.settings.layers.seafloor;
+                let mut checked = seafloor;
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    ui.checkbox(&mut checked, lang.text("layers-terrain-seafloor"))
+                        .on_hover_text(lang.text("layers-terrain-seafloor-help"));
+                });
+                if checked != seafloor {
+                    self.run_reporting("layer.seafloor", json!({"on": checked}));
+                }
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {

@@ -1620,7 +1620,9 @@ fn gpu_close_flat_relief_matches_cpu() {
                 ));
             }
             match std::fs::read(dir.join(format!("{z}-{x}-{y}.webp"))) {
-                Ok(bytes) => Arc::new(Tile::decode_elevation(&bytes).expect("elevation tile")),
+                Ok(bytes) => {
+                    Arc::new(Tile::decode_elevation(&bytes, false).expect("elevation tile"))
+                }
                 Err(_) => Arc::new(Tile::from_elevation(
                     globecraft_data::tiles::Elevation::from_heights(512, vec![FLAT_M; 512 * 512]),
                 )),

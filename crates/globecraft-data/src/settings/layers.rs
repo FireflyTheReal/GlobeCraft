@@ -54,6 +54,8 @@ pub struct LayerPreferences {
     /// The regional models' surface (DSM: roofs, trees and bridges as measured)
     /// instead of their bare ground, where they have one (`layer.surface`).
     pub terrain_surface: bool,
+    /// The sea's depths as relief under the water's colour (`layer.seafloor`).
+    pub seafloor: bool,
 }
 
 /// Regional terrain models left out, one bit per tile source id; saved as their codes.
@@ -234,6 +236,7 @@ impl Default for LayerPreferences {
             webcams_switched: WebcamSwitches::default(),
             regional_terrain_off: RegionalTerrainOff::default(),
             terrain_surface: false,
+            seafloor: false,
         }
     }
 }

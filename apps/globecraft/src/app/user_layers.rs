@@ -536,7 +536,8 @@ impl super::App {
     /// tiles made with a model now left out (or without one now used) are made again.
     pub(super) fn apply_regional_terrain(&mut self) {
         let switches = self.settings.layers.regional_terrain_off;
-        let surface = regional::set_surface(self.settings.layers.terrain_surface);
+        let surface = regional::set_surface(self.settings.layers.terrain_surface)
+            | regional::set_seafloor(self.settings.layers.seafloor);
         let changed = regional::sources().fold(surface, |changed, source| {
             regional::set_on(source, switches.on(source)) | changed
         });

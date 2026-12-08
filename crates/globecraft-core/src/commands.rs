@@ -771,6 +771,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the regional terrain models' surface (roofs, trees and bridges as measured: Netherlands, Czechia, France, the Arctic) instead of their bare ground, with the 3D buildings off; false: bare ground. Omit to toggle"}}}"#
     ),
     command!(
+        "layer.seafloor",
+        "layer-seafloor",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the sea's depths (Open Waters bathymetry) and land below sea level drawn as relief under the water's colour; false: the sea's surface. Omit to toggle"}}}"#
+    ),
+    command!(
         "layer.stateAltitude",
         "layer-state-altitude",
         "scale_range",

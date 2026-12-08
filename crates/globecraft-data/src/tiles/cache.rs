@@ -1072,8 +1072,11 @@ async fn decode(
     provider: super::Provider,
 ) -> Result<(Tile, Vec<u8>), crate::Error> {
     crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        let kind = provider.source().kind;
         if provider == super::Provider::TerrainDem {
-            Tile::decode_elevation(&bytes)
+            Tile::decode_elevation(&bytes, super::regional::seafloor())
+        } else if kind == super::SourceKind::Bathymetry {
+            Tile::decode_elevation(&bytes, true)
         } else {
             Tile::decode(&bytes)
         }
@@ -1122,6 +1125,11 @@ async fn fetch_tile(
     if provider != super::Provider::TerrainDem || fixture_source.is_some() {
         return (fetched, false);
     }
+    let fetched = if super::regional::seafloor() {
+        with_seafloor(fetched, (zoom, x, y), disk, ahead).await
+    } else {
+        fetched
+    };
     let layers = super::regional::covering(zoom, x, y);
     if layers.is_empty() {
         return (fetched, false);
@@ -1185,6 +1193,72 @@ async fn with_regional_terrain(
         (_, fetched) => fetched,
     };
     (result, later)
+}
+
+/// An elevation tile with the sea's depths laid in where it stands at sea level (the
+/// Seafloor, `regional::set_seafloor`), from the bathymetry source's tile of the same
+/// place, kept on disk like any tile.
+async fn with_seafloor(
+    fetched: Result<FetchedTile, TileFailure>,
+    (zoom, x, y): (u8, u32, u32),
+    disk: &DiskCache,
+    ahead: bool,
+) -> Result<FetchedTile, TileFailure> {
+    if !matches!(fetched, Ok(_) | Err(TileFailure::Unavailable)) {
+        return fetched;
+    }
+    let Some(source) = super::regional::bathymetry() else {
+        return fetched;
+    };
+    if zoom > source.max_zoom() {
+        return fetched;
+    }
+    let key = make_key(source, zoom, x, y, 0);
+    let Ok(depths) = fetch_source_tile(key, disk, None, ahead, None).await else {
+        return fetched;
+    };
+    // Mapterhorn has no tiles over the open sea: there the finest coarser one it has
+    // stands in, or the sea's surface.
+    let base = match fetched {
+        Ok(base) => base,
+        Err(_) => {
+            let size = depths.tile.elevation().map_or(0, super::Elevation::size);
+            let heights = match coarser_base(zoom, x, y, disk, ahead).await {
+                Some(heights) if heights.len() == size * size => heights,
+                _ => vec![0.0; size * size],
+            };
+            FetchedTile {
+                tile: Tile::from_elevation(super::Elevation::from_heights(size.max(1), heights)),
+                persistence: None,
+                stale: None,
+            }
+        }
+    };
+    if let Some((path, bytes, validity)) = depths.persistence {
+        report_disk_failure(
+            disk.write_owned(&path, bytes, Some(validity), disk.epoch())
+                .await,
+        );
+    }
+    let (Some(ground), Some(sea)) = (base.tile.elevation(), depths.tile.elevation()) else {
+        return Ok(base);
+    };
+    let (mut heights, sea) = (ground.heights().to_vec(), sea.heights().to_vec());
+    let size = ground.size();
+    if sea.len() != heights.len() {
+        return Ok(base);
+    }
+    let merged = crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        super::regional::lay_seafloor(&mut heights, &sea);
+        Ok(Tile::from_elevation(super::Elevation::from_heights(
+            size, heights,
+        )))
+    })
+    .await;
+    Ok(match merged {
+        Ok(tile) => FetchedTile { tile, ..base },
+        Err(_) => base,
+    })
 }
 
 /// Regional terrain downloads waiting or running, at most; past it a tile keeps its

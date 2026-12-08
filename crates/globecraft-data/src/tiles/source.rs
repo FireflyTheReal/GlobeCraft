@@ -19,6 +19,9 @@ pub enum SourceKind {
     /// Finer heights for a region, laid over the elevation tiles it covers
     /// (`regional.rs`): national LiDAR terrain models.
     RegionalElevation,
+    /// Terrarium depths laid under the sea in the elevation tiles while the Seafloor is
+    /// shown (`regional::set_seafloor`).
+    Bathymetry,
 }
 
 /// How a tile's address is built.

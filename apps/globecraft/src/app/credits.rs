@@ -46,6 +46,8 @@ fn row_height(painter: &egui::Painter, font: &FontId) -> f32 {
 /// their tiles start at zoom `REGIONAL_TERRAIN_CREDIT_ZOOM`, about 5 km across.
 const REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM: f64 = 60.0;
 const REGIONAL_TERRAIN_CREDIT_ZOOM: u8 = 13;
+/// The Seafloor's source (Open Waters Seascape, CC BY 4.0).
+const SEAFLOOR_CREDIT: &str = "© Open Waters";
 
 impl App {
     /// The regional terrain models in use under the view centre.
@@ -91,6 +93,9 @@ impl App {
         let earth = self.explorer.on_earth();
         if self.terrain_active() && self.cam.alt <= REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM {
             credits.extend(self.regional_terrain_credits(lg));
+        }
+        if self.terrain_active() && self.settings.layers.seafloor {
+            credits.push(SEAFLOOR_CREDIT.to_owned());
         }
         if self.layer(MapLayer::NightLights) {
             credits.push(self.night_lights_credit(lg));

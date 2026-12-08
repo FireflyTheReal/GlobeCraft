@@ -872,3 +872,43 @@ fn live_regional_terrain_replaces_the_base_tile() {
     }
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// Live check of the Seafloor (run by hand: `cargo test -p globecraft-data
+/// live_seafloor -- --ignored --nocapture`): an elevation tile over the Atlantic
+/// stands at the sea's surface without it and kilometres deep with it.
+#[test]
+#[ignore = "asks public map services"]
+fn live_seafloor_lays_the_atlantics_depths_in() {
+    let runtime = crate::runtime::ServiceRuntime::new().unwrap();
+    let root = std::env::temp_dir().join(format!("globecraft-seafloor-{}", std::process::id()));
+    let deepest = |on: bool| {
+        super::super::regional::set_seafloor(on);
+        let cache = TileCache::with_cache_dir(|| {}, runtime.handle(), root.join(on.to_string()));
+        // Zoom 6 over the Mid-Atlantic Ridge west of the Azores.
+        let key = make_key(Provider::TerrainDem, 6, 25, 24, 0);
+        assert!(cache.request(key));
+        let started = Instant::now();
+        loop {
+            match cache.lookup(key) {
+                Lookup::Ready(tile) => {
+                    let heights = tile.elevation().unwrap().heights();
+                    return heights.iter().copied().fold(f32::INFINITY, f32::min);
+                }
+                // Mapterhorn has no tile over the open sea: the sea's surface.
+                Lookup::Unavailable if !on => return 0.0,
+                Lookup::Unavailable => panic!("no tile"),
+                Lookup::Absent if cache.failed(key) => panic!("failed"),
+                _ => {}
+            }
+            assert!(started.elapsed() < Duration::from_secs(60), "timed out");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let surface = deepest(false);
+    let floor = deepest(true);
+    super::super::regional::set_seafloor(false);
+    println!("Atlantic at zoom 6: {surface} m without the Seafloor, {floor} m with it");
+    assert_eq!(surface, 0.0);
+    assert!(floor < -2_000.0);
+    let _ = std::fs::remove_dir_all(root);
+}

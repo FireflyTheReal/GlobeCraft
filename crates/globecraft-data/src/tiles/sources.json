@@ -1,5 +1,5 @@
 {
-  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
+  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
   "sources": [
     {
       "id": 0,
@@ -502,6 +502,25 @@
       "coverage": [[-180.0, -85.06, 180.0, -60.0]],
       "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
       "notes": "PGC's REMA mosaic ImageServer (EPSG:3031, projected by the server), over the ellipsoid: the geoid is taken off as for ArcticDEM. Checked 2026-12-08: under 1 s a tile at McMurdo."
+    },
+    {
+      "id": 24,
+      "code": "seafloor",
+      "name": "Seafloor (Open Waters)",
+      "name_key": "terrain-seafloor",
+      "kind": "bathymetry",
+      "basemap": false,
+      "access": {
+        "type": "xyz",
+        "template": "https://tiles.openwaters.io/seascape/{z}/{x}/{y}.webp"
+      },
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "openwaters_seafloor",
+      "attribution": "© Open Waters (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 4,
+      "notes": "Open Waters Seascape: Terrarium WebP depths from 23 bathymetry sources (EMODnet 2024, GEBCO, lake surveys), 512 pixels, zoom 0 to 18 (TileJSON tiles.openwaters.io/seascape/raster.json, checked 2026-12-08). Datums not normalised; not for navigation. Laid in only where Mapterhorn stands at the sea's surface, while the Seafloor is shown (layer.seafloor)."
     }
   ]
 }

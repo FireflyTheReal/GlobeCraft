@@ -317,7 +317,13 @@ impl FrameRenderer {
         if request.cfg.terrain.is_some() && self.preference != BackendPreference::Cpu {
             self.initialize_with(crate::gpu::GpuRenderer::new);
             let started = std::time::Instant::now();
-            let walks = self.relief_timing.walks(request.width * request.height);
+            // The GPU's walk ends at the sea's surface: with the Seafloor shown the CPU
+            // marches the relief alone for now.
+            let below_sea = request
+                .cfg
+                .terrain
+                .is_some_and(crate::TerrainCfg::below_sea);
+            let walks = !below_sea && self.relief_timing.walks(request.width * request.height);
             let starts =
                 match self.gpu.as_mut().filter(|_| walks).map(|gpu| {
                     gpu_call(|| gpu.relief_starts(request, cache)).and_then(|result| result)

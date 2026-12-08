@@ -118,7 +118,13 @@ pub struct TerrainCfg {
     /// Heights and shading blend between elevation levels, and arriving tiles grow
     /// in; off, each level and tile shows at once (Settings › Graphics, for speed).
     smooth: bool,
+    /// The lowest the ground may lie, metres (before exaggeration): 0, the sea's
+    /// surface, or `SEAFLOOR_DEPTH_M` below it while the Seafloor is shown.
+    floor_m: f64,
 }
+
+/// The deepest the ground lies with the Seafloor shown (the Challenger Deep, 10,935 m).
+pub const SEAFLOOR_DEPTH_M: f64 = 11_000.0;
 
 impl TerrainCfg {
     /// The exaggeration the heights stand at (after `fade`).
@@ -139,7 +145,20 @@ impl TerrainCfg {
                 * f64::from(fade.clamp(0.0, 1.0)),
             fade: fade.clamp(0.0, 1.0),
             smooth: true,
+            floor_m: 0.0,
         }
+    }
+    /// This relief with the ground below the sea's surface as deep as it lies (the
+    /// Seafloor): rays go on under sea level to the sea's floor.
+    pub fn with_seafloor(self) -> Self {
+        Self {
+            floor_m: -SEAFLOOR_DEPTH_M,
+            ..self
+        }
+    }
+    /// Whether the ground may lie below the sea's surface (`with_seafloor`).
+    pub fn below_sea(self) -> bool {
+        self.floor_m < 0.0
     }
     /// This relief without blending between levels or growing tiles in: faster.
     pub fn without_smoothing(self) -> Self {
@@ -1004,10 +1023,16 @@ fn march_near(
             March::Miss
         };
     };
-    let end = if hits_surface {
-        ray.distance.min(leave)
-    } else {
-        leave
+    // Below the sea's surface (the Seafloor) the march goes on to the deepest floor.
+    let floor = terrain.floor_m * to_world;
+    let deep_end = (floor < 0.0)
+        .then(|| shell_span(geometry, origin, direction, floor))
+        .flatten()
+        .map(|(near, _)| near);
+    let end = match (hits_surface, deep_end) {
+        (true, Some(deep)) => deep.min(leave),
+        (true, None) => ray.distance.min(leave),
+        (false, _) => leave,
     };
     let q = geometry.inverse_axes_squared();
     let mut t = enter.max(start);
@@ -1030,7 +1055,7 @@ fn march_near(
         }
         let point = origin + direction * t;
         let height = height_above(point, q);
-        if height <= 0.0 {
+        if height <= floor.min(0.0) {
             break;
         }
         let (zoom, weight) = levels.at(t, pixel_angle, anchor.latitude_cosine);
@@ -1064,7 +1089,11 @@ fn march_near(
             None
         };
         let Some(tile) = current.as_ref() else {
-            // No elevation here yet: flat at sea level until this zoom's tile area ends.
+            // No elevation here yet: flat at sea level until this zoom's tile area ends
+            // (with the Seafloor, the ray stops at the sea's surface there).
+            if height <= 0.0 {
+                break;
+            }
             let n = (1u64 << zoom) as f64;
             let (x, y) = (uv.0 * n, uv.1 * n);
             let (vx, vy) = (anchor.duv.0 * n, anchor.duv.1 * n);
@@ -1119,6 +1148,13 @@ fn march_near(
                     });
                 top = top.max(coarse.unwrap_or(f32::MAX));
             }
+            // Past the Mercator limit the faded heights rise toward the surface: ground
+            // below the sea's surface may stand above its block's top there.
+            let top = if floor < 0.0 && polar_fade(point) < 1.0 {
+                top.max(0.0)
+            } else {
+                top
+            };
             let top = f64::from(top) * to_world;
             if height > top {
                 clear = Some((level, bx, by, top));
@@ -1525,6 +1561,49 @@ mod march_tests {
                 .clone();
             Lookup::Ready(tile)
         }
+    }
+
+    /// With the Seafloor shown, a ray straight down over sea 2,000 m deep meets the
+    /// floor 2,000 m under the sea's surface; without it, the surface stands.
+    #[test]
+    fn the_seafloor_lies_under_the_sea_only_with_the_seafloor_shown() {
+        let geometry = EarthModel::PerfectSphere.geometry();
+        let lookup = |key: TileKey| {
+            if crate::unkey(key).0 != Provider::TerrainDem {
+                return Lookup::Absent;
+            }
+            Lookup::Ready(Arc::new(Tile::from_elevation(Elevation::from_heights(
+                64,
+                vec![-2_000.0; 64 * 64],
+            ))))
+        };
+        let km = 1.0 / globecraft_core::EARTH_RADIUS_KM;
+        let up = globecraft_core::math::ll_to_v3(40.0, -30.0);
+        let origin = geometry.position(40.0, -30.0) + up * 5.0 * km;
+        let (ray, hits) = ray_from(origin, -up, geometry);
+        let mut loc = Local {
+            lookup: &lookup,
+            map: HashMap::<_, _, KeyBuild>::default(),
+            dem: Vec::new(),
+            dem_placed: Vec::new(),
+            dem_index: HashMap::default(),
+            now: std::time::Instant::now(),
+        };
+        let cfg = TerrainCfg::new(1.0, 1.0);
+        let marched = |cfg: TerrainCfg, loc: &mut Local<_>| {
+            march(&ray, 0.0, hits, origin, geometry, cfg, 1e-3, 0.0, loc)
+        };
+        assert!(matches!(marched(cfg, &mut loc), March::Floor));
+        assert!(cfg.with_seafloor().below_sea() && !cfg.below_sea());
+        let March::Hit(hit, _) = marched(cfg.with_seafloor(), &mut loc) else {
+            panic!("no floor under the sea");
+        };
+        let depth_km = (hit.point.length() - geometry.position(40.0, -30.0).length())
+            * globecraft_core::EARTH_RADIUS_KM;
+        assert!(
+            (depth_km + 2.0).abs() < 0.01,
+            "met the floor at {depth_km} km"
+        );
     }
 
     /// A ray that meets the ground just past a tile's edge meets it there, not in

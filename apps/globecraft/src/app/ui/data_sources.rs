@@ -132,6 +132,24 @@ impl App {
         if clicked {
             self.run_reporting("layer.surface", json!({"on": !surface}));
         }
+        let seafloor = self.settings.layers.seafloor;
+        let mut clicked = false;
+        ui.horizontal(|ui| {
+            ui.add_space(REGIONAL_INDENT_POINTS);
+            let name = lang.text("layers-terrain-seafloor");
+            clicked = switch(ui, seafloor, name).clicked();
+            ui.vertical(|ui| {
+                ui.label(name);
+                ui.label(
+                    egui::RichText::new("© Open Waters (CC BY 4.0)")
+                        .size(SMALL_PRINT_POINTS)
+                        .weak(),
+                );
+            });
+        });
+        if clicked {
+            self.run_reporting("layer.seafloor", json!({"on": !seafloor}));
+        }
         for source in regional::sources() {
             let on = self.settings.layers.regional_terrain_off.on(source);
             let mut clicked = false;

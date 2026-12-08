@@ -380,6 +380,11 @@ impl App {
                     self.settings.layers.terrain_exaggeration,
                     globecraft_render::relief_fade(self.cam.alt, smooth),
                 );
+                let relief = if self.settings.layers.seafloor {
+                    relief.with_seafloor()
+                } else {
+                    relief
+                };
                 if smooth {
                     relief
                 } else {

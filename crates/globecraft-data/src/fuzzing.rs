@@ -179,7 +179,7 @@ pub fn image_tile(data: &[u8]) {
             }
         }
         1 => {
-            if let Ok(tile) = crate::tiles::Tile::decode_elevation(bytes)
+            if let Ok(tile) = crate::tiles::Tile::decode_elevation(bytes, false)
                 && let Some(elevation) = tile.elevation()
             {
                 assert!(elevation.max_m().is_finite(), "elevation maximum");

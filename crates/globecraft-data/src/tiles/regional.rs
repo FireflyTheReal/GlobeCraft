@@ -45,6 +45,12 @@ const TERRARIUM_STEPS_PER_M: f32 = 256.0;
 static SWITCHED_OFF: AtomicU32 = AtomicU32::new(0);
 /// Whether the regional sources with a surface model use it (`set_surface`).
 static SURFACE: AtomicBool = AtomicBool::new(false);
+/// Whether the sea's depths are shown (`set_seafloor`).
+static SEAFLOOR: AtomicBool = AtomicBool::new(false);
+/// Ground up to this height counts as the sea's surface where the Seafloor is laid in
+/// (Mapterhorn's sea is 0 m); higher ground keeps its own height, so a coarser
+/// bathymetry texel spilling over a cliff coast does not cut into it.
+const SEA_SURFACE_M: f32 = 0.5;
 /// The tile key release a regional source's surface model is kept under on disk (its
 /// terrain model's is 0).
 const SURFACE_RELEASE: u16 = 1;
@@ -76,6 +82,33 @@ pub fn set_on(provider: Provider, on: bool) -> bool {
 /// tiles already made).
 pub fn set_surface(on: bool) -> bool {
     SURFACE.swap(on, Ordering::Relaxed) != on
+}
+
+/// Shows the sea's depths (and every height below sea level) for the elevation tiles
+/// made from now on; returns whether that changed anything (the caller then drops the
+/// elevation tiles already made).
+pub fn set_seafloor(on: bool) -> bool {
+    SEAFLOOR.swap(on, Ordering::Relaxed) != on
+}
+
+/// Whether the sea's depths are shown.
+pub fn seafloor() -> bool {
+    SEAFLOOR.load(Ordering::Relaxed)
+}
+
+/// The source of the sea's depths.
+pub(super) fn bathymetry() -> Option<Provider> {
+    Provider::all().find(|provider| provider.source().kind == SourceKind::Bathymetry)
+}
+
+/// Lays the sea's depths into `heights` where the ground stands at the sea's surface
+/// (both the same size).
+pub(super) fn lay_seafloor(heights: &mut [f32], depths: &[f32]) {
+    for (height, &depth) in heights.iter_mut().zip(depths) {
+        if *height <= SEA_SURFACE_M && depth < *height {
+            *height = depth;
+        }
+    }
 }
 
 /// Whether the surface models are shown.
@@ -404,7 +437,12 @@ pub(super) fn lay(base: &mut [f32], layer: &[f32], texel_m: f64) -> bool {
         }
         let t = (to_edge[i] / FEATHER_TEXELS).min(1.0);
         let weight = t * t * (3.0 - 2.0 * t);
-        *height = (*height + (filled[i] - *height) * weight).max(SEA_LEVEL_M);
+        let laid = *height + (filled[i] - *height) * weight;
+        *height = if seafloor() {
+            laid
+        } else {
+            laid.max(SEA_LEVEL_M)
+        };
     }
     true
 }
