@@ -37,6 +37,9 @@ const fn downloaded(
 /// NASA's estimate of the rain from satellites (IMERG), offered with the radar.
 pub(in crate::app) const RAIN_FROM_SPACE: &str = "gibs_imerg";
 
+/// The sea's ice of the day (NASA GIBS, GHRSST MUR), with the day/night line (F6).
+pub(in crate::app) const SEA_ICE: &str = "sea_ice";
+
 /// Earth yesterday from space (NASA GIBS), offered as a basemap.
 pub(in crate::app) const YESTERDAY: &str = "gibs_true_colour";
 
@@ -73,6 +76,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             "marine_ecosystems",
             "fishing_areas",
             "marine_heritage",
+            SEA_ICE,
         ],
     },
     Topic {

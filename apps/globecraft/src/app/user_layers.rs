@@ -430,6 +430,13 @@ pub(super) struct FeatureTime {
     pub wall: f64,
 }
 
+/// The day/night line (F6): points around it, width, dashes and colour.
+const DAY_NIGHT_SAMPLES: usize = 360;
+const DAY_NIGHT_POINTS: f32 = 1.5;
+const DAY_NIGHT_DASH_POINTS: f32 = 10.0;
+const DAY_NIGHT_GAP_POINTS: f32 = 6.0;
+const DAY_NIGHT_COLOUR: Color32 = Color32::from_rgba_premultiplied(230, 200, 120, 210);
+
 /// A point on screen that has a name to place.
 struct NamedPoint {
     at: Pos2,
@@ -533,6 +540,45 @@ const ZOOM_TO_MAX_KM: f64 = 12_000.0;
 const ZOOM_TO_MIN_KM: f64 = 2.0;
 
 impl super::App {
+    /// The line between day and night, while the sea's ice shows (F6): where the
+    /// polar night begins over the caps. The sun's own place, so it follows the
+    /// timeline.
+    pub(super) fn paint_day_night_line(&self, painter: &egui::Painter, basis: &Basis, rect: Rect) {
+        let shown = self
+            .preset_layer(super::ui::topics::SEA_ICE)
+            .is_some_and(|index| self.settings.user_layers[index].visible);
+        if !shown || !self.explorer.on_earth() {
+            return;
+        }
+        let (sun_lat, sun_lon) = globecraft_core::math::subsolar(self.scene_unix());
+        let quarter_km = std::f64::consts::FRAC_PI_2 * globecraft_core::EARTH_RADIUS_KM;
+        let points = (0..=DAY_NIGHT_SAMPLES).map(|i| {
+            let bearing = i as f64 * 360.0 / DAY_NIGHT_SAMPLES as f64;
+            let (lat, lon) =
+                globecraft_core::math::destination(sun_lat, sun_lon, bearing, quarter_km);
+            basis.project(basis.surface_position(lat, lon), rect)
+        });
+        let scale = self.settings.map_scale;
+        let stroke = Stroke::new(DAY_NIGHT_POINTS * scale, DAY_NIGHT_COLOUR);
+        let mut run: Vec<Pos2> = Vec::new();
+        for point in points.chain(std::iter::once(None)) {
+            match point {
+                Some(at) => run.push(at),
+                None => {
+                    if run.len() > 1 {
+                        painter.extend(Shape::dashed_line(
+                            &run,
+                            stroke,
+                            DAY_NIGHT_DASH_POINTS * scale,
+                            DAY_NIGHT_GAP_POINTS * scale,
+                        ));
+                    }
+                    run.clear();
+                }
+            }
+        }
+    }
+
     /// Hands the regional terrain models' switches to the tile service; elevation
     /// tiles made with a model now left out (or without one now used) are made again.
     pub(super) fn apply_regional_terrain(&mut self) {

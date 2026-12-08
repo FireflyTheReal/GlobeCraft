@@ -190,6 +190,21 @@ fn ozone() -> UserSource {
     }
 }
 
+/// How much of the sea is frozen (F6), each day from the GHRSST MUR analysis (passive
+/// microwave, 0.01°), the day before the app's time like Earth Yesterday; current to
+/// yesterday and back to 2002 (checked 2026-12-08; AMSR2's own layer ends in 2025).
+fn sea_ice() -> UserSource {
+    UserSource::Tiles {
+        template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
+                   GHRSST_L4_MUR_Sea_Ice_Concentration/default/{date}/\
+                   GoogleMapsCompatible_Level7/{z}/{y}/{x}.png"
+            .into(),
+        min_zoom: 0,
+        max_zoom: 7,
+        tile_px: 256,
+    }
+}
+
 fn forest_loss() -> UserSource {
     UserSource::Tiles {
         template:
@@ -423,6 +438,20 @@ pub static PRESETS: &[Preset] = &[
         key: None,
         color: "#4090ff",
         source: gibs_imerg,
+    },
+    Preset {
+        code: "sea_ice",
+        name_key: "preset-sea-ice",
+        help_key: "preset-sea-ice-help",
+        category: Category::Ocean,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NASA EOSDIS GIBS, GHRSST MUR (JPL PO.DAAC)",
+        opacity: 0.8,
+        key: None,
+        color: "#e8f4ff",
+        source: sea_ice,
     },
     Preset {
         code: "ozone",

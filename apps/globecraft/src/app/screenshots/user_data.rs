@@ -445,3 +445,24 @@ fn legend_screenshot() {
     settle(&mut h, 0.5);
     assert!(h.state().legend_open(), "a key coming back opens it");
 }
+
+/// The sea's ice of the day before the app's time over the Arctic, with the line
+/// between day and night (F6). Manual: asks NASA GIBS.
+#[test]
+#[ignore = "manual: renders the sea ice from NASA GIBS"]
+fn sea_ice_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 75.0, "lon": -40.0, "altitude_km": 9000.0}),
+    );
+    app.run("data.source", json!({"preset": "sea_ice", "visible": true}))
+        .expect("sea ice");
+    settle(&mut h, 8.0);
+    save(&mut h, &dir, "40-sea-ice");
+}
