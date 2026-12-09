@@ -66,6 +66,9 @@ impl App {
                 if downloaded.layer == MapLayer::Terrain {
                     self.regional_terrain_rows(ui);
                 }
+                if downloaded.layer == MapLayer::Buildings {
+                    self.building_model_rows(ui);
+                }
             }
             for code in topic.buttons.iter().chain(topic.menu) {
                 if let Some(preset) = presets::find(code) {
@@ -167,6 +170,41 @@ impl App {
             });
             if clicked {
                 self.run_reporting("data.terrain", json!({"source": source.code(), "on": !on}));
+            }
+        }
+        ui.add_space(4.0);
+    }
+
+    /// The national 3D building models under Buildings, each with its switch and
+    /// credit (`data.buildings`).
+    fn building_model_rows(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        ui.horizontal(|ui| {
+            ui.add_space(REGIONAL_INDENT_POINTS);
+            ui.label(
+                egui::RichText::new(lang.text("data-sources-building-models"))
+                    .size(SMALL_PRINT_POINTS)
+                    .weak(),
+            );
+        });
+        for (index, source) in globecraft_data::building_models::SOURCES.iter().enumerate() {
+            let on = self.settings.layers.building_models_off.on(index);
+            let mut clicked = false;
+            ui.horizontal(|ui| {
+                ui.add_space(REGIONAL_INDENT_POINTS);
+                let name = lang.text(source.name_key);
+                clicked = switch(ui, on, name).clicked();
+                ui.vertical(|ui| {
+                    ui.label(name);
+                    ui.label(
+                        egui::RichText::new(source.credit)
+                            .size(SMALL_PRINT_POINTS)
+                            .weak(),
+                    );
+                });
+            });
+            if clicked {
+                self.run_reporting("data.buildings", json!({"source": source.code, "on": !on}));
             }
         }
         ui.add_space(4.0);

@@ -111,6 +111,8 @@ pub struct LiveInput {
     pub view: LiveView,
     pub roads: Option<Arc<[Road]>>,
     pub buildings: Option<Arc<BuildingSnapshot>>,
+    /// Detailed national building models, drawn with the blocks and in their place.
+    pub models: Option<Arc<globecraft_data::building_models::ModelSnapshot>>,
     /// Trees, drawn with the blocks.
     pub trees: Option<Arc<globecraft_data::trees::TreeSnapshot>>,
     /// Where the sun is (unit vector), when Sunlight is on: blocks are lit by it. The
@@ -161,6 +163,7 @@ impl LiveInput {
             && self.poi_layers == other.poi_layers
             && self.roads.is_some() == other.roads.is_some()
             && self.buildings.is_some() == other.buildings.is_some()
+            && self.models.is_some() == other.models.is_some()
             && self.vessels.is_some() == other.vessels.is_some()
             && self.satellites.is_some() == other.satellites.is_some()
             && self.satellite_heights == other.satellite_heights
@@ -184,6 +187,7 @@ impl LiveInput {
     /// no tile of them fading in or out.
     fn same_buildings(&self, other: &Self) -> bool {
         same(&self.buildings, &other.buildings)
+            && same(&self.models, &other.models)
             && same(&self.trees, &other.trees)
             && self.imagery == other.imagery
             && self.sun == other.sun

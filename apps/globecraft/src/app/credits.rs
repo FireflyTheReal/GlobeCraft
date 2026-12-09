@@ -132,6 +132,13 @@ impl App {
         {
             credits.push(BUILDINGS_CREDIT.to_owned());
         }
+        // The national models whose buildings show.
+        if earth
+            && self.layer(MapLayer::Buildings)
+            && let Some(models) = &self.map_data.buildings.models_current
+        {
+            credits.extend(models.sources().map(|source| source.credit.to_owned()));
+        }
         if earth
             && self.layer(MapLayer::StreetPhotos)
             && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM

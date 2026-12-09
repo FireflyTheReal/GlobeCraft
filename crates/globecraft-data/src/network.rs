@@ -54,6 +54,8 @@ pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDA
 pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES GLM");
 pub(crate) const AIR_QUALITY_USER_AGENT: &str = user_agent!("air quality; OpenAQ");
 pub(crate) const POINT_CLOUDS_USER_AGENT: &str = user_agent!("point clouds; IGN LiDAR HD");
+pub(crate) const BUILDING_MODELS_USER_AGENT: &str =
+    user_agent!("3D buildings; 3D BAG, basemap.de, swisstopo, PLATEAU");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
@@ -291,6 +293,21 @@ pub static SERVICES: &[Service] = &[
         category: Category::Live,
         hosts: &["data.geopf.fr"],
         user_agent: Some(POINT_CLOUDS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "building-models",
+        name: "3D building models (3D BAG, basemap.de, swisstopo, PLATEAU)",
+        name_key: None,
+        category: Category::MapData,
+        hosts: &[
+            "data.3dbag.nl",
+            "sgx.geodatenzentrum.de",
+            "3d.geo.admin.ch",
+            "api.plateauview.mlit.go.jp",
+            "assets.cms.plateau.reearth.io",
+        ],
+        user_agent: Some(BUILDING_MODELS_USER_AGENT),
         limit: RequestLimit::OnDemand,
     },
     Service {

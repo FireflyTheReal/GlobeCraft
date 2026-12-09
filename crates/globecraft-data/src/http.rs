@@ -1,9 +1,10 @@
 use crate::network::{
     AIR_QUALITY_USER_AGENT, AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT,
-    CLOUD_USER_AGENT, CYCLONES_USER_AGENT, LIGHTNING_USER_AGENT, POINT_CLOUDS_USER_AGENT,
-    RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
-    SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
-    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT, WIND_USER_AGENT,
+    BUILDING_MODELS_USER_AGENT, CLOUD_USER_AGENT, CYCLONES_USER_AGENT, LIGHTNING_USER_AGENT,
+    POINT_CLOUDS_USER_AGENT, RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT,
+    STREET_PHOTOS_USER_AGENT, SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT,
+    USER_DATA_USER_AGENT, VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT,
+    WIND_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -48,6 +49,8 @@ pub(crate) enum Policy {
     AirQuality,
     /// LiDAR point clouds (IGN LiDAR HD's EPT).
     PointClouds,
+    /// Detailed 3D buildings (national 3D Tiles: 3D BAG, basemap.de, swisstopo, PLATEAU).
+    BuildingModels,
     /// National terrain models (`tiles::regional`): their servers cut and project each
     /// tile on request, which took ČÚZK 13 to 24 s a tile on 2026-12-08.
     RegionalTerrain,
@@ -112,6 +115,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Lightning => LIGHTNING_USER_AGENT,
         Policy::AirQuality => AIR_QUALITY_USER_AGENT,
         Policy::PointClouds => POINT_CLOUDS_USER_AGENT,
+        Policy::BuildingModels => BUILDING_MODELS_USER_AGENT,
         Policy::Satellites => SATELLITES_USER_AGENT,
         Policy::UserData => USER_DATA_USER_AGENT,
         Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
@@ -150,6 +154,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         | Policy::Lightning
         | Policy::AirQuality
         | Policy::PointClouds
+        | Policy::BuildingModels
         | Policy::Satellites
         | Policy::Wind => builder = builder.timeout(Duration::from_secs(25)),
         // The worldwide ship snapshot is tens of megabytes.

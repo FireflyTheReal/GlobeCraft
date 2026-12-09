@@ -421,6 +421,12 @@ params! {
         pub on: Option<bool>,
     }
 
+    /// `data.buildings`: a national 3D building model used or not.
+    pub struct SwitchBuildingModel {
+        pub source: String,
+        pub on: Option<bool>,
+    }
+
     /// `data.show`
     pub struct ShowData {
         pub id: u64,

@@ -711,6 +711,7 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            models: None,
             trees: None,
             sun: None,
             imagery: None,

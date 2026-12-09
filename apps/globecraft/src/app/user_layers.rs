@@ -782,6 +782,19 @@ impl super::App {
                 self.apply_regional_terrain();
                 json!({"source": source.code(), "on": on})
             }
+            DataCommand::Buildings(p) => {
+                let models = &globecraft_data::building_models::SOURCES;
+                let index = models
+                    .iter()
+                    .position(|source| source.code == p.source)
+                    .ok_or(
+                        "source: one of the national 3D building models (see the command's schema)",
+                    )?;
+                let switches = &mut self.settings.layers.building_models_off;
+                let on = p.on.unwrap_or(!switches.on(index));
+                switches.set(index, on);
+                json!({"source": models[index].code, "on": on})
+            }
             DataCommand::Show(p) => {
                 let index = self.user_layer_index(p.id)?;
                 let layer = &mut self.settings.user_layers[index];

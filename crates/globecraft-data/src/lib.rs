@@ -7,6 +7,7 @@ pub mod antarctic_claims;
 pub mod aurora;
 pub mod boundaries;
 mod bounded;
+pub mod building_models;
 pub mod buildings;
 mod cpu;
 pub mod cyclones;

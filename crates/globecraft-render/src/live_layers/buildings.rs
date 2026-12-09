@@ -52,6 +52,7 @@ use rayon::prelude::*;
 
 mod faces;
 mod light;
+mod models;
 mod shadow;
 #[cfg(test)]
 mod tests;
@@ -192,7 +193,8 @@ pub(super) fn project(
     let tree_opacity = altitude_fade(globecraft_data::trees::MAX_ALTITUDE_KM, view.altitude_km);
     let snapshot = input.buildings.as_deref().filter(|_| opacity > 0.0);
     let trees = input.trees.as_deref().filter(|_| tree_opacity > 0.0);
-    if snapshot.is_none() && trees.is_none() {
+    let models = input.models.as_deref().filter(|_| opacity > 0.0);
+    if snapshot.is_none() && trees.is_none() && models.is_none() {
         return BuildingMesh::default();
     }
     let visibility = TerrainVisibility::new(&view.basis, ground)
@@ -237,6 +239,18 @@ pub(super) fn project(
             faces
         })
         .collect();
+    // The national models' buildings, where Overture's blocks are left out.
+    if let Some(models) = models {
+        runs.extend(models::runs(
+            input,
+            models,
+            ground,
+            imagery,
+            visibility.as_ref(),
+            reach,
+            opacity,
+        ));
+    }
     // Trees among the blocks, ordered with them.
     if let Some(trees) = trees {
         runs.extend(super::trees::runs(
@@ -445,6 +459,14 @@ fn block(
         (lat + a / count, lon + b / count)
     });
     if visibility.is_some_and(|visibility| !visibility.visible(lat, lon)) {
+        return;
+    }
+    // A national model has this building: it is drawn from there.
+    if input
+        .models
+        .as_deref()
+        .is_some_and(|models| models.covers(lat, lon))
+    {
         return;
     }
     // One ground height and one "up" for the block: its floor is level.

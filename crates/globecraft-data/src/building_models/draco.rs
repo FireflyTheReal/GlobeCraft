@@ -1,0 +1,39 @@
+//! Meshes compressed with `KHR_draco_mesh_compression` (swisstopo, PLATEAU), decoded
+//! with `draco-core`.
+use crate::Error;
+use draco_core::{decoder_buffer::DecoderBuffer, mesh::Mesh, mesh_decoder::MeshDecoder};
+
+/// Positions (x, y, z), feature ids and indices of a Draco-compressed primitive:
+/// `position` and `feature` are the attributes' Draco ids, as the extension names them.
+#[allow(clippy::type_complexity)]
+pub(super) fn decode(
+    bytes: &[u8],
+    position: Option<u64>,
+    feature: Option<u64>,
+) -> Result<(Vec<f64>, Option<Vec<u32>>, Option<Vec<u32>>), Error> {
+    let bad = |what: String| Error::Unsupported(format!("Draco: {what}"));
+    let mut mesh = Mesh::new();
+    MeshDecoder::new()
+        .decode(&mut DecoderBuffer::new(bytes), &mut mesh)
+        .map_err(|error| bad(format!("{error:?}")))?;
+    let count = mesh.num_points();
+    let attribute = |id: Option<u64>| id.and_then(|id| mesh.attribute_by_unique_id(id as u32));
+    let positions = attribute(position)
+        .ok_or_else(|| bad("no positions".into()))?
+        .read_f32s(count, 3)
+        .into_iter()
+        .map(f64::from)
+        .collect();
+    let features = attribute(feature).map(|ids| {
+        ids.read_f32s(count, 1)
+            .into_iter()
+            .map(|id| id as u32)
+            .collect()
+    });
+    let indices = mesh
+        .faces()
+        .iter()
+        .flat_map(|face| face.map(|point| point.0))
+        .collect();
+    Ok((positions, features, Some(indices)))
+}

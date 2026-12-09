@@ -39,6 +39,7 @@ pub(super) fn input(model: EarthModel) -> LiveInput {
             .into(),
         ),
         buildings: None,
+        models: None,
         trees: None,
         sun: None,
         imagery: None,

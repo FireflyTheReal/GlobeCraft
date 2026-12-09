@@ -713,3 +713,86 @@ fn a_smaller_part_wins_where_roofs_meet_at_one_height() {
     assert!(strip > roof);
     assert!(f64::from(strip) * 40.0 < 0.01);
 }
+
+/// A box 20 m square and 10 m tall from a national model at (lat, lon): its roof and
+/// four walls, wound outward, no floor.
+fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models::ModelBuilding {
+    use globecraft_data::building_models::{ModelBuilding, ModelFace};
+    let points = vec![
+        [-10.0, -10.0, 0.0],
+        [10.0, -10.0, 0.0],
+        [10.0, 10.0, 0.0],
+        [-10.0, 10.0, 0.0],
+        [-10.0, -10.0, 10.0],
+        [10.0, -10.0, 10.0],
+        [10.0, 10.0, 10.0],
+        [-10.0, 10.0, 10.0],
+    ];
+    // Roof, then the south, east, north and west walls.
+    let triangles = vec![
+        [4, 5, 6],
+        [4, 6, 7],
+        [0, 1, 5],
+        [0, 5, 4],
+        [1, 2, 6],
+        [1, 6, 5],
+        [2, 3, 7],
+        [2, 7, 6],
+        [3, 0, 4],
+        [3, 4, 7],
+    ];
+    let face = |normal: [f32; 3], first: u32| ModelFace {
+        normal,
+        roof: normal[2] > 0.5,
+        two_sided: false,
+        triangles: first..first + 2,
+    };
+    ModelBuilding {
+        lat,
+        lon,
+        points,
+        triangles,
+        faces: vec![
+            face([0.0, 0.0, 1.0], 0),
+            face([0.0, -1.0, 0.0], 2),
+            face([1.0, 0.0, 0.0], 4),
+            face([0.0, 1.0, 0.0], 6),
+            face([-1.0, 0.0, 0.0], 8),
+        ],
+        height_m: 10.0,
+        radius_m: 14.2,
+    }
+}
+
+#[test]
+fn a_model_building_shows_the_faces_turned_to_the_camera_in_place_of_the_block() {
+    use globecraft_data::building_models::{ModelSnapshot, ModelTile};
+    let models = Some(Arc::new(ModelSnapshot {
+        tiles: vec![Arc::new(ModelTile::new(vec![model_box(48.0, 11.0)], 0))],
+    }));
+    // Straight down: the roof alone (two triangles); the blocks' tiles left out.
+    let mut input = view(0.0, 0.0);
+    input.buildings = None;
+    input.models = models.clone();
+    assert_eq!(project(&input, None, None).indices.len() / 3, 2);
+    // Tilted, looking north from the south: the roof and the south wall.
+    let mut tilted = view(60.0, 0.0);
+    tilted.buildings = None;
+    tilted.models = models.clone();
+    assert_eq!(project(&tilted, None, None).indices.len() / 3, 4);
+    // With the blocks: the one where the model stands is left out, the other drawn.
+    let mut both = view(60.0, 0.0);
+    let blocks_alone = project(&both, None, None).indices.len();
+    both.models = models;
+    let with_model = project(&both, None, None).indices.len();
+    let one_block = {
+        let mut one = view(60.0, 0.0);
+        one.buildings = tiles(vec![block_at(48.001, 11.0)]);
+        project(&one, None, None).indices.len()
+    };
+    assert_eq!(
+        with_model,
+        one_block + 4 * 3,
+        "{blocks_alone} {with_model} {one_block}"
+    );
+}

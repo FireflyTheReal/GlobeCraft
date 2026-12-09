@@ -88,6 +88,12 @@ tiff = { version = "0.11.3", default-features = false, features = ["deflate", "l
 hdf5-reader = { version = "0.13.0", default-features = false }
 # LiDAR point clouds (IGN's EPT, LAZ): approved by Julien on 8 Dec 2026.
 las = { version = "0.11.2", default-features = false, features = ["laz"] }
+# 3D Tiles buildings compressed with EXT_meshopt_compression (3D BAG): approved by Julien
+# on 8 Dec 2026; builds meshoptimizer's C++ source.
+meshopt = { version = "0.7.0", default-features = false }
+# 3D Tiles buildings compressed with KHR_draco_mesh_compression (swisstopo, PLATEAU):
+# a pure-Rust port of Google's Draco, decoding only; approved by Julien on 9 Dec 2026.
+draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

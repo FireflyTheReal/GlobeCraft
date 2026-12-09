@@ -51,6 +51,13 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_regional"
     )]
     pub regional_terrain_off: RegionalTerrainOff,
+    /// The national 3D building models left out (`data.buildings`); all are used at
+    /// first.
+    #[serde(
+        serialize_with = "serialize_models",
+        deserialize_with = "deserialize_models"
+    )]
+    pub building_models_off: BuildingModelsOff,
     /// The regional models' surface (DSM: roofs, trees and bridges as measured)
     /// instead of their bare ground, where they have one (`layer.surface`).
     pub terrain_surface: bool,
@@ -102,6 +109,66 @@ fn deserialize_regional<'de, D: Deserializer<'de>>(
     {
         if let Some(source) = crate::tiles::regional::sources().find(|s| s.code() == code) {
             off.set(source, false);
+        }
+    }
+    Ok(off)
+}
+
+/// National 3D building models left out, one bit each in the order of
+/// `building_models::SOURCES`; saved as their codes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BuildingModelsOff(u32);
+
+impl BuildingModelsOff {
+    /// Whether model `index` (into `building_models::SOURCES`) is used.
+    pub fn on(self, index: usize) -> bool {
+        self.0 & (1 << index) == 0
+    }
+
+    pub fn set(&mut self, index: usize, on: bool) {
+        if on {
+            self.0 &= !(1 << index);
+        } else {
+            self.0 |= 1 << index;
+        }
+    }
+
+    /// Each model's switch, in the order of `building_models::SOURCES`.
+    pub fn switches(self) -> [bool; crate::building_models::SOURCES.len()] {
+        std::array::from_fn(|index| self.on(index))
+    }
+}
+
+fn serialize_models<S: Serializer>(
+    off: &BuildingModelsOff,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        crate::building_models::SOURCES
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !off.on(*index))
+            .map(|(_, source)| source.code),
+    )
+}
+
+fn deserialize_models<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BuildingModelsOff, D::Error> {
+    // Unknown or broken entries are passed over: those models stay in use.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut off = BuildingModelsOff::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(index) = crate::building_models::SOURCES
+            .iter()
+            .position(|s| s.code == code)
+        {
+            off.set(index, false);
         }
     }
     Ok(off)
@@ -235,6 +302,7 @@ impl Default for LayerPreferences {
             opacity: LayerOpacity::default(),
             webcams_switched: WebcamSwitches::default(),
             regional_terrain_off: RegionalTerrainOff::default(),
+            building_models_off: BuildingModelsOff::default(),
             terrain_surface: false,
             seafloor: false,
         }
@@ -305,6 +373,20 @@ mod tests {
         );
         let mut loaded = LayerPreferences::default();
         loaded.apply(&serde_json::json!({"regional_terrain_off": ["regional_ahn", "gone", 7]}));
+        let mut models = LayerPreferences::default();
+        assert!(models.building_models_off.on(1));
+        models.building_models_off.set(1, false);
+        let json = serde_json::to_value(models).unwrap();
+        assert_eq!(
+            json["building_models_off"],
+            serde_json::json!(["models_basemap_de"])
+        );
+        let mut back = LayerPreferences::default();
+        back.apply(&json);
+        assert_eq!(
+            back.building_models_off.switches(),
+            [true, false, true, true]
+        );
         assert!(!loaded.regional_terrain_off.on(ahn));
         assert_eq!(
             crate::tiles::regional::sources()

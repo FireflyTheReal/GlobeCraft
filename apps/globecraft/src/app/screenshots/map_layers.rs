@@ -764,6 +764,86 @@ fn buildings_screenshots() {
     }
 }
 
+/// The national 3D building models (3D BAG, basemap.de, swisstopo, PLATEAU) in place
+/// of the blocks, tilted over a city of each. Manual: streams their 3D Tiles.
+#[test]
+#[ignore = "manual: needs network; national 3D building models"]
+fn building_models_screenshots() {
+    use globecraft_core::layers::MapLayer;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Buildings, true);
+    // (name, latitude, longitude, altitude km, tilt, heading)
+    let only = std::env::var("GLOBECRAFT_SHOT_ONLY").unwrap_or_default();
+    for (name, lat, lon, altitude_km, tilt_deg, heading_deg) in [
+        ("46-models-delft", 52.0116, 4.3585, 0.6, 62.0, 200.0),
+        ("46-models-munich", 48.1372, 11.5761, 0.6, 62.0, 20.0),
+        ("46-models-zurich", 47.3712, 8.5434, 0.5, 62.0, 330.0),
+        ("46-models-tokyo", 35.7295, 139.7155, 0.9, 62.0, 250.0),
+    ]
+    .into_iter()
+    .filter(|(name, ..)| only.is_empty() || name.contains(only.as_str()))
+    {
+        let _ = h.state_mut().run(
+            "camera.set",
+            json!({"lat": lat, "lon": lon, "altitude_km": altitude_km,
+                "tilt_deg": tilt_deg, "heading_deg": heading_deg}),
+        );
+        // Midday there: about noon local solar time on a winter's day.
+        let noon = 1_796_817_600.0 - lon / 15.0 * 3_600.0;
+        let _ = h.state_mut().run("time.set", json!({"time": noon}));
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(120) {
+            h.step();
+            let models = &h.state().map_data.buildings;
+            let covered = models
+                .models_current
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.covers(lat, lon));
+            // Swisstopo's detailed tiles keep coming for minutes: what is in by then.
+            let waited = started.elapsed() > std::time::Duration::from_secs(30);
+            if covered && (!models.models.loading() || waited) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        settle(&mut h, 25.0);
+        // The blocks' mesh is projected off the interface's thread: a few frames.
+        for _ in 0..60 {
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        save(&mut h, &dir, name);
+        let app = h.state();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
+        let input = app.live_layer_input(app.view_basis(1.6), rect, app.cam, 2.0);
+        let (tiles, buildings) = input.models.as_ref().map_or((0, 0), |models| {
+            (
+                models.tiles.len(),
+                models
+                    .tiles
+                    .iter()
+                    .map(|t| t.buildings.len())
+                    .sum::<usize>(),
+            )
+        });
+        let started = std::time::Instant::now();
+        let geometry =
+            globecraft_render::live_layers::LivePreparer::with_elevation(app.tiles.cache.clone())
+                .prepare(input);
+        println!(
+            "{name}: {tiles} model tiles, {buildings} buildings, {} triangles drawn, projected in {:?}",
+            geometry.buildings.indices.len() / 3,
+            started.elapsed()
+        );
+    }
+}
+
 /// Manual probe: how the picture changes while relief loads for a fresh view.
 /// Prints, every 50 ms, how much the displayed frame differs from the one before.
 #[test]

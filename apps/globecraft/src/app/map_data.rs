@@ -17,6 +17,8 @@ pub(super) struct MapDataQuery {
     pub(super) poi: bool,
     pub(super) roads: bool,
     pub(super) buildings: bool,
+    /// Which national 3D building models are used (`data.buildings`).
+    pub(super) building_models: [bool; globecraft_data::building_models::SOURCES.len()],
     /// Street-level photos show.
     pub(super) photos: bool,
 }
@@ -74,6 +76,14 @@ impl MapDataState {
         } else {
             None
         };
+        self.buildings.models.update(
+            runtime,
+            buildings,
+            query.building_models,
+            query.view,
+            wake(),
+        );
+        self.buildings.models_current = self.buildings.models.snapshot();
         self.buildings
             .trees
             .update(runtime, buildings, query.view, wake());

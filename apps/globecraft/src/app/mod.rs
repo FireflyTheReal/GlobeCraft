@@ -612,6 +612,7 @@ impl eframe::App for App {
                 poi: self.poi_layers().any(),
                 roads: self.layer(MapLayer::Roads),
                 buildings: self.layer(MapLayer::Buildings),
+                building_models: self.settings.layers.building_models_off.switches(),
                 photos: self.layer(MapLayer::StreetPhotos),
             },
         );

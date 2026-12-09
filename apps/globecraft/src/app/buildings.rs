@@ -28,6 +28,9 @@ pub(super) struct BuildingOverlay {
     pub(super) tiles: globecraft_data::buildings::BuildingTiles,
     /// The tiles of blocks drawn.
     pub(super) current: Option<Arc<BuildingSnapshot>>,
+    /// The national 3D building models round the view, and the tiles of them drawn.
+    pub(super) models: globecraft_data::building_models::BuildingModels,
+    pub(super) models_current: Option<Arc<globecraft_data::building_models::ModelSnapshot>>,
     /// Trees, shown with the blocks (D3), and the tiles of them drawn.
     pub(super) trees: globecraft_data::trees::TreeTiles,
     pub(super) trees_current: Option<Arc<globecraft_data::trees::TreeSnapshot>>,
