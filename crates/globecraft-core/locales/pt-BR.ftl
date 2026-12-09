@@ -597,6 +597,17 @@ cyclones-loaded-status = { $count ->
     }, lidas há { $minutes } min. A trajetória segue a linha do tempo: contínua onde observada, tracejada na previsão, o cone e os ventos de 34/50/64 nós no momento mostrado.
 cyclones-credit = Ciclones tropicais: GDACS (CE JRC, ONU OCHA)
 cyclones-label = { $name } · { $wind }
+layers-point-clouds-toggle = Nuvens de pontos LiDAR (IGN, França)
+ribbon-layer-point-clouds = Nuvens de Pontos
+point-clouds-zoom-help = Desça abaixo de 3 km sobre a França para carregar os pontos LiDAR em volta do que você olha.
+point-clouds-outside-status = Sem pontos LiDAR aqui: o LiDAR HD do IGN cobre a França.
+point-clouds-loading-status = Carregando os pontos LiDAR do IGN…
+point-clouds-loaded-status = { $count ->
+    [one] Um ponto em volta da vista. Eles carregam de novo quando você se move.
+   *[other] { $count } pontos em volta da vista. Eles carregam de novo quando você se move.
+}
+point-clouds-legend = Cores: solo bege, vegetação de verde-claro a verde-escuro, edifícios vermelhos, água azul; mais claro é mais alto.
+point-clouds-credit = LiDAR: IGN LiDAR HD
 layers-lightning-toggle = Raios (NOAA GOES)
 ribbon-layer-lightning = Raios
 lightning-loading-status = Carregando os raios dos últimos cinco minutos da NOAA…

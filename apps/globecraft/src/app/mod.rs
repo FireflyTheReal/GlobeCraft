@@ -69,6 +69,7 @@ mod panes;
 mod picked;
 mod place_paths;
 mod places;
+mod point_clouds;
 mod pointer;
 mod poster;
 mod poster_large;
@@ -580,6 +581,7 @@ impl eframe::App for App {
                 cyclones: self.layer(MapLayer::Cyclones),
                 lightning: self.layer(MapLayer::Lightning),
                 air_quality: self.layer(MapLayer::AirQuality),
+                point_clouds: self.layer(MapLayer::PointClouds),
                 wind: self.layer(MapLayer::Wind),
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),

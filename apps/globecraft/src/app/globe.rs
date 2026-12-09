@@ -974,6 +974,8 @@ impl App {
             self.frame.raster_scale,
         );
         self.paint_screen_rasters(painter, &display_basis, rect);
+        // The points under every line and name.
+        self.paint_point_clouds(painter, &display_basis, rect);
         let live_geometry = if self.layer(MapLayer::Roads)
             || self.layer(MapLayer::Buildings)
             || self.layer(MapLayer::Traffic)

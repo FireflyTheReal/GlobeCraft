@@ -95,6 +95,7 @@ the authority; `CREDITS.md` links to them.
 | NOAA SWPC aurora | `services.swpc.noaa.gov` | normally one request every 10 min | `GlobeCraft/<version> (aurora forecast; NOAA SWPC)` |
 | GDACS tropical cyclones | `www.gdacs.org` | the RSS feed and each active storm's GeoJSON every 30 min while Cyclones is on | `GlobeCraft/<version> (tropical cyclones; GDACS)` |
 | NOAA GOES lightning | `noaa-goes19.s3.amazonaws.com`, `noaa-goes18.s3.amazonaws.com` | the listing of the hour's GLM files and each new file (~350 KB, one per satellite every 20 s) while Lightning is on | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |
+| IGN LiDAR HD point clouds | `data.geopf.fr` | the block index once, then for the circle round the view below 3 km: a block's `ept.json`, up to 8 hierarchy files and up to 64 point nodes (~300 KB each, six at a time), again when the view moves on, while Point clouds is on | `GlobeCraft/<version> (point clouds; IGN LiDAR HD)` |
 | OpenAQ air quality | `api.openaq.org` | the newest PM2.5 values (about nine pages of 1,000) every 30 min while Air quality is on and a key is set; the key in `X-API-Key` | `GlobeCraft/<version> (air quality; OpenAQ)` |
 | CelesTrak | `celestrak.org` | normally one request every 6 h | `GlobeCraft/<version> (satellite orbits; CelesTrak)` |
 | RainViewer | `api.rainviewer.com`, `tilecache.rainviewer.com` | normally one request every 10 min for the metadata, then visible radar tiles | `GlobeCraft/<version> (radar viewer)` |

@@ -586,6 +586,45 @@ fn lightning_screenshot() {
     save(&mut h, &dir, "43-lightning");
 }
 
+/// IGN's LiDAR points over farms and woods in central Brittany, tilted from 400 m.
+/// Manual: reads IGN's point clouds.
+#[test]
+#[ignore = "manual: renders IGN's LiDAR HD point clouds"]
+fn point_clouds_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 48.252, "lon": -2.245, "altitude_km": 0.4, "tilt_deg": 55.0}),
+    );
+    h.state_mut()
+        .run(
+            "layer.show",
+            json!({"layer": "point_clouds", "visible": true}),
+        )
+        .expect("point clouds");
+    for _ in 0..240 {
+        if h.state().live.point_clouds.cloud().is_some() {
+            break;
+        }
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let cloud = h
+        .state()
+        .live
+        .point_clouds
+        .cloud()
+        .expect("points from IGN");
+    println!("{} points", cloud.points.len());
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "45-point-clouds");
+}
+
 /// Air quality stations over northern India and Europe's PM2.5 (F10). Manual: needs
 /// `GLOBECRAFT_OPENAQ_KEY` and reads OpenAQ.
 #[test]

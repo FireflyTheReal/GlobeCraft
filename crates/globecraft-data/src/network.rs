@@ -53,6 +53,7 @@ pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SW
 pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDACS");
 pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES GLM");
 pub(crate) const AIR_QUALITY_USER_AGENT: &str = user_agent!("air quality; OpenAQ");
+pub(crate) const POINT_CLOUDS_USER_AGENT: &str = user_agent!("point clouds; IGN LiDAR HD");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
@@ -282,6 +283,15 @@ pub static SERVICES: &[Service] = &[
         hosts: &["api.openaq.org"],
         user_agent: Some(AIR_QUALITY_USER_AGENT),
         limit: RequestLimit::Every(30 * 60),
+    },
+    Service {
+        id: "ign-lidar-hd",
+        name: "IGN LiDAR HD point clouds",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["data.geopf.fr"],
+        user_agent: Some(POINT_CLOUDS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
     },
     Service {
         id: "noaa-gfs",

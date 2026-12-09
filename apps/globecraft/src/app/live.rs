@@ -28,6 +28,7 @@ pub(super) struct LiveQuery<'a> {
     pub(super) cyclones: bool,
     pub(super) lightning: bool,
     pub(super) air_quality: bool,
+    pub(super) point_clouds: bool,
     pub(super) wind: bool,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
@@ -58,6 +59,9 @@ pub(super) struct LiveState {
     pub(super) cyclones: globecraft_data::cyclones::LiveCyclones,
     pub(super) lightning: globecraft_data::lightning::LiveLightning,
     pub(super) air_quality: globecraft_data::air_quality::LiveAirQuality,
+    /// IGN's LiDAR points round what the camera looks at, and as placed.
+    pub(super) point_clouds: globecraft_data::point_clouds::LivePointClouds,
+    pub(super) point_cloud_shapes: super::point_clouds::PointCloudShapes,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
     pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
@@ -125,6 +129,12 @@ impl LiveState {
             .update(runtime, query.earth && query.lightning, wake());
         self.air_quality
             .update(runtime, query.earth && query.air_quality, wake());
+        self.point_clouds.update(
+            runtime,
+            query.earth && query.point_clouds,
+            globecraft_data::ViewQuery::from(*query.cam),
+            wake(),
+        );
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
         self.temperature.update(
@@ -185,6 +195,8 @@ impl LiveState {
             cyclones: Default::default(),
             lightning: Default::default(),
             air_quality: Default::default(),
+            point_clouds: Default::default(),
+            point_cloud_shapes: Default::default(),
             wind: Default::default(),
             wind_overlay: Default::default(),
             temperature: Default::default(),

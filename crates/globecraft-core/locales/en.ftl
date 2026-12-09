@@ -597,6 +597,17 @@ cyclones-loaded-status = { $count ->
     }, read { $minutes } min ago. The track follows the timeline: solid where observed, dashed forecast, the cone and the 34/50/64 kt winds at the time shown.
 cyclones-credit = Tropical cyclones: GDACS (EC JRC, UN OCHA)
 cyclones-label = { $name } · { $wind }
+layers-point-clouds-toggle = LiDAR point clouds (IGN, France)
+ribbon-layer-point-clouds = Point Clouds
+point-clouds-zoom-help = Come down below 3 km over France to load the LiDAR points round what you look at.
+point-clouds-outside-status = No LiDAR points here: IGN's LiDAR HD covers France.
+point-clouds-loading-status = Loading the LiDAR points from IGN…
+point-clouds-loaded-status = { $count ->
+    [one] One point round the view. They load again when you move on.
+   *[other] { $count } points round the view. They load again when you move on.
+}
+point-clouds-legend = Colours: ground tan, vegetation light to dark green, buildings red, water blue; brighter is higher.
+point-clouds-credit = LiDAR: IGN LiDAR HD
 layers-lightning-toggle = Lightning (NOAA GOES)
 ribbon-layer-lightning = Lightning
 lightning-loading-status = Loading the last five minutes of flashes from NOAA…

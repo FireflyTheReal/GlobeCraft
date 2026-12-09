@@ -744,6 +744,24 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 p.line(&wave, 2.0, colour);
             }
         }
+        "point_cloud" => {
+            // Points scattered over a slope: ground below, a tree and a roof above.
+            for (x, y, colour) in [
+                (4.0, 19.0, AMBER),
+                (8.0, 18.0, AMBER),
+                (12.0, 18.5, AMBER),
+                (16.0, 17.5, AMBER),
+                (20.0, 18.0, AMBER),
+                (6.0, 13.0, GREEN),
+                (8.5, 9.0, GREEN),
+                (10.0, 13.5, GREEN),
+                (15.0, 11.0, RED),
+                (18.5, 11.0, RED),
+                (16.5, 7.0, RED),
+            ] {
+                p.circle(x, y, 1.4, Some(colour), None);
+            }
+        }
         "lightning" => {
             // A bolt: two wedges, the upper one down to the left, the lower one on
             // from its middle down to a point.

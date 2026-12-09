@@ -35,6 +35,7 @@ mod paths;
 pub mod planet;
 mod pmtiles;
 pub mod poi;
+pub mod point_clouds;
 #[cfg(feature = "profiling")]
 pub mod profiling;
 pub mod roads;

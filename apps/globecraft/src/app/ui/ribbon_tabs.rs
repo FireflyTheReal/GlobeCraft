@@ -226,6 +226,9 @@ impl App {
             lang.text("ribbon-group-earth"),
             |ui, app| {
                 app.layer_big(ui, MapLayer::Terrain);
+                if cfg!(feature = "live") {
+                    app.layer_big(ui, MapLayer::PointClouds);
+                }
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Waters);
                     app.layer_small(ui, MapLayer::Parks);
@@ -595,6 +598,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::PlaceLabels => "ribbon-layer-labels",
         MapLayer::MunicipalBorders => "ribbon-layer-municipal",
         MapLayer::Terrain => "ribbon-layer-terrain",
+        MapLayer::PointClouds => "ribbon-layer-point-clouds",
         MapLayer::Grid => "ribbon-layer-grid",
         MapLayer::GridLabels => "ribbon-layer-grid-labels",
         MapLayer::TimeZones => "ribbon-layer-timezones",

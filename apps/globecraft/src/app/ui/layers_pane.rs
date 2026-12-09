@@ -1024,6 +1024,11 @@ impl App {
                 note(ui, t, lang.text("air-quality-legend"));
                 credit(ui, "OpenAQ", "https://openaq.org/");
             }
+            MapLayer::PointClouds => {
+                note(ui, t, &self.live.point_clouds.status(self.cam.alt, lang));
+                note(ui, t, lang.text("point-clouds-legend"));
+                credit(ui, "IGN LiDAR HD", "https://geoservices.ign.fr/lidarhd");
+            }
             MapLayer::Lightning => {
                 note(ui, t, &self.live.lightning.status(lang));
                 credit(

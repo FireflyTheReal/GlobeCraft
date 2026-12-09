@@ -73,6 +73,9 @@ pub enum MapLayer {
     Lightning,
     /// Air quality stations: their newest PM2.5 reading (OpenAQ, with the user's key).
     AirQuality,
+    /// Airborne LiDAR points close up, coloured by what they hit (IGN LiDAR HD:
+    /// France).
+    PointClouds,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -109,13 +112,14 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
         Self::MunicipalBorders,
         Self::Coastlines,
         Self::Terrain,
+        Self::PointClouds,
         Self::Grid,
         Self::GridLabels,
         Self::TimeZones,
@@ -160,6 +164,7 @@ impl MapLayer {
             Self::PlaceLabels => "place_labels",
             Self::MunicipalBorders => "municipal_borders",
             Self::Terrain => "terrain",
+            Self::PointClouds => "point_clouds",
             Self::Grid => "grid",
             Self::GridLabels => "grid_labels",
             Self::Atmosphere => "atmosphere",
@@ -210,6 +215,7 @@ impl MapLayer {
             Self::PlaceLabels => "layers-place-labels-toggle",
             Self::MunicipalBorders => "layers-municipal-borders-toggle",
             Self::Terrain => "layers-terrain-toggle",
+            Self::PointClouds => "layers-point-clouds-toggle",
             Self::Grid => "layers-grid-toggle",
             Self::GridLabels => "layers-grid-numbers-toggle",
             Self::Atmosphere => "layers-atmosphere-toggle",
@@ -256,6 +262,7 @@ impl MapLayer {
             Self::MunicipalBorders => "borders_fine",
             Self::PlaceLabels => "label",
             Self::Terrain => "terrain",
+            Self::PointClouds => "point_cloud",
             Self::Grid | Self::GridLabels => "graticule",
             Self::Atmosphere => "atmosphere",
             Self::Sunlight => "sun",
@@ -306,7 +313,9 @@ impl MapLayer {
             | Self::SeaNames
             | Self::Parks
             | Self::StreetPhotos => LayerGroup::Geography,
-            Self::Terrain | Self::Grid | Self::GridLabels | Self::TimeZones => LayerGroup::Globe,
+            Self::Terrain | Self::PointClouds | Self::Grid | Self::GridLabels | Self::TimeZones => {
+                LayerGroup::Globe
+            }
             Self::Atmosphere
             | Self::Sunlight
             | Self::NightLights
@@ -356,6 +365,7 @@ impl MapLayer {
                 | Self::Buildings
                 | Self::Traffic
                 | Self::Terrain
+                | Self::PointClouds
                 | Self::StreetPhotos
                 | Self::Wind
                 | Self::Temperature

@@ -117,6 +117,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [TomTom](https://developer.tomtom.com/) | Traffic flow (your own API key) | TomTom terms |
 | [GDACS](https://www.gdacs.org/) — Global Disaster Alert and Coordination System (European Commission JRC, UN OCHA), from JTWC, NHC and the regional centres' advisories | Tropical cyclones: tracks, forecast cones, wind radii | Free use with credit (GDACS terms) |
 | [NOAA GOES-R Geostationary Lightning Mapper](https://registry.opendata.aws/noaa-goes/) — GOES-19 and GOES-18 GLM L2 flashes, NOAA Open Data Dissemination on AWS | Lightning: the last five minutes of flashes | US government data, no restrictions; NOAA credited |
+| [IGN LiDAR HD](https://geoservices.ign.fr/lidarhd) — Institut national de l'information géographique et forestière, classified airborne LiDAR as Entwine Point Tiles | Point clouds: the LiDAR points round the view, close up over France | Licence Ouverte 2.0 (Etalab); IGN credited |
 | [OpenAQ](https://openaq.org/) — air quality measurements gathered from government and research monitors | Air quality: each station's newest PM2.5 reading (with the user's key) | OpenAQ terms; each provider's licence (mostly CC BY 4.0); OpenAQ and its providers credited |
 | [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/), GHRSST MUR (JPL PO.DAAC) | Sea ice of the day (library) | NASA open data |
 

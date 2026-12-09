@@ -180,6 +180,15 @@ impl App {
         {
             credits.push(lg.text("air-quality-credit").to_owned());
         }
+        if self.layer(MapLayer::PointClouds)
+            && self
+                .live
+                .point_clouds
+                .cloud()
+                .is_some_and(|cloud| !cloud.points.is_empty())
+        {
+            credits.push(lg.text("point-clouds-credit").to_owned());
+        }
         if self.layer(MapLayer::Lightning)
             && self
                 .live
