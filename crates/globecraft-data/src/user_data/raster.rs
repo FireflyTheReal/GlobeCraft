@@ -2,6 +2,7 @@
 //! tiles around the view nearest first, a few downloads at a time, decoded off the
 //! interface thread and kept in memory. Coarser loaded tiles stand in while finer
 //! ones arrive.
+mod caps;
 use crate::boundaries::osm_tiles::pick::{around, ideal_zoom, view_radius_deg};
 use crate::tile_grid::TileKey;
 use image::RgbaImage;
@@ -98,12 +99,21 @@ pub struct RasterSnapshot {
     /// A gap no other day fills is black, as GIBS draws it (a dated layer's gaps are
     /// made transparent to show the days either side, `NO_DATA_MAX`).
     opaque_gaps: bool,
+    /// Its tiles are of GIBS's geographic grid at `caps::CAP_LEVEL` (a cap layer).
+    geographic: bool,
+    /// The layer past Web Mercator's limit, from the geographic grid (`caps`).
+    caps: Option<Arc<RasterSnapshot>>,
 }
 
 impl RasterSnapshot {
     /// The colour at a point: from the finest loaded tile there, `None` where no tile
     /// covers it (or outside Web Mercator).
     pub fn sample(&self, lat: f64, lon: f64) -> Option<[u8; 4]> {
+        if lat.abs() > MAX_MERCATOR_LAT
+            && let Some(caps) = &self.caps
+        {
+            return caps.sample(lat, lon);
+        }
         let own = self.sample_own(lat, lon);
         let colour = match (&self.under, own) {
             (Some(under), None) => under.sample(lat, lon),
@@ -120,6 +130,14 @@ impl RasterSnapshot {
     }
 
     fn sample_own(&self, lat: f64, lon: f64) -> Option<[u8; 4]> {
+        if self.geographic {
+            let (key, u, v) = caps::locate(lat, lon);
+            let image = self.tiles.get(&key)?;
+            let (w, h) = image.dimensions();
+            let px = ((u * f64::from(w)) as u32).min(w - 1);
+            let py = ((v * f64::from(h)) as u32).min(h - 1);
+            return Some(image.get_pixel(px, py).0);
+        }
         if lat.abs() > MAX_MERCATOR_LAT {
             return None;
         }
@@ -148,14 +166,19 @@ impl RasterSnapshot {
         }
     }
 
+    /// Whether it has nothing to show: no tile of its own, of the days under it or of
+    /// its caps. A day GIBS has not published yet (MUR's sea ice comes two days
+    /// late) has no tiles of its own, and the layer used to vanish with it.
     pub fn is_empty(&self) -> bool {
         self.tiles.is_empty()
+            && self.under.as_ref().is_none_or(|under| under.is_empty())
+            && self.caps.as_ref().is_none_or(|caps| caps.is_empty())
     }
 }
 
 /// What a snapshot was built from: the tiles' revision and the day before's
 /// snapshot (its address, 0 for none).
-type SnapshotSource = (u64, usize);
+type SnapshotSource = (u64, usize, usize);
 
 /// One web map layer's tiles.
 pub struct RasterTiles {
@@ -185,6 +208,10 @@ pub struct RasterTiles {
     /// Whether this layer is a day shown through another's gaps (no days of its own
     /// under it).
     neighbour: bool,
+    /// Whether its tiles are a cap layer's (GIBS's geographic grid, `caps`).
+    geographic: bool,
+    /// For a daily GIBS layer, the same layer past Web Mercator's limit (`caps`).
+    caps: Option<Box<RasterTiles>>,
     shared: Arc<Mutex<Shared>>,
     /// The last snapshot: the tiles wanted, the revision and the day before's
     /// snapshot it was built from.
@@ -206,6 +233,8 @@ impl RasterTiles {
             palette_seen: Arc::default(),
             under: None,
             neighbour: false,
+            geographic: false,
+            caps: None,
             shared: Arc::default(),
             snapshot: None,
         }
@@ -214,6 +243,9 @@ impl RasterTiles {
     /// The day a template's `{date}` stands for: daily imagery follows the app's
     /// time. Another day starts the tiles over.
     pub fn set_date(&mut self, date: String) {
+        if let Some(caps) = self.caps.as_mut() {
+            caps.set_date(date.clone());
+        }
         if date == self.date {
             return;
         }
@@ -261,17 +293,24 @@ impl RasterTiles {
             .round()
             .clamp(f64::from(self.min_zoom), f64::from(self.max_zoom)) as u8;
         let radius = view_radius_deg(altitude_km, tilt_deg);
-        let mut wanted = loop {
-            let tiles = around(zoom, lat, lon, radius);
-            if tiles.len() <= MAX_WANTED || zoom <= self.min_zoom {
-                break tiles.into_iter().take(MAX_WANTED).collect::<Vec<_>>();
+        if self.geographic {
+            zoom = caps::CAP_LEVEL;
+        }
+        let mut wanted = if self.geographic {
+            caps::wanted(lat, radius, MAX_MERCATOR_LAT)
+        } else {
+            loop {
+                let tiles = around(zoom, lat, lon, radius);
+                if tiles.len() <= MAX_WANTED || zoom <= self.min_zoom {
+                    break tiles.into_iter().take(MAX_WANTED).collect::<Vec<_>>();
+                }
+                zoom -= 1;
             }
-            zoom -= 1;
         };
         // The world at the coarsest level first, when it is a few tiles: the tiles
         // round the view left the rest of the globe empty from far away.
         let side = 1u32 << self.min_zoom;
-        if side * side <= MAX_COVER_TILES {
+        if !self.geographic && side * side <= MAX_COVER_TILES {
             let cover: Vec<TileKey> = (0..side)
                 .flat_map(|y| (0..side).map(move |x| (x, y)))
                 .map(|(x, y)| TileKey {
@@ -341,6 +380,7 @@ impl RasterTiles {
                 let mut day =
                     RasterTiles::new(&self.template, self.min_zoom, self.max_zoom, self.tile_px);
                 day.neighbour = true;
+                day.geographic = self.geographic;
                 day.palette_seen = palette.clone();
                 day
             };
@@ -358,6 +398,23 @@ impl RasterTiles {
             .under
             .as_mut()
             .and_then(|under| under.update(runtime, view, repaint.clone()));
+        // A daily GIBS layer past 85°: its twin in the geographic grid.
+        if dated
+            && self.caps.is_none()
+            && let Some(geographic) = caps::geographic_template(&self.template)
+        {
+            let mut cap = RasterTiles::new(&geographic, caps::CAP_LEVEL, caps::CAP_LEVEL, 512);
+            // Its own days either side fill its gaps, as the layer's do (MUR's
+            // newest day comes two days late).
+            cap.geographic = true;
+            cap.palette_seen = self.palette_seen.clone();
+            cap.set_date(self.date.clone());
+            self.caps = Some(Box::new(cap));
+        }
+        let caps = self
+            .caps
+            .as_mut()
+            .and_then(|caps| caps.update(runtime, view, repaint.clone()));
         let palette_seen = self.palette_seen.load(std::sync::atomic::Ordering::Relaxed);
         if palette_seen && !shared.not_palette.is_empty() {
             // Another day of the layer has sent a palette PNG since.
@@ -463,9 +520,10 @@ impl RasterTiles {
         let under_ptr = under
             .as_ref()
             .map_or(0, |under| Arc::as_ptr(under) as usize);
+        let caps_ptr = caps.as_ref().map_or(0, |caps| Arc::as_ptr(caps) as usize);
         if let Some((keys, built, snapshot)) = &self.snapshot
             && *keys == wanted
-            && *built == (revision, under_ptr)
+            && *built == (revision, under_ptr, caps_ptr)
         {
             return Some(snapshot.clone());
         }
@@ -495,8 +553,10 @@ impl RasterTiles {
             min_zoom: self.min_zoom,
             under,
             opaque_gaps: dated,
+            geographic: self.geographic,
+            caps,
         });
-        self.snapshot = Some((wanted, (revision, under_ptr), snapshot.clone()));
+        self.snapshot = Some((wanted, (revision, under_ptr, caps_ptr), snapshot.clone()));
         Some(snapshot)
     }
 
@@ -688,6 +748,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_day_without_tiles_shows_the_days_under_it_and_its_caps() {
+        let tile = |colour: [u8; 4]| {
+            let mut tiles = HashMap::new();
+            tiles.insert(
+                TileKey { z: 0, x: 0, y: 0 },
+                Arc::new(RgbaImage::from_pixel(4, 4, image::Rgba(colour))),
+            );
+            tiles
+        };
+        let mut caps = HashMap::new();
+        caps.insert(
+            TileKey {
+                z: caps::CAP_LEVEL,
+                x: 5,
+                y: 0,
+            },
+            Arc::new(RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255]))),
+        );
+        let snapshot = |tiles, geographic| RasterSnapshot {
+            tiles,
+            zoom: 0,
+            min_zoom: 0,
+            under: None,
+            opaque_gaps: false,
+            geographic,
+            caps: None,
+        };
+        let empty_day = RasterSnapshot {
+            under: Some(Arc::new(snapshot(tile([9, 9, 9, 255]), false))),
+            caps: Some(Arc::new(snapshot(caps, true))),
+            ..snapshot(HashMap::new(), false)
+        };
+        assert!(!empty_day.is_empty());
+        assert_eq!(empty_day.sample(10.0, 10.0), Some([9, 9, 9, 255]));
+        // Past 85.05° from the geographic tile over 0° to 36° east.
+        assert_eq!(empty_day.sample(88.0, 10.0), Some([1, 2, 3, 255]));
+        assert!(snapshot(HashMap::new(), false).is_empty());
+    }
+
+    #[test]
     fn a_point_takes_the_finest_loaded_tile() {
         let mut coarse = RgbaImage::new(2, 2);
         coarse.fill(10);
@@ -703,6 +803,8 @@ mod tests {
             min_zoom: 0,
             under: None,
             opaque_gaps: false,
+            geographic: false,
+            caps: None,
         };
         assert_eq!(snapshot.sample(40.0, -90.0), Some([200; 4]));
         assert_eq!(snapshot.sample(-40.0, 90.0), Some([10; 4]));
@@ -785,6 +887,8 @@ mod tests {
             min_zoom: 0,
             under: None,
             opaque_gaps: false,
+            geographic: false,
+            caps: None,
         });
         let gap = RasterSnapshot {
             tiles: tile([0, 0, 0, 0]),
@@ -792,6 +896,8 @@ mod tests {
             min_zoom: 0,
             under: Some(before.clone()),
             opaque_gaps: false,
+            geographic: false,
+            caps: None,
         };
         assert_eq!(gap.sample(10.0, 10.0), Some([10, 20, 30, 255]));
         let filled = RasterSnapshot {
@@ -800,6 +906,8 @@ mod tests {
             min_zoom: 0,
             under: Some(before),
             opaque_gaps: false,
+            geographic: false,
+            caps: None,
         };
         assert_eq!(filled.sample(10.0, 10.0), Some([200, 0, 0, 255]));
     }
@@ -820,6 +928,8 @@ mod tests {
                 min_zoom: 0,
                 under,
                 opaque_gaps: opaque,
+                geographic: false,
+                caps: None,
             })
         };
         let gap = [0, 0, 0, 0];

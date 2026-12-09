@@ -463,8 +463,22 @@ fn sea_ice_screenshot() {
     );
     app.run("data.source", json!({"preset": "sea_ice", "visible": true}))
         .expect("sea ice");
-    settle(&mut h, 8.0);
+    wait_for_tiles(&mut h);
     save(&mut h, &dir, "40-sea-ice");
+    // Over the North Pole: past 85° from GIBS's geographic grid.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 88.0, "lon": 0.0, "altitude_km": 4000.0}),
+    );
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "40b-sea-ice-north-pole");
+    // The Antarctic in its summer daylight, past 85° too.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": -82.0, "lon": 0.0, "altitude_km": 5000.0}),
+    );
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "40c-sea-ice-south-pole");
 }
 
 /// The smoke and dust of the day before the app's time over Africa and the Atlantic
@@ -608,4 +622,13 @@ fn air_quality_screenshot() {
     let _ = h.state_mut().run("ui.pane.layers", Value::Null);
     settle(&mut h, 4.0);
     save(&mut h, &dir, "44-air-quality");
+}
+
+/// Steps the app for 20 s of real time: user tile layers are not counted as busy, so
+/// `settle` can end before their tiles arrive.
+fn wait_for_tiles(h: &mut egui_kittest::Harness<'static, App>) {
+    for _ in 0..80 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
