@@ -504,6 +504,29 @@
       "notes": "PGC's REMA mosaic ImageServer (EPSG:3031, projected by the server), over the ellipsoid: the geoid is taken off as for ArcticDEM. Checked 2026-12-08: under 1 s a tile at McMurdo."
     },
     {
+      "id": 25,
+      "code": "regional_hrdem",
+      "name": "Canada 1–2 m terrain (NRCan HRDEM)",
+      "name_key": "terrain-regional-hrdem",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosaic?service=WCS&version=1.1.1&request=GetCoverage&identifier=dtm&BoundingBox={cxmin},{cymin},{cxmax},{cymax},urn:ogc:def:crs:EPSG::3857&GridBaseCRS=urn:ogc:def:crs:EPSG::3857&GridOffsets={res},-{res}&format=image/geotiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_hrdem",
+      "attribution": "HRDEM Mosaic, Natural Resources Canada (Open Government Licence – Canada)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "nodata": -32767.0,
+      "coverage": [[-141.0, 41.6, -52.6, 68.0]],
+      "surface": "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosaic?service=WCS&version=1.1.1&request=GetCoverage&identifier=dsm&BoundingBox={cxmin},{cymin},{cxmax},{cymax},urn:ogc:def:crs:EPSG::3857&GridBaseCRS=urn:ogc:def:crs:EPSG::3857&GridOffsets={res},-{res}&format=image/geotiff",
+      "notes": "NRCan's HRDEM Mosaic WCS 1.1.1 (EPSG:3979, projected by the server): the LiDAR mosaic at 1 m and the ArcticDEM-derived one at 2 m, heights in CGVD2013. WCS 1.1 grids sit on the box's edges, so the pixels' centres are asked for ({cxmin}…). It answered 502 on 8 Dec, about 1.2 s a tile on 9 Dec. South of 68° N: ArcticDEM serves the Arctic. Its surface model (shown with layer.surface): the mosaic's DSM."
+    },
+    {
       "id": 24,
       "code": "seafloor",
       "name": "Seafloor (Open Waters)",

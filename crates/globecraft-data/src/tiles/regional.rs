@@ -690,7 +690,7 @@ mod tests {
     #[test]
     #[ignore = "asks public map services"]
     fn live_regional_sources_answer_heights() {
-        const PLACES: [(&str, f64, f64); 10] = [
+        const PLACES: [(&str, f64, f64); 11] = [
             ("regional_ahn", 52.37, 4.89),
             ("regional_gugik", 50.06, 19.94),
             ("regional_cuzk", 50.08, 14.42),
@@ -701,6 +701,7 @@ mod tests {
             ("regional_ign_france", 45.83, 6.86),
             ("regional_arcticdem", 78.22, 15.65),
             ("regional_rema", -77.85, 166.67),
+            ("regional_hrdem", 45.42, -75.70),
         ];
         let runtime = tokio::runtime::Runtime::new().unwrap();
         for (code, lat, lon) in PLACES {

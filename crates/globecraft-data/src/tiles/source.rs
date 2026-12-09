@@ -128,11 +128,20 @@ pub fn daily_edition(unix: f64) -> u16 {
 /// A `bbox` template filled for tile `z/x/y` at `size` pixels a side.
 pub fn fill_box(template: &str, (z, x, y): (u8, u32, u32), size: u16) -> String {
     let [xmin, ymin, xmax, ymax] = mercator_box(z, x, y);
+    // A pixel's width, and the box of the pixels' centres: what a WCS 1.1 grid asks for
+    // (its samples sit on the box's edges, so the tile's own box gives one too many).
+    let res = (xmax - xmin) / f64::from(size);
+    let half = res / 2.0;
     template
         .replace("{xmin}", &format!("{xmin:.3}"))
         .replace("{ymin}", &format!("{ymin:.3}"))
         .replace("{xmax}", &format!("{xmax:.3}"))
         .replace("{ymax}", &format!("{ymax:.3}"))
+        .replace("{cxmin}", &format!("{:.3}", xmin + half))
+        .replace("{cymin}", &format!("{:.3}", ymin + half))
+        .replace("{cxmax}", &format!("{:.3}", xmax - half))
+        .replace("{cymax}", &format!("{:.3}", ymax - half))
+        .replace("{res}", &format!("{res:.9}"))
         .replace("{size}", &size.to_string())
 }
 
@@ -312,6 +321,19 @@ mod tests {
     /// A daily source's release index is its day: Earth Yesterday's day in the
     /// polar caps' projection.
     #[test]
+    fn a_box_template_gets_the_pixels_centres_and_width() {
+        let filled = fill_box("{cxmin} {cymax} {res} {xmin}", (0, 0, 0), 512);
+        let res = 2.0 * MERCATOR_HALF_WIDTH_M / 512.0;
+        let expected = format!(
+            "{:.3} {:.3} {res:.9} {:.3}",
+            -MERCATOR_HALF_WIDTH_M + res / 2.0,
+            MERCATOR_HALF_WIDTH_M - res / 2.0,
+            -MERCATOR_HALF_WIDTH_M
+        );
+        assert_eq!(filled, expected);
+    }
+
+    #[test]
     fn a_daily_source_takes_its_day_from_the_release_index() {
         assert_eq!(
             globecraft_core::time::days_from_civil(2000, 1, 1),
@@ -354,7 +376,14 @@ mod tests {
             }
             if let Access::Bbox { template } = &source.access {
                 assert!(template.starts_with("https://"), "{}", source.code);
-                for part in ["{xmin}", "{ymin}", "{xmax}", "{ymax}", "{size}"] {
+                // The tile's box and its size in pixels, or its pixels' centres and a
+                // pixel's width (WCS 1.1).
+                let parts: &[&str] = if template.contains("{cxmin}") {
+                    &["{cxmin}", "{cymin}", "{cxmax}", "{cymax}", "{res}"]
+                } else {
+                    &["{xmin}", "{ymin}", "{xmax}", "{ymax}", "{size}"]
+                };
+                for part in parts {
                     assert!(template.contains(part), "{}: {part}", source.code);
                 }
             }
