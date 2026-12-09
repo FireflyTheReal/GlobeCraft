@@ -6,9 +6,10 @@
 //! finest imagery tiles were tried 2026-11-27 and taken back 2026-11-30: Julien, "was
 //! better before"); the OpenGL fallback draws the faces far to near in their colours,
 //! which big roofs can get wrong.
+use super::lidar_view::{LIDAR_BACKGROUND, LidarColours, LidarView};
 use eframe::egui;
 use globecraft_data::buildings::BuildingSnapshot;
-use globecraft_render::live_layers::{BuildingMesh, LiveView};
+use globecraft_render::live_layers::{BuildingMesh, LIDAR_POINT, LiveView};
 use std::sync::Arc;
 
 /// Samples per pixel of the blocks' picture: smooth edges.
@@ -18,6 +19,12 @@ const SAMPLES: u32 = 4;
 /// the frame's photograph is read as the bytes it shows.
 const COLOUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The LiDAR view's eye-dome shading: its strength (on the log2 of depth ratios; 300
+/// is Potree's) and how far round each pixel it looks (points). At 450 each point's
+/// square stood out from those behind it on a gentle slope, like cobbles (Brittany,
+/// 2026-12-09); edges of trees and walls, many times nearer, stay dark at 200.
+const LIDAR_SHADING_STRENGTH: f32 = 200.0;
+const LIDAR_SHADING_REACH_POINTS: f32 = 1.4;
 /// A vertex in the buffer: clip position (two `f32`), nearness (`f32`), colour, tint,
 /// the place in the frame or on the wall (three `f32`), what the corner is (`u32`).
 const VERTEX_BYTES: u64 = 36;
@@ -41,8 +48,8 @@ pub(super) struct BuildingOverlay {
     /// was compiled again on the interface's thread whenever the blocks left the view
     /// or the window was resized (audit 2026-12-01).
     tools: Option<Tools>,
-    /// What the shape last drawn shows, and the shape.
-    drawn: Option<(Shown, egui::Shape)>,
+    /// What the shapes last drawn show, and the shapes, each with its clip.
+    drawn: Option<(Shown, Vec<(egui::Rect, egui::Shape)>)>,
 }
 
 /// What the blocks' picture was drawn from: the mesh, and the frame whose
@@ -53,6 +60,7 @@ pub(super) struct BuildingOverlay {
 struct Shown {
     mesh: Arc<BuildingMesh>,
     frame: Option<FrameSeen>,
+    lidar: Option<LidarView>,
 }
 
 /// A frame as the blocks' picture last showed it.
@@ -78,6 +86,7 @@ impl FrameSeen {
 impl Shown {
     fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.mesh, &other.mesh)
+            && self.lidar == other.lidar
             && match (&self.frame, &other.frame) {
                 (Some(a), Some(b)) => {
                     a.texture == b.texture
@@ -107,6 +116,8 @@ pub(super) struct ShownFrame {
 struct Tools {
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
+    /// The LiDAR view's shading (`lidar_shading.wgsl`), made when first used.
+    shading: Option<wgpu::RenderPipeline>,
 }
 
 /// The blocks' own picture on the GPU, shown as an egui texture.
@@ -136,13 +147,25 @@ impl BuildingOverlay {
         }
     }
 
+    /// Draws `mesh` over the globe; with `lidar`, the LiDAR view right of its split on
+    /// its dark ground.
     pub(super) fn draw(
         &mut self,
         painter: &egui::Painter,
         mesh: &Arc<BuildingMesh>,
         view: &LiveView,
         frame: Option<ShownFrame>,
+        lidar: Option<LidarView>,
     ) {
+        let lidar_side = lidar.map(|lidar| {
+            let x = view.rect.left() + view.rect.width() * lidar.split;
+            egui::Rect::from_min_max(egui::pos2(x, view.rect.top()), view.rect.max)
+        });
+        if let Some(side) = lidar_side {
+            painter
+                .with_clip_rect(side)
+                .rect_filled(view.rect, 0.0, LIDAR_BACKGROUND);
+        }
         if mesh.indices.is_empty() {
             self.release();
             return;
@@ -150,6 +173,7 @@ impl BuildingOverlay {
         let wanted = Shown {
             mesh: mesh.clone(),
             frame: frame.as_ref().map(FrameSeen::of),
+            lidar,
         };
         if self
             .drawn
@@ -158,15 +182,25 @@ impl BuildingOverlay {
         {
             match (&self.gpu, frame) {
                 (Some(gpu), Some(frame)) => {
-                    match render(gpu, &mut self.picture, &mut self.tools, mesh, view, frame) {
+                    match render(
+                        gpu,
+                        &mut self.picture,
+                        &mut self.tools,
+                        mesh,
+                        view,
+                        frame,
+                        lidar,
+                    ) {
                         Some((pass, id, photographed)) => {
                             // The pass runs when egui paints, after it has uploaded this
                             // frame's pictures, so the roofs show the frame on screen.
                             painter.add(egui_wgpu::Callback::new_paint_callback(view.rect, pass));
                             let whole =
                                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
-                            let shape =
-                                egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE);
+                            let shape = vec![(
+                                view.rect,
+                                egui::Shape::image(id, view.rect, whole, egui::Color32::WHITE),
+                            )];
                             // Without the frame's picture (not on the GPU yet: a new or
                             // resized frame is uploaded when egui paints) the roofs are in
                             // their colours for this step and drawn again with it next.
@@ -187,9 +221,10 @@ impl BuildingOverlay {
                         None => painter.ctx().request_repaint(),
                     }
                 }
-                // Without wgpu, or before the first frame: the faces in their colours.
+                // Without wgpu, or before the first frame: the faces in their colours
+                // (and the LiDAR view's points in its own, without shading).
                 _ => {
-                    let shape = egui::Shape::mesh(egui::Mesh {
+                    let plain = egui::Shape::mesh(egui::Mesh {
                         vertices: mesh
                             .vertices
                             .iter()
@@ -202,15 +237,96 @@ impl BuildingOverlay {
                         indices: mesh.indices.clone(),
                         ..Default::default()
                     });
-                    self.drawn = Some((wanted, shape));
+                    let shapes = match (lidar, lidar_side) {
+                        (Some(lidar), Some(side)) => vec![
+                            (
+                                egui::Rect::from_min_max(
+                                    view.rect.min,
+                                    egui::pos2(side.left(), view.rect.bottom()),
+                                ),
+                                plain,
+                            ),
+                            (side, lidar_mesh(mesh, lidar)),
+                        ],
+                        _ => vec![(view.rect, plain)],
+                    };
+                    self.drawn = Some((wanted, shapes));
                 }
             }
         }
-        if let Some((_, shape)) = &self.drawn {
-            painter.add(shape.clone());
+        if let Some((_, shapes)) = &self.drawn {
+            for (clip, shape) in shapes {
+                painter.with_clip_rect(*clip).add(shape.clone());
+            }
         }
     }
 }
+
+/// The LiDAR view's points for a renderer without the depth pass: in its colours
+/// (`buildings_depth.wgsl` `lidar_colour`), the ground's alone when asked.
+fn lidar_mesh(mesh: &BuildingMesh, lidar: LidarView) -> egui::Shape {
+    let colour = |vertex: &globecraft_render::live_layers::BuildingVertex| {
+        let ground = usize::from(lidar.ground_only);
+        let share = vertex.roof_at[2 * ground].clamp(0.0, 1.0);
+        let shade = f32::from(vertex.tint[ground]) / 255.0;
+        let [r, g, b] = match lidar.colours {
+            LidarColours::Relief => [(shade * RELIEF_GREY_GAIN).clamp(RELIEF_GREY_FLOOR, 1.0); 3],
+            LidarColours::Height => {
+                let at = share * (HEIGHT_STOPS.len() - 1) as f32;
+                let low = (at as usize).min(HEIGHT_STOPS.len() - 2);
+                let (a, b) = (HEIGHT_STOPS[low], HEIGHT_STOPS[low + 1]);
+                let (t, light) = (
+                    at - low as f32,
+                    RELIEF_SHADOW + (RELIEF_LIGHT - RELIEF_SHADOW) * shade,
+                );
+                [0, 1, 2].map(|i| ((a[i] + (b[i] - a[i]) * t) * light).min(1.0))
+            }
+        };
+        let byte = |c: f32| (c * 255.0).round().clamp(0.0, 255.0) as u8;
+        egui::Color32::from_rgb(byte(r), byte(g), byte(b))
+    };
+    let shown = |vertex: &globecraft_render::live_layers::BuildingVertex| {
+        vertex.roof == LIDAR_POINT
+            && (!lidar.ground_only || vertex.roof_at[1].round() as u32 == GROUND_CLASS)
+    };
+    let indices = mesh
+        .indices
+        .chunks_exact(3)
+        .filter(|triangle| shown(&mesh.vertices[triangle[0] as usize]))
+        .flatten()
+        .copied()
+        .collect();
+    egui::Shape::mesh(egui::Mesh {
+        vertices: mesh
+            .vertices
+            .iter()
+            .map(|vertex| egui::epaint::Vertex {
+                pos: vertex.at,
+                uv: egui::epaint::WHITE_UV,
+                color: colour(vertex),
+            })
+            .collect(),
+        indices,
+        ..Default::default()
+    })
+}
+
+/// `buildings_depth.wgsl`'s LiDAR colours, for the renderer without it: the height
+/// stops low to high, the hillshade's light on them, and the relief's grey.
+const HEIGHT_STOPS: [[f32; 3]; 6] = [
+    [0.12, 0.16, 0.62],
+    [0.05, 0.62, 0.86],
+    [0.22, 0.78, 0.30],
+    [0.96, 0.90, 0.22],
+    [0.98, 0.55, 0.12],
+    [0.86, 0.12, 0.12],
+];
+const RELIEF_SHADOW: f32 = 0.35;
+const RELIEF_LIGHT: f32 = 1.3;
+const RELIEF_GREY_GAIN: f32 = 1.3;
+const RELIEF_GREY_FLOOR: f32 = 0.04;
+/// ASPRS class 2.
+const GROUND_CLASS: u32 = 2;
 
 fn premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(r, g, b, a)
@@ -226,6 +342,7 @@ fn render(
     mesh: &BuildingMesh,
     view: &LiveView,
     frame: ShownFrame,
+    lidar: Option<LidarView>,
 ) -> Option<(BuildingPass, egui::TextureId, bool)> {
     let device = &gpu.device;
     // The frame's texture as the GPU holds it, at the frame's size: one replaced
@@ -276,10 +393,43 @@ fn render(
     let tools = tools.get_or_insert_with(|| Tools {
         pipeline: pipeline(device),
         sampler: photo_sampler(device),
+        shading: None,
+    });
+    // The LiDAR view's split in the picture's pixels; past its right edge while off.
+    let split_px = lidar.map_or(f32::MAX, |lidar| {
+        view.rect.width() * lidar.split * view.pixels_per_point
+    });
+    let settings = [
+        rows,
+        split_px,
+        lidar.map_or(0.0, |lidar| match lidar.colours {
+            LidarColours::Height => 0.0,
+            LidarColours::Relief => 1.0,
+        }),
+        f32::from(u8::from(lidar.is_some_and(|lidar| lidar.ground_only))),
+    ];
+    let shading = lidar.map(|_| {
+        let shading = tools
+            .shading
+            .get_or_insert_with(|| shading_pipeline(device))
+            .clone();
+        let group = shading_group(
+            device,
+            &shading,
+            &picture.depth,
+            [
+                split_px,
+                LIDAR_SHADING_STRENGTH,
+                LIDAR_SHADING_REACH_POINTS * view.pixels_per_point,
+                0.0,
+            ],
+        );
+        (shading, group)
     });
     let pass = BuildingPass {
         pipeline: tools.pipeline.clone(),
-        photograph: photograph(device, &tools.pipeline, photo, &tools.sampler, rows),
+        photograph: photograph(device, &tools.pipeline, photo, &tools.sampler, settings),
+        shading,
         corners: (corners.clone(), vertices.len() as u64),
         triangles: (triangles.clone(), mesh.index_bytes().len() as u64),
         count: mesh.indices.len() as u32,
@@ -296,17 +446,9 @@ fn photograph(
     pipeline: &wgpu::RenderPipeline,
     photo: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
-    screen_rows: f32,
+    settings: [f32; 4],
 ) -> wgpu::BindGroup {
-    use wgpu::util::DeviceExt as _;
-    let rows = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("building roofs' frame rows"),
-        contents: &[screen_rows, 0.0, 0.0, 0.0]
-            .iter()
-            .flat_map(|value| value.to_ne_bytes())
-            .collect::<Vec<u8>>(),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let rows = uniform(device, "building pass settings", settings);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("building roofs"),
         layout: &pipeline.get_bind_group_layout(0),
@@ -327,10 +469,93 @@ fn photograph(
     })
 }
 
+/// Four `f32`s as a uniform buffer.
+fn uniform(device: &wgpu::Device, label: &str, values: [f32; 4]) -> wgpu::Buffer {
+    use wgpu::util::DeviceExt as _;
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: &values
+            .iter()
+            .flat_map(|value| value.to_ne_bytes())
+            .collect::<Vec<u8>>(),
+        usage: wgpu::BufferUsages::UNIFORM,
+    })
+}
+
+/// The LiDAR view's shading bound: the blocks' depth and its settings (split,
+/// strength, reach in pixels).
+fn shading_group(
+    device: &wgpu::Device,
+    pipeline: &wgpu::RenderPipeline,
+    depth: &wgpu::TextureView,
+    settings: [f32; 4],
+) -> wgpu::BindGroup {
+    let settings = uniform(device, "LiDAR shading settings", settings);
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("LiDAR shading"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: settings.as_entire_binding(),
+            },
+        ],
+    })
+}
+
+/// The pipeline shading the LiDAR view (`lidar_shading.wgsl`): the picture times its
+/// shade, its opacity kept.
+fn shading_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::include_wgsl!("lidar_shading.wgsl"));
+    let multiply = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::Src,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("LiDAR shading"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOUR_FORMAT,
+                blend: Some(multiply),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// The blocks drawn into their picture, run by egui as it paints.
 struct BuildingPass {
     pipeline: wgpu::RenderPipeline,
     photograph: wgpu::BindGroup,
+    /// The LiDAR view's shading, drawn after the blocks.
+    shading: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     /// The buffers and the bytes of them in use.
     corners: (wgpu::Buffer, u64),
     triangles: (wgpu::Buffer, u64),
@@ -363,6 +588,7 @@ impl egui_wgpu::CallbackTrait for BuildingPass {
                 triangles: (&self.triangles.0, self.triangles.1),
                 count: self.count,
             },
+            self.shading.as_ref(),
         );
         Vec::new()
     }
@@ -399,37 +625,63 @@ fn draw_pass(
     photograph: &wgpu::BindGroup,
     targets: Targets<'_>,
     drawn: Drawn<'_>,
+    shading: Option<&(wgpu::RenderPipeline, wgpu::BindGroup)>,
 ) {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("buildings"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: targets.samples,
-            depth_slice: None,
-            resolve_target: Some(targets.shown),
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Discard,
-            },
-        })],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: targets.depth,
-            // Greater is nearer: nothing is at zero.
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(0.0),
-                store: wgpu::StoreOp::Discard,
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("buildings"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: targets.samples,
+                depth_slice: None,
+                resolve_target: Some(targets.shown),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: targets.depth,
+                // Greater is nearer: nothing is at zero.
+                // Kept for the LiDAR view's shading.
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: if shading.is_some() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
+                }),
+                stencil_ops: None,
             }),
-            stencil_ops: None,
-        }),
-        ..Default::default()
-    });
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, photograph, &[]);
-    pass.set_vertex_buffer(0, drawn.corners.0.slice(..drawn.corners.1));
-    pass.set_index_buffer(
-        drawn.triangles.0.slice(..drawn.triangles.1),
-        wgpu::IndexFormat::Uint32,
-    );
-    pass.draw_indexed(0..drawn.count, 0, 0..1);
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, photograph, &[]);
+        pass.set_vertex_buffer(0, drawn.corners.0.slice(..drawn.corners.1));
+        pass.set_index_buffer(
+            drawn.triangles.0.slice(..drawn.triangles.1),
+            wgpu::IndexFormat::Uint32,
+        );
+        pass.draw_indexed(0..drawn.count, 0, 0..1);
+    }
+    if let Some((pipeline, group)) = shading {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("LiDAR shading"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: targets.shown,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
 }
 
 /// A GPU buffer written again for each mesh, made larger only when a mesh needs it.
@@ -788,7 +1040,13 @@ mod tests {
             buffer
         };
         let pipeline = pipeline(&device);
-        let roofs = photograph(&device, &pipeline, &frame, &photo_sampler(&device), 1.0);
+        let roofs = photograph(
+            &device,
+            &pipeline,
+            &frame,
+            &photo_sampler(&device),
+            [1.0, f32::MAX, 0.0, 0.0],
+        );
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
         let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
@@ -813,6 +1071,7 @@ mod tests {
                 triangles: (&triangle_buffer, triangles.len() as u64),
                 count: 18,
             },
+            None,
         );
         // Rows are copied in whole multiples of 256 bytes.
         let row = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -860,17 +1119,19 @@ mod tests {
         corners: &[u8],
         size: u32,
     ) -> Vec<[u8; 4]> {
-        drawn_alone_on(device, queue, corners, size, None)
+        drawn_alone_on(device, queue, corners, size, None, None)
     }
 
-    /// As `drawn_alone`, over `frame` when given, with the share of its rows the
-    /// screen covers.
+    /// As `drawn_alone` (quads, each two triangles), over `frame` when given, with the
+    /// share of its rows the screen covers, and in the LiDAR view right of its split
+    /// when given.
     fn drawn_alone_on(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         corners: &[u8],
         size: u32,
         frame: Option<(&wgpu::TextureView, f32)>,
+        lidar: Option<LidarView>,
     ) -> Vec<[u8; 4]> {
         let texture = |format, samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -901,16 +1162,43 @@ mod tests {
         let pipeline = pipeline(device);
         let black = one_colour(device, queue, 1, [0, 0, 0, 255]);
         let (frame, rows) = frame.unwrap_or((&black, 1.0));
-        let roofs = photograph(device, &pipeline, frame, &photo_sampler(device), rows);
-        let triangles: Vec<u8> = [0u32, 1, 2, 0, 2, 3]
+        let split_px = lidar.map_or(f32::MAX, |lidar| size as f32 * lidar.split);
+        let settings = [
+            rows,
+            split_px,
+            f32::from(u8::from(
+                lidar.is_some_and(|lidar| lidar.colours == LidarColours::Relief),
+            )),
+            f32::from(u8::from(lidar.is_some_and(|lidar| lidar.ground_only))),
+        ];
+        let roofs = photograph(device, &pipeline, frame, &photo_sampler(device), settings);
+        let quads = corners.len() as u32 / (4 * VERTEX_BYTES as u32);
+        let triangles: Vec<u8> = (0..quads)
+            .flat_map(|quad| [0u32, 1, 2, 0, 2, 3].map(|i| quad * 4 + i))
+            .collect::<Vec<u32>>()
             .iter()
             .flat_map(|index| index.to_le_bytes())
             .collect();
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
-        let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
+        let depth = texture(
+            DEPTH_FORMAT,
+            SAMPLES,
+            attachment | wgpu::TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
         let shown = texture(COLOUR_FORMAT, 1, attachment | wgpu::TextureUsages::COPY_SRC);
         let shown_view = shown.create_view(&Default::default());
+        let shading = lidar.map(|_| {
+            let shading = shading_pipeline(device);
+            let group = shading_group(
+                device,
+                &shading,
+                &depth,
+                [split_px, LIDAR_SHADING_STRENGTH, 1.0, 0.0],
+            );
+            (shading, group)
+        });
         let (corner_buffer, triangle_buffer) = (
             buffer(corners, wgpu::BufferUsages::VERTEX),
             buffer(&triangles, wgpu::BufferUsages::INDEX),
@@ -928,8 +1216,9 @@ mod tests {
             Drawn {
                 corners: (&corner_buffer, corners.len() as u64),
                 triangles: (&triangle_buffer, triangles.len() as u64),
-                count: 6,
+                count: 6 * quads,
             },
+            shading.as_ref(),
         );
         let row = (4 * size).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -961,6 +1250,102 @@ mod tests {
                 [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
             })
             .collect()
+    }
+
+    #[test]
+    fn the_lidar_view_shows_points_alone_by_height_and_shades_their_edges() {
+        let Some((device, queue)) = device() else {
+            eprintln!("No GPU adapter: skipped");
+            return;
+        };
+        const SIZE: u32 = 16;
+        // A quad from x0 to x1 and y0 to y1 (clip space, y up).
+        let quad = |[x0, x1, y0, y1]: [f32; 4], nearness, colour, place, roof| -> Vec<u8> {
+            [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+                .into_iter()
+                .flat_map(|at| {
+                    Laid {
+                        at,
+                        nearness,
+                        colour,
+                        tint: colour,
+                        place,
+                        roof,
+                    }
+                    .bytes()
+                })
+                .collect()
+        };
+        let white = [255, 255, 255, 255];
+        let corners = [
+            // The ground, far, lowest: everywhere.
+            quad(
+                [-1.0, 1.0, -1.0, 1.0],
+                0.2,
+                white,
+                [0.0, 2.0, 0.0],
+                LIDAR_POINT,
+            ),
+            // A tree's point, nearer and highest, at the right (pixels 12 to 15).
+            quad(
+                [0.5, 1.0, -1.0, 1.0],
+                0.8,
+                white,
+                [1.0, 5.0, 0.0],
+                LIDAR_POINT,
+            ),
+            // A block's face, nearest, across the split at the top (pixels 6 to 9,
+            // rows 0 to 3).
+            quad(
+                [-0.25, 0.25, 0.5, 1.0],
+                0.9,
+                [200, 0, 0, 255],
+                [0.0; 3],
+                NO_ROOF,
+            ),
+        ]
+        .concat();
+        let view = LidarView {
+            split: 0.5,
+            ..LidarView::default()
+        };
+        let picture = drawn_alone_on(&device, &queue, &corners, SIZE, None, Some(view));
+        let pixel = |x: u32, y: u32| picture[(y * SIZE + x) as usize];
+        let byte = |c: f32| (c * 255.0).round() as u8;
+        let opaque = |c: [f32; 3]| {
+            let [r, g, b] = c.map(byte);
+            [r, g, b, 255]
+        };
+        // The quads' tint, their shade, is full: lit to `RELIEF_LIGHT`.
+        let lit = |c: [f32; 3]| c.map(|c| (c * RELIEF_LIGHT).min(1.0));
+        let (low, high) = (opaque(lit(HEIGHT_STOPS[0])), opaque(lit(HEIGHT_STOPS[5])));
+        let near = |a: [u8; 4], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
+        // Left of the split, the view as always: the point and the block in their colours.
+        assert_eq!(pixel(2, 10), white);
+        assert_eq!(pixel(7, 2), [200, 0, 0, 255]);
+        // Right of it: points alone, low blue and high red; the block is not drawn.
+        assert!(near(pixel(9, 10), &low), "{:?}", pixel(9, 10));
+        assert!(near(pixel(9, 2), &low), "{:?}", pixel(9, 2));
+        assert!(near(pixel(14, 10), &high), "{:?}", pixel(14, 10));
+        // The ground beside the nearer tree point is shaded dark.
+        assert!(
+            pixel(11, 10)[2] < pixel(9, 10)[2] / 2,
+            "{:?}",
+            pixel(11, 10)
+        );
+        // Ground only, its relief in grey: the tree point is gone, nothing shades the
+        // ground, lit full.
+        let grey = LidarView {
+            colours: LidarColours::Relief,
+            ground_only: true,
+            ..view
+        };
+        let picture = drawn_alone_on(&device, &queue, &corners, SIZE, None, Some(grey));
+        let pixel = |x: u32, y: u32| picture[(y * SIZE + x) as usize];
+        let ground = [255; 3];
+        for x in [9, 11, 14] {
+            assert!(near(pixel(x, 10), &ground), "{x}: {:?}", pixel(x, 10));
+        }
     }
 
     #[test]
@@ -1107,7 +1492,7 @@ mod tests {
             );
         }
         let size = 64;
-        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 1.0)));
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 1.0)), None);
         let row = &picture[(size / 2 * size) as usize..((size / 2 + 1) * size) as usize];
         let reds = row.iter().take_while(|pixel| pixel[0] > 128).count();
         assert!(
@@ -1147,7 +1532,7 @@ mod tests {
             texture.create_view(&Default::default())
         };
         // Its sampler is linear: the screen's bottom, the frame's middle, blends.
-        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&tall, 0.5)));
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&tall, 0.5)), None);
         let reddish = picture
             .iter()
             .filter(|pixel| pixel[3] > 0 && pixel[0] > pixel[2])
@@ -1156,7 +1541,7 @@ mod tests {
         assert!(reddish * 10 >= drawn * 9, "{reddish} reddish of {drawn}");
 
         // Without the frame's picture on the GPU (no rows), the roof's own colour.
-        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 0.0)));
+        let picture = drawn_alone_on(&device, &queue, &corners, size, Some((&frame, 0.0)), None);
         assert!(
             picture
                 .iter()

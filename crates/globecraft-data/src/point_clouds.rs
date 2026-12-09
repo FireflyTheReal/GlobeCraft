@@ -4,6 +4,8 @@
 //! index (500 KB, read once); a block's octree is read from its hierarchy files, and
 //! the nodes round the centre from coarse to fine, as many as the point budget
 //! allows. Coordinates are Lambert-93 (EPSG:2154) with IGN69 heights.
+mod relief;
+
 use std::sync::Arc;
 
 const BASE: &str = "https://data.geopf.fr/chunk/telechargement/download/lidarhd_fxx_ept/";
@@ -37,6 +39,9 @@ pub struct CloudPoint {
     pub lon: f64,
     pub height_m: f32,
     pub class: u8,
+    /// Its hillshade (0 dark to 255 lit, `relief`): of the surface (with trees and
+    /// roofs) and of the bare earth under it.
+    pub relief: [u8; 2],
 }
 
 /// The points round a place.
@@ -320,6 +325,7 @@ fn read_node(
                 lon,
                 height_m: z as f32,
                 class,
+                relief: [0; 2],
             }
         })
         .collect();
@@ -402,6 +408,11 @@ pub async fn load(block: Block, lat: f64, lon: f64, radius_m: f64) -> Result<Clo
         }
     }
     points.truncate(MAX_POINTS);
+    let points = crate::cpu::run(crate::cpu::Service::Features, move || {
+        relief::shade(&mut points, lat, lon, radius_m);
+        Ok(points)
+    })
+    .await?;
     Ok(Cloud {
         points,
         lat,

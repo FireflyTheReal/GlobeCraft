@@ -48,6 +48,7 @@ impl App {
                 self.set_wayback(index);
                 json!({"release": self.wayback.releases[index].date})
             }
+            LayerCommand::LidarView(p) => self.set_lidar_view(&p)?,
             LayerCommand::WaybackCompare(p) => {
                 if self.wayback.releases.len() < 2 {
                     return Err(
@@ -73,6 +74,8 @@ impl App {
                 if self.wayback.compare.is_none() {
                     self.set_wayback_compare(true);
                 }
+                // One split at a time: the LiDAR view's would cover this one.
+                self.live.lidar_view = None;
                 let mut compare = self.wayback.compare.ok_or("nothing to compare")?;
                 if let Some(date) = &p.date {
                     compare.index = self

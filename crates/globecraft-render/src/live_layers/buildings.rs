@@ -28,6 +28,12 @@ pub const NO_ROOF: u32 = u32::MAX;
 /// where its ground lies past the frame's edge or behind the camera: there the roof
 /// shows its plain colour.
 pub const FRAME_PHOTO: u32 = 0;
+/// A LiDAR point's corner: drawn in `colour` in the view, and in the LiDAR view
+/// (right of its split) from `roof_at`: the point's height as a share of the cloud's
+/// (its 1st to 99th percentile, 0 to 1), its ASPRS class, and its height as a share
+/// of the ground points' (for the view of the ground alone); `tint` its hillshade
+/// (red: the surface's, green: the bare earth's; 0 dark to 255 lit).
+pub const LIDAR_POINT: u32 = 1;
 /// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
 const WALL_SEEDS: u32 = 0x00FF_FFFE;
 /// Where the block's storey count sits (0: no limit): no windows above it, in a gable.
@@ -303,10 +309,10 @@ pub(super) fn project(
                     move |(i, (&(at, nearness), &(roof_at, roof)))| BuildingVertex {
                         at,
                         nearness,
-                        colour: colours.map_or(face.colour, |colours| colours[i]),
+                        colour: colours.map_or(face.colour, |colours| colours[i].0),
                         roof,
                         roof_at,
-                        tint: face.tint,
+                        tint: colours.map_or(face.tint, |colours| colours[i].1),
                     },
                 )
         })
@@ -361,9 +367,9 @@ pub(super) struct Faces {
     /// Each point's `BuildingVertex::roof_at` and `roof`.
     roof: Vec<([f32; 3], u32)>,
     triangles: Vec<u32>,
-    /// Each point's own colour, where its face has none (the LiDAR points'); empty
-    /// for the blocks.
-    colours: Vec<[u8; 4]>,
+    /// Each point's own colour and tint, where its face has none (the LiDAR points':
+    /// the tint holds their hillshade, `LIDAR_POINT`); empty for the blocks.
+    colours: Vec<([u8; 4], [u8; 4])>,
     /// The buffers `face` works in.
     kept: FaceScratch,
     /// The block's share nearer its faces count (`footprint_bias`).

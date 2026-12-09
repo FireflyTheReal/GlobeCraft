@@ -788,6 +788,7 @@ fn building_models_screenshots() {
         ("46-models-tokyo", 35.7295, 139.7155, 0.9, 62.0, 250.0),
         ("46-models-tallinn", 59.4365, 24.7470, 0.6, 62.0, 200.0),
         ("46-models-nobeoka", 32.5823, 131.6650, 0.8, 62.0, 30.0),
+        ("46-models-davos", 46.8027, 9.8360, 0.7, 62.0, 60.0),
     ]
     .into_iter()
     .filter(|(name, ..)| only.is_empty() || name.contains(only.as_str()))

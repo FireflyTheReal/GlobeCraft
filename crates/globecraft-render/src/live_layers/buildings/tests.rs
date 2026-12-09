@@ -841,8 +841,9 @@ fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
     let point = |lat: f64, class: u8| CloudPoint {
         lat,
         lon: 11.0,
-        height_m: 0.0,
+        height_m: if class == 5 { 20.0 } else { 0.0 },
         class,
+        relief: [class * 10, class * 20],
     };
     // Ground and a tree in front of the camera (it looks north from the south of
     // 48°), and one point far behind it.
@@ -860,4 +861,19 @@ fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
     let colours: std::collections::HashSet<[u8; 4]> =
         mesh.vertices.iter().map(|v| v.colour).collect();
     assert_eq!(colours.len(), 2, "ground and tree each their own colour");
+    // For the LiDAR view: each corner's height share in the cloud and its class.
+    let study: std::collections::HashSet<[u32; 3]> = mesh
+        .vertices
+        .iter()
+        .map(|v| {
+            assert_eq!(v.roof, LIDAR_POINT);
+            // Its hillshade, of the surface and the bare earth, in its tint.
+            let class = v.roof_at[1] as u8;
+            assert_eq!(v.tint, [class * 10, class * 20, 0, 255]);
+            v.roof_at.map(|x| x.to_bits())
+        })
+        .collect();
+    // The ground points are all at 0 m: their own range is one metre from there.
+    let expected = [[0.0, 2.0, 0.0], [1.0, 5.0, 1.0]].map(|c: [f32; 3]| c.map(f32::to_bits));
+    assert_eq!(study, expected.into_iter().collect());
 }

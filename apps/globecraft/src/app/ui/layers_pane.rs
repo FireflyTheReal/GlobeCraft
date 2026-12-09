@@ -749,6 +749,53 @@ impl App {
         });
     }
 
+    /// The Point clouds layer's LiDAR view: on or off, its colours, ground only.
+    fn lidar_view_controls(&mut self, ui: &mut Ui, t: &Tokens) {
+        use crate::app::lidar_view::LidarColours;
+        let lang = self.lang;
+        let view = self.active_lidar_view();
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT);
+            let mut on = view.is_some();
+            if ui
+                .checkbox(&mut on, lang.text("lidar-view-label"))
+                .on_hover_text(lang.text("lidar-view-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"enabled": on}));
+            }
+        });
+        let Some(view) = view else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 24.0);
+            ui.label(lang.text("lidar-view-colours-label"));
+            for colours in [LidarColours::Height, LidarColours::Relief] {
+                if ui
+                    .selectable_label(view.colours == colours, lang.text(colours.label_key()))
+                    .clicked()
+                {
+                    self.run_reporting("layer.lidarView", json!({"colours": colours.code()}));
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 24.0);
+            let mut ground = view.ground_only;
+            if ui
+                .checkbox(&mut ground, lang.text("lidar-view-ground-only"))
+                .on_hover_text(lang.text("lidar-view-ground-only-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"ground_only": ground}));
+            }
+        });
+        if view.colours == LidarColours::Height {
+            note(ui, t, lang.text("lidar-view-legend"));
+        }
+    }
+
     /// Settings, status and credits of a visible layer.
     /// The opacity slider of a layer that has one (roadmap 6.1).
     fn layer_opacity_control(&mut self, ui: &mut Ui, layer: MapLayer) {
@@ -1027,6 +1074,7 @@ impl App {
             MapLayer::PointClouds => {
                 note(ui, t, &self.live.point_clouds.status(self.cam.alt, lang));
                 note(ui, t, lang.text("point-clouds-legend"));
+                self.lidar_view_controls(ui, t);
                 credit(ui, "IGN LiDAR HD", "https://geoservices.ign.fr/lidarhd");
             }
             MapLayer::Lightning => {

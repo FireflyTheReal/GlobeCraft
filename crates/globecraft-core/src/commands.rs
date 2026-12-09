@@ -723,6 +723,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle"},"date":{"type":"string","description":"Release shown right of the split, as listed"},"left_date":{"type":"string","description":"Release shown left of the split, as listed"},"swap":{"type":"boolean","description":"Exchange the two sides' releases"},"step":{"type":"integer","description":"+1 for an older, -1 for a newer comparison release"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge)"}}}"#
     ),
     command!(
+        "layer.lidarView",
+        "layer-lidar-view",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle; any other setting turns it on (and the Point clouds layer with it)"},"colours":{"type":"string","enum":["height","relief"],"description":"height: blue low to red high in the cloud, lit by its hillshade; relief: the hillshade alone in grey"},"ground_only":{"type":"boolean","description":"Only the points classed as ground: the bare earth"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge); the LiDAR view is right of it"}}}"#
+    ),
+    command!(
         "layer.show",
         "layer-show",
         "eye",

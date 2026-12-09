@@ -944,6 +944,7 @@ mod tests {
             // LoD1 alone (PLATEAU's Miyazaki prefecture).
             ("Nobeoka", 32.5823, 131.6650),
             ("Tallinn", 59.4372, 24.7454),
+            ("Davos", 46.8027, 9.8360),
         ]
         .into_iter()
         .filter(|(name, ..)| only.is_empty() || only == *name)

@@ -471,6 +471,14 @@ params! {
         pub split: Option<f64>,
     }
 
+    /// `layer.lidarView`
+    pub struct LidarView {
+        pub enabled: Option<bool>,
+        pub colours: Option<String>,
+        pub ground_only: Option<bool>,
+        pub split: Option<f64>,
+    }
+
     /// `layer.show`
     pub struct ShowLayer {
         pub layer: String,

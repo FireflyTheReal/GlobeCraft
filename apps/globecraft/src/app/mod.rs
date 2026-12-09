@@ -48,6 +48,7 @@ mod here;
 mod keys;
 mod layer_solo;
 mod legend;
+mod lidar_view;
 mod lightning;
 mod live;
 mod live_geometry;

@@ -586,8 +586,9 @@ fn lightning_screenshot() {
     save(&mut h, &dir, "43-lightning");
 }
 
-/// IGN's LiDAR points over farms and woods in central Brittany, tilted from 400 m.
-/// Manual: reads IGN's point clouds.
+/// IGN's LiDAR points over farms and woods in central Brittany, tilted from 400 m, then
+/// beside the LiDAR view (by height; the bare earth's relief). Manual: reads IGN's point
+/// clouds.
 #[test]
 #[ignore = "manual: renders IGN's LiDAR HD point clouds"]
 fn point_clouds_screenshot() {
@@ -623,6 +624,23 @@ fn point_clouds_screenshot() {
     let _ = h.state_mut().run("ui.pane.layers", Value::Null);
     wait_for_tiles(&mut h);
     save(&mut h, &dir, "45-point-clouds");
+    // The LiDAR view right of the split: by height, then the ground alone in grey.
+    for (name, settings) in [
+        (
+            "45-lidar-view-height",
+            json!({"enabled": true, "split": 0.4}),
+        ),
+        (
+            "45-lidar-view-ground",
+            json!({"colours": "relief", "ground_only": true}),
+        ),
+    ] {
+        h.state_mut()
+            .run("layer.lidarView", settings)
+            .expect("LiDAR view");
+        settle(&mut h, 0.5);
+        save(&mut h, &dir, name);
+    }
 }
 
 /// Air quality stations over northern India and Europe's PM2.5 (F10). Manual: needs

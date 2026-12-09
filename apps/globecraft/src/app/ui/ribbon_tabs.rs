@@ -228,6 +228,11 @@ impl App {
                 app.layer_big(ui, MapLayer::Terrain);
                 if cfg!(feature = "live") {
                     app.layer_big(ui, MapLayer::PointClouds);
+                    if app.layer(MapLayer::PointClouds) {
+                        col(ui, |ui| {
+                            small(ui, app, "layer.lidarView", Value::Null);
+                        });
+                    }
                 }
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Waters);
