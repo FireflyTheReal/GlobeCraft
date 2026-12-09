@@ -755,7 +755,7 @@ impl App {
         let lang = self.lang;
         let view = self.active_lidar_view();
         ui.horizontal(|ui| {
-            ui.add_space(INDENT);
+            ui.add_space(INDENT + 46.0);
             let mut on = view.is_some();
             if ui
                 .checkbox(&mut on, lang.text("lidar-view-label"))
@@ -769,7 +769,7 @@ impl App {
             return;
         };
         ui.horizontal(|ui| {
-            ui.add_space(INDENT + 24.0);
+            ui.add_space(INDENT + 70.0);
             ui.label(lang.text("lidar-view-colours-label"));
             for colours in [LidarColours::Height, LidarColours::Relief] {
                 if ui
@@ -781,7 +781,7 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.add_space(INDENT + 24.0);
+            ui.add_space(INDENT + 70.0);
             let mut ground = view.ground_only;
             if ui
                 .checkbox(&mut ground, lang.text("lidar-view-ground-only"))
@@ -791,9 +791,7 @@ impl App {
                 self.run_reporting("layer.lidarView", json!({"ground_only": ground}));
             }
         });
-        if view.colours == LidarColours::Height {
-            note(ui, t, lang.text("lidar-view-legend"));
-        }
+        note(ui, t, lang.text("lidar-view-legend"));
     }
 
     /// Settings, status and credits of a visible layer.
@@ -854,6 +852,7 @@ impl App {
                 if checked != seafloor {
                     self.run_reporting("layer.seafloor", json!({"on": checked}));
                 }
+                self.lidar_view_controls(ui, t);
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {
@@ -1074,7 +1073,6 @@ impl App {
             MapLayer::PointClouds => {
                 note(ui, t, &self.live.point_clouds.status(self.cam.alt, lang));
                 note(ui, t, lang.text("point-clouds-legend"));
-                self.lidar_view_controls(ui, t);
                 credit(ui, "IGN LiDAR HD", "https://geoservices.ign.fr/lidarhd");
             }
             MapLayer::Lightning => {

@@ -16,19 +16,28 @@ pub struct RenderRequest {
     /// Pictures laid over the frame (radar, weather, web maps), projected for its view
     /// by the frontend's prepare step so they arrive with it.
     pub rasters: Vec<crate::screen_raster::RasterJob>,
-    /// A second imagery release of the same view (Wayback swipe compare), rendered in
-    /// the same job by the frontend's render step so both images arrive together.
+    /// A second frame of the same view (Wayback swipe compare, or the LiDAR view),
+    /// rendered in the same job by the frontend's render step so both images arrive
+    /// together.
     pub compare: Option<CompareRelease>,
     // Camera motion may lag by one job; provider/style/size changes must not.
     pub presentation: u64,
 }
 
-/// The second release of a swipe compare and the raster scale it renders at.
+/// The second frame of a swipe compare and the raster scale it renders at: another
+/// imagery release, or the LiDAR view (`lidar`: its colours and relief; `rel` is then
+/// `LIDAR_REL`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompareRelease {
     pub rel: u16,
     /// Raster size relative to the main frame's (lower while the camera moves).
     pub scale: f32,
+    pub lidar: Option<(crate::LidarRelief, crate::TerrainCfg)>,
+}
+
+impl CompareRelease {
+    /// The `rel` that names the LiDAR view's frame (no imagery release is this one).
+    pub const LIDAR_REL: u16 = u16::MAX;
 }
 
 pub struct RenderedFrame<T = ()> {

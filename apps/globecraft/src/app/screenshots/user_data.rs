@@ -624,6 +624,7 @@ fn point_clouds_screenshot() {
     let _ = h.state_mut().run("ui.pane.layers", Value::Null);
     wait_for_tiles(&mut h);
     save(&mut h, &dir, "45-point-clouds");
+    let _ = h.state_mut().run("ui.legend", json!({"on": true}));
     // The LiDAR view right of the split: by height, then the ground alone in grey.
     for (name, settings) in [
         (
@@ -638,7 +639,40 @@ fn point_clouds_screenshot() {
         h.state_mut()
             .run("layer.lidarView", settings)
             .expect("LiDAR view");
-        settle(&mut h, 0.5);
+        wait_for_tiles(&mut h);
+        save(&mut h, &dir, name);
+    }
+}
+
+/// The LiDAR view over relief alone (no point clouds there): South Tyrol's 0.5 m
+/// model round Brixen, by height and in grey relief, with the Legend open. Manual:
+/// reads the elevation and imagery services.
+#[test]
+#[ignore = "manual: renders the LiDAR view of South Tyrol's relief"]
+fn lidar_view_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 46.7155, "lon": 11.6560, "altitude_km": 1.6, "tilt_deg": 55.0, "heading_deg": 200.0}),
+    );
+    let _ = h.state_mut().run("ui.legend", json!({"on": true}));
+    for (name, settings) in [
+        (
+            "47-lidar-view-relief-height",
+            json!({"enabled": true, "split": 0.35}),
+        ),
+        ("47-lidar-view-relief-grey", json!({"colours": "relief"})),
+    ] {
+        h.state_mut()
+            .run("layer.lidarView", settings)
+            .expect("LiDAR view");
+        for _ in 0..3 {
+            wait_for_tiles(&mut h);
+        }
         save(&mut h, &dir, name);
     }
 }

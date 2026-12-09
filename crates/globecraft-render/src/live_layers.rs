@@ -7,7 +7,10 @@ mod trees;
 mod worker;
 use crate::motion;
 use crate::overlays::{Ground, GroundHeights, OverlayGround, TerrainVisibility};
-pub use buildings::{BuildingMesh, BuildingVertex, FRAME_PHOTO, LIDAR_POINT, NO_ROOF, WALL_FACE};
+pub use buildings::{
+    BuildingMesh, BuildingVertex, FRAME_PHOTO, LIDAR_LEGEND_CLASSES, LIDAR_POINT, NO_ROOF,
+    WALL_FACE, lidar_class_colour,
+};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::{camera::Basis, math::destination};
 use globecraft_data::{

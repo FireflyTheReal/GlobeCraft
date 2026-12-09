@@ -123,6 +123,9 @@ pub struct RasterView {
     /// split is not part of the key: moving it only moves where the UI cuts the two
     /// frames, so it never needs a new raster.
     pub compare: Option<usize>,
+    /// The LiDAR view's frame beside the main one (`RenderCfg::lidar`): drawn in grey
+    /// (true) or by height. Its split is not part of the key either.
+    pub lidar: Option<bool>,
     pub grid: bool,
     pub atmosphere: bool,
     pub terrain: bool,
@@ -185,7 +188,7 @@ impl RasterView {
                 sun_key,
                 self.release_index,
                 self.sky,
-                self.compare,
+                (self.compare, self.lidar),
             ),
             (
                 self.aspect.to_bits(),
@@ -204,7 +207,7 @@ impl RasterView {
         (
             self.provider.id(),
             self.release_index,
-            self.compare,
+            (self.compare, self.lidar),
             self.grid,
             self.atmosphere,
             self.terrain,
@@ -283,6 +286,7 @@ mod tests {
             provider: Provider::Satellite,
             release_index: 0,
             compare: None,
+            lidar: None,
             grid: false,
             atmosphere: false,
             terrain: false,
@@ -336,6 +340,7 @@ mod tests {
             provider: Provider::Satellite,
             release_index: 0,
             compare: None,
+            lidar: None,
             grid: false,
             atmosphere: true,
             terrain: false,
@@ -372,6 +377,13 @@ mod tests {
         view.compare = Some(5);
         assert_ne!(view.keys(120.0).state, compared.state);
         view.compare = None;
+        // The LiDAR view beside the view, and its colours, need new frames too.
+        view.lidar = Some(false);
+        let lidar = view.keys(120.0);
+        assert_ne!(lidar.presentation, plain.presentation);
+        view.lidar = Some(true);
+        assert_ne!(view.keys(120.0).presentation, lidar.presentation);
+        view.lidar = None;
         let before_resize = view.keys(120.0);
         // Raster dimensions can round to the same pixels even as the viewport changes.
         view.aspect += 0.0001;
@@ -399,6 +411,7 @@ mod tests {
             provider: Provider::Satellite,
             release_index: 0,
             compare: None,
+            lidar: None,
             grid: false,
             atmosphere: false,
             sunlight: false,

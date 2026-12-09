@@ -1,7 +1,8 @@
-//! The legend images of web-map layers served by a WMS (GetLegendGraphic), fetched
-//! once per layer in the background and kept as textures for the Layers pane.
+//! The legend images of web-map layers served by a WMS (GetLegendGraphic) or by NASA
+//! GIBS, fetched once per layer in the background and kept as textures for the Layers
+//! pane and the Legend.
 use eframe::egui::{self, ColorImage, TextureHandle};
-use globecraft_data::user_data::{UserLayer, UserSource, legend_image, wms_legend_url};
+use globecraft_data::user_data::{UserLayer, UserSource, legend_image};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -84,7 +85,7 @@ impl Legends {
 
 fn legend_url(layer: &UserLayer) -> Option<String> {
     match &layer.source {
-        UserSource::Tiles { template, .. } => wms_legend_url(template),
+        UserSource::Tiles { template, .. } => globecraft_data::user_data::legend_url(template),
         UserSource::Features { .. } => None,
     }
 }

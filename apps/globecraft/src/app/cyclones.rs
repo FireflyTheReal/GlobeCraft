@@ -19,9 +19,9 @@ const RADII_POINTS: f32 = 1.5;
 const LABEL_POINTS: f32 = 12.0;
 const LABEL_OFFSET_POINTS: f32 = 14.0;
 /// The forecast cone's outline.
-const CONE_COLOUR: Color32 = Color32::from_rgba_premultiplied(230, 230, 230, 170);
+pub(super) const CONE_COLOUR: Color32 = Color32::from_rgba_premultiplied(230, 230, 230, 170);
 /// The 34, 50 and 64 kt wind radii.
-const RADII_COLOURS: [(u8, Color32); 3] = [
+pub(super) const RADII_COLOURS: [(u8, Color32); 3] = [
     (34, Color32::from_rgb(250, 220, 80)),
     (50, Color32::from_rgb(250, 150, 50)),
     (64, Color32::from_rgb(235, 60, 50)),

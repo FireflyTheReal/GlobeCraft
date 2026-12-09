@@ -138,10 +138,32 @@ impl Renderer {
                             height: size(request.height),
                             cam: request.cam,
                             basis: request.basis,
-                            cfg: RenderCfg {
-                                rel: compare.rel,
-                                lod_scale: request.cfg.lod_scale * compare.scale,
-                                ..request.cfg.clone()
+                            cfg: match compare.lidar {
+                                // The LiDAR view: the relief without imagery, sun, air,
+                                // clouds or lights, in its colours and hillshade.
+                                Some((lidar, terrain)) => RenderCfg {
+                                    provider: globecraft_data::tiles::Provider::from_code(
+                                        super::lidar_view::PLAIN_BASEMAP_CODE,
+                                    )
+                                    .unwrap_or(request.cfg.provider),
+                                    terrain: Some(terrain),
+                                    rel: 0,
+                                    atmo: false,
+                                    sun: None,
+                                    lod_scale: request.cfg.lod_scale * compare.scale,
+                                    night_lights: None,
+                                    clouds: None,
+                                    glint: None,
+                                    aurora: None,
+                                    polar_day: None,
+                                    lidar: Some(lidar),
+                                    ..request.cfg.clone()
+                                },
+                                None => RenderCfg {
+                                    rel: compare.rel,
+                                    lod_scale: request.cfg.lod_scale * compare.scale,
+                                    ..request.cfg.clone()
+                                },
                             },
                             overlays: None,
                             aircraft: None,
@@ -374,23 +396,7 @@ impl App {
         };
         RenderCfg {
             sky,
-            terrain: self.terrain_active().then(|| {
-                let smooth = self.settings.smooth_relief;
-                let relief = globecraft_render::TerrainCfg::new(
-                    self.settings.layers.terrain_exaggeration,
-                    globecraft_render::relief_fade(self.cam.alt, smooth),
-                );
-                let relief = if self.settings.layers.seafloor {
-                    relief.with_seafloor()
-                } else {
-                    relief
-                };
-                if smooth {
-                    relief
-                } else {
-                    relief.without_smoothing()
-                }
-            }),
+            terrain: self.terrain_active().then(|| self.lidar_terrain()),
             rel,
             grid: self.layer(MapLayer::Grid),
             grid_step,
@@ -442,16 +448,24 @@ impl App {
         let grid_step = cfg.grid_step;
         // While the camera moves the compare side renders at a lower resolution, so it
         // costs a quarter of the main frame; at rest it is full size.
-        let compare =
-            self.active_compare()
-                .map(|compare| globecraft_render::worker::CompareRelease {
-                    rel: compare.index as u16,
-                    scale: if size.lod_scale < 1.0 {
-                        COMPARE_MOTION_SCALE
-                    } else {
-                        1.0
-                    },
-                });
+        let scale = if size.lod_scale < 1.0 {
+            COMPARE_MOTION_SCALE
+        } else {
+            1.0
+        };
+        let compare = match (self.lidar_relief(), self.active_compare()) {
+            (Some(lidar), _) => Some(globecraft_render::worker::CompareRelease {
+                rel: globecraft_render::worker::CompareRelease::LIDAR_REL,
+                scale,
+                lidar: Some((lidar, self.lidar_terrain())),
+            }),
+            (None, Some(compare)) => Some(globecraft_render::worker::CompareRelease {
+                rel: compare.index as u16,
+                scale,
+                lidar: None,
+            }),
+            (None, None) => None,
+        };
         if compare.is_none() {
             self.wayback.compare_texture = None;
         }

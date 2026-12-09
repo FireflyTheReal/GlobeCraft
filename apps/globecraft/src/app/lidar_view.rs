@@ -1,10 +1,10 @@
-//! The LiDAR view: right of a split across the globe (as Wayback's compare), the Point
-//! clouds layer's points alone on a dark ground, without imagery, relief or blocks,
-//! coloured by their height in the cloud and lit by a hillshade of the points
-//! (`globecraft_data::point_clouds` `relief`), or that hillshade alone in grey, with
-//! eye-dome lighting on the GPU for edges (`lidar_shading.wgsl`): how LiDAR surveys
-//! are read. "Ground only" keeps the
-//! points classed as ground: the bare earth under trees and houses.
+//! The LiDAR view: right of a split across the globe (as Wayback's compare), the
+//! ground without imagery, coloured by its height round what is looked at and lit by a
+//! steep fixed hillshade (`RenderCfg::lidar`, a second frame as the compare's), and the
+//! Point clouds layer's points over it in the same colours, shaded by eye-dome
+//! lighting on the GPU (`lidar_shading.wgsl`): how LiDAR surveys are read. Relief
+//! draws the ground and the points grey, the shading alone; Ground only keeps the
+//! points classed as ground, the bare earth under trees and houses.
 use super::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use globecraft_core::layers::MapLayer;
@@ -12,7 +12,7 @@ use globecraft_core::layers::MapLayer;
 /// How the LiDAR view colours its points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LidarColours {
-    /// Blue low to red high, over the cloud's heights.
+    /// Blue low to red high (`LIDAR_HEIGHT_STOPS`), lit by the hillshade.
     Height,
     /// The hillshade alone, in grey: the relief as surveys show it.
     Relief,
@@ -62,8 +62,19 @@ impl Default for LidarView {
     }
 }
 
-/// The LiDAR side's ground: almost black, as LiDAR viewers show their points.
-pub(super) const LIDAR_BACKGROUND: Color32 = Color32::from_rgb(10, 12, 16);
+/// The basemap the LiDAR view's frame asks for: no imagery to download.
+pub(super) const PLAIN_BASEMAP_CODE: &str = "plain";
+
+/// The heights the colours span: the camera's height over the looked-at ground times
+/// this, within these (metres), from below that ground to above it by these shares.
+/// From 300 m up a village's banks and roofs take the whole scale; from 3 km a valley.
+/// At one time the camera's height, Brittany's farmland from 400 m took one green
+/// (2026-12-09).
+const SPAN_PER_ALTITUDE: f64 = 0.5;
+const MIN_SPAN_M: f64 = 10.0;
+const MAX_SPAN_M: f64 = 4_000.0;
+const SPAN_BELOW_SHARE: f64 = 0.35;
+const SPAN_ABOVE_SHARE: f64 = 0.65;
 
 /// Width of the grab area round a split, and its knob (points).
 const SPLIT_GRAB_POINTS: f32 = 24.0;
@@ -123,17 +134,60 @@ pub(super) fn split_handle(
 }
 
 impl App {
-    /// The LiDAR view, while the Point clouds layer shows on Earth.
+    /// Where the split shown runs (share of the view's width): the LiDAR view's, or
+    /// Wayback's compare's.
+    pub(super) fn split_share(&self) -> Option<f32> {
+        self.active_lidar_view()
+            .map(|view| view.split)
+            .or_else(|| self.active_compare().map(|compare| compare.split))
+    }
+
+    /// The LiDAR view, while the Earth is shown.
     pub(super) fn active_lidar_view(&self) -> Option<LidarView> {
-        self.live
-            .lidar_view
-            .filter(|_| self.layer(MapLayer::PointClouds) && self.explorer.on_earth())
+        self.live.lidar_view.filter(|_| self.earth_shown())
+    }
+
+    /// The relief as the frame draws it (exaggeration, fade, seafloor, smoothing):
+    /// the main frame's with 3D Terrain on, and the LiDAR view's always.
+    pub(super) fn lidar_terrain(&self) -> globecraft_render::TerrainCfg {
+        let smooth = self.settings.smooth_relief;
+        let relief = globecraft_render::TerrainCfg::new(
+            self.settings.layers.terrain_exaggeration,
+            globecraft_render::relief_fade(self.cam.alt, smooth),
+        );
+        let relief = if self.settings.layers.seafloor {
+            relief.with_seafloor()
+        } else {
+            relief
+        };
+        if smooth {
+            relief
+        } else {
+            relief.without_smoothing()
+        }
+    }
+
+    /// The heights the LiDAR view's colours span now (metres above the sea), round the
+    /// looked-at ground (`motion.ground_km`, exaggerated) by the camera's height.
+    pub(super) fn lidar_relief(&self) -> Option<globecraft_render::LidarRelief> {
+        self.active_lidar_view()?;
+        let exaggeration =
+            f64::from(self.settings.layers.terrain_exaggeration).max(f64::MIN_POSITIVE);
+        let ground_m = self.motion.ground_km * 1000.0 / exaggeration;
+        let span = (self.cam.alt * 1000.0 * SPAN_PER_ALTITUDE).clamp(MIN_SPAN_M, MAX_SPAN_M);
+        Some(globecraft_render::LidarRelief {
+            low_m: (ground_m - span * SPAN_BELOW_SHARE) as f32,
+            high_m: (ground_m + span * SPAN_ABOVE_SHARE) as f32,
+            grey: self
+                .active_lidar_view()
+                .is_some_and(|view| view.colours == LidarColours::Relief),
+        })
     }
 
     /// `layer.lidarView`: turns the view on or off (a toggle without `enabled`; any
     /// other setting turns it on), its colours, ground only and split. Turning it on
-    /// shows the Point clouds layer and ends Wayback's compare, whose split it would
-    /// share.
+    /// shows the relief (3D Terrain), which it is drawn from, and ends Wayback's
+    /// compare, whose split and second frame it would share.
     pub(super) fn set_lidar_view(
         &mut self,
         p: &globecraft_core::commands::params::LidarView,
@@ -165,8 +219,8 @@ impl App {
                 (split as f32).clamp(super::wayback::MIN_SPLIT, 1.0 - super::wayback::MIN_SPLIT);
         }
         self.live.lidar_view = Some(view);
-        if !self.layer(MapLayer::PointClouds) {
-            self.settings.set_layer_visible(MapLayer::PointClouds, true);
+        if !self.layer(MapLayer::Terrain) {
+            self.settings.set_layer_visible(MapLayer::Terrain, true);
         }
         if self.wayback.compare.is_some() {
             self.set_wayback_compare(false);

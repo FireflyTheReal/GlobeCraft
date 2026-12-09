@@ -100,6 +100,16 @@ pub(crate) const SHADE_BASE: f64 = 0.9;
 pub(crate) const SHADE_GAIN: f64 = 0.7;
 pub(crate) const MIN_SHADE: f64 = 0.58;
 pub(crate) const MAX_SHADE: f64 = 1.25;
+/// The LiDAR view's hill shading (`Slope::lidar_light`): the same light, the slopes
+/// steepened this many times and the shade's range widened, for a survey's contrast
+/// (banks, ditches and old fields read on ground that looks flat). Three times and
+/// a gain of 1.5 left a town's roofs and walls pure white and black (Brixen,
+/// 2026-12-09).
+pub(crate) const LIDAR_SLOPE_GAIN: f64 = 2.0;
+pub(crate) const LIDAR_SHADE_BASE: f64 = 0.95;
+pub(crate) const LIDAR_SHADE_GAIN: f64 = 1.25;
+pub(crate) const LIDAR_MIN_SHADE: f64 = 0.22;
+pub(crate) const LIDAR_MAX_SHADE: f64 = 1.35;
 /// Steepest slope (rise over run) the shading uses; cliffs beyond it shade the same.
 pub(crate) const MAX_SLOPE: f64 = 5.0;
 /// Keeps slope distances finite next to the poles.
@@ -638,6 +648,18 @@ pub(super) fn horizon_dip(
     let height = height_above(hit.point, geometry.inverse_axes_squared())
         / terrain.exaggeration.max(f64::MIN_POSITIVE);
     (2.0 * height.max(0.0)).sqrt() * f64::from(terrain.fade)
+}
+
+/// The ground's height at `hit` above the surface (metres, before exaggeration): what
+/// the LiDAR view colours by.
+pub(super) fn ground_height_m(
+    hit: &rays::RaySample,
+    geometry: SurfaceGeometry,
+    terrain: TerrainCfg,
+) -> f64 {
+    height_above(hit.point, geometry.inverse_axes_squared())
+        / terrain.exaggeration.max(f64::MIN_POSITIVE)
+        * globecraft_core::EARTH_RADIUS_M
 }
 
 /// Where a march met the ground.
@@ -1352,14 +1374,29 @@ impl Slope {
     /// the north-west and above, 1 on the flat globe (flat relief shades darker,
     /// `SHADE_BASE`), faded with the relief.
     pub(crate) fn chart_light(self, fade: f32) -> f32 {
+        let shade = (SHADE_BASE + SHADE_GAIN * self.lit_over_flat()).clamp(MIN_SHADE, MAX_SHADE);
+        1.0 + (shade as f32 - 1.0) * fade
+    }
+    /// The LiDAR view's hill shading: as `chart_light`, the slope steepened by
+    /// `LIDAR_SLOPE_GAIN` and the shade spread wider.
+    pub(crate) fn lidar_light(self, fade: f32) -> f32 {
+        let steep = Self {
+            east: self.east * LIDAR_SLOPE_GAIN,
+            north: self.north * LIDAR_SLOPE_GAIN,
+        };
+        let shade = (LIDAR_SHADE_BASE + LIDAR_SHADE_GAIN * steep.lit_over_flat())
+            .clamp(LIDAR_MIN_SHADE, LIDAR_MAX_SHADE);
+        1.0 + (shade as f32 - 1.0) * fade
+    }
+    /// The fixed light's cosine on this slope less its cosine on flat ground.
+    fn lit_over_flat(self) -> f64 {
         let light_length =
             (LIGHT_UP * LIGHT_UP + LIGHT_NORTH * LIGHT_NORTH + LIGHT_WEST * LIGHT_WEST).sqrt();
         let flat = LIGHT_UP / light_length;
         let relief = ((LIGHT_UP + self.east * LIGHT_WEST - self.north * LIGHT_NORTH)
             / (self.length() * light_length))
             .max(0.0);
-        let shade = (SHADE_BASE + SHADE_GAIN * (relief - flat)).clamp(MIN_SHADE, MAX_SHADE) as f32;
-        1.0 + (shade - 1.0) * fade
+        relief - flat
     }
     /// The cosine between the relief's normal at `up` (the globe's there) and `sun`.
     pub(crate) fn sun_cosine(self, up: DVec3, sun: DVec3, fade: f32) -> f64 {
@@ -1394,6 +1431,40 @@ fn slope(tile: &Grid, elevation: &Elevation, uv: (f64, f64), up: DVec3, to_world
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lidar_light_shows_gentle_slopes_more_than_the_chart_light() {
+        // A 5 % slope facing the light (north-west) and one facing away.
+        let toward = Slope {
+            east: 0.035,
+            north: -0.035,
+        };
+        let away = Slope {
+            east: -0.035,
+            north: 0.035,
+        };
+        let spread = |light: fn(Slope, f32) -> f32| light(toward, 1.0) - light(away, 1.0);
+        assert!(spread(Slope::lidar_light) > 2.0 * spread(Slope::chart_light));
+        assert!(Slope::lidar_light(toward, 1.0) > Slope::lidar_light(Slope::FLAT, 1.0));
+        // Faded out, it is no light at all.
+        assert_eq!(Slope::lidar_light(toward, 0.0), 1.0);
+        // The height colours run from the first stop to the last.
+        let lidar = crate::LidarRelief {
+            low_m: 100.0,
+            high_m: 300.0,
+            grey: false,
+        };
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near(
+            crate::lidar_height_colour(lidar.share(50.0)),
+            crate::LIDAR_HEIGHT_STOPS[0]
+        ));
+        assert!(near(
+            crate::lidar_height_colour(lidar.share(300.0)),
+            crate::LIDAR_HEIGHT_STOPS[5]
+        ));
+        assert_eq!(lidar.share(200.0), 0.5);
+    }
 
     #[test]
     fn mercator_uv_matches_the_surface_projection() {

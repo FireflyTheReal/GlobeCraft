@@ -861,7 +861,7 @@ fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
     let colours: std::collections::HashSet<[u8; 4]> =
         mesh.vertices.iter().map(|v| v.colour).collect();
     assert_eq!(colours.len(), 2, "ground and tree each their own colour");
-    // For the LiDAR view: each corner's height share in the cloud and its class.
+    // For the LiDAR view: each corner's height and its class.
     let study: std::collections::HashSet<[u32; 3]> = mesh
         .vertices
         .iter()
@@ -873,7 +873,6 @@ fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
             v.roof_at.map(|x| x.to_bits())
         })
         .collect();
-    // The ground points are all at 0 m: their own range is one metre from there.
-    let expected = [[0.0, 2.0, 0.0], [1.0, 5.0, 1.0]].map(|c: [f32; 3]| c.map(f32::to_bits));
+    let expected = [[0.0, 2.0, 0.0], [20.0, 5.0, 0.0]].map(|c: [f32; 3]| c.map(f32::to_bits));
     assert_eq!(study, expected.into_iter().collect());
 }

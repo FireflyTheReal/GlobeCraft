@@ -12,7 +12,7 @@ mod saved;
 mod vector;
 
 pub use capabilities::{WmsLayer, wms_layers};
-pub use legend::{legend_image, wms_legend_url};
+pub use legend::{legend_image, legend_url, wms_legend_url};
 pub use properties::format_time_utc;
 pub(crate) mod archive;
 pub use archive::{ArchiveInfo, MBTILES_PREFIX, PMTILES_PREFIX, describe_archive};

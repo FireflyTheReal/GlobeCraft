@@ -3,8 +3,8 @@
 //! low to high vegetation, buildings, water) and brighter higher, sized by their
 //! distance so near ones close into a surface. In the mesh they meet the buildings
 //! in the depth test, and points behind the relief are left out as the blocks are.
-//! Each corner also carries its point's height share in the cloud, its class and its
-//! share among the ground points (`LIDAR_POINT`), from which the LiDAR view colours it.
+//! Each corner also carries its point's height and class (`LIDAR_POINT`), from which
+//! the LiDAR view colours it as it colours the ground.
 use super::*;
 use globecraft_data::point_clouds::{Cloud, CloudPoint};
 
@@ -21,14 +21,11 @@ const HIGH_LIGHT: f32 = 1.15;
 const POINTS_PER_FACE: usize = 64;
 /// Points projected per parallel job.
 const POINTS_PER_JOB: usize = 8_192;
-/// The LiDAR view's colours run from this percentile of the points' heights to its
-/// complement: a few outliers (birds, wires, noise) do not flatten the rest.
-const STUDY_PERCENTILE: f32 = 0.01;
 /// The square's corners, as two triangles.
 const SQUARE: [u32; 6] = [0, 1, 2, 0, 2, 3];
 
 /// The colour of an ASPRS class, as IGN classifies its LiDAR HD (0–255).
-fn class_colour(class: u8) -> [f32; 3] {
+pub(crate) fn class_colour(class: u8) -> [f32; 3] {
     match class {
         2 => [196.0, 164.0, 120.0],     // ground
         3 => [176.0, 214.0, 112.0],     // low vegetation
@@ -64,9 +61,6 @@ pub(in crate::live_layers) fn runs(
     let (low, high) = cloud.points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| {
         (a.min(p.height_m), b.max(p.height_m))
     });
-    let (study_low, study_high) = percentiles(cloud.points.iter());
-    let (ground_low, ground_high) =
-        percentiles(cloud.points.iter().filter(|p| p.class == GROUND_CLASS));
     let (base_m, scale) = match view.ground {
         Some(ground) => (0.0, f64::from(ground.exaggeration)),
         None => (f64::from(low), 1.0),
@@ -106,14 +100,7 @@ pub(in crate::live_layers) fn runs(
                     let half = size / 2.0;
                     let nearness = (1.0 / depth) as f32;
                     let corner = out.points.len() as u32 - first_point;
-                    let share = |(low, high): (f32, f32)| {
-                        ((point.height_m - low) / (high - low).max(1.0)).clamp(0.0, 1.0)
-                    };
-                    let study = [
-                        share((study_low, study_high)),
-                        f32::from(point.class),
-                        share((ground_low, ground_high)),
-                    ];
+                    let study = [point.height_m, f32::from(point.class), 0.0];
                     for (dx, dy) in [(-half, -half), (half, -half), (half, half), (-half, half)] {
                         out.points.push((at + emath::vec2(dx, dy), nearness));
                         out.roof.push((study, LIDAR_POINT));
@@ -140,23 +127,6 @@ pub(in crate::live_layers) fn runs(
             out
         })
         .collect()
-}
-
-/// ASPRS class 2: ground.
-const GROUND_CLASS: u8 = 2;
-
-/// The points' heights at `STUDY_PERCENTILE` and its complement (metres).
-fn percentiles<'a>(points: impl Iterator<Item = &'a CloudPoint>) -> (f32, f32) {
-    let mut heights: Vec<f32> = points.map(|p| p.height_m).collect();
-    if heights.is_empty() {
-        return (0.0, 1.0);
-    }
-    let last = heights.len() - 1;
-    let at = |share: f32| (last as f32 * share).round() as usize;
-    let (low, high) = (at(STUDY_PERCENTILE), at(1.0 - STUDY_PERCENTILE));
-    let low_m = *heights.select_nth_unstable_by(low, f32::total_cmp).1;
-    let high_m = *heights.select_nth_unstable_by(high, f32::total_cmp).1;
-    (low_m, high_m)
 }
 
 #[cfg(test)]

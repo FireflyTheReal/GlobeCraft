@@ -17,7 +17,7 @@ const NEW_SECS: f64 = 20.0;
 const NEW_RING_POINTS: f32 = 3.0;
 
 /// A flash's colour at `share` of the window's age (0 new, 1 about to go).
-fn colour(share: f32) -> Color32 {
+pub(super) fn colour(share: f32) -> Color32 {
     let (r, g, b) = if share < 0.15 {
         (255.0, 255.0, 240.0)
     } else {

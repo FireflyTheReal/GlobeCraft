@@ -118,6 +118,12 @@ pub(super) fn source() -> String {
         ("CHART_GAIN", crate::terrain::SHADE_GAIN),
         ("CHART_MIN", crate::terrain::MIN_SHADE),
         ("CHART_MAX", crate::terrain::MAX_SHADE),
+        ("LIDAR_SLOPE_GAIN", crate::terrain::LIDAR_SLOPE_GAIN),
+        ("LIDAR_BASE", crate::terrain::LIDAR_SHADE_BASE),
+        ("LIDAR_GAIN", crate::terrain::LIDAR_SHADE_GAIN),
+        ("LIDAR_MIN", crate::terrain::LIDAR_MIN_SHADE),
+        ("LIDAR_MAX", crate::terrain::LIDAR_MAX_SHADE),
+        ("LIDAR_GREY", f64::from(crate::LIDAR_GREY)),
         ("SUN_DISC", crate::sun::SUN_RADIUS_RAD),
         ("SUN_NEAR_FALL", crate::sun::SUN_GLOW_NEAR.1),
         ("SUN_WIDE_FALL", crate::sun::SUN_GLOW_WIDE.1),
@@ -143,6 +149,12 @@ pub(super) fn source() -> String {
         ),
     ] {
         source = source.replace(&format!("__{name}__"), &format!("{:?}", value as f32));
+    }
+    for (index, [r, g, b]) in crate::LIDAR_HEIGHT_STOPS.iter().enumerate() {
+        source = source.replace(
+            &format!("__LIDAR_STOP_{index}__"),
+            &format!("vec3<f32>({r:?}, {g:?}, {b:?})"),
+        );
     }
     for (name, [r, g, b]) in [
         ("TWILIGHT_SKY", tuning::TWILIGHT_SKY),

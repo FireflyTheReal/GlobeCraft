@@ -29,9 +29,8 @@ pub const NO_ROOF: u32 = u32::MAX;
 /// shows its plain colour.
 pub const FRAME_PHOTO: u32 = 0;
 /// A LiDAR point's corner: drawn in `colour` in the view, and in the LiDAR view
-/// (right of its split) from `roof_at`: the point's height as a share of the cloud's
-/// (its 1st to 99th percentile, 0 to 1), its ASPRS class, and its height as a share
-/// of the ground points' (for the view of the ground alone); `tint` its hillshade
+/// (right of its split) from `roof_at`: the point's height (metres above the sea, as
+/// the LiDAR view's ground is coloured) and its ASPRS class; `tint` its hillshade
 /// (red: the surface's, green: the bare earth's; 0 dark to 255 lit).
 pub const LIDAR_POINT: u32 = 1;
 /// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
@@ -63,11 +62,22 @@ mod points;
 mod shadow;
 #[cfg(test)]
 mod tests;
+
 use faces::*;
 pub(super) use faces::{FaceScratch, Paint, face};
 use light::*;
 pub(super) use light::{Light, anticlockwise, colour};
 use shadow::*;
+
+/// The Point clouds layer's colour of an ASPRS class (0–255), before its height's
+/// light: for the legend.
+pub fn lidar_class_colour(class: u8) -> [u8; 3] {
+    points::class_colour(class).map(|c| c.round() as u8)
+}
+/// The classes the Point clouds layer colours apart, as the legend lists them: ground,
+/// low, medium and high vegetation, buildings, water, bridges, other structures, the
+/// rest (ASPRS codes; IGN's 64 for its lasting structures).
+pub const LIDAR_LEGEND_CLASSES: [u8; 9] = [2, 3, 4, 5, 6, 9, 17, 64, 1];
 
 /// The blocks to draw: screen points with their colours (RGBA, not premultiplied),
 /// and triangles over them, farthest first.

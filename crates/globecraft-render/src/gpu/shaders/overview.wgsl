@@ -43,6 +43,9 @@ struct View {
     // The sky: drawn here (1), the camera's distance from the centre (km) and the sun's
     // cosine there (`atmosphere::Frame::sky`).
     sky: vec4<f32>,
+    // The LiDAR view (`RenderCfg::lidar`): 1 when on, the heights its colours span
+    // (metres), 1 for grey (`LIDAR_GREY`).
+    lidar: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read_write> output: array<u32>;
@@ -89,6 +92,18 @@ const CHART_BASE: f32 = __CHART_BASE__;
 const CHART_GAIN: f32 = __CHART_GAIN__;
 const CHART_MIN: f32 = __CHART_MIN__;
 const CHART_MAX: f32 = __CHART_MAX__;
+// The LiDAR view's hill shading and height colours (`terrain::Slope::lidar_light`,
+// `LIDAR_HEIGHT_STOPS`).
+const LIDAR_SLOPE_GAIN: f32 = __LIDAR_SLOPE_GAIN__;
+const LIDAR_BASE: f32 = __LIDAR_BASE__;
+const LIDAR_GAIN: f32 = __LIDAR_GAIN__;
+const LIDAR_MIN: f32 = __LIDAR_MIN__;
+const LIDAR_MAX: f32 = __LIDAR_MAX__;
+const LIDAR_GREY: f32 = __LIDAR_GREY__;
+const LIDAR_STOPS: array<vec3<f32>, 6> = array<vec3<f32>, 6>(
+    __LIDAR_STOP_0__, __LIDAR_STOP_1__, __LIDAR_STOP_2__,
+    __LIDAR_STOP_3__, __LIDAR_STOP_4__, __LIDAR_STOP_5__,
+);
 const AIR_SCATTERING_AT: u32 = __AIR_SCATTERING_AT__u;
 const AIR_INSIDE_AT: u32 = __AIR_INSIDE_AT__u;
 const AERIAL_AT: u32 = __AERIAL_AT__u;
@@ -821,6 +836,24 @@ fn chart_light(slope: vec2<f32>, fade: f32) -> f32 {
     let shade = clamp(CHART_BASE + CHART_GAIN*(lit - flat), CHART_MIN, CHART_MAX);
     return 1.0 + (shade - 1.0)*fade;
 }
+// `terrain::Slope::lidar_light`: the slope steepened, the shade spread wider.
+fn lidar_light(slope: vec2<f32>, fade: f32) -> f32 {
+    let steep = slope * LIDAR_SLOPE_GAIN;
+    let light_length = sqrt(LIGHT_UP*LIGHT_UP + LIGHT_NORTH*LIGHT_NORTH + LIGHT_WEST*LIGHT_WEST);
+    let flat = LIGHT_UP / light_length;
+    let slope_length = sqrt(1.0 + dot(steep, steep));
+    let lit = max((LIGHT_UP + steep.x*LIGHT_WEST - steep.y*LIGHT_NORTH) / (slope_length*light_length), 0.0);
+    let shade = clamp(LIDAR_BASE + LIDAR_GAIN*(lit - flat), LIDAR_MIN, LIDAR_MAX);
+    return 1.0 + (shade - 1.0)*fade;
+}
+// `lidar_height_colour`: a height's colour between the view's heights, or grey.
+fn lidar_colour(height_m: f32) -> vec3<f32> {
+    if view.lidar.w > 0.5 { return vec3<f32>(LIDAR_GREY); }
+    let share = clamp((height_m - view.lidar.y) / max(view.lidar.z - view.lidar.y, 1e-30), 0.0, 1.0);
+    let at = share * 5.0;
+    let low = min(u32(at), 4u);
+    return LIDAR_STOPS[low] + (LIDAR_STOPS[low + 1u] - LIDAR_STOPS[low]) * (at - f32(low));
+}
 // Workgroups in rows of at most 65,535 (one axis holds no more): frames past 16.8
 // million pixels (a 6K display) were refused.
 @compute @workgroup_size(256)
@@ -927,6 +960,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         let c1 = vec2<u32>(max(spot_coordinate(spot, z+1u),vec2<i32>(0)));
         if find_tile(z+1u,c1.x,c1.y) >= 0 { color = blend(color,fine,fade); }
     }
+    // The LiDAR view: the ground's height in colour in place of the imagery.
+    let lidar_on = view.lidar.x > 0.0;
+    if lidar_on {
+        let g = sqrt(dot(point, point * q));
+        color = lidar_colour(length(point) * (1.0 - 1.0 / g) / max(view.relief.z, 1e-30) * EARTH_RADIUS_M);
+    }
     let sunlit = view.effects.x != 0u;
     var shade = 1.0; var night = 0.0; var darkness = 0.0;
     // With the sun, its light and the sky's apart (the CPU's `pixel::Daylight`).
@@ -1013,6 +1052,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
             light = raised.sky*sky_share + sun_tint*(raised.facing*max(cosine, 0.0)*seen);
         } else if all_night {
             light = sky*sky_share;
+        } else if lidar_on {
+            light = vec3<f32>(shade * lidar_light(slope, fade));
         } else {
             light = vec3<f32>(shade * chart_light(slope, fade));
         }

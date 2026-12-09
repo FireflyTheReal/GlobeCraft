@@ -728,7 +728,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "terrain",
         Map,
         View,
-        r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle; any other setting turns it on (and the Point clouds layer with it)"},"colours":{"type":"string","enum":["height","relief"],"description":"height: blue low to red high in the cloud, lit by its hillshade; relief: the hillshade alone in grey"},"ground_only":{"type":"boolean","description":"Only the points classed as ground: the bare earth"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge); the LiDAR view is right of it"}}}"#
+        r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle; any other setting turns it on (and 3D Terrain with it)"},"colours":{"type":"string","enum":["height","relief"],"description":"height: blue low to red high round what is looked at, lit by a steep hillshade; relief: grey, the hillshade alone"},"ground_only":{"type":"boolean","description":"Of the Point clouds layer, only the points classed as ground: the bare earth"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge); the LiDAR view is right of it"}}}"#
     ),
     command!(
         "layer.show",

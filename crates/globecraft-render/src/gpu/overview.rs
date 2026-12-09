@@ -96,6 +96,9 @@ struct View {
     /// clouds seen from below), the camera's distance from the centre (km) and the
     /// sun's cosine there (`atmosphere::Frame::sky`).
     sky: [f32; 4],
+    /// The LiDAR view (`RenderCfg::lidar`): on (1), the heights its colours span, and
+    /// grey (1).
+    lidar: [f32; 4],
 }
 pub(super) struct Context<'a> {
     pub device: &'a wgpu::Device,
@@ -483,6 +486,14 @@ impl Overview {
                         .is_none_or(|_| !crate::clouds::seen_from_below(eye_km));
                 [if drawn { 1.0 } else { 0.0 }, radius_km, sun_cosine, 0.0]
             },
+            lidar: request.cfg.lidar.map_or([0.0; 4], |lidar| {
+                [
+                    1.0,
+                    lidar.low_m,
+                    lidar.high_m,
+                    f32::from(u8::from(lidar.grey)),
+                ]
+            }),
         };
         let mut table = vec![[u32::MAX; 4]; TILE_TABLE_SIZE];
         for (&key, &layer) in slots {
@@ -832,7 +843,8 @@ mod tests {
             .filter(|(_, global)| matches!(global.space, naga::AddressSpace::Storage { .. }))
             .count();
         assert!(storage <= 8, "{storage} storage buffers");
-        assert_eq!(std::mem::size_of::<View>(), 496);
+        assert_eq!(std::mem::size_of::<View>(), 512);
+        assert_eq!(std::mem::offset_of!(View, lidar), 496);
         assert_eq!(std::mem::offset_of!(View, lights), 160);
         assert_eq!(std::mem::offset_of!(View, origin), 176);
         assert_eq!(std::mem::offset_of!(View, raster), 112);
@@ -851,6 +863,13 @@ mod tests {
         assert_eq!(
             members[7].offset as usize,
             std::mem::offset_of!(View, raster)
+        );
+        let lidar = members
+            .iter()
+            .find(|member| member.name.as_deref() == Some("lidar"));
+        assert_eq!(
+            lidar.map(|member| member.offset as usize),
+            Some(std::mem::offset_of!(View, lidar))
         );
     }
 

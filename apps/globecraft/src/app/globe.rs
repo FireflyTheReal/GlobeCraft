@@ -213,6 +213,7 @@ impl App {
             provider: self.effective_provider(),
             release_index: self.wayback.index,
             compare: self.active_compare().map(|compare| compare.index),
+            lidar: self.lidar_relief().map(|lidar| lidar.grey),
             grid: self.layer(MapLayer::Grid),
             atmosphere: self.layer(MapLayer::Atmosphere),
             terrain: relief,
@@ -534,15 +535,16 @@ impl App {
         } else if let Some(tex) = &self.frame.texture {
             painter.image(tex.id(), rect, shown, Color32::WHITE);
         }
-        // The swipe compare: the compare release's frame, right of the split.
-        if let (Some(compare), Some((texture, _))) = (
-            self.active_compare(),
+        // The swipe compare: the compare release's frame, or the LiDAR view's, right
+        // of the split.
+        if let (Some(split), Some((texture, _))) = (
+            self.split_share(),
             self.wayback
                 .compare_texture
                 .as_ref()
                 .filter(|(_, shown)| *shown == compare_release(self)),
         ) {
-            let x = rect.left() + rect.width() * compare.split;
+            let x = rect.left() + rect.width() * split;
             let right =
                 painter.with_clip_rect(Rect::from_min_max(Pos2::new(x, rect.top()), rect.max));
             // Its sky is left to the sky layer too: drawn straight over the main
@@ -1066,7 +1068,7 @@ impl App {
                     size: [image.width as u32, image.height as u32],
                     screen_rows: image.screen,
                 });
-            let lidar = self.active_lidar_view();
+            let lidar = self.active_lidar_view().zip(self.lidar_relief());
             self.map_data.buildings.draw(
                 painter,
                 &geometry.buildings,
@@ -1274,8 +1276,12 @@ fn draw_planet(
     painter.add(egui::Shape::mesh(mesh));
 }
 
-/// The release index the swipe compare shows right of the split.
+/// The frame the swipe compare shows right of the split: a release's index, or the
+/// LiDAR view's (`CompareRelease::LIDAR_REL`).
 fn compare_release(app: &App) -> u16 {
+    if app.active_lidar_view().is_some() {
+        return globecraft_render::worker::CompareRelease::LIDAR_REL;
+    }
     app.active_compare()
         .map_or(0, |compare| compare.index as u16)
 }
