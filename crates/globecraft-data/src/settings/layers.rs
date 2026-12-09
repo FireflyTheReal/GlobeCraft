@@ -385,7 +385,7 @@ mod tests {
         back.apply(&json);
         assert_eq!(
             back.building_models_off.switches(),
-            [true, false, true, true]
+            [true, false, true, true, true]
         );
         assert!(!loaded.regional_terrain_off.on(ahn));
         assert_eq!(

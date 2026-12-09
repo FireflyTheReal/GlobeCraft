@@ -265,7 +265,7 @@ pub struct Eye {
 }
 
 /// Screen-space error (points) above which a tile's children are read.
-const MAX_SCREEN_ERROR_POINTS: f64 = 16.0;
+pub(super) const MAX_SCREEN_ERROR_POINTS: f64 = 16.0;
 /// The screen's height the error is measured against (points): a typical window.
 const SCREEN_POINTS: f64 = 1_000.0;
 /// Seen from less tilted than this, every direction is in view.

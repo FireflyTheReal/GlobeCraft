@@ -364,7 +364,13 @@ mod tests {
         };
         let started = std::time::Instant::now();
         while started.elapsed() < std::time::Duration::from_secs(40) {
-            models.update(&runtime, true, [true; 4], camera.into(), || {});
+            models.update(
+                &runtime,
+                true,
+                [true; globecraft_data::building_models::SOURCES.len()],
+                camera.into(),
+                || {},
+            );
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let snapshot = models.snapshot().unwrap();

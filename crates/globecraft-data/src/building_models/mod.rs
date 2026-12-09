@@ -7,6 +7,7 @@
 mod disk;
 mod draco;
 pub mod gltf;
+mod i3s;
 mod meshopt;
 pub mod shape;
 pub mod tileset;
@@ -17,14 +18,24 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tileset::{Content, Eye, Region, Tileset};
 
-/// A national building model streamed as 3D Tiles.
+/// How a model is streamed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelFormat {
+    /// 3D Tiles 1.0/1.1: tilesets of b3dm or glb contents.
+    Tiles3d,
+    /// An I3S scene layer of node pages and Draco geometries (`i3s`).
+    I3s,
+}
+
+/// A national building model streamed as 3D Tiles or I3S.
 #[derive(Clone, Copy, Debug)]
 pub struct ModelSource {
     /// Saved in the settings: never change one.
     pub code: &'static str,
     /// Its name in the Data Sources window (a locale key).
     pub name_key: &'static str,
-    /// Its tilesets' roots.
+    pub format: ModelFormat,
+    /// Its tilesets' roots (I3S: its scene layers).
     pub roots: &'static [&'static str],
     /// Where it has buildings (west, south, east, north in degrees): its tilesets are
     /// read only when the view is in one.
@@ -33,9 +44,10 @@ pub struct ModelSource {
     pub credit: &'static str,
 }
 
-pub const SOURCES: [ModelSource; 4] = [
+pub const SOURCES: [ModelSource; 5] = [
     ModelSource {
         code: "models_3dbag",
+        format: ModelFormat::Tiles3d,
         name_key: "buildings-model-3dbag",
         roots: &["https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json"],
         coverage: &[[3.2, 50.7, 7.3, 53.7]],
@@ -43,6 +55,7 @@ pub const SOURCES: [ModelSource; 4] = [
     },
     ModelSource {
         code: "models_basemap_de",
+        format: ModelFormat::Tiles3d,
         name_key: "buildings-model-basemap-de",
         roots: &["https://sgx.geodatenzentrum.de/gdz_basemapde_3d_gebaeude/lod2_4326_null.json"],
         coverage: &[[5.8, 47.2, 15.1, 55.1]],
@@ -50,6 +63,7 @@ pub const SOURCES: [ModelSource; 4] = [
     },
     ModelSource {
         code: "models_swisstopo",
+        format: ModelFormat::Tiles3d,
         name_key: "buildings-model-swisstopo",
         roots: &["https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json"],
         coverage: &[[5.9, 45.8, 10.5, 47.9]],
@@ -57,10 +71,21 @@ pub const SOURCES: [ModelSource; 4] = [
     },
     ModelSource {
         code: plateau::CODE,
+        format: ModelFormat::Tiles3d,
         name_key: "buildings-model-plateau",
         roots: plateau::ROOTS,
         coverage: &[[122.9, 24.0, 146.0, 45.6]],
         credit: "PLATEAU, MLIT Japan (CC BY 4.0)",
+    },
+    ModelSource {
+        code: "models_estonia",
+        format: ModelFormat::I3s,
+        name_key: "buildings-model-estonia",
+        roots: &[
+            "https://tiles.arcgis.com/tiles/ZYGCYltwz5ExeoGm/arcgis/rest/services/Hooned_LOD2/SceneServer/layers/0",
+        ],
+        coverage: &[[21.7, 57.5, 28.3, 59.8]],
+        credit: "3D buildings LoD2: Maa- ja Ruumiamet 2025",
     },
 ];
 
@@ -515,13 +540,18 @@ impl BuildingModels {
                     let (tx, repaint, address) =
                         (self.tx.clone(), repaint.clone(), address.to_string());
                     runtime.spawn(async move {
-                        let result = read_tileset(
-                            address,
-                            glam::DMat4::IDENTITY,
-                            false,
-                            disk::Order::ServerFirst,
-                        )
-                        .await;
+                        let result = match SOURCES[source].format {
+                            ModelFormat::Tiles3d => {
+                                read_tileset(
+                                    address,
+                                    glam::DMat4::IDENTITY,
+                                    false,
+                                    disk::Order::ServerFirst,
+                                )
+                                .await
+                            }
+                            ModelFormat::I3s => i3s::read_layer(&address).await,
+                        };
                         let _ = tx.send(Arrival::Root {
                             source,
                             root,
@@ -728,7 +758,10 @@ async fn load(
 ) -> Result<ModelTile, crate::Error> {
     let bytes = disk::cached(address, disk::Order::DiskFirst).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
-        let triangles = gltf::decode(&bytes, transform)?;
+        let triangles = match SOURCES[source].format {
+            ModelFormat::Tiles3d => gltf::decode(&bytes, transform)?,
+            ModelFormat::I3s => i3s::decode(&bytes, transform)?,
+        };
         Ok(ModelTile::new(shape::buildings(&triangles), source))
     })
     .await
@@ -910,6 +943,7 @@ mod tests {
             ("Delft", 52.0116, 4.3571),
             // LoD1 alone (PLATEAU's Miyazaki prefecture).
             ("Nobeoka", 32.5823, 131.6650),
+            ("Tallinn", 59.4372, 24.7454),
         ]
         .into_iter()
         .filter(|(name, ..)| only.is_empty() || only == *name)

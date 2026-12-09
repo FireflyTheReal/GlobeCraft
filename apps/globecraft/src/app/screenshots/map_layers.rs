@@ -764,8 +764,9 @@ fn buildings_screenshots() {
     }
 }
 
-/// The national 3D building models (3D BAG, basemap.de, swisstopo, PLATEAU) in place
-/// of the blocks, tilted over a city of each. Manual: streams their 3D Tiles.
+/// The national 3D building models (3D BAG, basemap.de, swisstopo, PLATEAU LoD2 and
+/// LoD1, Maa- ja Ruumiamet) in place of the blocks, tilted over a city of each.
+/// Manual: streams their 3D Tiles and I3S layers.
 #[test]
 #[ignore = "manual: needs network; national 3D building models"]
 fn building_models_screenshots() {
@@ -785,6 +786,8 @@ fn building_models_screenshots() {
         ("46-models-munich", 48.1372, 11.5761, 0.6, 62.0, 20.0),
         ("46-models-zurich", 47.3712, 8.5434, 0.5, 62.0, 330.0),
         ("46-models-tokyo", 35.7295, 139.7155, 0.9, 62.0, 250.0),
+        ("46-models-tallinn", 59.4365, 24.7470, 0.6, 62.0, 200.0),
+        ("46-models-nobeoka", 32.5823, 131.6650, 0.8, 62.0, 30.0),
     ]
     .into_iter()
     .filter(|(name, ..)| only.is_empty() || name.contains(only.as_str()))

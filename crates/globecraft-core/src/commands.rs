@@ -638,7 +638,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "building",
         Map,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["models_3dbag","models_basemap_de","models_swisstopo","models_plateau"],"description":"A national 3D building model (roofs as built) drawn by the Buildings layer in place of Overture's blocks where it has buildings: Netherlands 3D BAG, Germany basemap.de LoD2, Switzerland swissBUILDINGS3D, Japan PLATEAU"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["models_3dbag","models_basemap_de","models_swisstopo","models_plateau","models_estonia"],"description":"A national 3D building model (roofs as built) drawn by the Buildings layer in place of Overture's blocks where it has buildings: Netherlands 3D BAG, Germany basemap.de LoD2, Switzerland swissBUILDINGS3D, Japan PLATEAU, Estonia Maa- ja Ruumiamet"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
         "data.terrain",

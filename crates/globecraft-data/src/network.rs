@@ -55,7 +55,7 @@ pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES 
 pub(crate) const AIR_QUALITY_USER_AGENT: &str = user_agent!("air quality; OpenAQ");
 pub(crate) const POINT_CLOUDS_USER_AGENT: &str = user_agent!("point clouds; IGN LiDAR HD");
 pub(crate) const BUILDING_MODELS_USER_AGENT: &str =
-    user_agent!("3D buildings; 3D BAG, basemap.de, swisstopo, PLATEAU");
+    user_agent!("3D buildings; 3D BAG, basemap.de, swisstopo, PLATEAU, Maa- ja Ruumiamet");
 pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; CelesTrak");
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
@@ -297,7 +297,7 @@ pub static SERVICES: &[Service] = &[
     },
     Service {
         id: "building-models",
-        name: "3D building models (3D BAG, basemap.de, swisstopo, PLATEAU)",
+        name: "3D building models (3D BAG, basemap.de, swisstopo, PLATEAU, Maa- ja Ruumiamet)",
         name_key: None,
         category: Category::MapData,
         hosts: &[
@@ -306,6 +306,7 @@ pub static SERVICES: &[Service] = &[
             "3d.geo.admin.ch",
             "api.plateauview.mlit.go.jp",
             "assets.cms.plateau.reearth.io",
+            "tiles.arcgis.com",
         ],
         user_agent: Some(BUILDING_MODELS_USER_AGENT),
         limit: RequestLimit::OnDemand,

@@ -1055,6 +1055,7 @@ data-sources-building-models = National 3D building models, drawn in place of th
 buildings-model-3dbag = Netherlands: 3D BAG (LoD2.2)
 buildings-model-basemap-de = Germany: basemap.de LoD2
 buildings-model-swisstopo = Switzerland: swissBUILDINGS3D
+buildings-model-estonia = Estonia: Maa- ja Ruumiamet LoD2
 buildings-model-plateau = Japan: PLATEAU (LoD2, else LoD1)
 data-sources-regional-terrain = Regional LiDAR terrain, laid over the relief where it has heights
 terrain-regional-ahn = Netherlands 0.5 m terrain (AHN4)
