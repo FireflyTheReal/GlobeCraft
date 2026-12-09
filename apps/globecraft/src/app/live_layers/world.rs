@@ -712,6 +712,7 @@ mod tests {
             roads: None,
             buildings: None,
             models: None,
+            point_cloud: None,
             trees: None,
             sun: None,
             imagery: None,

@@ -974,10 +974,10 @@ impl App {
             self.frame.raster_scale,
         );
         self.paint_screen_rasters(painter, &display_basis, rect);
-        // The points under every line and name.
-        self.paint_point_clouds(painter, &display_basis, rect);
+        // The blocks' mesh also carries the LiDAR points.
+        let meshed = self.layer(MapLayer::Buildings) || self.layer(MapLayer::PointClouds);
         let live_geometry = if self.layer(MapLayer::Roads)
-            || self.layer(MapLayer::Buildings)
+            || meshed
             || self.layer(MapLayer::Traffic)
             || self.layer(MapLayer::Vessels)
             || self.layer(MapLayer::Satellites)
@@ -1051,10 +1051,8 @@ impl App {
             );
             taken.add(self.map_data.roads.placed());
         }
-        // Blocks over the roads they stand beside.
-        if self.layer(MapLayer::Buildings)
-            && let Some(geometry) = &live_geometry
-        {
+        // Blocks (and LiDAR points) over the roads they stand beside.
+        if meshed && let Some(geometry) = &live_geometry {
             // The frame on screen, whose photograph the roofs show.
             let frame = self
                 .frame
@@ -1070,7 +1068,7 @@ impl App {
             self.map_data
                 .buildings
                 .draw(painter, &geometry.buildings, &geometry.input.view, frame);
-        } else if !self.layer(MapLayer::Buildings) || !self.explorer.on_earth() {
+        } else if !meshed || !self.explorer.on_earth() {
             self.map_data.buildings.release();
         }
         if self.layer(MapLayer::Traffic)

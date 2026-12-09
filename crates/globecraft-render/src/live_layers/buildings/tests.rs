@@ -767,9 +767,9 @@ fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models::ModelBuild
 #[test]
 fn a_model_building_shows_the_faces_turned_to_the_camera_in_place_of_the_block() {
     use globecraft_data::building_models::{ModelSnapshot, ModelTile};
-    let models = Some(Arc::new(ModelSnapshot {
-        tiles: vec![Arc::new(ModelTile::new(vec![model_box(48.0, 11.0)], 0))],
-    }));
+    let models = Some(Arc::new(ModelSnapshot::new(vec![Arc::new(
+        ModelTile::new(vec![model_box(48.0, 11.0)], 0),
+    )])));
     // Straight down: the roof alone (two triangles); the blocks' tiles left out.
     let mut input = view(0.0, 0.0);
     input.buildings = None;
@@ -795,4 +795,69 @@ fn a_model_building_shows_the_faces_turned_to_the_camera_in_place_of_the_block()
         one_block + 4 * 3,
         "{blocks_alone} {with_model} {one_block}"
     );
+}
+
+#[test]
+fn each_triangle_of_a_model_face_is_culled_on_its_own() {
+    use globecraft_data::building_models::{ModelBuilding, ModelFace, ModelSnapshot, ModelTile};
+    // Two south-facing walls drawn as one face, 50 m either side of the camera's
+    // line of sight (it looks east): it sees the front of the northern one only.
+    let wall = |north: f32| {
+        [
+            [-100.0, north, 0.0],
+            [100.0, north, 0.0],
+            [100.0, north, 20.0],
+            [-100.0, north, 20.0],
+        ]
+    };
+    let mut points = wall(-50.0).to_vec();
+    points.extend(wall(50.0));
+    let building = ModelBuilding {
+        lat: 48.0,
+        lon: 11.0,
+        points,
+        // Wound to face south (towards -north).
+        triangles: vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
+        faces: vec![ModelFace {
+            normal: [0.0, -1.0, 0.0],
+            roof: false,
+            two_sided: false,
+            triangles: 0..4,
+        }],
+        height_m: 20.0,
+        radius_m: 112.0,
+    };
+    let mut input = view(60.0, 90.0);
+    input.buildings = None;
+    input.models = Some(Arc::new(ModelSnapshot::new(vec![Arc::new(
+        ModelTile::new(vec![building], 0),
+    )])));
+    assert_eq!(project(&input, None, None).indices.len() / 3, 2);
+}
+
+#[test]
+fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
+    use globecraft_data::point_clouds::{Cloud, CloudPoint};
+    let point = |lat: f64, class: u8| CloudPoint {
+        lat,
+        lon: 11.0,
+        height_m: 0.0,
+        class,
+    };
+    // Ground and a tree in front of the camera (it looks north from the south of
+    // 48°), and one point far behind it.
+    let cloud = Cloud {
+        points: vec![point(48.0, 2), point(48.0005, 5), point(47.9, 2)],
+        lat: 48.0,
+        lon: 11.0,
+        radius_m: 100.0,
+    };
+    let mut input = view(60.0, 0.0);
+    input.buildings = None;
+    input.point_cloud = Some(Arc::new(cloud));
+    let mesh = project(&input, None, None);
+    assert_eq!(mesh.indices.len() / 3, 4, "two squares");
+    let colours: std::collections::HashSet<[u8; 4]> =
+        mesh.vertices.iter().map(|v| v.colour).collect();
+    assert_eq!(colours.len(), 2, "ground and tree each their own colour");
 }

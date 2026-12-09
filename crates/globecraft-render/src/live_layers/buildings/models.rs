@@ -55,8 +55,11 @@ struct ModelScratch {
     world: Vec<DVec3>,
     seen: Vec<Option<Corner>>,
     depth: Vec<f64>,
-    /// A face's own points: the building's corner each is, by the building's corner.
-    taken: Vec<u32>,
+    /// Each building corner's point in the face being laid out, stamped with that
+    /// face: one table for the building rather than one cleared per face (a
+    /// swisstopo building has hundreds of corners and of faces).
+    taken: Vec<(u32, u32)>,
+    stamp: u32,
     corners: Vec<Corner>,
     places: Vec<([f32; 3], u32)>,
     triangles: Vec<u32>,
@@ -118,6 +121,8 @@ fn model(
     scratch.world.clear();
     scratch.seen.clear();
     scratch.depth.clear();
+    scratch.taken.clear();
+    scratch.taken.resize(building.points.len(), (u32::MAX, 0));
     for &[e, n, u] in &building.points {
         let point =
             origin + (east * f64::from(e) + north * f64::from(n) + up * f64::from(u)) * scale;
@@ -176,14 +181,14 @@ fn model(
         let mut normal = (east * nx + north * ny + up * nz).normalize_or(up);
         let triangles =
             &building.triangles[face.triangles.start as usize..face.triangles.end as usize];
+        // Which way it is seen, by its first triangle; each triangle is culled
+        // on its own below (the face's parts can lie on both sides of the camera).
         let Some(&[first, ..]) = triangles.first() else {
             continue;
         };
-        let toward = camera - scratch.world[first as usize];
-        if normal.dot(toward) <= 0.0 {
-            if !face.two_sided {
-                continue;
-            }
+        let outward = normal;
+        let facing = |corner: u32| outward.dot(camera - scratch.world[corner as usize]) > 0.0;
+        if face.two_sided && !facing(first) {
             // Seen from its other side: lit as that side.
             normal = -normal;
         }
@@ -213,18 +218,21 @@ fn model(
             DVec3::new(-level.y, level.x, 0.0).normalize_or(DVec3::X)
         };
         // Its triangles wholly in front go into one face; the others are cut.
-        scratch.taken.clear();
-        scratch.taken.resize(building.points.len(), u32::MAX);
+        scratch.stamp = scratch.stamp.wrapping_add(1);
+        let stamp = scratch.stamp;
         scratch.corners.clear();
         scratch.places.clear();
         scratch.triangles.clear();
         let mut middle = DVec3::ZERO;
         for &[a, b, c] in triangles {
+            if !face.two_sided && !(facing(a) || facing(b) || facing(c)) {
+                continue;
+            }
             let corners = [a, b, c].map(|i| i as usize);
             if corners.iter().all(|&i| scratch.seen[i].is_some()) {
                 for &i in &corners {
-                    if scratch.taken[i] == u32::MAX {
-                        scratch.taken[i] = scratch.corners.len() as u32;
+                    if scratch.taken[i].0 != stamp {
+                        scratch.taken[i] = (stamp, scratch.corners.len() as u32);
                         scratch.corners.push(scratch.seen[i].expect("seen"));
                         scratch.places.push(place(
                             paint_kind,
@@ -235,7 +243,7 @@ fn model(
                         ));
                         middle += scratch.world[i];
                     }
-                    scratch.triangles.push(scratch.taken[i]);
+                    scratch.triangles.push(scratch.taken[i].1);
                 }
             } else if corners.iter().any(|&i| scratch.depth[i] > 0.0) {
                 // Reaching behind the camera: cut where it passes it.

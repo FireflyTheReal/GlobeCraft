@@ -74,7 +74,14 @@ pub fn decode(bytes: &[u8], transform: DMat4) -> Result<Triangles, Error> {
         _ => (0..array(&json, "nodes").len()).collect(),
     };
     let mut stack: Vec<(usize, DMat4, u32)> = roots.into_iter().map(|n| (n, place, 0)).collect();
+    let mut visits = 0;
     while let Some((index, parent, depth)) = stack.pop() {
+        // Nodes shared by many parents would be visited once per path: a file that
+        // asks for more than this is broken, or built to hang us.
+        visits += 1;
+        if visits > MAX_NODE_VISITS {
+            return Err(Error::Unsupported("glTF nodes shared past reason".into()));
+        }
         let Some(node) = array(&json, "nodes").get(index) else {
             continue;
         };
@@ -117,6 +124,8 @@ pub fn decode(bytes: &[u8], transform: DMat4) -> Result<Triangles, Error> {
 
 /// Nodes nested deeper than this are a broken (or cyclic) file.
 const MAX_NODE_DEPTH: u32 = 64;
+/// Node visits at most for one content (one per path from a scene's root).
+const MAX_NODE_VISITS: u32 = 100_000;
 
 /// A b3dm's glb, its `RTC_CENTER` and its batch table's `gml_id`s, when it has them.
 type B3dm<'a> = (&'a [u8], Option<DVec3>, Option<Vec<String>>);

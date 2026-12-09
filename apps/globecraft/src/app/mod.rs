@@ -69,7 +69,6 @@ mod panes;
 mod picked;
 mod place_paths;
 mod places;
-mod point_clouds;
 mod pointer;
 mod poster;
 mod poster_large;
@@ -644,6 +643,7 @@ impl eframe::App for App {
                 || self.layer(MapLayer::Satellites)
                 || self.layer(MapLayer::Roads)
                 || self.layer(MapLayer::Buildings)
+                || self.layer(MapLayer::PointClouds)
                 || self.layer(MapLayer::Traffic)
                 || self.layer(MapLayer::Aurora)
                 || self.layer(MapLayer::Webcams)

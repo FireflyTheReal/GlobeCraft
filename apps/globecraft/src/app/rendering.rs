@@ -493,6 +493,7 @@ impl App {
                     .then(|| self.aircraft_input(basis, rect, self.cam.alt, pixels_per_point)),
                 live_layers: (self.layer(MapLayer::Roads)
                     || self.layer(MapLayer::Buildings)
+                    || self.layer(MapLayer::PointClouds)
                     || self.layer(MapLayer::Traffic)
                     || self.layer(MapLayer::Vessels)
                     || self.layer(MapLayer::Satellites)

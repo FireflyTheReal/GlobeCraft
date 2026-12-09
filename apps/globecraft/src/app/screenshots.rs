@@ -110,6 +110,11 @@ fn settle(h: &mut Harness<'static, App>, seconds: f32) {
 }
 
 fn save(h: &mut Harness<'static, App>, dir: &std::path::Path, name: &str) {
+    // The blocks' picture is drawn by a pass queued only on a frame whose mesh
+    // changed; the frame rendered here would show it blank while the mesh holds
+    // still (points alone, or blocks that stopped fading). Drawn again first.
+    h.state_mut().map_data.buildings.release();
+    h.step();
     let image = h.render().expect("render");
     let path = dir.join(format!("{name}.png"));
     image.save(&path).expect("save screenshot");

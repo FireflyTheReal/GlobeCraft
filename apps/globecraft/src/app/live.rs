@@ -59,9 +59,8 @@ pub(super) struct LiveState {
     pub(super) cyclones: globecraft_data::cyclones::LiveCyclones,
     pub(super) lightning: globecraft_data::lightning::LiveLightning,
     pub(super) air_quality: globecraft_data::air_quality::LiveAirQuality,
-    /// IGN's LiDAR points round what the camera looks at, and as placed.
+    /// IGN's LiDAR points round what the camera looks at.
     pub(super) point_clouds: globecraft_data::point_clouds::LivePointClouds,
-    pub(super) point_cloud_shapes: super::point_clouds::PointCloudShapes,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
     pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
@@ -196,7 +195,6 @@ impl LiveState {
             lightning: Default::default(),
             air_quality: Default::default(),
             point_clouds: Default::default(),
-            point_cloud_shapes: Default::default(),
             wind: Default::default(),
             wind_overlay: Default::default(),
             temperature: Default::default(),

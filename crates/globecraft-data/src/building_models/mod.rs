@@ -4,6 +4,7 @@
 //! view comes within its country; the tiles the view needs load nearest first, are
 //! cut into buildings (`shape`) and stood on the app's own ground by the renderer.
 //! shortcut: contents are kept in memory only (`MAX_CACHE_BYTES`), not on disk.
+mod disk;
 mod draco;
 pub mod gltf;
 mod meshopt;
@@ -55,7 +56,7 @@ pub const SOURCES: [ModelSource; 4] = [
         credit: "© swisstopo (swissBUILDINGS3D)",
     },
     ModelSource {
-        code: "models_plateau",
+        code: plateau::CODE,
         name_key: "buildings-model-plateau",
         roots: plateau::ROOTS,
         coverage: &[[122.9, 24.0, 146.0, 45.6]],
@@ -172,13 +173,60 @@ impl ModelTile {
 #[derive(Debug, Default)]
 pub struct ModelSnapshot {
     pub tiles: Vec<Arc<ModelTile>>,
+    /// Each grid cell's tiles (indices into `tiles`), for `covers`: it is asked once
+    /// per Overture building on each projection.
+    cells: HashMap<(i32, i32), Vec<u32>>,
+    /// Tiles over more than `MAX_CELLS_PER_TILE` cells: checked everywhere.
+    wide: Vec<u32>,
+}
+
+/// `ModelSnapshot::covers`' grid step (degrees): about a kilometre, the size of a
+/// leaf tile.
+const COVER_CELL_DEG: f64 = 0.01;
+/// A tile over more cells than this is listed once, not in each cell.
+const MAX_CELLS_PER_TILE: i64 = 64;
+
+fn cover_cell(lat: f64, lon: f64) -> (i32, i32) {
+    (
+        (lat / COVER_CELL_DEG).floor() as i32,
+        (lon / COVER_CELL_DEG).floor() as i32,
+    )
 }
 
 impl ModelSnapshot {
+    pub fn new(tiles: Vec<Arc<ModelTile>>) -> Self {
+        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        let mut wide = Vec::new();
+        for (index, tile) in tiles.iter().enumerate() {
+            if !(tile.south <= tile.north && tile.west <= tile.east) {
+                continue; // No buildings: it covers nothing.
+            }
+            let (south, west) = cover_cell(tile.south, tile.west);
+            let (north, east) = cover_cell(tile.north, tile.east);
+            let count =
+                (i64::from(north) - i64::from(south) + 1) * (i64::from(east) - i64::from(west) + 1);
+            if count > MAX_CELLS_PER_TILE {
+                wide.push(index as u32);
+                continue;
+            }
+            for row in south..=north {
+                for column in west..=east {
+                    cells.entry((row, column)).or_default().push(index as u32);
+                }
+            }
+        }
+        Self { tiles, cells, wide }
+    }
+
     /// Whether a model shows buildings at (`lat`, `lon`): Overture's block there is
     /// left out.
     pub fn covers(&self, lat: f64, lon: f64) -> bool {
-        self.tiles.iter().any(|tile| tile.covers(lat, lon))
+        self.cells
+            .get(&cover_cell(lat, lon))
+            .into_iter()
+            .flatten()
+            .chain(&self.wide)
+            .any(|&index| self.tiles[index as usize].covers(lat, lon))
     }
 
     /// The sources whose buildings show.
@@ -231,8 +279,11 @@ struct SourceState {
     tilesets: Vec<Option<Tileset>>,
     /// Roots asked for (and when, for a retry).
     roots_asked: HashMap<usize, Instant>,
-    /// External tilesets asked for (tile index per root, and when).
-    grafts_asked: HashMap<(usize, usize), Instant>,
+    /// External tilesets asked for (tile index per root): when, or `None` while the
+    /// load is under way (a slow one is not asked for twice, so not grafted twice).
+    grafts_asked: HashMap<(usize, usize), Option<Instant>>,
+    /// Roots under way.
+    roots_loading: std::collections::HashSet<usize>,
     loading: usize,
     error: Option<String>,
 }
@@ -320,7 +371,7 @@ impl BuildingModels {
                 && old.tiles.iter().zip(&tiles).all(|(a, b)| Arc::ptr_eq(a, b))
         });
         if !same {
-            self.snapshot = Some(Arc::new(ModelSnapshot { tiles }));
+            self.snapshot = Some(Arc::new(ModelSnapshot::new(tiles)));
         }
         self.evict();
     }
@@ -354,11 +405,17 @@ impl BuildingModels {
                 } => {
                     let state = &mut self.sources[source];
                     state.loading -= 1;
+                    state.roots_loading.remove(&root);
                     match result {
-                        Ok(tileset) => {
-                            state
-                                .tilesets
-                                .resize_with(SOURCES[source].roots.len(), || None);
+                        Ok(mut tileset) => {
+                            let spec = &SOURCES[source];
+                            state.tilesets.resize_with(spec.roots.len(), || None);
+                            // PLATEAU's LoD1 for the cities without LoD2.
+                            if let Some(lod2) = plateau::lod2_of(spec, root)
+                                .and_then(|pair| state.tilesets[pair].as_ref())
+                            {
+                                plateau::lod1_fill(&mut tileset, lod2);
+                            }
                             state.tilesets[root] = Some(tileset);
                         }
                         Err(error) => {
@@ -380,14 +437,23 @@ impl BuildingModels {
                     state.loading -= 1;
                     let root = tile >> TILE_BITS;
                     let index = tile & TILE_MASK;
+                    let failed = result.is_err();
                     let grafted = result.and_then(|sub| {
                         let tileset = state
                             .tilesets
                             .get_mut(root)
                             .and_then(Option::as_mut)
                             .ok_or_else(|| crate::Error::msg("tileset gone"))?;
-                        Ok(tileset.attach(sub, index))
+                        // Grafted once only, however many times it came.
+                        if tileset.tiles[index].children.is_empty() {
+                            tileset.attach(sub, index);
+                        }
+                        Ok(())
                     });
+                    // A failure is asked for again after `RETRY`; a success never.
+                    state
+                        .grafts_asked
+                        .insert((root, index), failed.then(Instant::now));
                     if let Err(error) = grafted {
                         crate::log_line!("Building models: {}: {error}", SOURCES[source].code);
                         state.error = Some(error.to_string());
@@ -433,17 +499,29 @@ impl BuildingModels {
         for (root, address) in spec.roots.iter().enumerate() {
             let Some(tileset) = &state.tilesets[root] else {
                 // A root not read: ask for it, unless the last try is recent.
-                let due = state
-                    .roots_asked
-                    .get(&root)
-                    .is_none_or(|at| at.elapsed() >= RETRY);
+                // PLATEAU's LoD1 waits for the LoD2 it leaves cities out for.
+                let waits =
+                    plateau::lod2_of(spec, root).is_some_and(|pair| state.tilesets[pair].is_none());
+                let due = !waits
+                    && !state.roots_loading.contains(&root)
+                    && state
+                        .roots_asked
+                        .get(&root)
+                        .is_none_or(|at| at.elapsed() >= RETRY);
                 if due && state.loading < PARALLEL_LOADS && root_in_range(spec, root, eye) {
                     state.roots_asked.insert(root, Instant::now());
+                    state.roots_loading.insert(root);
                     state.loading += 1;
                     let (tx, repaint, address) =
                         (self.tx.clone(), repaint.clone(), address.to_string());
                     runtime.spawn(async move {
-                        let result = read_tileset(address, glam::DMat4::IDENTITY, false).await;
+                        let result = read_tileset(
+                            address,
+                            glam::DMat4::IDENTITY,
+                            false,
+                            disk::Order::ServerFirst,
+                        )
+                        .await;
                         let _ = tx.send(Arrival::Root {
                             source,
                             root,
@@ -506,14 +584,16 @@ impl BuildingModels {
                     }
                     Content::Tileset(address) => {
                         let key = (root, tile);
-                        let due = state
-                            .grafts_asked
-                            .get(&key)
-                            .is_none_or(|at| at.elapsed() >= RETRY);
+                        // Not asked for yet, or failed long enough ago.
+                        let due = match state.grafts_asked.get(&key) {
+                            None => true,
+                            Some(Some(failed)) => failed.elapsed() >= RETRY,
+                            Some(None) => false,
+                        };
                         if !due {
                             continue;
                         }
-                        state.grafts_asked.insert(key, Instant::now());
+                        state.grafts_asked.insert(key, None);
                         state.loading += 1;
                         let (tx, repaint, address) =
                             (self.tx.clone(), repaint.clone(), address.clone());
@@ -521,7 +601,8 @@ impl BuildingModels {
                             (tileset.tiles[tile].transform, tileset.tiles[tile].adds);
                         let tile = (root << TILE_BITS) | tile;
                         runtime.spawn(async move {
-                            let result = read_tileset(address, frame, adds).await;
+                            let result =
+                                read_tileset(address, frame, adds, disk::Order::DiskFirst).await;
                             let _ = tx.send(Arrival::Tileset {
                                 source,
                                 tile,
@@ -583,6 +664,11 @@ fn chain(error: &crate::Error) -> String {
     text
 }
 
+/// The models' files kept on disk (bytes), for the settings page.
+pub fn disk_usage() -> u64 {
+    disk::usage()
+}
+
 /// A tile index packs its root in the bits above these.
 const TILE_BITS: usize = 40;
 const TILE_MASK: usize = (1 << TILE_BITS) - 1;
@@ -625,8 +711,9 @@ async fn read_tileset(
     address: String,
     frame: glam::DMat4,
     adds: bool,
+    order: disk::Order,
 ) -> Result<Tileset, crate::Error> {
-    let json = fetch(&address).await?;
+    let json = disk::cached(&address, order).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
         Tileset::parse_under(&json, &address, frame, adds)
     })
@@ -639,7 +726,7 @@ async fn load(
     transform: glam::DMat4,
     source: usize,
 ) -> Result<ModelTile, crate::Error> {
-    let bytes = fetch(address).await?;
+    let bytes = disk::cached(address, disk::Order::DiskFirst).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
         let triangles = gltf::decode(&bytes, transform)?;
         Ok(ModelTile::new(shape::buildings(&triangles), source))
@@ -747,6 +834,71 @@ mod tests {
     }
 
     #[test]
+    fn the_grid_finds_the_tile_over_a_place() {
+        let building = |lat: f64, lon: f64, radius_m: f32| ModelBuilding {
+            lat,
+            lon,
+            points: Vec::new(),
+            triangles: Vec::new(),
+            faces: Vec::new(),
+            height_m: 10.0,
+            radius_m,
+        };
+        let tile = |buildings| Arc::new(ModelTile::new(buildings, 0));
+        let snapshot = ModelSnapshot::new(vec![
+            // A block in Delft, across a cell edge (52.01°).
+            tile(vec![building(52.0098, 4.3571, 50.0)]),
+            // A whole canton, more cells than one tile is listed in.
+            tile(vec![building(47.0, 8.0, 40_000.0)]),
+            tile(Vec::new()),
+        ]);
+        assert!(snapshot.covers(52.0098, 4.3571));
+        assert!(snapshot.covers(52.0101, 4.3571));
+        assert!(!snapshot.covers(52.0098, 4.3600));
+        assert!(snapshot.covers(47.3, 8.2));
+        assert!(!snapshot.covers(48.0, 8.0));
+        assert_eq!(snapshot.wide.len(), 1);
+    }
+
+    #[test]
+    fn an_external_tileset_that_came_twice_is_grafted_once() {
+        let rad = |deg: f64| deg.to_radians();
+        let json = |content: &str| {
+            format!(
+                r#"{{"root":{{"boundingVolume":{{"region":[{},{},{},{},0,30]}},"geometricError":100,"content":{{"uri":"{content}"}}}}}}"#,
+                rad(4.0),
+                rad(52.0),
+                rad(4.01),
+                rad(52.01)
+            )
+        };
+        let mut models = BuildingModels::default();
+        let root =
+            Tileset::parse(json("sub.json").as_bytes(), "https://example.org/t.json").unwrap();
+        models.sources[0].tilesets = vec![Some(root)];
+        // A slow load asked for again after `RETRY`: both answers arrive.
+        models.sources[0].loading = 2;
+        for _ in 0..2 {
+            let sub =
+                Tileset::parse(json("a.glb").as_bytes(), "https://example.org/sub.json").unwrap();
+            models
+                .tx
+                .send(Arrival::Tileset {
+                    source: 0,
+                    tile: 0,
+                    result: Ok(sub),
+                })
+                .unwrap();
+        }
+        models.receive();
+        let tileset = models.sources[0].tilesets[0].as_ref().unwrap();
+        assert_eq!(tileset.tiles[0].children.len(), 1);
+        assert_eq!(models.sources[0].loading, 0);
+        // Read: never asked for again.
+        assert_eq!(models.sources[0].grafts_asked.get(&(0, 0)), Some(&None));
+    }
+
+    #[test]
     #[ignore = "live: streams the national 3D Tiles"]
     fn live_buildings_load_round_a_view() {
         let runtime = crate::runtime::ServiceRuntime::new().unwrap();
@@ -756,6 +908,8 @@ mod tests {
             ("Ikebukuro", 35.7295, 139.7109),
             ("Munich", 48.1374, 11.5755),
             ("Delft", 52.0116, 4.3571),
+            // LoD1 alone (PLATEAU's Miyazaki prefecture).
+            ("Nobeoka", 32.5823, 131.6650),
         ]
         .into_iter()
         .filter(|(name, ..)| only.is_empty() || only == *name)
