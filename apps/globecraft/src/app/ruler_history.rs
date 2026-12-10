@@ -87,8 +87,8 @@ impl App {
                 {
                     return false;
                 }
-                if let Some(id) = self.places.restore() {
-                    self.places.redo.push((id, redo_steps));
+                if let Some(redo) = self.places.restore() {
+                    self.places.redo.push((redo, redo_steps));
                 }
             }
             HistoryCommand::Redo => {
@@ -100,8 +100,16 @@ impl App {
                 {
                     return false;
                 }
-                if let Some((id, _)) = self.places.redo.pop() {
-                    self.places.delete(id, undo_steps, true);
+                match self.places.redo.pop() {
+                    Some((super::places::PlaceRedo::Delete(id), _)) => {
+                        self.places.delete(id, undo_steps, true);
+                    }
+                    Some((super::places::PlaceRedo::Move { id, to }, _)) => {
+                        if let Some(from) = self.places.place_at(id, to) {
+                            self.places.moved(id, from, undo_steps, true);
+                        }
+                    }
+                    None => {}
                 }
             }
         }

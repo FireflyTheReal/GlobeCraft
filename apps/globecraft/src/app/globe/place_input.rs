@@ -98,6 +98,15 @@ impl App {
                 let (lat, lon) = from;
                 self.run_reporting("places.move", json!({"lat": lat, "lon": lon}));
                 self.run_reporting("places.remove", serde_json::Value::Null);
+            } else if let Some((id, _)) = self.places.dragging
+                && self.places.items.find(id).is_some_and(|node| {
+                    matches!(&node.item, globecraft_core::placemark::PlaceItem::Marker(pm)
+                        if (pm.lat, pm.lon) != from)
+                })
+            {
+                // A move Undo can take back.
+                let steps = self.measure.paths.undo_steps();
+                self.places.moved(id, from, steps, false);
             }
             self.places.dragging = None;
         }

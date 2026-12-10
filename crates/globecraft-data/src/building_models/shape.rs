@@ -29,48 +29,142 @@ pub fn buildings(triangles: &Triangles) -> Vec<ModelBuilding> {
         .collect()
 }
 
-/// The triangles of each building: by feature, or where features are unknown by
-/// shared corners.
+/// The triangles of each building: by feature, each feature's split into the parts
+/// that stand apart. A feature is not always one building: swisstopo batches many
+/// buildings into each of its ids (in Davos one id held 35 separate pieces, some
+/// 500 m apart, stood on the ground as one: 10 Dec), and where features are unknown
+/// a content's triangles are all one.
 fn group(triangles: &Triangles) -> Vec<Vec<u32>> {
     let mut by_feature: HashMap<u32, Vec<u32>> = HashMap::new();
-    let mut loose = Vec::new();
     for (index, triangle) in triangles.triangles.iter().enumerate() {
-        match triangles.building[triangle[0] as usize] {
-            u32::MAX => loose.push(index as u32),
-            feature => by_feature.entry(feature).or_default().push(index as u32),
+        by_feature
+            .entry(triangles.building[triangle[0] as usize])
+            .or_default()
+            .push(index as u32);
+    }
+    let Some(&first) = triangles.points.first() else {
+        return Vec::new();
+    };
+    let ground = Level::at(first);
+    by_feature
+        .into_values()
+        .flat_map(|members| parts(triangles, &members, &ground))
+        .collect()
+}
+
+/// Corners this near are one when parts are joined (metres): Draco and the nodes'
+/// own transforms leave a shared corner's copies a few millimetres apart.
+const JOIN_STEP_M: f64 = 0.01;
+/// Parts whose boxes on the ground come this near are one building: a roof stored
+/// apart from its walls lies over them (metres).
+const PART_GAP_M: f64 = 0.5;
+
+/// East and north at a content's place, for its parts' boxes on the ground.
+struct Level {
+    east: DVec3,
+    north: DVec3,
+}
+
+impl Level {
+    fn at(point: DVec3) -> Self {
+        let (lat, lon, _) = ecef::to_geodetic(point);
+        let (sin_lat, cos_lat) = lat.to_radians().sin_cos();
+        let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
+        Self {
+            east: DVec3::new(-sin_lon, cos_lon, 0.0),
+            north: DVec3::new(-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat),
         }
     }
-    let mut groups: Vec<Vec<u32>> = by_feature.into_values().collect();
-    if !loose.is_empty() {
-        // Triangles sharing a corner, joined (union-find over corners).
-        let mut parent: HashMap<u32, u32> = HashMap::new();
-        fn find(parent: &mut HashMap<u32, u32>, mut x: u32) -> u32 {
-            while let Some(&p) = parent.get(&x).filter(|&&p| p != x) {
-                let grand = parent.get(&p).copied().unwrap_or(p);
-                parent.insert(x, grand);
-                x = p;
-            }
-            x
-        }
-        for &index in &loose {
-            let [a, b, c] = triangles.triangles[index as usize];
-            for corner in [a, b, c] {
-                parent.entry(corner).or_insert(corner);
-            }
-            let root = find(&mut parent, a);
-            for corner in [b, c] {
-                let other = find(&mut parent, corner);
-                parent.insert(other, root);
-            }
-        }
-        let mut by_root: HashMap<u32, Vec<u32>> = HashMap::new();
-        for &index in &loose {
-            let root = find(&mut parent, triangles.triangles[index as usize][0]);
-            by_root.entry(root).or_default().push(index);
-        }
-        groups.extend(by_root.into_values());
+}
+
+/// Union-find over `0..n`.
+struct Joined(Vec<usize>);
+
+impl Joined {
+    fn new(n: usize) -> Self {
+        Self((0..n).collect())
     }
-    groups
+    fn root(&mut self, mut x: usize) -> usize {
+        while self.0[x] != x {
+            self.0[x] = self.0[self.0[x]];
+            x = self.0[x];
+        }
+        x
+    }
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.root(a), self.root(b));
+        if a != b {
+            self.0[b] = a;
+        }
+    }
+}
+
+/// `members`' triangles in the parts that touch (share a corner) or overlap on the
+/// ground.
+fn parts(triangles: &Triangles, members: &[u32], ground: &Level) -> Vec<Vec<u32>> {
+    // Triangles sharing a corner are one piece.
+    let mut pieces = Joined::new(members.len());
+    let mut holder: HashMap<[i64; 3], usize> = HashMap::with_capacity(members.len() * 2);
+    for (local, &index) in members.iter().enumerate() {
+        for corner in triangles.triangles[index as usize] {
+            let at = triangles.points[corner as usize] / JOIN_STEP_M;
+            let key = [at.x, at.y, at.z].map(|v| v.round() as i64);
+            match holder.entry(key) {
+                std::collections::hash_map::Entry::Occupied(other) => {
+                    pieces.join(*other.get(), local);
+                }
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    slot.insert(local);
+                }
+            }
+        }
+    }
+    // Each piece's box on the ground: west, east, south, north (metres).
+    let mut piece_of: HashMap<usize, usize> = HashMap::new();
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    let mut piece_members: Vec<Vec<u32>> = Vec::new();
+    for (local, &index) in members.iter().enumerate() {
+        let root = pieces.root(local);
+        let piece = *piece_of.entry(root).or_insert_with(|| {
+            boxes.push([f64::MAX, f64::MIN, f64::MAX, f64::MIN]);
+            piece_members.push(Vec::new());
+            boxes.len() - 1
+        });
+        piece_members[piece].push(index);
+        for corner in triangles.triangles[index as usize] {
+            let point = triangles.points[corner as usize];
+            let (e, n) = (point.dot(ground.east), point.dot(ground.north));
+            let b = &mut boxes[piece];
+            *b = [b[0].min(e), b[1].max(e), b[2].min(n), b[3].max(n)];
+        }
+    }
+    if boxes.len() == 1 {
+        return piece_members;
+    }
+    // Pieces whose boxes meet are one building: swept west to east.
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|&a, &b| boxes[a][0].total_cmp(&boxes[b][0]));
+    let mut buildings = Joined::new(boxes.len());
+    let mut open: Vec<usize> = Vec::new();
+    for &piece in &order {
+        let [west, _, south, north] = boxes[piece];
+        open.retain(|&other| boxes[other][1] + PART_GAP_M >= west);
+        for &other in &open {
+            let [_, _, other_south, other_north] = boxes[other];
+            if other_south <= north + PART_GAP_M && south <= other_north + PART_GAP_M {
+                buildings.join(other, piece);
+            }
+        }
+        open.push(piece);
+    }
+    let mut by_building: HashMap<usize, Vec<u32>> = HashMap::new();
+    for (piece, members) in piece_members.into_iter().enumerate() {
+        by_building
+            .entry(buildings.root(piece))
+            .or_default()
+            .extend(members);
+    }
+    by_building.into_values().collect()
 }
 
 /// Corners closer than this are one (metres).
@@ -187,7 +281,16 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
         let mut sum = Vec3::ZERO;
         for &[a, b, c] in &list {
             let [pa, pb, pc] = [a, b, c].map(|i| Vec3::from(points[i as usize]));
-            sum += (pb - pa).cross(pc - pa);
+            // Turned as it was to be grouped: a two-sided triangle wound the other
+            // way would cancel its neighbours and leave the face's normal pointing
+            // anywhere (swisstopo's walls came out as roofs, the photo streaked
+            // down them: Davos, 10 Dec).
+            let cross = (pb - pa).cross(pc - pa);
+            sum += if two_sided && cross.z < 0.0 {
+                -cross
+            } else {
+                cross
+            };
         }
         let mut normal =
             sum.normalize_or(Vec3::new(x as f32, y as f32, z as f32).normalize_or(Vec3::Z));
@@ -213,4 +316,124 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
         height_m,
         radius_m,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A content in Davos built by hand: boxes (walls only) and roofs, each
+    /// triangle with its own corners as Draco gives them, all under feature `id`.
+    struct Content {
+        triangles: Triangles,
+        origin: DVec3,
+        level: Level,
+    }
+
+    impl Content {
+        fn new() -> Self {
+            let origin = ecef::from_geodetic(46.8, 9.83, 1_500.0);
+            Self {
+                triangles: Triangles::default(),
+                origin,
+                level: Level::at(origin),
+            }
+        }
+        fn at(&self, e: f64, n: f64, u: f64) -> DVec3 {
+            self.origin + self.level.east * e + self.level.north * n + self.origin.normalize() * u
+        }
+        fn triangle(&mut self, corners: [DVec3; 3], id: u32) {
+            let first = self.triangles.points.len() as u32;
+            for corner in corners {
+                // A few millimetres off, as copies of one corner come.
+                self.triangles.points.push(corner + DVec3::splat(0.002));
+                self.triangles.building.push(id);
+            }
+            self.triangles.triangles.push([first, first + 1, first + 2]);
+            self.triangles.two_sided.push(false);
+        }
+        /// Four walls round a square `side` metres wide at (e, n), `height` tall.
+        fn walls(&mut self, (e, n): (f64, f64), side: f64, height: f64, id: u32) {
+            let h = side / 2.0;
+            let ring = [(-h, -h), (h, -h), (h, h), (-h, h)];
+            for i in 0..4 {
+                let (a, b) = (ring[i], ring[(i + 1) % 4]);
+                let [a0, b0, b1, a1] = [
+                    self.at(e + a.0, n + a.1, 0.0),
+                    self.at(e + b.0, n + b.1, 0.0),
+                    self.at(e + b.0, n + b.1, height),
+                    self.at(e + a.0, n + a.1, height),
+                ];
+                self.triangle([a0, b0, b1], id);
+                self.triangle([a0, b1, a1], id);
+            }
+        }
+        /// A flat roof over the same square, its corners not the walls' own.
+        fn roof(&mut self, (e, n): (f64, f64), side: f64, height: f64, id: u32) {
+            let h = side / 2.0 - 0.05;
+            let corners = [(-h, -h), (h, -h), (h, h), (-h, h)]
+                .map(|(de, dn)| self.at(e + de, n + dn, height + 0.3));
+            self.triangle([corners[0], corners[1], corners[2]], id);
+            self.triangle([corners[0], corners[2], corners[3]], id);
+        }
+    }
+
+    #[test]
+    fn buildings_that_share_a_feature_but_stand_apart_are_told_apart() {
+        let mut content = Content::new();
+        // One of swisstopo's ids: three houses, the farthest 400 m off.
+        for at in [(0.0, 0.0), (40.0, 0.0), (400.0, 150.0)] {
+            content.walls(at, 12.0, 9.0, 7);
+            content.roof(at, 12.0, 9.0, 7);
+        }
+        let found = buildings(&content.triangles);
+        assert_eq!(found.len(), 3);
+        for building in &found {
+            // Each stays whole, its roof with its walls: 9 m tall, 8.5 m round.
+            assert!(
+                (building.height_m - 9.3).abs() < 0.05,
+                "{}",
+                building.height_m
+            );
+            assert!(building.radius_m < 9.0, "{}", building.radius_m);
+            assert!(building.faces.iter().any(|f| f.roof));
+        }
+    }
+
+    #[test]
+    fn a_two_sided_wall_wound_both_ways_keeps_its_way() {
+        // One wall leaning a little south, its two triangles wound against each
+        // other, as a two-sided face may be: still a wall (its upper side north), not a roof
+        // (the two halves' normals cancelled to a leftover pointing anywhere).
+        let mut content = Content::new();
+        let [a, b, c, d] = [
+            content.at(-5.0, 0.0, 0.0),
+            content.at(5.0, 0.0, 0.0),
+            content.at(5.0, -0.5, 8.0),
+            content.at(-5.0, -0.5, 8.0),
+        ];
+        content.triangle([a, b, c], 1);
+        content.triangle([a, d, c], 1);
+        content.triangles.two_sided = vec![true; 2];
+        let found = buildings(&content.triangles);
+        let faces: Vec<_> = found.iter().flat_map(|b| &b.faces).collect();
+        assert!(!faces.is_empty());
+        for face in faces {
+            assert!(!face.roof, "{:?}", face.normal);
+            assert!(
+                face.normal[2].abs() < 0.1 && face.normal[1] > 0.99,
+                "{:?}",
+                face.normal
+            );
+        }
+    }
+
+    #[test]
+    fn a_building_s_parts_under_different_features_are_left_apart() {
+        // Two terraced houses wall to wall with their own ids stay two.
+        let mut content = Content::new();
+        content.walls((0.0, 0.0), 10.0, 8.0, 1);
+        content.walls((10.0, 0.0), 10.0, 8.0, 2);
+        assert_eq!(buildings(&content.triangles).len(), 2);
+    }
 }

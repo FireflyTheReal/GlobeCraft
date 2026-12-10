@@ -54,9 +54,51 @@ static ISOLATED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 pub fn isolate_unless_named() {
     if env_dir("XDG_CACHE_HOME").is_none() && env_dir("GLOBECRAFT_CONFIG_DIR").is_none() {
         ISOLATED.get_or_init(|| {
-            std::env::temp_dir().join(format!("globecraft-test-{}", std::process::id()))
+            let temp = std::env::temp_dir();
+            remove_ended_test_folders(&temp);
+            temp.join(format!("{ISOLATED_PREFIX}{}", std::process::id()))
         });
     }
+}
+
+/// The isolated folders' names: this, then the process id.
+const ISOLATED_PREFIX: &str = "globecraft-test-";
+/// Where a process's liveness cannot be asked (not Linux), an isolated folder untouched
+/// this long is taken to be left by a test run that has ended (seconds: a day).
+const ENDED_TEST_FOLDER_SECS: u64 = 24 * 3_600;
+
+/// Removes the isolated folders of test processes that have ended: nothing removes a
+/// folder when its process exits, and each held about 40 MB of tiles.
+fn remove_ended_test_folders(temp: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(temp) else {
+        return;
+    };
+    let own = std::process::id();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(ISOLATED_PREFIX))
+            .and_then(|pid| pid.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid != own && test_run_ended(pid, &entry.path()) {
+            // Best effort: another run may be sweeping it at the same time.
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+fn test_run_ended(pid: u32, folder: &std::path::Path) -> bool {
+    if cfg!(target_os = "linux") {
+        return !std::path::Path::new("/proc").join(pid.to_string()).exists();
+    }
+    std::fs::metadata(folder)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age.as_secs() > ENDED_TEST_FOLDER_SECS)
 }
 
 /// Downloads and anything else GlobeCraft can fetch again: `~/Library/Caches/GlobeCraft`
@@ -327,6 +369,22 @@ pub(crate) fn user_default_out_dir(parent: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_of_ended_test_runs_are_removed_and_live_ones_kept() {
+        let temp = std::env::temp_dir().join(format!("globecraft-sweep-{}", std::process::id()));
+        // No process has this id (Linux's pid_max is at most 2^22).
+        let ended = temp.join(format!("{ISOLATED_PREFIX}{}", u32::MAX - 1));
+        let own = temp.join(format!("{ISOLATED_PREFIX}{}", std::process::id()));
+        let other = temp.join("globecraft-test-notes");
+        for folder in [&ended, &own, &other] {
+            std::fs::create_dir_all(folder.join("tiles")).unwrap();
+        }
+        remove_ended_test_folders(&temp);
+        assert_eq!(!ended.exists(), cfg!(target_os = "linux"));
+        assert!(own.exists() && other.exists());
+        std::fs::remove_dir_all(&temp).unwrap();
+    }
 
     #[test]
     fn an_isolated_run_keeps_its_places_and_pictures_beside_its_settings() {

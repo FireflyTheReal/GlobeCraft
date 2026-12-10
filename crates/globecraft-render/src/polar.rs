@@ -3,8 +3,10 @@
 //! NASA imagery in polar stereographic tiles instead (GIBS EPSG:3413 and EPSG:3031):
 //! Blue Marble's ocean in the Arctic, a clear summer day of MODIS (250 m) over the
 //! Antarctic ice. It fades in over the two degrees before the limit and is brought to
-//! the colours of Esri's imagery there, so no seam or disc shows. Only under the
-//! satellite imagery. A picture of each cap is built into the app (about 1.6 km a
+//! the colours of Esri's imagery there, so no seam or disc shows; under another
+//! satellite imagery (a Wayback release, another source) it follows by as much as that
+//! imagery's colours there differ from Esri's (`release_shift`). Only under satellite
+//! imagery. A picture of each cap is built into the app (about 1.6 km a
 //! pixel, from the same sources): it shows at once, before and between the streamed
 //! tiles, so a fast zoom never shows a gap; the tiles stream only for the levels finer
 //! than it. The caps render on the CPU: the GPU path leaves their pixels to its
@@ -84,13 +86,111 @@ const SOUTH_MATCH: ColourMatch = ColourMatch {
 /// Water: darker than this luma is matched fully, brighter than the second not at all.
 const WATER_LUMA: (f32, f32) = (0.3, 0.6);
 
-/// A polar imagery colour in Esri's tones.
-fn matched(pole: Pole, colour: Vec4) -> Vec4 {
+/// The imagery `matched` is measured against: Esri's current imagery.
+const MATCHED_IMAGERY: (Provider, u16) = (Provider::Satellite, 0);
+/// The level whose tiles measure an imagery's colours where a cap begins: the row of
+/// eight tiles at each edge (79.2° to 85.05°), the band from 83° being about its outer
+/// half.
+const SHIFT_LEVEL: u8 = 3;
+/// The tiles' block rows measured: the outer ones of `MEAN_CELLS`, nearest the pole.
+const SHIFT_BLOCK_ROWS: usize = 3;
+/// A measured difference is held to this much per channel (0 to 1): a tile of
+/// another imagery's quirks never repaints the cap.
+const MAX_SHIFT: f32 = 0.25;
+
+/// How the shown imagery's colours where a cap begins differ from Esri's, per
+/// `Local` (a frame's batch of pixels): measured once both are loaded.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum Shift {
+    #[default]
+    Unmeasured,
+    /// Their tiles are loading: none yet in this batch.
+    Waiting,
+    Measured(Vec4),
+}
+
+/// The mean colour of an imagery's tiles where a pole's cap begins (`SHIFT_LEVEL`'s
+/// edge row, its outer block rows), asking for the tiles while they are not there.
+fn band_mean(
+    loc: &mut Local<impl Fn(TileKey) -> Lookup>,
+    (provider, release): (Provider, u16),
+    pole: Pole,
+) -> Option<Vec4> {
+    let n = 1u32 << SHIFT_LEVEL;
+    let cells = globecraft_data::tiles::MEAN_CELLS;
+    let row = match pole {
+        Pole::North => 0,
+        Pole::South => n - 1,
+    };
+    let mut sum = Vec4::ZERO;
+    let mut count = 0.0;
+    let mut missing = false;
+    for column in 0..n {
+        let key = make_key(provider, SHIFT_LEVEL, column, row, release);
+        for block in 0..SHIFT_BLOCK_ROWS {
+            let v = match pole {
+                Pole::North => block,
+                Pole::South => cells - 1 - block,
+            };
+            let v = (v as f64 + 0.5) / cells as f64;
+            for across in 0..cells {
+                let u = (across as f64 + 0.5) / cells as f64;
+                match loc.mean_colour(key, 0.0, u, v, cells) {
+                    Some(colour) => {
+                        sum += colour;
+                        count += 1.0;
+                    }
+                    None => missing = true,
+                }
+                if missing {
+                    break;
+                }
+            }
+        }
+    }
+    (!missing && count > 0.0).then(|| sum / count)
+}
+
+/// How much `shown` imagery's colours where a pole's cap begins differ from Esri's
+/// (`MATCHED_IMAGERY`), which the cap is tuned to; nothing for Esri's own imagery,
+/// and until both are loaded. The tiles are asked for first (distance 0): a handful,
+/// and the cap's colour waits on them.
+pub(crate) fn release_shift(
+    loc: &mut Local<impl Fn(TileKey) -> Lookup>,
+    shown: (Provider, u16),
+    pole: Pole,
+) -> Vec4 {
+    if shown.0 == MATCHED_IMAGERY.0 {
+        return Vec4::ZERO;
+    }
+    let index = match pole {
+        Pole::North => 0,
+        Pole::South => 1,
+    };
+    match loc.polar_shift[index] {
+        Shift::Measured(shift) => return shift,
+        Shift::Waiting => return Vec4::ZERO,
+        Shift::Unmeasured => {}
+    }
+    let shift = band_mean(loc, shown, pole)
+        .zip(band_mean(loc, MATCHED_IMAGERY, pole))
+        .map(|(shown, esri)| {
+            (shown - esri)
+                .clamp(Vec4::splat(-MAX_SHIFT), Vec4::splat(MAX_SHIFT))
+                .truncate()
+                .extend(0.0)
+        });
+    loc.polar_shift[index] = shift.map_or(Shift::Waiting, Shift::Measured);
+    shift.unwrap_or(Vec4::ZERO)
+}
+
+/// A polar imagery colour in Esri's tones, moved by `shift` (`release_shift`).
+fn matched(pole: Pole, colour: Vec4, shift: Vec4) -> Vec4 {
     let m = match pole {
         Pole::North => &NORTH_MATCH,
         Pole::South => &SOUTH_MATCH,
     };
-    let corrected = m.esri_mean + (colour - m.polar_mean) * m.contrast;
+    let corrected = m.esri_mean + shift + (colour - m.polar_mean) * m.contrast;
     let weight = if m.water_only {
         let luma = 0.299 * colour.x + 0.587 * colour.y + 0.114 * colour.z;
         ((WATER_LUMA.1 - luma) / (WATER_LUMA.1 - WATER_LUMA.0)).clamp(0.0, 1.0)
@@ -158,15 +258,20 @@ fn level_for(metres_per_pixel: f64, max_level: i32) -> i32 {
 }
 
 /// The polar imagery under a surface pixel: the finest streamed level loaded at or
-/// above its own (missing tiles are asked for), else the built-in picture. With
-/// Earth Yesterday's `day`: MODIS of that day, as its own tiles are (no colour
-/// matching, no built-in picture).
+/// above its own (missing tiles are asked for), else the built-in picture, in the
+/// `shown` imagery's tones. With Earth Yesterday's `day`: MODIS of that day, as its
+/// own tiles are (no colour matching, no built-in picture).
 pub(crate) fn sample(
     loc: &mut Local<impl Fn(TileKey) -> Lookup>,
     surface: &Surface,
     day: Option<u16>,
+    shown: (Provider, u16),
 ) -> Option<Vec4> {
     let pole = Pole::of(surface.lat);
+    let shift = match day {
+        Some(_) => Vec4::ZERO,
+        None => release_shift(loc, shown, pole),
+    };
     let provider = match day {
         Some(_) => day_provider(pole),
         None => provider(pole),
@@ -184,7 +289,7 @@ pub(crate) fn sample(
         if let Some(colour) = loc.tile_color(key, surface.dist, u, v, 1.0) {
             return Some(match day {
                 Some(_) => colour,
-                None => matched(pole, colour),
+                None => matched(pole, colour, shift),
             });
         }
         level -= 1;
@@ -192,7 +297,7 @@ pub(crate) fn sample(
     if day.is_some() {
         return None;
     }
-    baked(pole, x, y, surface.metres_per_pixel).map(|colour| matched(pole, colour))
+    baked(pole, x, y, surface.metres_per_pixel).map(|colour| matched(pole, colour, shift))
 }
 
 /// The built-in picture at a projected point, area-averaged when the screen's pixels
@@ -245,16 +350,76 @@ mod tests {
     use globecraft_core::camera::Cam;
 
     #[test]
+    fn under_a_wayback_release_the_cap_follows_its_colours() {
+        use globecraft_data::tiles::Tile;
+        use std::sync::Arc;
+        // Esri's edge row grey; release 7 warmer; release 9 far brighter; release 8
+        // still loading.
+        let tile = |colour| Lookup::Ready(Arc::new(Tile::plain(64, colour)));
+        let lookup = |key: TileKey| {
+            let edge = |provider, release| {
+                (0..8).any(|x| key == make_key(provider, SHIFT_LEVEL, x, 0, release))
+            };
+            if edge(Provider::Satellite, 0) {
+                tile([100, 100, 100])
+            } else if edge(Provider::Wayback, 7) {
+                tile([130, 100, 90])
+            } else if edge(Provider::Wayback, 9) {
+                tile([250, 250, 250])
+            } else {
+                Lookup::Pending
+            }
+        };
+        let local = || Local {
+            lookup: &lookup,
+            map: Default::default(),
+            dem: Vec::new(),
+            dem_placed: Vec::new(),
+            dem_index: Default::default(),
+            polar_shift: Default::default(),
+            now: std::time::Instant::now(),
+        };
+        let byte = |b: f32| b / 255.0;
+        let mut loc = local();
+        assert_eq!(
+            release_shift(&mut loc, MATCHED_IMAGERY, Pole::North),
+            Vec4::ZERO
+        );
+        // Esri's imagery under any release is what the cap is tuned to.
+        assert_eq!(
+            release_shift(&mut loc, (Provider::Satellite, 7), Pole::North),
+            Vec4::ZERO
+        );
+        let shift = release_shift(&mut loc, (Provider::Wayback, 7), Pole::North);
+        let expected = Vec4::new(byte(30.0), 0.0, byte(-10.0), 0.0);
+        assert!((shift - expected).abs().max_element() < 1e-3, "{shift}");
+        // The cap's colour where it meets the imagery moves by as much.
+        let met = matched(Pole::North, NORTH_MATCH.polar_mean, shift);
+        assert!((met - NORTH_MATCH.esri_mean - shift).abs().max_element() < 1e-6);
+        // A far different release moves it no more than the limit.
+        let mut loc = local();
+        let far = release_shift(&mut loc, (Provider::Wayback, 9), Pole::North);
+        assert_eq!(far, Vec4::new(MAX_SHIFT, MAX_SHIFT, MAX_SHIFT, 0.0));
+        // While a release loads: Esri's match, and no measuring again in the batch.
+        let mut loc = local();
+        assert_eq!(
+            release_shift(&mut loc, (Provider::Wayback, 8), Pole::North),
+            Vec4::ZERO
+        );
+        assert!(matches!(loc.polar_shift[0], Shift::Waiting));
+    }
+
+    #[test]
     fn polar_colours_meet_esri_s() {
         // The band's mean colours become Esri's; Greenland's white stays white.
-        let north = matched(Pole::North, NORTH_MATCH.polar_mean);
+        let north = matched(Pole::North, NORTH_MATCH.polar_mean, Vec4::ZERO);
         assert!((north - NORTH_MATCH.esri_mean).abs().max_element() < 1e-6);
         let ice = Vec4::new(0.95, 0.96, 0.97, 0.0);
-        assert_eq!(matched(Pole::North, ice), ice);
-        let south = matched(Pole::South, SOUTH_MATCH.polar_mean);
+        assert_eq!(matched(Pole::North, ice, Vec4::ZERO), ice);
+        let south = matched(Pole::South, SOUTH_MATCH.polar_mean, Vec4::ZERO);
         assert!((south - SOUTH_MATCH.esri_mean).abs().max_element() < 1e-6);
-        assert_eq!(matched(Pole::South, Vec4::ONE).w, 0.0);
-        assert!(matched(Pole::South, Vec4::ONE).max_element() <= 1.0);
+        assert_eq!(matched(Pole::South, Vec4::ONE, Vec4::ZERO).w, 0.0);
+        assert!(matched(Pole::South, Vec4::ONE, Vec4::ZERO).max_element() <= 1.0);
     }
 
     #[test]

@@ -62,6 +62,7 @@ mod points;
 mod shadow;
 #[cfg(test)]
 mod tests;
+mod underfoot;
 
 use faces::*;
 pub(super) use faces::{FaceScratch, Paint, face};

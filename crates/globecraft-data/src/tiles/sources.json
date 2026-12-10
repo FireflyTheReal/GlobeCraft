@@ -527,6 +527,29 @@
       "notes": "NRCan's HRDEM Mosaic WCS 1.1.1 (EPSG:3979, projected by the server): the LiDAR mosaic at 1 m and the ArcticDEM-derived one at 2 m, heights in CGVD2013. WCS 1.1 grids sit on the box's edges, so the pixels' centres are asked for ({cxmin}…). It answered 502 on 8 Dec, about 1.2 s a tile on 9 Dec. South of 68° N: ArcticDEM serves the Arctic. Its surface model (shown with layer.surface): the mosaic's DSM."
     },
     {
+      "id": 26,
+      "code": "regional_linz",
+      "name": "New Zealand 1 m terrain (LINZ)",
+      "name_key": "terrain-regional-linz",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "sheets",
+        "template": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/new-zealand/new-zealand/dem_1m/2193/{sheet}.tiff",
+        "grid": "nz_topo50"
+      },
+      "min_zoom": 12,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_linz",
+      "attribution": "LiDAR 1 m DEM and DSM, Toitū Te Whenua Land Information New Zealand (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 4,
+      "coverage": [[166.9, -47.3, 178.9, -34.0]],
+      "surface": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/new-zealand/new-zealand/dsm_1m/2193/{sheet}.tiff",
+      "notes": "LINZ's national 1 m LiDAR DEM (and DSM, shown with layer.surface) on the public nz-elevation bucket (STAC catalog.json; 424 NZ Topo50 sheets each, 24 × 36 km, checked 10 Dec 2026): cloud-optimised GeoTIFFs in NZTM2000 (EPSG:2193), 512-pixel LERC tiles (max error 1 mm), overviews to 32 m, nodata -9999, heights in NZVD2016. Each map tile is resampled from the sheets under it, reading only the internal tiles it needs by HTTP range (sheets.rs, cog.rs). Where no LiDAR was flown a sheet has no data, or is missing (404): Mapterhorn stands there."
+    },
+    {
       "id": 24,
       "code": "seafloor",
       "name": "Seafloor (Open Waters)",

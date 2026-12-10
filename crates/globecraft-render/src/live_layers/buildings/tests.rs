@@ -716,7 +716,7 @@ fn a_smaller_part_wins_where_roofs_meet_at_one_height() {
 
 /// A box 20 m square and 10 m tall from a national model at (lat, lon): its roof and
 /// four walls, wound outward, no floor.
-fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models::ModelBuilding {
+pub(super) fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models::ModelBuilding {
     use globecraft_data::building_models::{ModelBuilding, ModelFace};
     let points = vec![
         [-10.0, -10.0, 0.0],

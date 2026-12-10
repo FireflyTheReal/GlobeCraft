@@ -216,6 +216,9 @@ struct Local<'a, F> {
     dem_index: HashMap<TileKey, usize, KeyBuild>,
     /// The frame's time: relief that arrived a moment before it is still growing.
     now: std::time::Instant,
+    /// How the shown imagery's colours differ from Esri's where each polar cap
+    /// begins (north, south), once measured (`polar::release_shift`).
+    polar_shift: [polar::Shift; 2],
 }
 enum LocalTile {
     Ready(Arc<Tile>),
@@ -459,7 +462,7 @@ fn with_polar_cap(
     if weight <= 0.0 {
         return col;
     }
-    polar::sample(loc, surface, cfg.polar_day)
+    polar::sample(loc, surface, cfg.polar_day, (cfg.provider, cfg.rel))
         .map_or(col, |polar| col.lerp_monotonic(polar, weight))
 }
 
@@ -694,6 +697,7 @@ pub(crate) fn relief_hits(
         dem: Vec::new(),
         dem_placed: Vec::new(),
         dem_index: HashMap::default(),
+        polar_shift: Default::default(),
         now: std::time::Instant::now(),
     };
     let mut hits = Vec::with_capacity(w * h);
@@ -1163,6 +1167,7 @@ pub(crate) fn render_pixels_with(
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now,
             };
             let batch_first = first_row + batch * ROWS_PER_TILE_BATCH;

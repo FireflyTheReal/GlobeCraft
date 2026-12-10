@@ -600,13 +600,17 @@ impl App {
                             ui.add_space(6.0);
                         }
                         ui.strong(&layer.name);
+                        use super::user_layers::LegendImage;
                         match self.user_layers.legends.get(ui.ctx(), &self.runtime, layer) {
-                            Some(texture) => {
+                            Some(LegendImage::Ready(texture)) => {
                                 let size = texture.size_vec2();
                                 let fit = ((ui.available_width() - 4.0).max(1.0) / size.x).min(1.0);
                                 ui.image((texture.id(), size * fit));
                             }
-                            None => {
+                            Some(LegendImage::Failed) => {
+                                ui.label(lang.text("legend-map-layer-failed"));
+                            }
+                            Some(LegendImage::Loading) | None => {
                                 ui.label(lang.text("legend-map-layer-loading"));
                             }
                         }

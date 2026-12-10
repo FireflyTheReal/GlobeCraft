@@ -36,6 +36,12 @@ pub enum Access {
     /// `{ymin}`, `{xmax}` and `{ymax}` are its edges and `{size}` its pixels per side
     /// (WCS `GetCoverage`, ArcGIS `exportImage`). Answers are float GeoTIFFs.
     Bbox { template: String },
+    /// Cloud-optimised GeoTIFF sheets on a national grid, each map tile resampled
+    /// from the sheets under it (`sheets.rs`): `{sheet}` is a sheet's name.
+    Sheets {
+        template: String,
+        grid: super::sheets::SheetGrid,
+    },
     /// No downloads: every tile is one colour, made at once (`Tile::plain`), so the
     /// relief shows in the sun's light and shadows without imagery (Julien,
     /// 2026-12-02).
@@ -249,9 +255,9 @@ impl TileSource {
     /// The host its tiles come from (with a port when the template names one).
     pub fn host(&self) -> Option<&str> {
         match &self.access {
-            Access::Xyz { template } | Access::Bbox { template } => {
-                crate::network::host_of_url(template)
-            }
+            Access::Xyz { template }
+            | Access::Bbox { template }
+            | Access::Sheets { template, .. } => crate::network::host_of_url(template),
             Access::Wayback => Some(crate::network::WAYBACK_TILE_HOST),
             Access::Plain { .. } => None,
         }
@@ -293,7 +299,8 @@ impl TileSource {
                 Some(url)
             }
             Access::Bbox { template } => Some(fill_box(template, (z, x, y), self.tile_px)),
-            Access::Wayback | Access::Plain { .. } => None,
+            // Several sheets per tile: no one address.
+            Access::Wayback | Access::Sheets { .. } | Access::Plain { .. } => None,
         }
     }
 
@@ -394,7 +401,10 @@ mod tests {
                 source.code
             );
             if source.kind == SourceKind::RegionalElevation {
-                assert!(matches!(source.access, Access::Bbox { .. }));
+                assert!(matches!(
+                    source.access,
+                    Access::Bbox { .. } | Access::Sheets { .. }
+                ));
                 assert_eq!(source.tile_px, 512, "{}: the base tiles' size", source.code);
             }
         }

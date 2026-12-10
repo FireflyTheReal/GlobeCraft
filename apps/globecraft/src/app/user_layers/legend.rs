@@ -15,6 +15,14 @@ enum Legend {
     Failed,
 }
 
+/// Where a layer's legend image stands, for the Legend to show it or say why not.
+pub(in crate::app) enum LegendImage {
+    Loading,
+    Ready(TextureHandle),
+    /// The service gave none (the reason is in the log).
+    Failed,
+}
+
 #[derive(Default)]
 pub(in crate::app) struct Legends {
     by_layer: HashMap<(u64, String), Legend>,
@@ -30,14 +38,14 @@ impl Legends {
         });
     }
 
-    /// The legend of `layer`, when it is a WMS layer whose legend has loaded; asks
-    /// for it the first time.
+    /// The legend of `layer`, when it is a WMS or GIBS layer: loading, loaded or
+    /// failed; asks for it the first time.
     pub(in crate::app) fn get(
         &mut self,
         ctx: &egui::Context,
         runtime: &globecraft_data::runtime::ServiceRuntime,
         layer: &UserLayer,
-    ) -> Option<TextureHandle> {
+    ) -> Option<LegendImage> {
         let url = legend_url(layer)?;
         let key = (layer.id, url.clone());
         let legend = self.by_layer.entry(key).or_insert_with(|| {
@@ -76,10 +84,11 @@ impl Legends {
                 None => {}
             }
         }
-        match legend {
-            Legend::Ready(texture) => Some(texture.clone()),
-            Legend::Loading(_) | Legend::Failed => None,
-        }
+        Some(match legend {
+            Legend::Loading(_) => LegendImage::Loading,
+            Legend::Ready(texture) => LegendImage::Ready(texture.clone()),
+            Legend::Failed => LegendImage::Failed,
+        })
     }
 }
 

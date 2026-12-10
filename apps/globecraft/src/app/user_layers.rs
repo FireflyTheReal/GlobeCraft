@@ -13,6 +13,7 @@ use globecraft_render::overlays::{LabelSpace, LabelSpaceKey, PlacedLabels};
 use std::collections::HashMap;
 use std::sync::Arc;
 mod legend;
+pub(in crate::app) use legend::LegendImage;
 mod points;
 pub(in crate::app) use points::{DEPTH_BANDS_KM, EARTHQUAKES_PRESET, depth_colour};
 

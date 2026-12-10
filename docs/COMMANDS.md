@@ -58,8 +58,8 @@ Parameters are a JSON object; none is required unless marked.
 | `ruler.profile` | Elevation Profile | The ground's height along the ruler: lowest and highest point, climbing, descending and the heights along the way. | — | yes |
 | `ruler.unit` | Ruler Unit | Choose the unit measurements are shown in. | `unit` (string), required: one of `automatic`, `centimeters`, `meters`, `kilometers`, `inches`, `feet`, `yards`, `miles`, `nautical_miles`, `smoots`, `degrees`, `arcseconds`, `football_fields` | yes |
 | `ruler.editPoints` | Edit Points | Type exact coordinates for ruler points. | — | no |
-| `edit.undo` | Undo | Undo the last ruler edit or deleted place. | — | yes |
-| `edit.redo` | Redo | Redo the last undone ruler edit or deletion. | — | yes |
+| `edit.undo` | Undo | Undo the last ruler edit, deleted place or placemark moved on the globe. | — | yes |
+| `edit.redo` | Redo | Redo the last undone ruler edit, deletion or move. | — | yes |
 | `view.copyLink` | Copy View Link | Copy a globecraft:// link to this view (place, height, angle, basemap, layers and web data). Paste it into the search box, or send it to someone, to open the same view. | — | yes |
 | `view.openLink` | Open View Link | Open a globecraft:// view link: its place, height and angle, basemap, layers and web data. | `link` (string), required: A globecraft://view?lat=…&lon=… link (optional alt, heading, tilt, basemap, layers, data) | asks first when it names a web address |
 | `file.screenshot` | Screenshot | Save the globe without the interface in the screenshot folder, losslessly: as WebP (with ffmpeg, about 40 % smaller) or else as PNG. | `quality` (string): one of `normal`, `plus`, `pro`, `pro_max`: normal: screen size once every tile has loaded; plus: twice the size, one zoom level deeper; pro: four times the size, two levels deeper; pro_max: eight times the size, three levels deeper. Default: the chosen quality | asks first: it reads or writes files on this computer |

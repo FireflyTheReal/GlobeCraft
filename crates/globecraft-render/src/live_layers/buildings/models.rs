@@ -2,6 +2,7 @@
 //! each stood on the ground under its middle, its flat parts lit as the blocks' walls
 //! and roofs are, roofs photographed from the frame on an imagery basemap and walls
 //! with windows, into the same mesh as the blocks.
+use super::underfoot::Underfoot;
 use super::*;
 use globecraft_data::building_models::{ModelBuilding, ModelSnapshot};
 
@@ -12,7 +13,6 @@ const AXIS_STEP_DEG: f64 = 1e-5;
 /// The nearest a corner may be in front of the camera to be drawn as it is; a
 /// triangle with one nearer is cut by `face` (Earth radii: two metres).
 const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
-
 /// The models' faces, in runs as the blocks' are.
 pub(in crate::live_layers) fn runs(
     input: &LiveInput,
@@ -85,7 +85,14 @@ fn model(
     }
     let surface = basis.surface_position(lat, lon);
     let up = surface.normalize();
-    let floor = ground.map_or(0.0, |ground| ground.height(lat, lon));
+    let underfoot = Underfoot::of(building, ground);
+    let floor = match ground {
+        // On the level globe its lowest point is on the ground.
+        None => 0.0,
+        Some(_) => Some(underfoot.floor(building))
+            .filter(|floor| floor.is_finite())
+            .unwrap_or_else(|| underfoot.at(0.0, 0.0)),
+    };
     let origin = surface + up * floor;
     let height = f64::from(building.height_m) / METRES_PER_RADIUS;
     let middle = origin + up * (0.5 * height);
@@ -176,6 +183,12 @@ fn model(
             ^ ((lon * 1e6) as i64 as u64);
         WALL_FACE | ((mixed >> 33) as u32 & WALL_SEEDS)
     };
+    // The ground under a corner as the frame shows it, for a roof's photograph: the
+    // relief under that corner, not the building's floor (they differ on a slope).
+    let under = |i: usize| {
+        let [e, n, _] = building.points[i].map(f64::from);
+        origin + (east * e + north * n) * scale + up * (underfoot.at(e, n) - floor)
+    };
     for face in &building.faces {
         let [nx, ny, nz] = face.normal.map(f64::from);
         let mut normal = (east * nx + north * ny + up * nz).normalize_or(up);
@@ -239,7 +252,7 @@ fn model(
                             &building.points[i],
                             along,
                             basis,
-                            scratch.world[i] - up * (f64::from(building.points[i][2]) * scale),
+                            under(i),
                         ));
                         middle += scratch.world[i];
                     }
@@ -249,8 +262,7 @@ fn model(
                 // Reaching behind the camera: cut where it passes it.
                 let world = corners.map(|i| scratch.world[i]);
                 let seen = corners.map(|i| scratch.seen[i]);
-                let ground = corners
-                    .map(|i| scratch.world[i] - up * (f64::from(building.points[i][2]) * scale));
+                let ground = corners.map(under);
                 let on_wall = corners.map(|i| {
                     let [e, n, u] = building.points[i].map(f64::from);
                     [DVec3::new(e, n, 0.0).dot(along), u]

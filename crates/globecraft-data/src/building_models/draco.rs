@@ -54,10 +54,11 @@ fn decode_with(
         .into_iter()
         .map(f64::from)
         .collect();
+    // Quantized ids come back a little off (swisstopo's 1.986 is feature 2): rounded.
     let features = feature.map(|ids| {
         ids.read_f32s(count, 1)
             .into_iter()
-            .map(|id| id as u32)
+            .map(|id| id.round() as u32)
             .collect()
     });
     let indices = mesh

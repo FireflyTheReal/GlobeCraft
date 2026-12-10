@@ -683,13 +683,17 @@ impl App {
             if layer.preset.as_deref() == Some(crate::app::user_layers::EARTHQUAKES_PRESET) {
                 quake_depth_legend(ui, t, lang);
             }
-            if !feature
-                && let Some(texture) = self
+            if !feature {
+                use crate::app::user_layers::LegendImage;
+                match self
                     .user_layers
                     .legends
                     .get(ui.ctx(), &self.runtime, &layer)
-            {
-                image_legend(ui, &texture);
+                {
+                    Some(LegendImage::Ready(texture)) => image_legend(ui, &texture),
+                    Some(LegendImage::Failed) => note(ui, t, lang.text("legend-map-layer-failed")),
+                    Some(LegendImage::Loading) | None => {}
+                }
             }
             if !layer.attribution.is_empty() {
                 note(ui, t, &layer.attribution);

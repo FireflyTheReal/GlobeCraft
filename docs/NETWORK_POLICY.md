@@ -65,6 +65,7 @@ ahead; "visible only" means the source's policy forbids it.
 | USA terrain (USGS 3DEP) | `elevation.nationalmap.gov` | up to 2 at once | with the elevation tile it refines | same as above |
 | France 1 m terrain (IGN RGE ALTI) | `data.geopf.fr` | up to 2 at once | with the elevation tile it refines | same as above |
 | Canada 1–2 m terrain (NRCan HRDEM) | `datacube.services.geo.ca` | up to 2 at once | with the elevation tile it refines | same as above |
+| New Zealand 1 m terrain (LINZ) | `nz-elevation.s3-ap-southeast-2.amazonaws.com` (HTTP range reads of COG sheets) | up to 4 tiles at once, 6 range reads each | with the elevation tile it refines | same as above |
 | Seafloor (Open Waters) | `tiles.openwaters.io` | up to 4 at once | with the elevation tile it lays depths into, only while the Seafloor is shown | same as above |
 | Arctic and Antarctic 2 m terrain (ArcticDEM, REMA) and the EGM2008 geoid | `di-pgc.img.arcgis.com` | up to 2 at once | with the elevation tile it refines | same as above |
 | Earth at Night (NASA Black Marble) | `gibs.earthdata.nasa.gov` | up to 4 at once | prefetch | same as above |
