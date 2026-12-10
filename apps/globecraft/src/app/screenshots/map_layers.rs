@@ -953,6 +953,49 @@ fn building_models_screenshots() {
     }
 }
 
+/// A tilted view with 3D terrain over a regional model, for judging it by eye.
+/// GLOBECRAFT_SHOT_VIEW is "lat,lon,altitude km,tilt,heading" and GLOBECRAFT_SHOT_TIME a
+/// UTC time (default: Wellington from 3 km, midday there); GLOBECRAFT_SHOT_NAME the
+/// file. Manual.
+#[test]
+#[ignore = "manual: needs network; regional terrain"]
+fn regional_terrain_screenshot() {
+    use globecraft_core::layers::MapLayer;
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let view: Vec<f64> = std::env::var("GLOBECRAFT_SHOT_VIEW")
+        .unwrap_or_else(|_| "-41.30,174.78,3.0,65,350".into())
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
+    let [lat, lon, altitude_km, tilt_deg, heading_deg] = view[..] else {
+        panic!("GLOBECRAFT_SHOT_VIEW: lat,lon,altitude km,tilt,heading");
+    };
+    let time =
+        std::env::var("GLOBECRAFT_SHOT_TIME").unwrap_or_else(|_| "2026-12-15T00:30:00Z".into());
+    let name = std::env::var("GLOBECRAFT_SHOT_NAME").unwrap_or_else(|_| "47-regional".into());
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Terrain, true);
+    let _ = h.state_mut().run("time.set", json!({"time": time}));
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": altitude_km,
+            "tilt_deg": tilt_deg, "heading_deg": heading_deg}),
+    );
+    // National servers take seconds a tile: settle, wait, settle.
+    settle(&mut h, 30.0);
+    for _ in 0..100 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    settle(&mut h, 30.0);
+    save(&mut h, &dir, &name);
+}
+
 /// Manual probe: how the picture changes while relief loads for a fresh view.
 /// Prints, every 50 ms, how much the displayed frame differs from the one before.
 #[test]

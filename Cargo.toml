@@ -94,6 +94,9 @@ meshopt = { version = "0.7.0", default-features = false }
 # 3D Tiles buildings compressed with KHR_draco_mesh_compression (swisstopo, PLATEAU):
 # a pure-Rust port of Google's Draco, decoding only; approved by Julien on 9 Dec 2026.
 draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
+# LINZ's elevation COGs (New Zealand 1 m DEM and DSM) are LERC-compressed: a pure-Rust
+# decoder (no unsafe code on the decoding side); approved by Julien on 10 Dec 2026.
+lerc-rs = { version = "0.8.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

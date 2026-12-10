@@ -122,7 +122,9 @@ fn template(provider: Provider) -> (String, u16) {
     let source = provider.source();
     match (&source.surface, &source.access) {
         (Some(model), _) if surface() => (model.clone(), SURFACE_RELEASE),
-        (_, super::Access::Bbox { template }) => (template.clone(), 0),
+        (_, super::Access::Bbox { template } | super::Access::Sheets { template, .. }) => {
+            (template.clone(), 0)
+        }
         _ => (String::new(), 0),
     }
 }
@@ -208,6 +210,15 @@ pub(super) async fn heights(
     let Ok(client) = crate::http::client(crate::http::Policy::RegionalTerrain) else {
         return Layer::Missing;
     };
+    if let super::Access::Sheets { grid, .. } = provider.source().access {
+        return match super::sheets::heights(&client, &template, grid, (z, x, y)).await {
+            Ok(heights) => keep(disk, &path, heights).await,
+            Err(error) => {
+                super::cache::report_first_failure(provider, &url, &error.to_string());
+                Layer::Missing
+            }
+        };
+    }
     let request = client.get(url.as_str());
     let bytes = match crate::http::body(request, MAX_ANSWER_BYTES).await {
         Ok(bytes) => bytes,
@@ -251,14 +262,28 @@ pub(super) async fn heights(
             return Layer::Missing;
         }
     };
+    write(disk, &path, stored).await;
+    Layer::Heights(heights)
+}
+
+/// Heights made here (from sheets), kept on disk as downloaded ones are.
+async fn keep(disk: &DiskCache, path: &std::path::Path, heights: Vec<f32>) -> Layer {
+    let kept = heights.clone();
+    match crate::cpu::run(crate::cpu::Service::Tiles, move || store(&kept)).await {
+        Ok(stored) => write(disk, path, stored).await,
+        Err(_) => return Layer::Missing,
+    }
+    Layer::Heights(heights)
+}
+
+async fn write(disk: &DiskCache, path: &std::path::Path, stored: Vec<u8>) {
     let validity = Validity {
         fetched_secs: now_secs(),
         ..Validity::default()
     };
     let _ = disk
-        .write_owned(&path, stored, Some(validity), disk.epoch())
+        .write_owned(path, stored, Some(validity), disk.epoch())
         .await;
-    Layer::Heights(heights)
 }
 
 /// Heights over the ellipsoid made heights over the geoid: `geoid` is its height over

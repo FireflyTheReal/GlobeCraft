@@ -32,6 +32,7 @@ hdf5-reader.workspace = true
 las.workspace = true
 meshopt.workspace = true
 draco-core.workspace = true
+lerc-rs.workspace = true
 url.workspace = true
 png.workspace = true
 bytemuck.workspace = true
