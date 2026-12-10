@@ -55,6 +55,7 @@ pub mod overlays;
 mod places;
 mod planes;
 mod sky;
+mod vectors;
 
 pub use overlays::OverlayFrame;
 
@@ -159,6 +160,14 @@ impl Default for Layers {
     }
 }
 
+/// What the camera rides with (Follow): a plane by its transponder address, a
+/// satellite by its catalogue number.
+#[derive(Clone, Debug, PartialEq)]
+enum Follow {
+    Plane(String),
+    Satellite(String),
+}
+
 /// What the frame worker hands back with a frame: its overlays' screen geometry.
 type Prepared = Option<Arc<OverlayGeometry>>;
 
@@ -239,7 +248,17 @@ pub struct Globe {
     my_places: Vec<Placemark>,
     app_dir: std::path::PathBuf,
     search_out: jobs::Slot<String>,
-    kml_out: jobs::Slot<Result<Vec<Placemark>, String>>,
+    kml_out: jobs::Slot<Result<jobs::KmlContent, String>>,
+    /// Paths and polygons, and tours, from KML files.
+    kml_paths: Vec<globecraft_core::placemark::PlacePath>,
+    tours: Vec<globecraft_core::tour::Tour>,
+    /// The tour playing.
+    tour: Option<globecraft_core::tour::TourPlayer>,
+    /// What the camera rides with.
+    following: Option<Follow>,
+    /// Municipal lines and the land-sea border by day (Settings › Globe).
+    municipal: bool,
+    coastlines: bool,
     /// Answers waiting for the host: search results, passes, KML errors.
     messages: Vec<String>,
     /// A search is under way, and KML files are being read: the host keeps ticking
@@ -413,6 +432,12 @@ impl Globe {
             app_dir,
             search_out: jobs::Slot::default(),
             kml_out: jobs::Slot::default(),
+            kml_paths: Vec::new(),
+            tours: Vec::new(),
+            tour: None,
+            following: None,
+            municipal: false,
+            coastlines: false,
             messages: Vec::new(),
             search_pending: false,
             kml_pending: false,
@@ -445,6 +470,9 @@ impl Globe {
     fn moved(&mut self) {
         self.last_gesture = Some(Instant::now());
         self.flight = None;
+        // A finger takes the camera back from a tour or a craft it rode with.
+        self.tour = None;
+        self.following = None;
         self.changed = true;
     }
 
@@ -843,13 +871,13 @@ impl Globe {
                 layers: OverlayLayers {
                     countries: layers.borders,
                     states: layers.borders,
-                    cities: false,
+                    cities: self.municipal,
                     labels: layers.labels,
                     // To the minute, as the desktop: the sea outlines move with the sun.
                     sun: layers
                         .sunlight
                         .then(|| ((sun.0 * 60.0).round() / 60.0, (sun.1 * 60.0).round() / 60.0)),
-                    coastlines: false,
+                    coastlines: self.coastlines,
                 },
                 dashes: BorderDashes::of(&globecraft_data::settings::map_style::MapStyle::default()),
                 ground: layers.relief.then(|| OverlayGround {
@@ -983,12 +1011,21 @@ impl Globe {
         }
         self.grid = grid.unwrap_or(self.grid);
         self.atmosphere = atmosphere.unwrap_or(self.atmosphere);
+        self.presentation += 1;
+        self.changed = true;
+    }
+
+    /// Municipal lines and the land-sea border by day.
+    pub fn set_lines(&mut self, municipal: Option<bool>, coastlines: Option<bool>) {
+        self.municipal = municipal.unwrap_or(self.municipal);
+        self.coastlines = coastlines.unwrap_or(self.coastlines);
         self.changed = true;
     }
 
     pub fn globe_options_json(&self) -> String {
         serde_json::json!({
             "exaggeration": self.exaggeration, "grid": self.grid, "atmosphere": self.atmosphere,
+            "municipal": self.municipal, "coastlines": self.coastlines,
             "seafloor": globecraft_data::tiles::regional::seafloor(),
             "surface": globecraft_data::tiles::regional::surface(),
         })
@@ -1027,6 +1064,72 @@ impl Globe {
         true
     }
 
+    /// The tours from KML files, by name.
+    pub fn tours_json(&self) -> String {
+        let list: Vec<_> = self
+            .tours
+            .iter()
+            .map(|t| serde_json::json!({ "name": t.name, "secs": t.duration_secs() }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Plays the tour at `index` (a finger on the globe stops it); false if none.
+    pub fn play_tour(&mut self, index: usize) -> bool {
+        let Some(tour) = self.tours.get(index) else {
+            return false;
+        };
+        self.tour = Some(globecraft_core::tour::TourPlayer::new(
+            tour,
+            EarthModel::default(),
+        ));
+        self.flight = None;
+        self.following = None;
+        self.changed = true;
+        true
+    }
+
+    pub fn stop_tour(&mut self) {
+        self.tour = None;
+    }
+
+    /// Rides with `id` (`plane:<hex>` or `sat:<norad>`) until a finger moves the
+    /// globe; false if it is not known.
+    pub fn follow(&mut self, id: &str) -> bool {
+        let follow = if let Some(hex) = id.strip_prefix("plane:") {
+            Follow::Plane(hex.to_owned())
+        } else if let Some(norad) = id.strip_prefix("sat:") {
+            Follow::Satellite(norad.to_owned())
+        } else {
+            return false;
+        };
+        if self.follow_position(&follow).is_none() {
+            return false;
+        }
+        self.following = Some(follow);
+        self.flight = None;
+        self.tour = None;
+        self.changed = true;
+        true
+    }
+
+    /// Where the followed craft is now (over the ground).
+    fn follow_position(&self, follow: &Follow) -> Option<(f64, f64)> {
+        match follow {
+            Follow::Plane(hex) => self.planes.position(hex, Self::now_unix()),
+            Follow::Satellite(norad) => self.extras.satellite_position(norad, self.scene_unix()),
+        }
+    }
+
+    /// The next passes of the satellite `norad` over the user (or the view's centre),
+    /// as the station's passes are given.
+    pub fn satellite_passes(&self, norad: &str) -> Option<String> {
+        let (lat, lon) = self
+            .location
+            .map_or((self.cam.lat, self.cam.lon), |(lat, lon, _)| (lat, lon));
+        self.extras.passes(norad, lat, lon, Self::now_unix())
+    }
+
     /// The live feeds and the library: what the Layers sheet lists.
     pub fn catalogue_json(&self) -> String {
         self.extras.catalogue(self.lang).to_string()
@@ -1058,14 +1161,18 @@ impl Globe {
             self.kml_pending = false;
         }
         match kml {
-            Some(Ok(places)) => {
-                let list: Vec<_> = places
+            Some(Ok(content)) => {
+                let list: Vec<_> = content
+                    .markers
                     .iter()
                     .map(|p| serde_json::json!({ "name": p.name, "lat": p.lat, "lon": p.lon }))
                     .collect();
+                self.places.extend(content.markers);
+                self.kml_paths.extend(content.paths);
+                self.tours.extend(content.tours);
+                let tours: Vec<_> = self.tours.iter().map(|tour| tour.name.clone()).collect();
                 self.messages
-                    .push(serde_json::json!({ "places": list }).to_string());
-                self.places.extend(places);
+                    .push(serde_json::json!({ "places": list, "tours": tours }).to_string());
                 self.changed = true;
             }
             Some(Err(error)) => self
@@ -1084,6 +1191,30 @@ impl Globe {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick).as_secs_f64();
         self.last_tick = now;
+        if let Some(player) = &mut self.tour {
+            let now_unix = Self::now_unix();
+            match player.advance(dt, self.cam, now_unix + self.time_offset_secs) {
+                Some((cam, time)) => {
+                    self.cam = cam;
+                    self.time_offset_secs = time - now_unix;
+                    self.last_gesture = Some(now);
+                    self.changed = true;
+                }
+                None => self.tour = None,
+            }
+        }
+        if let Some(follow) = &self.following {
+            match self.follow_position(follow) {
+                Some((lat, lon)) => {
+                    if (lat - self.cam.lat).abs() > 1e-7 || (lon - self.cam.lon).abs() > 1e-7 {
+                        self.cam.lat = lat;
+                        self.cam.lon = lon;
+                        self.changed = true;
+                    }
+                }
+                None => self.following = None,
+            }
+        }
         if let Some(flight) = &mut self.flight {
             self.cam = flight.advance(dt);
             if flight.is_finished() {
@@ -1164,6 +1295,8 @@ impl Globe {
         self.changed
             || self.motion_frame
             || self.flight.is_some()
+            || self.tour.is_some()
+            || self.following.is_some()
             || !self.worker.is_idle()
             || self.tiles_arrived.load(Ordering::Acquire)
             || self.cache.inflight() > 0

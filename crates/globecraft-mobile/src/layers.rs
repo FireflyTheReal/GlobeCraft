@@ -46,6 +46,10 @@ pub(crate) struct Info {
     pub(crate) title: String,
     pub(crate) lines: Vec<String>,
     pub(crate) url: Option<String>,
+    /// What Follow rides with (`sat:<norad>`), and the satellite whose passes can be
+    /// asked for.
+    pub(crate) follow: Option<String>,
+    pub(crate) norad: Option<String>,
 }
 
 /// A line on the ground.
@@ -61,6 +65,8 @@ pub(crate) struct Path {
 const TEMPERATURE_ALPHA: f32 = 0.5;
 const PRESSURE_ALPHA: f32 = 0.45;
 const PRECIPITATION_ALPHA: f32 = 1.0;
+/// Passes listed at most.
+const MAX_PASSES: usize = 5;
 /// Points of one layer drawn at most (the biggest values first).
 const MAX_POINTS_PER_LAYER: usize = 2_000;
 /// Satellites, ships and lightning drawn at most.
@@ -87,6 +93,7 @@ pub(crate) struct Extras {
     /// The weather fields of the app's time, taken at the last update.
     fields: Fields,
     library: HashMap<&'static str, Stream>,
+    vectors: crate::vectors::Vectors,
 }
 
 #[derive(Default)]
@@ -105,7 +112,14 @@ enum Stream {
 }
 
 /// The built-in live layers: id, label key (the desktop's), group.
-const LIVE: [(&str, &str, &str); 12] = [
+const LIVE: [(&str, &str, &str); 19] = [
+    ("roads", "layers-roads-toggle", "map"),
+    ("transport", "layers-railways-toggle", "map"),
+    ("poi", "layers-poi-toggle", "map"),
+    ("peaks", "layers-peaks-toggle", "map"),
+    ("waters", "layers-waters-toggle", "map"),
+    ("parks", "layers-parks-toggle", "map"),
+    ("photos", "layers-street-photos-toggle", "map"),
     ("temperature", "layers-temperature-toggle", "weather"),
     ("pressure", "layers-pressure-toggle", "weather"),
     ("precipitation", "layers-precipitation-toggle", "weather"),
@@ -222,6 +236,16 @@ impl Extras {
         self.air_quality.update(runtime, air, || {});
         self.aurora.update(runtime, aurora, || {});
         let view = globecraft_data::ViewQuery::from(*cam);
+        let shown = crate::vectors::Shown {
+            roads: self.on.contains("roads"),
+            transport: self.on.contains("transport"),
+            poi: self.on.contains("poi"),
+            peaks: self.on.contains("peaks"),
+            waters: self.on.contains("waters"),
+            parks: self.on.contains("parks"),
+            photos: self.on.contains("photos"),
+        };
+        self.vectors.update(runtime, shown, view);
         self.webcams.update(
             runtime,
             WebcamQuery {
@@ -357,6 +381,35 @@ impl Extras {
         hash.finish()
     }
 
+    /// Where the satellite `norad` is over the ground at `unix`.
+    pub(crate) fn satellite_position(&self, norad: &str, unix: f64) -> Option<(f64, f64)> {
+        self.satellites
+            .snapshot()
+            .iter()
+            .find(|sat| sat.norad == norad)?
+            .ground_position(unix)
+    }
+
+    /// The next passes of the satellite `norad` over (`lat`, `lon`), as JSON.
+    pub(crate) fn passes(&self, norad: &str, lat: f64, lon: f64, now: f64) -> Option<String> {
+        let sat = self
+            .satellites
+            .snapshot()
+            .iter()
+            .find(|sat| sat.norad == norad)?;
+        let passes: Vec<_> = sat
+            .passes(lat, lon, now, MAX_PASSES)
+            .iter()
+            .map(|pass| {
+                serde_json::json!({
+                    "rise": pass.rise_unix, "peak": pass.peak_unix, "set": pass.set_unix,
+                    "peak_deg": pass.peak_deg, "visible": pass.visible,
+                })
+            })
+            .collect();
+        Some(serde_json::json!({ "name": sat.name, "passes": passes }).to_string())
+    }
+
     /// The aurora forecast while its layer is on.
     pub(crate) fn aurora(&self) -> Option<Arc<globecraft_data::aurora::AuroraGrid>> {
         self.is_on("aurora").then(|| self.aurora.grid()).flatten()
@@ -396,6 +449,8 @@ impl Extras {
                             "https://celestrak.org/satcat/table-satcat.php?CATNR={}",
                             sat.norad
                         )),
+                        follow: Some(format!("sat:{}", sat.norad)),
+                        norad: Some(sat.norad.clone()),
                     },
                 });
             }
@@ -423,6 +478,7 @@ impl Extras {
                             "https://www.marinetraffic.com/en/ais/details/ships/mmsi:{}",
                             ship.mmsi
                         )),
+                        ..Info::default()
                     },
                 });
             }
@@ -445,6 +501,7 @@ impl Extras {
                         title: storm.name.clone(),
                         lines: vec![format!("{:.0} km/h", at.wind_kmh)],
                         url: Some("https://www.gdacs.org/".to_owned()),
+                        ..Info::default()
                     },
                 });
             }
@@ -468,6 +525,7 @@ impl Extras {
                         title: lang.text("layers-lightning-toggle").to_owned(),
                         lines: vec![format!("{:.0} s", age)],
                         url: None,
+                        ..Info::default()
                     },
                 });
             }
@@ -499,6 +557,7 @@ impl Extras {
                         title: airport.name.to_string(),
                         lines: vec![format!("{} · {}", airport.code(), airport.municipality)],
                         url: None,
+                        ..Info::default()
                     },
                 });
             }
@@ -522,6 +581,7 @@ impl Extras {
                             .first()
                             .map(|view| view.to_string())
                             .or_else(|| camera.page.as_ref().map(|page| page.to_string())),
+                        ..Info::default()
                     },
                 });
             }
@@ -540,6 +600,7 @@ impl Extras {
                         title: "PM2.5".to_owned(),
                         lines: vec![format!("{:.0} µg/m³", reading.ug_m3)],
                         url: None,
+                        ..Info::default()
                     },
                 });
             }
@@ -553,12 +614,13 @@ impl Extras {
             };
             marks.extend(feature_marks(&features, preset));
         }
+        marks.extend(self.vectors.marks());
         marks
     }
 
     /// Every line to draw: storms' tracks, the library's lines.
     pub(crate) fn paths(&self, unix: f64) -> Vec<Path> {
-        let mut paths = Vec::new();
+        let mut paths = self.vectors.paths();
         if self.is_on("cyclones")
             && let Some(storms) = self.cyclones.storms()
         {
@@ -619,6 +681,13 @@ impl Extras {
             ("temperature", "Weather: NOAA GFS"),
             ("pressure", "Weather: NOAA GFS"),
             ("precipitation", "Weather: NOAA GFS"),
+            ("roads", "© OpenStreetMap contributors"),
+            ("transport", "© OpenStreetMap contributors"),
+            ("poi", "© OpenStreetMap contributors"),
+            ("peaks", "© OpenStreetMap contributors"),
+            ("waters", "© OpenStreetMap contributors"),
+            ("parks", "© OpenStreetMap contributors"),
+            ("photos", "Photos: Panoramax (CC BY-SA), Mapillary"),
         ];
         for (id, credit) in live_credit {
             if self.is_on(id) {
@@ -633,6 +702,8 @@ impl Extras {
                 lines.push(preset.attribution.to_owned());
             }
         }
+        let mut seen = BTreeSet::new();
+        lines.retain(|line| seen.insert(line.clone()));
         lines
     }
 
@@ -736,6 +807,7 @@ fn feature_marks(features: &FeatureSet, preset: &Preset) -> Vec<Mark> {
                     },
                     lines,
                     url: None,
+                    ..Info::default()
                 },
             }
         })

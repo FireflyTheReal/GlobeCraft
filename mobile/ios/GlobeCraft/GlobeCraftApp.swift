@@ -377,11 +377,24 @@ struct SheetView: View {
                         }
                     }
                 case .places(let places):
+                    if !model.tours.isEmpty {
+                        Section("tours") {
+                            ForEach(Array(model.tours.enumerated()), id: \.offset) { index, name in
+                                Button("▶ \(name)") { model.playTour(index) }
+                            }
+                        }
+                    }
                     ForEach(places) { place in
                         Button(place.name) { model.fly(to: place) }
                     }
                 case .info(let card):
                     ForEach(card.lines, id: \.self) { Text($0) }
+                    if let id = card.follow {
+                        Button("follow") { model.follow(id) }
+                    }
+                    if let norad = card.norad {
+                        Button("passes") { model.satellitePasses(norad) }
+                    }
                     if let url = card.url {
                         Link(destination: url) { Label("open_link", systemImage: "safari") }
                     }
@@ -579,6 +592,14 @@ struct SheetView: View {
             Toggle("atmosphere", isOn: Binding(
                 get: { model.globeOptions["atmosphere"] as? Bool ?? true },
                 set: { model.setGlobeOption("atmosphere", $0) }
+            ))
+            Toggle("municipal", isOn: Binding(
+                get: { model.globeOptions["municipal"] as? Bool ?? false },
+                set: { model.setGlobeOption("municipal", $0) }
+            ))
+            Toggle("coastlines", isOn: Binding(
+                get: { model.globeOptions["coastlines"] as? Bool ?? false },
+                set: { model.setGlobeOption("coastlines", $0) }
             ))
             Toggle("seafloor", isOn: Binding(
                 get: { model.globeOptions["seafloor"] as? Bool ?? false },

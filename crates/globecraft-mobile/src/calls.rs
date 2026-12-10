@@ -192,6 +192,12 @@ impl Globe {
                     args.get("grid").and_then(Value::as_bool),
                     args.get("atmosphere").and_then(Value::as_bool),
                 );
+                if let Some(on) = args.get("municipal").and_then(Value::as_bool) {
+                    self.set_lines(Some(on), None);
+                }
+                if let Some(on) = args.get("coastlines").and_then(Value::as_bool) {
+                    self.set_lines(None, Some(on));
+                }
                 return Some(self.globe_options_json());
             }
             "terrain_sources" => return Some(self.terrain_sources_json()),
@@ -223,6 +229,17 @@ impl Globe {
                 globecraft_data::keys::set(text(&args, "id"), text(&args, "key"));
                 json!({ "ok": globecraft_data::keys::save().is_ok() })
             }
+            "tours" => return Some(self.tours_json()),
+            "play_tour" => {
+                let index = number(&args, "index").filter(|n| *n >= 0.0);
+                json!({ "ok": index.is_some_and(|i| self.play_tour(i as usize)) })
+            }
+            "stop_tour" => {
+                self.stop_tour();
+                return None;
+            }
+            "follow" => json!({ "ok": self.follow(text(&args, "id")) }),
+            "satellite_passes" => return self.satellite_passes(text(&args, "norad")),
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),
             _ => return None,

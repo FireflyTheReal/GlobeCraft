@@ -319,3 +319,55 @@ fn catalogue_options_and_terrain_answer() {
     assert_eq!(unknown["ok"], false);
     assert!(g.call("wayback", "").unwrap().contains("dates"));
 }
+
+/// A KML file's paths are drawn and its tours listed and played; unknown crafts are
+/// not followed.
+#[test]
+fn kml_paths_and_tours_and_follow() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false,"stars":false}"#,
+    );
+    let path =
+        std::env::temp_dir().join(format!("globecraft-mobile-tour-{}.kml", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>
+<Placemark><name>Line</name><LineString><coordinates>9.0,48.0,0 11.0,48.5,0</coordinates></LineString></Placemark>
+<gx:Tour><name>Hop</name><gx:Playlist>
+<gx:FlyTo><gx:duration>1</gx:duration><LookAt><longitude>10</longitude><latitude>48</latitude><range>500000</range></LookAt></gx:FlyTo>
+<gx:FlyTo><gx:duration>1</gx:duration><LookAt><longitude>11</longitude><latitude>48.5</latitude><range>300000</range></LookAt></gx:FlyTo>
+</gx:Playlist></gx:Tour>
+</Document></kml>"#,
+    )
+    .unwrap();
+    g.call(
+        "open_kml",
+        &serde_json::json!({ "path": path.to_str().unwrap() }).to_string(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let message = loop {
+        assert!(Instant::now() < deadline, "no answer");
+        g.tick();
+        if let Some(message) = g.call("message", "") {
+            break message;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(message.contains("Hop"), "{message}");
+    first_frame(&mut g);
+    assert!(
+        g.call("paths", "").unwrap().contains("\"p\""),
+        "the line is drawn"
+    );
+    let played: serde_json::Value =
+        serde_json::from_str(&g.call("play_tour", r#"{"index":0}"#).unwrap()).unwrap();
+    assert_eq!(played["ok"], true);
+    assert!(g.busy());
+    g.call("stop_tour", "");
+    let follow: serde_json::Value =
+        serde_json::from_str(&g.call("follow", r#"{"id":"plane:nothing"}"#).unwrap()).unwrap();
+    assert_eq!(follow["ok"], false);
+    assert!(g.call("satellite_passes", r#"{"norad":"1"}"#).is_none());
+}

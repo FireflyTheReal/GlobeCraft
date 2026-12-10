@@ -79,6 +79,13 @@ impl Planes {
         (aircraft, placed)
     }
 
+    /// Where the plane `hex` is now, flown on from its report.
+    pub(crate) fn position(&self, hex: &str, unix: f64) -> Option<(f64, f64)> {
+        let snapshot = self.live.snapshot();
+        let plane = snapshot.aircraft.iter().find(|plane| &*plane.hex == hex)?;
+        Some(fly_on(plane, unix))
+    }
+
     /// The feed's error, if its last answer failed.
     pub(crate) fn error(&self) -> Option<String> {
         self.live.snapshot().error.as_ref().map(|e| e.to_string())
@@ -126,6 +133,7 @@ pub(crate) fn details(plane: &Aircraft) -> serde_json::Value {
         "vertical_fpm": plane.vertical_rate_fpm,
         "squawk": details.and_then(|d| d.squawk.as_deref()),
         "kind": kind(plane.class),
+        "follow": format!("plane:{}", plane.hex),
     })
 }
 

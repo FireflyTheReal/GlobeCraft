@@ -243,6 +243,21 @@ impl Globe {
     /// it goes behind the globe.
     pub fn paths_json(&self) -> String {
         let mut paths = self.extras.paths(self.scene_unix());
+        for place in &self.kml_paths {
+            let [r, g, b, _] = place.style.line;
+            let mut points = place.points.clone();
+            if place.closed
+                && let Some(&first) = points.first()
+            {
+                points.push(first);
+            }
+            paths.push(crate::layers::Path {
+                points,
+                colour: [r, g, b],
+                width: place.style.width_points.clamp(1.0, 6.0),
+                dashed: false,
+            });
+        }
         for path in self.ruler.measured_paths() {
             paths.push(crate::layers::Path {
                 points: path,
@@ -450,6 +465,7 @@ impl Globe {
                 serde_json::json!({
                     "k": "info", "title": mark.info.title, "lines": mark.info.lines,
                     "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
+                    "follow": mark.info.follow, "norad": mark.info.norad,
                 }),
             );
         }

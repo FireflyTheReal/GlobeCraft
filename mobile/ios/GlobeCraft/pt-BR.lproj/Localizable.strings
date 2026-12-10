@@ -88,3 +88,8 @@
 "group_sky" = "Céu";
 "group_ocean" = "Oceano";
 "group_earth" = "Terra";
+"tours" = "Tours";
+"follow" = "Seguir";
+"municipal" = "Limites municipais";
+"coastlines" = "Linhas costeiras";
+"group_map" = "Detalhes do mapa (OpenStreetMap)";

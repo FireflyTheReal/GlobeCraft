@@ -90,4 +90,9 @@
     <string name="group_sky">Sky</string>
     <string name="group_ocean">Ocean</string>
     <string name="group_earth">Earth</string>
+    <string name="tours">Tours</string>
+    <string name="follow">Follow</string>
+    <string name="municipal">Municipal borders</string>
+    <string name="coastlines">Coastlines</string>
+    <string name="group_map">Map details (OpenStreetMap)</string>
 </resources>

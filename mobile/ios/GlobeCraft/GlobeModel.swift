@@ -46,6 +46,9 @@ struct InfoCard {
     let title: String
     let lines: [String]
     let url: URL?
+    /// What Follow rides with, and the satellite whose passes can be asked for.
+    var follow: String? = nil
+    var norad: String? = nil
 }
 
 /// A regional terrain model and whether it is used.
@@ -338,6 +341,7 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 })
                 detent = .medium
             } else if let places = message["places"] as? [[String: Any]] {
+                tours = message["tours"] as? [String] ?? tours
                 let list = places.map {
                     SearchResult(name: $0["name"] as? String ?? "", lat: $0["lat"] as? Double ?? 0,
                                  lon: $0["lon"] as? Double ?? 0, alt: 3)
@@ -426,14 +430,18 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 first.append("\(Int(knots.rounded())) kt (\(Int((knots * 1.852).rounded())) km/h)")
             }
             let second = ["type", "registration", "squawk"].compactMap { marker[$0] as? String }
-            sheet = .plane(PlaneInfo(title: title, lines: [first.joined(separator: " · "), second.joined(separator: " · ")].filter { !$0.isEmpty }))
+            sheet = .info(InfoCard(title: title,
+                                   lines: [first.joined(separator: " · "), second.joined(separator: " · ")].filter { !$0.isEmpty },
+                                   url: nil, follow: marker["follow"] as? String))
             detent = .height(80)
         case "station":
             askPasses()
         case "info":
             sheet = .info(InfoCard(title: marker["title"] as? String ?? "",
                                    lines: marker["lines"] as? [String] ?? [],
-                                   url: (marker["url"] as? String).flatMap(URL.init(string:))))
+                                   url: (marker["url"] as? String).flatMap(URL.init(string:)),
+                                   follow: marker["follow"] as? String,
+                                   norad: marker["norad"] as? String))
             detent = .height(80)
         case "place":
             let place = SearchResult(name: marker["name"] as? String ?? "", lat: marker["lat"] as? Double ?? 0,
@@ -460,6 +468,36 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             self?.refreshMarkers()
             self?.wake?()
         }
+    }
+
+    // MARK: Tours, follow, passes
+
+    @Published var tours: [String] = []
+
+    func playTour(_ index: Int) {
+        call("play_tour", ["index": index])
+        detent = .height(80)
+        wake?()
+    }
+
+    func follow(_ id: String) {
+        if callObject("follow", ["id": id])?["ok"] as? Bool == true {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            detent = .height(80)
+            wake?()
+        }
+    }
+
+    func satellitePasses(_ norad: String) {
+        guard let answer = callObject("satellite_passes", ["norad": norad]) else { return }
+        let passes = answer["passes"] as? [[String: Any]] ?? []
+        sheet = .passes(name: answer["name"] as? String ?? "", passes: passes.map {
+            Pass(rise: Date(timeIntervalSince1970: $0["rise"] as? Double ?? 0),
+                 set: Date(timeIntervalSince1970: $0["set"] as? Double ?? 0),
+                 peakDegrees: Int(($0["peak_deg"] as? Double ?? 0).rounded()),
+                 visible: $0["visible"] as? Bool ?? false)
+        })
+        detent = .medium
     }
 
     // MARK: Catalogue, Wayback, globe options, measuring

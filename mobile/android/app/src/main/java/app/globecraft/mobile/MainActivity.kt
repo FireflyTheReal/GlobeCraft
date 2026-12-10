@@ -354,7 +354,7 @@ class MainActivity : Activity() {
             when {
                 json.has("query") -> showResults(json)
                 json.has("passes") -> showPasses(json)
-                json.has("places") -> showPlaces(json.getJSONArray("places"))
+                json.has("places") -> showPlaces(json.getJSONArray("places"), json.optJSONArray("tours"))
                 json.has("kml_error") -> toast(getString(R.string.kml_failed, json.getString("kml_error")))
             }
         }
@@ -514,6 +514,9 @@ class MainActivity : Activity() {
         listOf("type", "registration", "squawk").mapNotNull { key ->
             plane.optString(key).takeIf { it.isNotEmpty() && it != "null" }
         }.takeIf { it.isNotEmpty() }?.let { content.addView(note(it.joinToString(" · "))) }
+        plane.optString("follow").takeIf { it.isNotEmpty() }?.let { id ->
+            content.addView(action(getString(R.string.follow)) { follow(id) })
+        }
     }
 
     // --- A place ---------------------------------------------------------------------
@@ -579,6 +582,7 @@ class MainActivity : Activity() {
         "live" -> R.string.group_live
         "hazards" -> R.string.group_hazards
         "sky" -> R.string.group_sky
+        "map" -> R.string.group_map
         "ocean" -> R.string.group_ocean
         else -> R.string.group_earth
     })
@@ -650,6 +654,8 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(48f)))
         content.addView(switch(getString(R.string.grid), options.optBoolean("grid")) { set("grid", it) })
         content.addView(switch(getString(R.string.atmosphere), options.optBoolean("atmosphere", true)) { set("atmosphere", it) })
+        content.addView(switch(getString(R.string.municipal), options.optBoolean("municipal")) { set("municipal", it) })
+        content.addView(switch(getString(R.string.coastlines), options.optBoolean("coastlines")) { set("coastlines", it) })
         content.addView(switch(getString(R.string.seafloor), options.optBoolean("seafloor")) {
             globe.call("set_terrain", "code" to "seafloor", "on" to it); globeView?.resume()
         })
@@ -705,11 +711,29 @@ class MainActivity : Activity() {
         })
     }
 
+    /** Rides with a plane or a satellite until a finger moves the globe. */
+    private fun follow(id: String) {
+        val ok = globe.call("follow", "id" to id)?.let { JSONObject(it).optBoolean("ok") } == true
+        if (ok) {
+            globeView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            sheet.moveTo(Sheet.Height.PEEK)
+            globeView?.resume()
+        }
+    }
+
     /** A point of a live feed or the library: its name, what is known, and its page. */
     private fun showInfo(info: JSONObject) {
         val content = sheet.open(info.optString("title"), Sheet.Height.PEEK)
         val lines = info.optJSONArray("lines") ?: JSONArray()
         for (n in 0 until lines.length()) content.addView(note(lines.optString(n)))
+        info.optString("follow").takeIf { it.isNotEmpty() && it != "null" }?.let { id ->
+            content.addView(action(getString(R.string.follow)) { follow(id) })
+        }
+        info.optString("norad").takeIf { it.isNotEmpty() && it != "null" }?.let { norad ->
+            content.addView(action(getString(R.string.passes)) {
+                globe.call("satellite_passes", "norad" to norad)?.let { showPasses(JSONObject(it)) }
+            })
+        }
         info.optString("url").takeIf { it.startsWith("http") }?.let { url ->
             content.addView(action(getString(R.string.open_link)) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -825,8 +849,19 @@ class MainActivity : Activity() {
         globeView?.resume()
     }
 
-    private fun showPlaces(places: JSONArray) {
+    private fun showPlaces(places: JSONArray, tours: JSONArray? = null) {
         val content = sheet.open(getString(R.string.places), Sheet.Height.HALF)
+        if (tours != null && tours.length() > 0) {
+            content.addView(section(getString(R.string.tours)))
+            for (n in 0 until tours.length()) {
+                content.addView(action("▶ " + tours.optString(n)) {
+                    globe.call("play_tour", "index" to n)
+                    sheet.moveTo(Sheet.Height.PEEK)
+                    globeView?.resume()
+                })
+            }
+            content.addView(section(getString(R.string.places)))
+        }
         for (n in 0 until places.length()) {
             val place = places.getJSONObject(n)
             content.addView(row(place.optString("name")) {

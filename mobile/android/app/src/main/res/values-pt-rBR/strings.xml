@@ -89,4 +89,9 @@
     <string name="group_sky">Céu</string>
     <string name="group_ocean">Oceano</string>
     <string name="group_earth">Terra</string>
+    <string name="tours">Tours</string>
+    <string name="follow">Seguir</string>
+    <string name="municipal">Limites municipais</string>
+    <string name="coastlines">Linhas costeiras</string>
+    <string name="group_map">Detalhes do mapa (OpenStreetMap)</string>
 </resources>

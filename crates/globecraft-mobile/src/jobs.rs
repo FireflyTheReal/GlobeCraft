@@ -1,7 +1,11 @@
 //! Background answers the host collects on its next tick: place search (Nominatim, as
 //! the desktop's search box) and KML files opened from the Files app.
 
-use globecraft_core::{language::Lang, placemark::Placemark};
+use globecraft_core::{
+    language::Lang,
+    placemark::{PlaceItem, PlacePath, Placemark},
+    tour::Tour,
+};
 use globecraft_data::runtime::ServiceRuntime;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -49,17 +53,42 @@ pub(crate) fn search(runtime: &ServiceRuntime, query: String, lang: Lang, out: S
     });
 }
 
-/// The placemarks of a KML or KMZ file, read off the host's thread.
+/// What a KML or KMZ file holds that the phone shows: its placemarks, paths and
+/// polygons, and tours.
+pub(crate) struct KmlContent {
+    pub(crate) markers: Vec<Placemark>,
+    pub(crate) paths: Vec<PlacePath>,
+    pub(crate) tours: Vec<Tour>,
+}
+
+/// A KML or KMZ file's content, read off the host's thread.
 pub(crate) fn open_kml(
     runtime: &ServiceRuntime,
     path: String,
     lang: Lang,
-    out: Slot<Result<Vec<Placemark>, String>>,
+    out: Slot<Result<KmlContent, String>>,
 ) {
     runtime.handle().spawn_blocking(move || {
         let read = globecraft_data::kml::load_kml(&path, lang)
-            .map(|places| places.markers(false).cloned().collect())
+            .map(|places| KmlContent {
+                markers: places.markers(false).cloned().collect(),
+                paths: places.paths(false).map(|(_, path)| path.clone()).collect(),
+                tours: tours_in(&places.roots),
+            })
             .map_err(|error| error.to_string());
         out.put(read);
     });
+}
+
+/// The tours in `nodes` and their folders, in order.
+fn tours_in(nodes: &[globecraft_core::placemark::PlaceNode]) -> Vec<Tour> {
+    let mut tours = Vec::new();
+    for node in nodes {
+        match &node.item {
+            PlaceItem::Tour(tour) => tours.push(tour.clone()),
+            PlaceItem::Folder { children, .. } => tours.extend(tours_in(children)),
+            _ => {}
+        }
+    }
+    tours
 }
