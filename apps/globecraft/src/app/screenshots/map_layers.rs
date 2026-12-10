@@ -824,6 +824,11 @@ fn building_models_screenshots() {
     h.state_mut()
         .settings
         .set_layer_visible(MapLayer::Buildings, true);
+    // GLOBECRAFT_SHOT_TERRAIN=1: with 3D Terrain on (the Davos recording of 10 Dec).
+    let terrain = std::env::var("GLOBECRAFT_SHOT_TERRAIN").is_ok_and(|v| v == "1");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Terrain, terrain);
     // (name, latitude, longitude, altitude km, tilt, heading)
     let only = std::env::var("GLOBECRAFT_SHOT_ONLY").unwrap_or_default();
     for (name, lat, lon, altitude_km, tilt_deg, heading_deg) in [
@@ -834,10 +839,19 @@ fn building_models_screenshots() {
         ("46-models-tallinn", 59.4365, 24.7470, 0.6, 62.0, 200.0),
         ("46-models-nobeoka", 32.5823, 131.6650, 0.8, 62.0, 30.0),
         ("46-models-davos", 46.8027, 9.8360, 0.7, 62.0, 60.0),
+        // Julien's recording: the ice rink and the school beside it, close.
+        ("46-models-davos-rink", 46.7984, 9.8258, 0.2, 60.0, 60.0),
+        ("46-models-davos-slope", 46.7980, 9.8248, 0.25, 62.0, 304.0),
     ]
     .into_iter()
     .filter(|(name, ..)| only.is_empty() || name.contains(only.as_str()))
     {
+        let name = if terrain {
+            format!("{name}-terrain")
+        } else {
+            name.to_string()
+        };
+        let name = name.as_str();
         let _ = h.state_mut().run(
             "camera.set",
             json!({"lat": lat, "lon": lon, "altitude_km": altitude_km,
@@ -881,6 +895,52 @@ fn building_models_screenshots() {
                     .sum::<usize>(),
             )
         });
+        // How far the relief under the corners of each building near the view's
+        // middle falls below that under its middle: how far its base would hang in
+        // the air if it stood on the ground at its middle (as it did before 10 Dec).
+        if let (Some(models), Some(ground)) = (input.models.as_ref(), input.view.ground) {
+            let heights = globecraft_data::tiles::LoadedElevation::new(&app.tiles.cache, 15);
+            let scale = f64::from(ground.exaggeration);
+            let mut offs = Vec::new();
+            for building in models.tiles.iter().flat_map(|t| &t.buildings) {
+                let near_m = (building.lat - lat)
+                    .hypot((building.lon - lon) * lat.to_radians().cos())
+                    * globecraft_core::METERS_PER_DEGREE;
+                if near_m > 300.0 {
+                    continue;
+                }
+                let at = |e: f32, n: f32| {
+                    let dlat = f64::from(n) / globecraft_core::METERS_PER_DEGREE;
+                    let dlon = f64::from(e)
+                        / (globecraft_core::METERS_PER_DEGREE * building.lat.to_radians().cos());
+                    heights
+                        .height_m(building.lat + dlat, building.lon + dlon)
+                        .map(|h| f64::from(h) * scale)
+                };
+                let Some(middle) = at(0.0, 0.0) else { continue };
+                let base: Vec<f64> = building
+                    .points
+                    .iter()
+                    .filter(|p| p[2] < 0.5)
+                    .filter_map(|p| at(p[0], p[1]).map(|g| middle - g))
+                    .collect();
+                let worst = base.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if worst.is_finite() {
+                    offs.push(worst);
+                }
+            }
+            offs.sort_by(f64::total_cmp);
+            if !offs.is_empty() {
+                let pick = |q: f64| offs[((offs.len() - 1) as f64 * q) as usize];
+                println!(
+                    "{name}: {} buildings near; base over the relief at its corners (m, exaggeration {scale}): median {:.1}, 90 % {:.1}, max {:.1}",
+                    offs.len(),
+                    pick(0.5),
+                    pick(0.9),
+                    pick(1.0)
+                );
+            }
+        }
         let started = std::time::Instant::now();
         let geometry =
             globecraft_render::live_layers::LivePreparer::with_elevation(app.tiles.cache.clone())

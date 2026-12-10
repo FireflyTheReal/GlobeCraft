@@ -405,7 +405,7 @@ impl<'a> Gltf<'a> {
             .or_else(|| attribute("_BATCHID"))
             .map(|accessor| self.read(accessor as usize, 1))
             .transpose()?
-            .map(|f| f.into_iter().map(|v| v as u32).collect());
+            .map(|f| f.into_iter().map(|v| v.round() as u32).collect());
         let indices = primitive
             .get("indices")
             .and_then(Value::as_u64)
