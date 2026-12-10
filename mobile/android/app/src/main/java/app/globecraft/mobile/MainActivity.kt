@@ -100,6 +100,9 @@ class MainActivity : Activity() {
         globe = Globe(handle)
         // The layers as they were last time.
         prefs().getString("layers", null)?.let { GlobeNative.call(handle, "set_layers", it) }
+        prefs().getStringSet("extras", emptySet())?.forEach { globe.call("set_extra", "id" to it, "on" to true) }
+        prefs().getString("wayback", null)?.toIntOrNull()?.let { globe.call("set_wayback", "index" to it) }
+        prefs().getString("globe", null)?.let { GlobeNative.call(handle, "set_globe_options", it) }
         sensors = Sensors(this)
         val view = GlobeView(this, handle)
         globeView = view
@@ -130,7 +133,15 @@ class MainActivity : Activity() {
         timeline = buildTimeline()
         root.addView(timeline, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
-        sheet = Sheet(this) { globe.call("clear_pin"); refreshMarkers() }
+        sheet = Sheet(this) {
+            globe.call("clear_pin")
+            // Closing the sheet ends measuring too.
+            if (measuring) {
+                measuring = false
+                globe.call("measure_clear")
+            }
+            refreshMarkers()
+        }
         sheet.onMoved = { placeFloating() }
         sheet.onHeight = { h -> backCloses(h != Sheet.Height.HIDDEN) }
         root.addView(sheet, FrameLayout.LayoutParams(-1, -1))
@@ -310,7 +321,7 @@ class MainActivity : Activity() {
     // --- The globe's events --------------------------------------------------------
 
     private fun frameShown() {
-        overlay.update(GlobeNative.lines(handle), globe.call("labels"), globe.call("markers"))
+        overlay.update(GlobeNative.lines(handle), globe.call("labels"), globe.call("markers"), globe.call("paths"))
         updateCompass()
     }
 
@@ -324,7 +335,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshMarkers() {
-        overlay.updateMarkers(globe.call("markers"))
+        overlay.updateMarkers(globe.call("markers"), globe.call("paths"))
     }
 
     private fun updateCompass() {
@@ -410,6 +421,7 @@ class MainActivity : Activity() {
             })
         }
         content.addView(group)
+        if (layers.getString("basemap") == "wayback") content.addView(waybackSlider())
         content.addView(section(getString(R.string.layers)))
         for ((key, label) in listOf(
             "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
@@ -423,6 +435,8 @@ class MainActivity : Activity() {
         layers.optString("aircraft_error").takeIf { it.isNotEmpty() && it != "null" && layers.optBoolean("aircraft") }?.let {
             content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         }
+        content.addView(action(getString(R.string.more_layers)) { showCatalogue() })
+        content.addView(action(getString(R.string.measure)) { startMeasure() })
         content.addView(action(getString(R.string.my_places)) { showMyPlaces() })
         content.addView(action(getString(R.string.passes_button)) { askPasses() })
         content.addView(action(getString(R.string.open_kml)) { pickKml() })
@@ -456,17 +470,25 @@ class MainActivity : Activity() {
         main.removeCallbacks(liveTick)
         val aircraft = layers.optBoolean("aircraft")
         liveRefreshMs = if (aircraft) PLANE_REFRESH_MS else STATION_REFRESH_MS
-        if (aircraft || listOf("station", "clouds", "radar").any { layers.optBoolean(it) }) {
+        val extras = globe.call("live")?.let { JSONObject(it).optBoolean("live") } == true
+        if (aircraft || extras || listOf("station", "clouds", "radar").any { layers.optBoolean(it) }) {
             main.postDelayed(liveTick, liveRefreshMs)
         }
     }
 
     /** A tap on a plane, the station or a place shows what it is. */
     private fun tapMarker(x: Float, y: Float) {
+        if (measuring) {
+            showMeasure(globe.call("measure_add", "x" to x, "y" to y))
+            globeView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            refreshMarkers()
+            return
+        }
         val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
         globeView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         when (marker.optString("k")) {
             "plane" -> showPlane(marker)
+            "info" -> showInfo(marker)
             "station" -> askPasses()
             "place" -> {
                 val content = sheet.open(marker.optString("name"), Sheet.Height.PEEK)
@@ -517,6 +539,182 @@ class MainActivity : Activity() {
         content.addView(action(getString(R.string.share_place)) {
             shareText(String.format(Locale.ROOT, "%.5f, %.5f\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f", lat, lon, lat, lon), title)
         })
+    }
+
+    // --- More layers, Wayback, globe options, measuring ----------------------------
+
+    /** The desktop's live feeds and Data Sources library, by group, each a switch. */
+    private fun showCatalogue() {
+        val content = sheet.open(getString(R.string.more_layers), Sheet.Height.FULL)
+        val list = JSONArray(globe.call("catalogue") ?: "[]")
+        var group = ""
+        for (n in 0 until list.length()) {
+            val entry = list.getJSONObject(n)
+            if (entry.optString("group") != group) {
+                group = entry.optString("group")
+                content.addView(section(groupName(group)))
+            }
+            val id = entry.getString("id")
+            content.addView(switch(entry.optString("name"), entry.optBoolean("on")) { on ->
+                globe.call("set_extra", "id" to id, "on" to on)
+                val kept = prefs().getStringSet("extras", emptySet())!!.toMutableSet()
+                if (on) kept.add(id) else kept.remove(id)
+                prefs().edit().putStringSet("extras", kept).apply()
+                globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
+                globeView?.resume()
+            })
+            entry.optString("help").takeIf { it.isNotEmpty() && it != "null" }?.let {
+                content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.7f })
+            }
+        }
+        content.addView(section(getString(R.string.keys)))
+        content.addView(note(getString(R.string.keys_help)).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
+        for ((id, name) in listOf("openaq" to "OpenAQ", "windy" to "Windy Webcams", "mapillary" to "Mapillary")) {
+            content.addView(action(name) { askKey(id, name) })
+        }
+    }
+
+    private fun groupName(group: String) = getString(when (group) {
+        "weather" -> R.string.group_weather
+        "live" -> R.string.group_live
+        "hazards" -> R.string.group_hazards
+        "sky" -> R.string.group_sky
+        "ocean" -> R.string.group_ocean
+        else -> R.string.group_earth
+    })
+
+    private fun askKey(id: String, name: String) {
+        val field = EditText(this).apply { isSingleLine = true; hint = name }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(name)
+            .setView(FrameLayout(this).apply { setPadding(dp(20f), dp(8f), dp(20f), 0); addView(field) })
+            .setPositiveButton(R.string.save) { _, _ ->
+                globe.call("set_key", "id" to id, "key" to field.text.toString().trim())
+                showCatalogue()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Wayback's releases on a slider, newest on the right. */
+    private fun waybackSlider(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val wayback = JSONObject(globe.call("wayback") ?: "{}")
+        val dates = wayback.optJSONArray("dates") ?: JSONArray()
+        val label = note(if (dates.length() == 0) getString(R.string.wayback_loading) else dates.optString(wayback.optInt("index")))
+        box.addView(label)
+        if (dates.length() > 1) {
+            box.addView(SeekBar(this).apply {
+                max = dates.length() - 1
+                // Newest first in the list: the slider runs old (left) to new (right).
+                progress = max - wayback.optInt("index")
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
+                        val index = s.max - value
+                        label.text = dates.optString(index)
+                        if (fromUser) {
+                            globe.call("set_wayback", "index" to index)
+                            prefs().edit().putString("wayback", index.toString()).apply()
+                            globeView?.resume()
+                        }
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar) {}
+                    override fun onStopTrackingTouch(s: SeekBar) {}
+                })
+            }, LinearLayout.LayoutParams(-1, dp(48f)))
+        } else {
+            // The list loads after Wayback is chosen: look again shortly.
+            main.postDelayed({ if (sheet.height != Sheet.Height.HIDDEN) showLayers() }, 2_000)
+        }
+        return box
+    }
+
+    /** Relief exaggeration, grid, air, seafloor, surface models and terrain models. */
+    private fun globeSettings(content: LinearLayout) {
+        val options = JSONObject(globe.call("globe_options") ?: "{}")
+        fun set(key: String, value: Any) {
+            globe.call("set_globe_options", key to value)?.let { prefs().edit().putString("globe", it).apply() }
+            globeView?.resume()
+        }
+        content.addView(section(getString(R.string.exaggeration)))
+        content.addView(SeekBar(this).apply {
+            max = 9 // 0.5 to 5 in halves
+            progress = ((options.optDouble("exaggeration", 1.0) - 0.5) * 2).roundToInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser) set("exaggeration", 0.5 + value / 2.0)
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }, LinearLayout.LayoutParams(-1, dp(48f)))
+        content.addView(switch(getString(R.string.grid), options.optBoolean("grid")) { set("grid", it) })
+        content.addView(switch(getString(R.string.atmosphere), options.optBoolean("atmosphere", true)) { set("atmosphere", it) })
+        content.addView(switch(getString(R.string.seafloor), options.optBoolean("seafloor")) {
+            globe.call("set_terrain", "code" to "seafloor", "on" to it); globeView?.resume()
+        })
+        content.addView(switch(getString(R.string.surface_models), options.optBoolean("surface")) {
+            globe.call("set_terrain", "code" to "surface", "on" to it); globeView?.resume()
+        })
+        content.addView(action(getString(R.string.terrain_models)) { showTerrainModels() })
+    }
+
+    private fun showTerrainModels() {
+        val content = sheet.open(getString(R.string.terrain_models), Sheet.Height.FULL)
+        val list = JSONArray(globe.call("terrain_sources") ?: "[]")
+        for (n in 0 until list.length()) {
+            val source = list.getJSONObject(n)
+            content.addView(switch(source.optString("name"), source.optBoolean("on")) {
+                globe.call("set_terrain", "code" to source.getString("code"), "on" to it)
+                globeView?.resume()
+            })
+        }
+    }
+
+    /** Measuring: each tap on the globe adds a point; the sheet shows the distance. */
+    private var measuring = false
+
+    private fun startMeasure() {
+        measuring = true
+        showMeasure(globe.call("measure"))
+    }
+
+    private fun showMeasure(answer: String?) {
+        val state = answer?.let { JSONObject(it) } ?: return
+        val content = sheet.open(getString(R.string.measure), Sheet.Height.PEEK)
+        val km = state.optDouble("km")
+        val parts = mutableListOf(if (km < 1) "${(km * 1000).roundToInt()} m" else String.format(Locale.getDefault(), "%.2f km", km))
+        if (!state.isNull("area_km2")) {
+            val area = state.getDouble("area_km2")
+            parts += if (area < 1) "${(area * 1e6).roundToInt()} m²" else String.format(Locale.getDefault(), "%.2f km²", area)
+        }
+        content.addView(note(if (state.optInt("points") == 0) getString(R.string.measure_help) else parts.joinToString(" · ")))
+        val row = LinearLayout(this)
+        for ((label, call) in listOf(R.string.undo to "measure_undo", R.string.clear to "measure_clear")) {
+            row.addView(action(getString(label)) { showMeasure(globe.call(call)); refreshMarkers() })
+        }
+        row.addView(action(getString(if (state.optBoolean("closed")) R.string.measure_open else R.string.measure_area)) {
+            showMeasure(globe.call("measure_close", "closed" to !state.optBoolean("closed"))); refreshMarkers()
+        })
+        content.addView(row)
+        content.addView(action(getString(R.string.done)) {
+            measuring = false
+            globe.call("measure_clear")
+            refreshMarkers()
+            sheet.hide()
+        })
+    }
+
+    /** A point of a live feed or the library: its name, what is known, and its page. */
+    private fun showInfo(info: JSONObject) {
+        val content = sheet.open(info.optString("title"), Sheet.Height.PEEK)
+        val lines = info.optJSONArray("lines") ?: JSONArray()
+        for (n in 0 until lines.length()) content.addView(note(lines.optString(n)))
+        info.optString("url").takeIf { it.startsWith("http") }?.let { url ->
+            content.addView(action(getString(R.string.open_link)) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            })
+        }
     }
 
     // --- My places -------------------------------------------------------------------
@@ -694,6 +892,7 @@ class MainActivity : Activity() {
             })
         }, LinearLayout.LayoutParams(-1, dp(48f)))
         content.addView(switch(getString(R.string.look_around), lookAround) { on -> setLookAround(on) })
+        globeSettings(content)
         content.addView(switch(getString(R.string.statistics), stats.visibility == View.VISIBLE) { on ->
             stats.visibility = if (on) View.VISIBLE else View.GONE
         })

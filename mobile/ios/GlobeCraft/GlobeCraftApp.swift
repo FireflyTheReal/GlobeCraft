@@ -37,6 +37,11 @@ struct ContentView: View {
         .background(.black)
         .sheet(item: $model.sheet, onDismiss: {
             model.call("clear_pin")
+            // Closing the sheet ends measuring too.
+            if model.measuring {
+                model.measuring = false
+                model.call("measure_clear")
+            }
             model.refreshMarkers()
         }) { content in
             SheetView(model: model, content: content, importing: $importing)
@@ -173,6 +178,13 @@ struct OverlayCanvas: View {
     var body: some View {
         Canvas { context, _ in
             drawLines(context)
+            for path in model.paths where path.points.count > 1 {
+                var line = Path()
+                line.addLines(path.points)
+                context.stroke(line, with: .color(Color(hex: path.colour)),
+                               style: StrokeStyle(lineWidth: path.width, lineCap: .round, lineJoin: .round,
+                                                  dash: path.dashed ? [8, 6] : []))
+            }
             var placed: [CGRect] = []
             drawMarkers(context, &placed)
             for label in model.labels.prefix(500) where !label.text.isEmpty {
@@ -233,6 +245,16 @@ struct OverlayCanvas: View {
                 context.fill(circle(head, 3), with: .color(.white))
             case "plane":
                 drawPlane(context, at: p, angle: marker.angle, kind: marker.planeKind)
+            case "dot":
+                let r = max(marker.radius, 1)
+                context.fill(circle(p, r + 1), with: .color(.black.opacity(0.6)))
+                context.fill(circle(p, r), with: .color(Color(hex: marker.colour)))
+                if !marker.text.isEmpty {
+                    let resolved = context.resolve(Text(marker.text).font(.system(size: nameSize - 1, weight: .bold)).foregroundColor(.white))
+                    var shadowed = context
+                    shadowed.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.5))
+                    shadowed.draw(resolved, at: CGPoint(x: p.x + r + 3, y: p.y), anchor: .leading)
+                }
             case "place", "station":
                 context.fill(circle(p, 6), with: .color(.black))
                 context.fill(circle(p, 4.5), with: .color(marker.kind == "place" ? .yellow : .cyan))
@@ -358,6 +380,33 @@ struct SheetView: View {
                     ForEach(places) { place in
                         Button(place.name) { model.fly(to: place) }
                     }
+                case .info(let card):
+                    ForEach(card.lines, id: \.self) { Text($0) }
+                    if let url = card.url {
+                        Link(destination: url) { Label("open_link", systemImage: "safari") }
+                    }
+                case .catalogue:
+                    catalogue
+                case .terrain:
+                    ForEach(model.terrainSources) { source in
+                        Toggle(source.name, isOn: Binding(
+                            get: { source.on },
+                            set: { model.setTerrain(source.id, $0) }
+                        ))
+                    }
+                case .measure:
+                    Text(model.measureText)
+                    HStack {
+                        Button("undo") { model.measureCall("measure_undo") }
+                        Spacer()
+                        Button("clear") { model.measureCall("measure_clear") }
+                        Spacer()
+                        Button(model.measureClosed ? "measure_open" : "measure_area") {
+                            model.measureCall("measure_close", ["closed": !model.measureClosed])
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    Button("done") { model.endMeasure() }
                 case .myPlaces:
                     if model.myPlaces.isEmpty { Text("my_places_none") }
                     ForEach(model.myPlaces) { place in
@@ -401,6 +450,10 @@ struct SheetView: View {
         case .places: return "places"
         case .plane(let plane): return LocalizedStringKey(plane.title)
         case .myPlaces: return "my_places"
+        case .info(let card): return LocalizedStringKey(card.title)
+        case .catalogue: return "more_layers"
+        case .terrain: return "terrain_models"
+        case .measure: return "measure"
         case .settings: return "settings"
         }
     }
@@ -417,6 +470,19 @@ struct SheetView: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            if model.layers["basemap"] as? String == "wayback" {
+                if model.waybackDates.count > 1 {
+                    Text(model.waybackDates[min(model.waybackIndex, model.waybackDates.count - 1)])
+                    // Newest first in the list: the slider runs old (left) to new (right).
+                    Slider(value: Binding(
+                        get: { Double(model.waybackDates.count - 1 - model.waybackIndex) },
+                        set: { model.setWayback(model.waybackDates.count - 1 - Int($0.rounded())) }
+                    ), in: 0...Double(model.waybackDates.count - 1), step: 1)
+                } else {
+                    Text("wayback_loading")
+                        .task { await model.awaitWayback() }
+                }
+            }
         }
         Section("layers") {
             ForEach(LayerSwitch.all) { layer in
@@ -427,6 +493,12 @@ struct SheetView: View {
             }
         }
         Section {
+            Button("more_layers") {
+                model.refreshCatalogue()
+                model.sheet = .catalogue
+                model.detent = .large
+            }
+            Button("measure") { model.startMeasure() }
             Button("my_places") {
                 model.refreshMyPlaces()
                 model.sheet = .myPlaces
@@ -442,10 +514,86 @@ struct SheetView: View {
         }
     }
 
+    @State private var keyFor: KeyService?
+    @State private var keyText = ""
+
+    @ViewBuilder private var catalogue: some View {
+        ForEach(groups, id: \.self) { group in
+            Section(LocalizedStringKey("group_" + group)) {
+                ForEach(model.catalogue.filter { $0.group == group }) { entry in
+                    VStack(alignment: .leading) {
+                        Toggle(entry.name, isOn: Binding(
+                            get: { entry.on },
+                            set: { model.setExtra(entry.id, $0) }
+                        ))
+                        if !entry.help.isEmpty {
+                            Text(entry.help).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        Section {
+            ForEach(KeyService.all) { service in
+                Button(service.name) {
+                    keyText = ""
+                    keyFor = service
+                }
+            }
+        } header: {
+            Text("keys")
+        } footer: {
+            Text("keys_help")
+        }
+        .alert("keys", isPresented: Binding(get: { keyFor != nil }, set: { if !$0 { keyFor = nil } })) {
+            TextField(keyFor?.name ?? "", text: $keyText)
+            Button("save") {
+                if let key = keyFor { model.setKey(key.id, keyText) }
+                keyFor = nil
+            }
+            Button("close", role: .cancel) { keyFor = nil }
+        }
+    }
+
+    private var groups: [String] {
+        var seen: [String] = []
+        for entry in model.catalogue where !seen.contains(entry.group) {
+            seen.append(entry.group)
+        }
+        return seen
+    }
+
     @ViewBuilder private var settings: some View {
         Section("motion_quality") {
             Slider(value: $model.motionQuality, in: 0.25...1, step: 0.25)
         }
+        Section("exaggeration") {
+            Slider(value: Binding(
+                get: { (model.globeOptions["exaggeration"] as? NSNumber)?.doubleValue ?? 1 },
+                set: { model.setGlobeOption("exaggeration", $0) }
+            ), in: 0.5...5, step: 0.5)
+            Toggle("grid", isOn: Binding(
+                get: { model.globeOptions["grid"] as? Bool ?? false },
+                set: { model.setGlobeOption("grid", $0) }
+            ))
+            Toggle("atmosphere", isOn: Binding(
+                get: { model.globeOptions["atmosphere"] as? Bool ?? true },
+                set: { model.setGlobeOption("atmosphere", $0) }
+            ))
+            Toggle("seafloor", isOn: Binding(
+                get: { model.globeOptions["seafloor"] as? Bool ?? false },
+                set: { model.setTerrain("seafloor", $0) }
+            ))
+            Toggle("surface_models", isOn: Binding(
+                get: { model.globeOptions["surface"] as? Bool ?? false },
+                set: { model.setTerrain("surface", $0) }
+            ))
+            Button("terrain_models") {
+                model.refreshGlobeOptions()
+                model.sheet = .terrain
+            }
+        }
+        .onAppear { model.refreshGlobeOptions() }
         Section {
             Toggle("look_around", isOn: $model.lookAround)
             Toggle("statistics", isOn: $model.showStats)
@@ -457,5 +605,16 @@ struct SheetView: View {
             }
             ShareLink(item: model.logText()) { Label("share_log", systemImage: "doc.text") }
         }
+    }
+}
+
+extension Color {
+    /// A colour from `#rrggbb` (white when it is not one).
+    init(hex: String) {
+        let digits = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        let value = UInt32(digits, radix: 16) ?? 0xFFFFFF
+        self.init(red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
     }
 }

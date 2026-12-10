@@ -28,6 +28,11 @@ pub(crate) fn read_my_places(
     }
 }
 
+/// A colour as `#rrggbb`.
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// A finger this close to a marker (points) picks it.
 const MARKER_REACH_POINTS: f32 = 24.0;
 
@@ -201,7 +206,120 @@ impl Globe {
                 "c": crate::planes::kind(plane.class), "i": plane.hex,
             }));
         }
+        for (x, y, mark) in self.marks_on_screen() {
+            let mut dot = serde_json::json!({
+                "x": x, "y": y, "k": "dot", "c": hex(mark.colour), "r": mark.size,
+            });
+            if let Some(label) = &mark.label {
+                dot["t"] = label.clone().into();
+            }
+            out.push(dot);
+        }
+        for &(lat, lon) in self.ruler.points() {
+            if let Some((x, y)) = self.project(lat, lon) {
+                out.push(
+                    serde_json::json!({ "x": x, "y": y, "k": "dot", "c": "#ffffff", "r": 4.0 }),
+                );
+            }
+        }
         serde_json::Value::Array(out).to_string()
+    }
+
+    /// The live feeds' and the library's points on the frame shown.
+    fn marks_on_screen(&self) -> Vec<(f32, f32, crate::layers::Mark)> {
+        let unix = self.scene_unix();
+        self.extras
+            .marks(&self.cam, unix, Self::now_unix(), self.lang)
+            .into_iter()
+            .filter_map(|mark| {
+                let (x, y) = self.project(mark.lat, mark.lon)?;
+                Some((x, y, mark))
+            })
+            .collect()
+    }
+
+    /// Lines on the frame shown, as screen polylines: `[{"c","w","d","p":[x,y,…]}]`
+    /// (storm tracks, the library's lines, the measuring ruler). A line is cut where
+    /// it goes behind the globe.
+    pub fn paths_json(&self) -> String {
+        let mut paths = self.extras.paths(self.scene_unix());
+        for path in self.ruler.measured_paths() {
+            paths.push(crate::layers::Path {
+                points: path,
+                colour: [255, 255, 255],
+                width: 2.5,
+                dashed: false,
+            });
+        }
+        let mut out = Vec::new();
+        for path in &paths {
+            let mut run: Vec<f32> = Vec::new();
+            let mut flush = |run: &mut Vec<f32>| {
+                if run.len() >= 4 {
+                    out.push(serde_json::json!({
+                        "c": hex(path.colour), "w": path.width, "d": path.dashed, "p": run,
+                    }));
+                }
+                run.clear();
+            };
+            for &(lat, lon) in &path.points {
+                match self.project_unclipped(lat, lon) {
+                    Some((x, y)) => run.extend_from_slice(&[x, y]),
+                    None => flush(&mut run),
+                }
+            }
+            flush(&mut run);
+        }
+        serde_json::Value::Array(out).to_string()
+    }
+
+    /// Where (`lat`, `lon`) is on the frame shown, in points, also off its edges; None
+    /// behind the globe.
+    fn project_unclipped(&self, lat: f64, lon: f64) -> Option<(f32, f32)> {
+        let shown = self.shown.as_ref()?;
+        let p = shown
+            .basis
+            .project(shown.basis.surface_position(lat, lon), shown.rect)?;
+        Some((p.x, p.y))
+    }
+
+    // --- Measure -------------------------------------------------------------------
+
+    /// Adds the point under (`x`, `y`) to the ruler; false off the globe.
+    pub fn measure_add(&mut self, x: f32, y: f32) -> bool {
+        let Some(shown) = &self.shown else {
+            return false;
+        };
+        let Some(at) = shown.basis.pick(shown.rect, pos2(x, y)) else {
+            return false;
+        };
+        self.ruler.add_point(at, false);
+        true
+    }
+
+    pub fn measure_undo(&mut self) {
+        self.ruler.undo();
+    }
+
+    pub fn measure_clear(&mut self) {
+        self.ruler.clear();
+    }
+
+    /// Closes the ruler's path into an area (three points or more) or opens it.
+    pub fn measure_close(&mut self, closed: bool) {
+        self.ruler.set_closed(closed);
+    }
+
+    /// `{"points","km","area_km2"?,"closed"}`.
+    pub fn measure_json(&self) -> String {
+        let model = EarthModel::default();
+        serde_json::json!({
+            "points": self.ruler.point_count(),
+            "km": self.ruler.distance_km(model),
+            "area_km2": self.ruler.area_km2(model),
+            "closed": self.ruler.closed(),
+        })
+        .to_string()
     }
 
     /// The planes on the frame shown: where, which way they point on screen (degrees
@@ -325,6 +443,15 @@ impl Globe {
             let mut details = plane.details;
             details["k"] = "plane".into();
             offer(near(plane.x, plane.y), details);
+        }
+        for (mx, my, mark) in self.marks_on_screen() {
+            offer(
+                near(mx, my),
+                serde_json::json!({
+                    "k": "info", "title": mark.info.title, "lines": mark.info.lines,
+                    "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
+                }),
+            );
         }
         if let Some((lat, lon)) = self.station.position(Self::now_unix())
             && let Some((sx, sy)) = self.project(lat, lon)

@@ -49,6 +49,7 @@ mod calls;
 #[allow(unsafe_code)]
 mod ffi;
 mod jobs;
+mod layers;
 pub mod offline;
 pub mod overlays;
 mod places;
@@ -89,13 +90,17 @@ const LOOK_MAX_TILT_DEG: f64 = 85.0;
 const MAX_TIME_OFFSET_SECS: f64 = 366.0 * 86_400.0;
 
 /// Basemaps the phone does not offer (see [`Globe::basemaps_json`]).
-const NOT_ON_PHONE: [&str; 2] = ["streets", "wayback"];
+const NOT_ON_PHONE: [&str; 1] = ["streets"];
 /// Where the borders and names come from.
 const BORDER_CREDIT: &str =
     "Borders and names: Natural Earth, © OpenStreetMap contributors (OpenFreeMap)";
 /// The widest cloud map kept on the phone (the desktop keeps 8192): 4096 × 2048 and
 /// its smaller levels, about 11 MB.
 const CLOUD_MAP_PX: u32 = 4096;
+/// The library's Earth Yesterday (MODIS of the day before): its polar caps follow.
+const YESTERDAY_PRESET: &str = "gibs_true_colour";
+/// The relief's exaggeration the host may set.
+const EXAGGERATION_RANGE: (f32, f32) = (0.5, 5.0);
 /// The rain radar's opacity over the ground.
 const RADAR_OPACITY: f32 = 0.85;
 /// Where the planes come from.
@@ -201,6 +206,21 @@ pub struct Globe {
     boundaries: overlays::Boundaries,
     station: sky::Station,
     planes: planes::Planes,
+    /// The desktop's live feeds and Data Sources library.
+    extras: layers::Extras,
+    extras_revision: u64,
+    /// The measuring ruler (Measure).
+    ruler: globecraft_core::ruler::Ruler,
+    /// Esri Wayback's releases (newest first) once loaded, and the one shown.
+    wayback: Vec<String>,
+    wayback_index: usize,
+    wayback_out: jobs::Slot<Result<Vec<globecraft_data::wayback::WaybackRelease>, String>>,
+    wayback_asked: bool,
+    /// The relief's vertical exaggeration (1: true heights).
+    exaggeration: f32,
+    /// Latitude and longitude lines; the air's glow.
+    grid: bool,
+    atmosphere: bool,
     /// Today's clouds (the desktop's live cloud map).
     maps: globecraft_data::live_maps::LiveMaps,
     maps_generation: u64,
@@ -371,6 +391,16 @@ impl Globe {
             boundaries,
             station: sky::Station::default(),
             planes,
+            extras: layers::Extras::default(),
+            extras_revision: 0,
+            ruler: Default::default(),
+            wayback: Vec::new(),
+            wayback_index: 0,
+            wayback_out: jobs::Slot::default(),
+            wayback_asked: false,
+            exaggeration: 1.0,
+            grid: false,
+            atmosphere: true,
             maps: Default::default(),
             maps_generation: 0,
             offline: offline::Offline::default(),
@@ -547,8 +577,7 @@ impl Globe {
     }
 
     /// The basemaps offered, as JSON `[{"code","name"}]`: the desktop's, but OSM's
-    /// own tile server (its policy rules out apps like this one) and Wayback (its
-    /// releases need the desktop's picker).
+    /// own tile server (its policy rules out apps like this one).
     pub fn basemaps_json(&self) -> String {
         let list: Vec<_> = Provider::basemaps()
             .filter(|p| !NOT_ON_PHONE.contains(&p.code()))
@@ -581,6 +610,7 @@ impl Globe {
         if self.layers.radar {
             lines.push(self.lang.text("sidebar-radar-source").to_owned());
         }
+        lines.extend(self.extras.credits(self.lang));
         lines.retain(|line| !line.is_empty());
         lines.join("\n")
     }
@@ -647,14 +677,16 @@ impl Globe {
         RenderCfg {
             sky: None,
             provider: self.layers.basemap,
-            terrain: self
-                .layers
-                .relief
-                .then(|| TerrainCfg::new(1.0, globecraft_render::relief_fade(self.cam.alt, true))),
-            rel: 0,
-            grid: false,
+            terrain: self.layers.relief.then(|| {
+                TerrainCfg::new(
+                    self.exaggeration,
+                    globecraft_render::relief_fade(self.cam.alt, true),
+                )
+            }),
+            rel: self.release(),
+            grid: self.grid,
             grid_step: globecraft_render::grid_step(self.cam.alt, width, height),
-            atmo: true,
+            atmo: self.atmosphere,
             sun: self.layers.sunlight.then(|| ll_to_v3(lat, lon)),
             lod_scale,
             level_blend: true,
@@ -673,8 +705,29 @@ impl Globe {
             // one on a PowerVR phone (2026-11-26).
             sky_behind: true,
             clouds: self.cloud_cfg(unix),
-            glint: None,
-            aurora: None,
+            glint: self
+                .layers
+                .sunlight
+                .then(|| {
+                    self.extras
+                        .is_on("glint")
+                        .then(|| self.maps.water().cloned())
+                })
+                .flatten()
+                .flatten(),
+            aurora: self
+                .extras
+                .aurora()
+                .map(|grid| globecraft_render::aurora::AuroraCfg { grid, opacity: 1.0 }),
+            // Earth Yesterday's caps: the same day's MODIS past the Mercator limit.
+            polar_day: self
+                .extras
+                .is_on(&format!("lib:{YESTERDAY_PRESET}"))
+                .then(|| {
+                    globecraft_data::tiles::source::daily_edition(
+                        unix - globecraft_core::time::DAY_SECS,
+                    )
+                }),
             map_texel_px: self.scale,
             ..RenderCfg::plain(self.layers.basemap)
         }
@@ -688,17 +741,55 @@ impl Globe {
         height: usize,
     ) -> Vec<globecraft_render::screen_raster::RasterJob> {
         use globecraft_render::screen_raster::{RasterData, RasterJob};
-        let Some(radar) = self.maps.radar().filter(|_| self.layers.radar) else {
-            return Vec::new();
-        };
-        vec![RasterJob {
-            name: "radar",
-            rect: self.rect(),
-            width: width.div_ceil(2),
-            height: height.div_ceil(2),
-            data: RasterData::default().hold(radar.clone()),
-            sample: globecraft_render::weather::radar_sample(radar.clone(), RADAR_OPACITY),
-        }]
+        let mut jobs = Vec::new();
+        // The weather's colours, the library's web maps, then the radar.
+        for (data, sample) in self.extras.weather() {
+            jobs.push(RasterJob {
+                name: "weather",
+                rect: self.rect(),
+                width: width.div_ceil(4),
+                height: height.div_ceil(4),
+                data,
+                sample,
+            });
+        }
+        let library = self.extras.rasters();
+        if !library.is_empty() {
+            let data = library
+                .iter()
+                .fold(RasterData::default(), |data, (snapshot, _)| {
+                    data.hold(snapshot.clone())
+                });
+            jobs.push(RasterJob {
+                name: "library",
+                rect: self.rect(),
+                width: width.div_ceil(2),
+                height: height.div_ceil(2),
+                data,
+                sample: globecraft_render::weather::user_raster_sample(library),
+            });
+        }
+        if let Some(radar) = self.maps.radar().filter(|_| self.layers.radar) {
+            jobs.push(RasterJob {
+                name: "radar",
+                rect: self.rect(),
+                width: width.div_ceil(2),
+                height: height.div_ceil(2),
+                data: RasterData::default().hold(radar.clone()),
+                sample: globecraft_render::weather::radar_sample(radar.clone(), RADAR_OPACITY),
+            });
+        }
+        jobs
+    }
+
+    /// The imagery release drawn: Wayback's chosen one (by its index), else the
+    /// newest.
+    fn release(&self) -> u16 {
+        if self.layers.basemap == Provider::Wayback {
+            self.wayback_index.min(u16::MAX as usize) as u16
+        } else {
+            0
+        }
     }
 
     /// Today's clouds for the frame, lit as the globe is, once their map has loaded.
@@ -832,7 +923,7 @@ impl Globe {
                 shown: self.layers.radar,
                 time: offset.then(|| self.scene_unix()),
             },
-            false,
+            self.extras.is_on("glint") && self.layers.sunlight,
             || {},
         );
         let generation = self.maps.generation();
@@ -840,6 +931,118 @@ impl Globe {
             self.maps_generation = generation;
             self.changed = true;
         }
+    }
+
+    /// Loads Wayback's releases once its basemap is chosen; a new list draws again.
+    fn update_wayback(&mut self) {
+        if self.layers.basemap == Provider::Wayback && !self.wayback_asked {
+            self.wayback_asked = true;
+            let out = self.wayback_out.clone();
+            self.runtime.spawn(async move {
+                let list = globecraft_data::wayback::load_wayback_releases().await;
+                out.put(list.map_err(|error| error.to_string()));
+            });
+        }
+        match self.wayback_out.take() {
+            Some(Ok(list)) => {
+                self.wayback = list.iter().map(|release| release.date.clone()).collect();
+                globecraft_data::wayback::set_wayback_releases(list);
+                self.presentation += 1;
+                self.changed = true;
+            }
+            Some(Err(error)) => {
+                globecraft_data::log_line!("Mobile: Wayback releases: {error}");
+                self.wayback_asked = false;
+            }
+            None => {}
+        }
+    }
+
+    /// Wayback's releases (dates, newest first) and the one shown.
+    pub fn wayback_json(&self) -> String {
+        serde_json::json!({ "dates": self.wayback, "index": self.wayback_index }).to_string()
+    }
+
+    pub fn set_wayback(&mut self, index: usize) {
+        if index < self.wayback.len().max(1) && index != self.wayback_index {
+            self.wayback_index = index;
+            self.presentation += 1;
+            self.changed = true;
+        }
+    }
+
+    /// The relief's exaggeration, the grid and the air (Settings › Globe).
+    pub fn set_globe_options(
+        &mut self,
+        exaggeration: Option<f32>,
+        grid: Option<bool>,
+        atmosphere: Option<bool>,
+    ) {
+        if let Some(e) = exaggeration.filter(|e| e.is_finite()) {
+            self.exaggeration = e.clamp(EXAGGERATION_RANGE.0, EXAGGERATION_RANGE.1);
+        }
+        self.grid = grid.unwrap_or(self.grid);
+        self.atmosphere = atmosphere.unwrap_or(self.atmosphere);
+        self.changed = true;
+    }
+
+    pub fn globe_options_json(&self) -> String {
+        serde_json::json!({
+            "exaggeration": self.exaggeration, "grid": self.grid, "atmosphere": self.atmosphere,
+            "seafloor": globecraft_data::tiles::regional::seafloor(),
+            "surface": globecraft_data::tiles::regional::surface(),
+        })
+        .to_string()
+    }
+
+    /// The regional terrain models: `[{"code","name","on"}]`.
+    pub fn terrain_sources_json(&self) -> String {
+        let list: Vec<_> = globecraft_data::tiles::regional::sources()
+            .map(|p| {
+                serde_json::json!({
+                    "code": p.code(), "name": p.name(self.lang),
+                    "on": globecraft_data::tiles::regional::is_on(p),
+                })
+            })
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Switches a regional terrain model, the seafloor or the surface models; the
+    /// elevation made so far is made again.
+    pub fn set_terrain(&mut self, code: &str, on: bool) -> bool {
+        use globecraft_data::tiles::regional;
+        let changed = match code {
+            "seafloor" => regional::set_seafloor(on),
+            "surface" => regional::set_surface(on),
+            _ => match regional::sources().find(|p| p.code() == code) {
+                Some(provider) => regional::set_on(provider, on),
+                None => return false,
+            },
+        };
+        if changed {
+            self.cache.forget_elevation();
+            self.changed = true;
+        }
+        true
+    }
+
+    /// The live feeds and the library: what the Layers sheet lists.
+    pub fn catalogue_json(&self) -> String {
+        self.extras.catalogue(self.lang).to_string()
+    }
+
+    pub fn set_extra(&mut self, id: &str, on: bool) -> bool {
+        let known = self.extras.set(id, on);
+        if known {
+            self.changed = true;
+        }
+        known
+    }
+
+    /// Whether anything shown moves or loads by itself: the hosts look again on a timer.
+    pub fn live(&self) -> bool {
+        self.extras.live()
     }
 
     /// Collects background answers into `messages`.
@@ -898,6 +1101,16 @@ impl Globe {
         }
         self.planes.update(&self.cam, self.layers.aircraft);
         self.update_clouds();
+        let date = globecraft_data::user_data::day_before(self.scene_unix());
+        let unix = self.scene_unix();
+        self.extras
+            .update(&self.runtime, &self.cam, unix, &date, self.metered);
+        let revision = self.extras.frame_revision();
+        if revision != self.extras_revision {
+            self.extras_revision = revision;
+            self.changed = true;
+        }
+        self.update_wayback();
         if self.station.take_arrival() {
             self.changed = true;
         }

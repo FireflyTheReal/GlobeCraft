@@ -1,0 +1,773 @@
+//! The desktop's data layers on the phone: the live feeds (satellites, ships, storms,
+//! lightning, airports, webcams, air quality, the aurora) and the whole Data Sources
+//! library (web maps and point/line layers from `user_data::presets`). Each is one
+//! switch in a catalogue the hosts list as they are; markers, lines and pictures on
+//! the ground come out as plain data for the hosts to draw.
+
+use globecraft_core::{camera::Cam, language::Lang};
+use globecraft_data::{
+    air_quality::LiveAirQuality,
+    airports::{AirportKind, LiveAirports},
+    aurora::LiveAurora,
+    cyclones::LiveCyclones,
+    lightning::LiveLightning,
+    runtime::ServiceRuntime,
+    satellites::{LiveSatellites, SatelliteGroup},
+    surface_weather::{
+        LivePrecipitation, LivePressure, LiveTemperature, Precipitation, Pressure, Temperature,
+    },
+    user_data::{
+        FeatureSet, RasterSnapshot, RasterTiles, UserSource, VectorLayer,
+        presets::{Category, PRESETS, Preset},
+    },
+    vessels::LiveVessels,
+    webcams::{LiveWebcams, WebcamQuery, WebcamSource},
+};
+use globecraft_render::screen_raster::{RasterData, Sample};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+};
+
+/// A point to draw: where, how and what a tap on it shows.
+pub(crate) struct Mark {
+    pub(crate) lat: f64,
+    pub(crate) lon: f64,
+    pub(crate) colour: [u8; 3],
+    /// Radius, points.
+    pub(crate) size: f32,
+    pub(crate) label: Option<String>,
+    /// What a tap shows: a title, lines, and a web address to open.
+    pub(crate) info: Info,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Info {
+    pub(crate) title: String,
+    pub(crate) lines: Vec<String>,
+    pub(crate) url: Option<String>,
+}
+
+/// A line on the ground.
+pub(crate) struct Path {
+    pub(crate) points: Vec<(f64, f64)>,
+    pub(crate) colour: [u8; 3],
+    /// Width, points.
+    pub(crate) width: f32,
+    pub(crate) dashed: bool,
+}
+
+/// The weather fields' strengths over the ground (the desktop's).
+const TEMPERATURE_ALPHA: f32 = 0.5;
+const PRESSURE_ALPHA: f32 = 0.45;
+const PRECIPITATION_ALPHA: f32 = 1.0;
+/// Points of one layer drawn at most (the biggest values first).
+const MAX_POINTS_PER_LAYER: usize = 2_000;
+/// Satellites, ships and lightning drawn at most.
+const MAX_LIVE_POINTS: usize = 3_000;
+/// Airports show below this altitude (large ones below the second).
+const AIRPORTS_SMALL_KM: f64 = 300.0;
+const AIRPORTS_LARGE_KM: f64 = 3_000.0;
+
+/// The live feeds and library layers, and which are on.
+#[derive(Default)]
+pub(crate) struct Extras {
+    pub(crate) on: BTreeSet<String>,
+    satellites: LiveSatellites,
+    vessels: LiveVessels,
+    cyclones: LiveCyclones,
+    lightning: LiveLightning,
+    airports: LiveAirports,
+    webcams: LiveWebcams,
+    air_quality: LiveAirQuality,
+    aurora: LiveAurora,
+    temperature: LiveTemperature,
+    pressure: LivePressure,
+    precipitation: LivePrecipitation,
+    /// The weather fields of the app's time, taken at the last update.
+    fields: Fields,
+    library: HashMap<&'static str, Stream>,
+}
+
+#[derive(Default)]
+struct Fields {
+    temperature: Option<Arc<Temperature>>,
+    pressure: Option<Arc<Pressure>>,
+    precipitation: Option<Arc<Precipitation>>,
+}
+
+enum Stream {
+    Raster {
+        tiles: Box<RasterTiles>,
+        snapshot: Option<Arc<RasterSnapshot>>,
+    },
+    Vector(VectorLayer),
+}
+
+/// The built-in live layers: id, label key (the desktop's), group.
+const LIVE: [(&str, &str, &str); 12] = [
+    ("temperature", "layers-temperature-toggle", "weather"),
+    ("pressure", "layers-pressure-toggle", "weather"),
+    ("precipitation", "layers-precipitation-toggle", "weather"),
+    ("satellites", "layers-satellites-toggle", "live"),
+    ("ships", "layers-vessels-toggle", "live"),
+    ("cyclones", "layers-cyclones-toggle", "hazards"),
+    ("lightning", "layers-lightning-toggle", "hazards"),
+    ("air_quality", "layers-air-quality-toggle", "hazards"),
+    ("airports", "layers-airports-toggle", "live"),
+    ("webcams", "layers-webcams-toggle", "live"),
+    ("aurora", "layers-aurora-toggle", "sky"),
+    ("glint", "layer-sun-glint", "sky"),
+];
+
+impl Extras {
+    pub(crate) fn is_on(&self, id: &str) -> bool {
+        self.on.contains(id)
+    }
+
+    /// The catalogue: `[{"id","name","group","on","help"?}]`, live layers first, then
+    /// the library by category. Names in `lang`, the desktop's own words.
+    pub(crate) fn catalogue(&self, lang: Lang) -> serde_json::Value {
+        let mut list: Vec<serde_json::Value> = LIVE
+            .iter()
+            .map(|(id, key, group)| {
+                serde_json::json!({
+                    "id": id, "name": text_or(lang, key, if *id == "glint" { "Sun glint on water" } else { id }),
+                    "group": group,
+                    "on": self.is_on(id),
+                })
+            })
+            .collect();
+        for preset in library() {
+            let id = format!("lib:{}", preset.code);
+            list.push(serde_json::json!({
+                "id": id,
+                "name": text_or(lang, preset.name_key, preset.code),
+                "help": text_or(lang, preset.help_key, ""),
+                "group": match preset.category {
+                    Category::Ocean => "ocean",
+                    Category::Earth => "earth",
+                    Category::Hazards => "hazards",
+                },
+                "on": self.is_on(&id),
+                "key": preset.key,
+            }));
+        }
+        serde_json::Value::Array(list)
+    }
+
+    pub(crate) fn set(&mut self, id: &str, on: bool) -> bool {
+        let known = LIVE.iter().any(|(live, ..)| *live == id)
+            || id
+                .strip_prefix("lib:")
+                .is_some_and(|code| library().any(|p| p.code == code));
+        if !known {
+            return false;
+        }
+        if on {
+            self.on.insert(id.to_owned());
+        } else {
+            self.on.remove(id);
+            if let Some(code) = id.strip_prefix("lib:") {
+                self.library.remove(code);
+            }
+        }
+        true
+    }
+
+    /// Starts the downloads due for what is on; `metered` keeps the large ones (ships)
+    /// waiting for Wi-Fi.
+    pub(crate) fn update(
+        &mut self,
+        runtime: &ServiceRuntime,
+        cam: &Cam,
+        unix: f64,
+        date: &str,
+        metered: bool,
+    ) {
+        let (temperature, pressure, precipitation) = (
+            self.on.contains("temperature"),
+            self.on.contains("pressure"),
+            self.on.contains("precipitation"),
+        );
+        self.temperature.update(runtime, temperature, unix, || {});
+        self.pressure.update(runtime, pressure, unix, || {});
+        self.precipitation
+            .update(runtime, precipitation, unix, || {});
+        self.fields = Fields {
+            temperature: temperature.then(|| self.temperature.field(unix)).flatten(),
+            pressure: pressure.then(|| self.pressure.field(unix)).flatten(),
+            precipitation: precipitation
+                .then(|| self.precipitation.field(unix))
+                .flatten(),
+        };
+        let on = |id: &str| self.on.contains(id);
+        let (sats, ships, storms, flashes) = (
+            on("satellites"),
+            on("ships") && !metered,
+            on("cyclones"),
+            on("lightning"),
+        );
+        let (airports, cams, air, aurora) = (
+            on("airports") && cam.alt < AIRPORTS_LARGE_KM,
+            on("webcams"),
+            on("air_quality"),
+            on("aurora"),
+        );
+        self.satellites.update(runtime, sats, || {});
+        self.vessels.update(runtime, ships, || {});
+        self.cyclones.update(runtime, storms, || {});
+        self.lightning.update(runtime, flashes, || {});
+        self.airports.update(runtime, airports, || {});
+        self.air_quality.update(runtime, air, || {});
+        self.aurora.update(runtime, aurora, || {});
+        let view = globecraft_data::ViewQuery::from(*cam);
+        self.webcams.update(
+            runtime,
+            WebcamQuery {
+                enabled: cams,
+                source_on: &|source| {
+                    source != WebcamSource::Windy
+                        || globecraft_data::keys::get(globecraft_data::keys::WINDY).is_some()
+                },
+                view,
+            },
+            || {},
+        );
+        for preset in library() {
+            if !self.on.contains(&format!("lib:{}", preset.code)) {
+                continue;
+            }
+            let stream = self
+                .library
+                .entry(preset.code)
+                .or_insert_with(|| match preset.source() {
+                    UserSource::Tiles {
+                        template,
+                        min_zoom,
+                        max_zoom,
+                        tile_px,
+                    } => Stream::Raster {
+                        tiles: Box::new(RasterTiles::new(&template, min_zoom, max_zoom, tile_px)),
+                        snapshot: None,
+                    },
+                    UserSource::Features {
+                        location,
+                        format,
+                        refresh_minutes,
+                        value_field,
+                    } => Stream::Vector(VectorLayer::new(
+                        &location,
+                        format,
+                        refresh_minutes,
+                        value_field.as_deref(),
+                    )),
+                });
+            match stream {
+                Stream::Raster { tiles, snapshot } => {
+                    tiles.set_date(date.to_owned());
+                    *snapshot = tiles.update(runtime, view, || {});
+                }
+                Stream::Vector(vector) => vector.update(runtime, || {}),
+            }
+        }
+    }
+
+    /// The library's web maps on, bottom to top, with their opacity.
+    pub(crate) fn rasters(&self) -> Vec<(Arc<RasterSnapshot>, f32)> {
+        library()
+            .filter_map(|preset| match self.library.get(preset.code)? {
+                Stream::Raster {
+                    snapshot: Some(snapshot),
+                    ..
+                } if !snapshot.is_empty() => Some((snapshot.clone(), preset.opacity)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The weather fields on, as pictures on the ground (the desktop's colours and
+    /// strengths), bottom to top.
+    pub(crate) fn weather(&self) -> Vec<(RasterData, Sample)> {
+        use globecraft_render::surface_weather::{
+            ZERO_CELSIUS_K, field_sample, opaque, precipitation_colour, pressure_colour,
+            temperature_colour,
+        };
+        let mut out = Vec::new();
+        if let Some(field) = &self.fields.temperature {
+            out.push((
+                RasterData::default().hold(field.clone()),
+                field_sample(
+                    field.clone(),
+                    |field| &field.0,
+                    |kelvin| opaque(temperature_colour(kelvin - ZERO_CELSIUS_K)),
+                    TEMPERATURE_ALPHA,
+                ),
+            ));
+        }
+        if let Some(field) = &self.fields.pressure {
+            out.push((
+                RasterData::default().hold(field.clone()),
+                field_sample(
+                    field.clone(),
+                    |field| &field.0,
+                    |pa| opaque(pressure_colour(pa)),
+                    PRESSURE_ALPHA,
+                ),
+            ));
+        }
+        if let Some(field) = &self.fields.precipitation {
+            out.push((
+                RasterData::default().hold(field.clone()),
+                field_sample(
+                    field.clone(),
+                    |field| &field.0,
+                    precipitation_colour,
+                    PRECIPITATION_ALPHA,
+                ),
+            ));
+        }
+        out
+    }
+
+    /// Changes when something drawn into the frame changed (the library's web maps,
+    /// the weather, the aurora): a new frame is then asked for.
+    pub(crate) fn frame_revision(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        for (snapshot, _) in self.rasters() {
+            Arc::as_ptr(&snapshot).hash(&mut hash);
+        }
+        self.fields
+            .temperature
+            .as_ref()
+            .map(Arc::as_ptr)
+            .hash(&mut hash);
+        self.fields
+            .pressure
+            .as_ref()
+            .map(Arc::as_ptr)
+            .hash(&mut hash);
+        self.fields
+            .precipitation
+            .as_ref()
+            .map(Arc::as_ptr)
+            .hash(&mut hash);
+        self.aurora().as_ref().map(Arc::as_ptr).hash(&mut hash);
+        hash.finish()
+    }
+
+    /// The aurora forecast while its layer is on.
+    pub(crate) fn aurora(&self) -> Option<Arc<globecraft_data::aurora::AuroraGrid>> {
+        self.is_on("aurora").then(|| self.aurora.grid()).flatten()
+    }
+
+    /// Every point to draw now (the app's time `unix` for satellites and storms).
+    pub(crate) fn marks(&self, cam: &Cam, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
+        let mut marks = Vec::new();
+        if self.is_on("satellites") {
+            for sat in self.satellites.snapshot().iter().take(MAX_LIVE_POINTS) {
+                let Some(at) = sat.position(unix) else {
+                    continue;
+                };
+                let colour = match sat.group {
+                    SatelliteGroup::Station => [0, 200, 255],
+                    SatelliteGroup::Navigation => [120, 255, 140],
+                    SatelliteGroup::Weather => [255, 200, 80],
+                    SatelliteGroup::Bright => [255, 255, 255],
+                };
+                marks.push(Mark {
+                    lat: at.lat,
+                    lon: at.lon,
+                    colour,
+                    size: 2.5,
+                    label: None,
+                    info: Info {
+                        title: sat.name.clone(),
+                        lines: vec![
+                            format!(
+                                "{:.0} km · {}",
+                                at.altitude_km,
+                                lang.text(sat.group.label_key())
+                            ),
+                            format!("NORAD {}", sat.norad),
+                        ],
+                        url: Some(format!(
+                            "https://celestrak.org/satcat/table-satcat.php?CATNR={}",
+                            sat.norad
+                        )),
+                    },
+                });
+            }
+        }
+        if self.is_on("ships") {
+            for ship in self.vessels.snapshot().iter().take(MAX_LIVE_POINTS) {
+                let mut lines = Vec::new();
+                if let Some(knots) = ship.speed_knots {
+                    lines.push(format!("{knots:.1} kt · {:.0}°", ship.course));
+                }
+                if let Some(to) = &ship.destination {
+                    lines.push(format!("→ {to}"));
+                }
+                lines.push(format!("MMSI {}", ship.mmsi));
+                marks.push(Mark {
+                    lat: ship.lat,
+                    lon: ship.lon,
+                    colour: [90, 200, 250],
+                    size: 2.5,
+                    label: None,
+                    info: Info {
+                        title: ship.name.clone(),
+                        lines,
+                        url: Some(format!(
+                            "https://www.marinetraffic.com/en/ais/details/ships/mmsi:{}",
+                            ship.mmsi
+                        )),
+                    },
+                });
+            }
+        }
+        if self.is_on("cyclones")
+            && let Some(storms) = self.cyclones.storms()
+        {
+            for storm in &storms.storms {
+                let Some(at) = storm.at(unix) else {
+                    continue;
+                };
+                let category = globecraft_data::cyclones::category(at.wind_kmh);
+                marks.push(Mark {
+                    lat: at.lat,
+                    lon: at.lon,
+                    colour: storm_colour(category),
+                    size: 7.0,
+                    label: Some(storm.name.clone()),
+                    info: Info {
+                        title: storm.name.clone(),
+                        lines: vec![format!("{:.0} km/h", at.wind_kmh)],
+                        url: Some("https://www.gdacs.org/".to_owned()),
+                    },
+                });
+            }
+        }
+        if self.is_on("lightning")
+            && let Some(flashes) = self.lightning.flashes()
+        {
+            for flash in flashes.flashes.iter().rev().take(MAX_LIVE_POINTS) {
+                let age = (now - flash.unix).max(0.0);
+                marks.push(Mark {
+                    lat: f64::from(flash.lat),
+                    lon: f64::from(flash.lon),
+                    colour: if age < 60.0 {
+                        [255, 255, 255]
+                    } else {
+                        [255, 80, 60]
+                    },
+                    size: 2.0,
+                    label: None,
+                    info: Info {
+                        title: lang.text("layers-lightning-toggle").to_owned(),
+                        lines: vec![format!("{:.0} s", age)],
+                        url: None,
+                    },
+                });
+            }
+        }
+        if self.is_on("airports")
+            && cam.alt < AIRPORTS_LARGE_KM
+            && let Some(airports) = self.airports.airports()
+        {
+            for airport in airports.iter() {
+                let shown = match airport.kind {
+                    AirportKind::Large => true,
+                    AirportKind::Medium => cam.alt < AIRPORTS_SMALL_KM * 3.0,
+                    AirportKind::Small => cam.alt < AIRPORTS_SMALL_KM / 3.0,
+                };
+                if !shown || !near(cam, airport.lat, airport.lon) {
+                    continue;
+                }
+                marks.push(Mark {
+                    lat: airport.lat,
+                    lon: airport.lon,
+                    colour: [200, 200, 210],
+                    size: if airport.kind == AirportKind::Large {
+                        4.0
+                    } else {
+                        3.0
+                    },
+                    label: (airport.kind != AirportKind::Small).then(|| airport.code().to_owned()),
+                    info: Info {
+                        title: airport.name.to_string(),
+                        lines: vec![format!("{} · {}", airport.code(), airport.municipality)],
+                        url: None,
+                    },
+                });
+            }
+        }
+        if self.is_on("webcams") {
+            for camera in self.webcams.shared_snapshot().iter() {
+                if !near(cam, camera.lat, camera.lon) {
+                    continue;
+                }
+                marks.push(Mark {
+                    lat: camera.lat,
+                    lon: camera.lon,
+                    colour: [255, 140, 0],
+                    size: 3.5,
+                    label: None,
+                    info: Info {
+                        title: camera.name.to_string(),
+                        lines: Vec::new(),
+                        url: camera
+                            .views
+                            .first()
+                            .map(|view| view.to_string())
+                            .or_else(|| camera.page.as_ref().map(|page| page.to_string())),
+                    },
+                });
+            }
+        }
+        if self.is_on("air_quality")
+            && let Some(readings) = self.air_quality.readings()
+        {
+            for reading in readings.readings.iter().take(MAX_LIVE_POINTS) {
+                marks.push(Mark {
+                    lat: reading.lat,
+                    lon: reading.lon,
+                    colour: pm25_colour(reading.ug_m3),
+                    size: 3.0,
+                    label: None,
+                    info: Info {
+                        title: "PM2.5".to_owned(),
+                        lines: vec![format!("{:.0} µg/m³", reading.ug_m3)],
+                        url: None,
+                    },
+                });
+            }
+        }
+        for preset in library() {
+            let Some(Stream::Vector(vector)) = self.library.get(preset.code) else {
+                continue;
+            };
+            let Some((features, _)) = vector.features() else {
+                continue;
+            };
+            marks.extend(feature_marks(&features, preset));
+        }
+        marks
+    }
+
+    /// Every line to draw: storms' tracks, the library's lines.
+    pub(crate) fn paths(&self, unix: f64) -> Vec<Path> {
+        let mut paths = Vec::new();
+        if self.is_on("cyclones")
+            && let Some(storms) = self.cyclones.storms()
+        {
+            for storm in &storms.storms {
+                let colour = storm.at(unix).map_or([255, 255, 255], |at| {
+                    storm_colour(globecraft_data::cyclones::category(at.wind_kmh))
+                });
+                let (seen, ahead): (Vec<_>, Vec<_>) = storm.track.iter().partition(|p| !p.forecast);
+                let line = |points: Vec<&globecraft_data::cyclones::TrackPoint>, dashed| Path {
+                    points: points.iter().map(|p| (p.lat, p.lon)).collect(),
+                    colour,
+                    width: 2.0,
+                    dashed,
+                };
+                paths.push(line(seen, false));
+                paths.push(line(ahead, true));
+                for ring in &storm.cone {
+                    paths.push(Path {
+                        points: ring.clone(),
+                        colour: [255, 255, 255],
+                        width: 1.0,
+                        dashed: true,
+                    });
+                }
+            }
+        }
+        for preset in library() {
+            let Some(Stream::Vector(vector)) = self.library.get(preset.code) else {
+                continue;
+            };
+            let Some((features, _)) = vector.features() else {
+                continue;
+            };
+            let colour = hex_colour(preset.color);
+            for line in &features.lines {
+                paths.push(Path {
+                    points: line.clone(),
+                    colour,
+                    width: 1.5,
+                    dashed: false,
+                });
+            }
+        }
+        paths
+    }
+
+    /// The credits of what is on, one per line.
+    pub(crate) fn credits(&self, lang: Lang) -> Vec<String> {
+        let mut lines = Vec::new();
+        let live_credit = [
+            ("satellites", "Orbits: CelesTrak"),
+            ("ships", "Ships: AIS"),
+            ("cyclones", "Storms: GDACS"),
+            ("lightning", "Lightning: NOAA GOES GLM"),
+            ("air_quality", "Air quality: OpenAQ"),
+            ("airports", "Airports: OurAirports"),
+            ("aurora", "Aurora: NOAA SWPC"),
+            ("temperature", "Weather: NOAA GFS"),
+            ("pressure", "Weather: NOAA GFS"),
+            ("precipitation", "Weather: NOAA GFS"),
+        ];
+        for (id, credit) in live_credit {
+            if self.is_on(id) {
+                lines.push(credit.to_owned());
+            }
+        }
+        if self.is_on("webcams") {
+            lines.push(lang.text("layers-webcams-toggle").to_owned());
+        }
+        for preset in library() {
+            if self.is_on(&format!("lib:{}", preset.code)) {
+                lines.push(preset.attribution.to_owned());
+            }
+        }
+        lines
+    }
+
+    /// Whether anything on moves or loads by itself (the hosts look again on a timer).
+    pub(crate) fn live(&self) -> bool {
+        !self.on.is_empty()
+    }
+}
+
+/// The library's entries the phone offers: all but those whose key it has not got.
+fn library() -> impl Iterator<Item = &'static Preset> {
+    PRESETS.iter().filter(|preset| {
+        preset
+            .key
+            .is_none_or(|key| globecraft_data::keys::get(key).is_some())
+    })
+}
+
+/// The desktop's words for `key`, or `fallback` when the catalogue has none.
+fn text_or(lang: Lang, key: &str, fallback: &str) -> String {
+    let text = lang.text(key);
+    if text == key || text.is_empty() {
+        fallback.to_owned()
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Whether a place is near enough to the view to be worth drawing (within about
+/// three view widths): cheap culling before projection.
+fn near(cam: &Cam, lat: f64, lon: f64) -> bool {
+    let reach_km = (cam.alt * 3.0).max(50.0);
+    globecraft_core::math::haversine_km((cam.lat, cam.lon), (lat, lon)) < reach_km
+}
+
+/// A storm's colour by its Saffir-Simpson category (−1 depression, 0 storm).
+fn storm_colour(category: i8) -> [u8; 3] {
+    match category {
+        i8::MIN..=-1 => [94, 186, 255],
+        0 => [0, 250, 244],
+        1 => [255, 255, 204],
+        2 => [255, 231, 117],
+        3 => [255, 193, 64],
+        4 => [255, 143, 32],
+        _ => [255, 96, 96],
+    }
+}
+
+/// PM2.5 in the EPA's colours.
+fn pm25_colour(ug_m3: f32) -> [u8; 3] {
+    match ug_m3 {
+        v if v < 9.0 => [0, 228, 0],
+        v if v < 35.4 => [255, 255, 0],
+        v if v < 55.4 => [255, 126, 0],
+        v if v < 125.4 => [255, 0, 0],
+        v if v < 225.4 => [143, 63, 151],
+        _ => [126, 0, 35],
+    }
+}
+
+fn hex_colour(hex: &str) -> [u8; 3] {
+    let hex = hex.trim_start_matches('#');
+    let channel = |i: usize| {
+        hex.get(i..i + 2)
+            .and_then(|c| u8::from_str_radix(c, 16).ok())
+    };
+    match (channel(0), channel(2), channel(4)) {
+        (Some(r), Some(g), Some(b)) => [r, g, b],
+        _ => [255, 176, 0],
+    }
+}
+
+/// A library layer's points: sized by their value, the biggest first.
+fn feature_marks(features: &FeatureSet, preset: &Preset) -> Vec<Mark> {
+    let colour = hex_colour(preset.color);
+    let (low, high) = features.value_range.unwrap_or((0.0, 1.0));
+    let mut points: Vec<_> = features.points.iter().collect();
+    points.sort_by(|a, b| b.value.unwrap_or(0.0).total_cmp(&a.value.unwrap_or(0.0)));
+    points
+        .into_iter()
+        .take(MAX_POINTS_PER_LAYER)
+        .map(|point| {
+            let share = point.value.map_or(0.3, |v| {
+                ((v - low) / (high - low).max(f64::EPSILON)).clamp(0.0, 1.0)
+            });
+            let mut lines: Vec<String> = point.details.lines().map(str::to_owned).collect();
+            if let Some(value) = point.value {
+                lines.insert(0, format!("{value}"));
+            }
+            Mark {
+                lat: point.lat,
+                lon: point.lon,
+                colour,
+                size: 2.5 + 5.5 * share as f32,
+                label: None,
+                info: Info {
+                    title: if point.name.is_empty() {
+                        preset.code.to_owned()
+                    } else {
+                        point.name.clone()
+                    },
+                    lines,
+                    url: None,
+                },
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalogue_lists_live_layers_and_the_library_and_switches_known_ones() {
+        let mut extras = Extras::default();
+        let list = extras.catalogue(Lang::En);
+        let ids: Vec<&str> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["id"].as_str())
+            .collect();
+        assert!(
+            ids.contains(&"satellites") && ids.contains(&"lib:earthquakes"),
+            "{ids:?}"
+        );
+        assert!(extras.set("lib:earthquakes", true));
+        assert!(extras.set("ships", true));
+        assert!(!extras.set("lib:nothing", true));
+        assert!(!extras.set("nonsense", true));
+        assert!(extras.is_on("lib:earthquakes"));
+        extras.set("lib:earthquakes", false);
+        assert!(!extras.is_on("lib:earthquakes"));
+        assert_eq!(hex_colour("#ff5a3c"), [255, 90, 60]);
+        assert_eq!(storm_colour(5), [255, 96, 96]);
+    }
+}

@@ -256,3 +256,66 @@ fn my_places_are_kept() {
     assert_eq!(places.len(), 1);
     assert_eq!(places[0].name, "Home");
 }
+
+/// Measuring: taps add points, the distance and area follow, the ruler is drawn.
+#[test]
+fn measuring_takes_points_on_the_globe() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false,"stars":false}"#,
+    );
+    first_frame(&mut g);
+    // Off the globe (a corner of the view from 12,000 km is space): nothing.
+    let none: serde_json::Value =
+        serde_json::from_str(&g.call("measure_add", r#"{"x":1,"y":1}"#).unwrap()).unwrap();
+    assert_eq!(none["points"], 0);
+    for (x, y) in [(90, 70), (110, 70), (110, 80)] {
+        g.call("measure_add", &format!(r#"{{"x":{x},"y":{y}}}"#));
+    }
+    let open: serde_json::Value = serde_json::from_str(&g.call("measure", "").unwrap()).unwrap();
+    assert_eq!(open["points"], 3);
+    assert!(open["km"].as_f64().unwrap() > 100.0, "{open}");
+    let closed: serde_json::Value =
+        serde_json::from_str(&g.call("measure_close", r#"{"closed":true}"#).unwrap()).unwrap();
+    assert!(closed["area_km2"].as_f64().unwrap() > 1000.0, "{closed}");
+    assert!(g.call("paths", "").unwrap().contains("#ffffff"));
+    let cleared: serde_json::Value =
+        serde_json::from_str(&g.call("measure_clear", "").unwrap()).unwrap();
+    assert_eq!(cleared["points"], 0);
+}
+
+/// The catalogue switches live feeds and library layers; options and terrain answer.
+#[test]
+fn catalogue_options_and_terrain_answer() {
+    let mut g = globe();
+    let list: serde_json::Value = serde_json::from_str(&g.call("catalogue", "").unwrap()).unwrap();
+    assert!(list.as_array().unwrap().len() > 20, "{list}");
+    let ok: serde_json::Value = serde_json::from_str(
+        &g.call("set_extra", r#"{"id":"lib:earthquakes","on":true}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ok["ok"], true);
+    assert!(
+        g.call("layers", "")
+            .unwrap()
+            .contains("U.S. Geological Survey")
+    );
+    let bad: serde_json::Value =
+        serde_json::from_str(&g.call("set_extra", r#"{"id":"nope","on":true}"#).unwrap()).unwrap();
+    assert_eq!(bad["ok"], false);
+    let options: serde_json::Value = serde_json::from_str(
+        &g.call("set_globe_options", r#"{"exaggeration":40,"grid":true}"#)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(options["exaggeration"], 5.0);
+    assert_eq!(options["grid"], true);
+    let sources = g.call("terrain_sources", "").unwrap();
+    assert!(sources.contains("regional_ahn"), "{sources}");
+    let unknown: serde_json::Value =
+        serde_json::from_str(&g.call("set_terrain", r#"{"code":"nope"}"#).unwrap()).unwrap();
+    assert_eq!(unknown["ok"], false);
+    assert!(g.call("wayback", "").unwrap().contains("dates"));
+}

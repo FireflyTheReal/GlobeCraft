@@ -173,6 +173,56 @@ impl Globe {
                 return Some(self.remove_place(index.map_or(usize::MAX, |n| n as usize)));
             }
             "my_places" => return Some(self.my_places_json()),
+            "paths" => return Some(self.paths_json()),
+            "catalogue" => return Some(self.catalogue_json()),
+            "set_extra" => {
+                json!({ "ok": self.set_extra(text(&args, "id"), flag(&args, "on", true)) })
+            }
+            "wayback" => return Some(self.wayback_json()),
+            "set_wayback" => {
+                if let Some(index) = number(&args, "index").filter(|n| *n >= 0.0) {
+                    self.set_wayback(index as usize);
+                }
+                return Some(self.wayback_json());
+            }
+            "globe_options" => return Some(self.globe_options_json()),
+            "set_globe_options" => {
+                self.set_globe_options(
+                    number(&args, "exaggeration").map(|e| e as f32),
+                    args.get("grid").and_then(Value::as_bool),
+                    args.get("atmosphere").and_then(Value::as_bool),
+                );
+                return Some(self.globe_options_json());
+            }
+            "terrain_sources" => return Some(self.terrain_sources_json()),
+            "set_terrain" => {
+                json!({ "ok": self.set_terrain(text(&args, "code"), flag(&args, "on", true)) })
+            }
+            "measure_add" => {
+                let (Some(x), Some(y)) = (number(&args, "x"), number(&args, "y")) else {
+                    return None;
+                };
+                self.measure_add(x as f32, y as f32);
+                return Some(self.measure_json());
+            }
+            "measure_undo" => {
+                self.measure_undo();
+                return Some(self.measure_json());
+            }
+            "measure_clear" => {
+                self.measure_clear();
+                return Some(self.measure_json());
+            }
+            "measure_close" => {
+                self.measure_close(flag(&args, "closed", true));
+                return Some(self.measure_json());
+            }
+            "measure" => return Some(self.measure_json()),
+            "live" => json!({ "live": self.live() }),
+            "set_key" => {
+                globecraft_data::keys::set(text(&args, "id"), text(&args, "key"));
+                json!({ "ok": globecraft_data::keys::save().is_ok() })
+            }
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),
             _ => return None,

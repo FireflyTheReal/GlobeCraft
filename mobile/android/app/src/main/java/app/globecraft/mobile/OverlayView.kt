@@ -20,6 +20,7 @@ class OverlayView(context: Context) : View(context) {
     private var lines = FloatArray(0)
     private var labels = JSONArray()
     private var markers = JSONArray()
+    private var paths = JSONArray()
     private val placed = ArrayList<RectF>()
 
     private fun sp(value: Float) =
@@ -51,16 +52,46 @@ class OverlayView(context: Context) : View(context) {
     }
 
     /** The new frame's overlays, all in dp. */
-    fun update(lines: FloatArray?, labels: String?, markers: String?) {
+    fun update(lines: FloatArray?, labels: String?, markers: String?, paths: String?) {
         this.lines = lines ?: FloatArray(0)
-        this.labels = labels?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
-        this.markers = markers?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+        this.labels = parse(labels)
+        this.markers = parse(markers)
+        this.paths = parse(paths)
         invalidate()
     }
 
-    fun updateMarkers(markers: String?) {
-        this.markers = markers?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+    fun updateMarkers(markers: String?, paths: String?) {
+        this.markers = parse(markers)
+        this.paths = parse(paths)
         invalidate()
+    }
+
+    private fun parse(json: String?) = json?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+
+    private val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    private val dash = android.graphics.DashPathEffect(floatArrayOf(8f, 6f), 0f)
+
+    /** Lines on the ground: storm tracks, the library's lines, the ruler. */
+    private fun drawPaths(canvas: Canvas) {
+        val d = density
+        for (n in 0 until paths.length()) {
+            val path = paths.optJSONObject(n) ?: continue
+            val points = path.optJSONArray("p") ?: continue
+            if (points.length() < 4) continue
+            val line = android.graphics.Path()
+            line.moveTo(points.optDouble(0).toFloat() * d, points.optDouble(1).toFloat() * d)
+            var i = 2
+            while (i + 1 < points.length()) {
+                line.lineTo(points.optDouble(i).toFloat() * d, points.optDouble(i + 1).toFloat() * d)
+                i += 2
+            }
+            pathPaint.color = runCatching { Color.parseColor(path.optString("c")) }.getOrDefault(Color.WHITE)
+            pathPaint.strokeWidth = path.optDouble("w", 1.5).toFloat() * d
+            pathPaint.pathEffect = if (path.optBoolean("d")) dash else null
+            canvas.drawPath(line, pathPaint)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -77,6 +108,7 @@ class OverlayView(context: Context) : View(context) {
             i += 5
         }
         placed.clear()
+        drawPaths(canvas)
         drawMarkers(canvas)
         for (n in 0 until minOf(labels.length(), MAX_LABELS)) {
             val label = labels.optJSONObject(n) ?: continue
@@ -139,6 +171,19 @@ class OverlayView(context: Context) : View(context) {
                 "place" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(251, 188, 4))
                 "station" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(0, 200, 255))
                 "plane" -> drawPlane(canvas, x, y, marker.optDouble("a").toFloat(), marker.optString("c"))
+                "dot" -> {
+                    val r = marker.optDouble("r", 3.0).toFloat() * d
+                    dot.color = Color.argb(160, 0, 0, 0)
+                    canvas.drawCircle(x, y, r + 1f * d, dot)
+                    dot.color = runCatching { Color.parseColor(marker.optString("c")) }.getOrDefault(Color.WHITE)
+                    canvas.drawCircle(x, y, r, dot)
+                    marker.optString("t").takeIf { it.isNotEmpty() }?.let { label ->
+                        text.textSize = sp(11f); text.typeface = Typeface.DEFAULT_BOLD
+                        halo.textSize = text.textSize; halo.typeface = text.typeface
+                        canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, halo)
+                        canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, text)
+                    }
+                }
             }
         }
     }

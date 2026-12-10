@@ -26,9 +26,54 @@ struct Marker {
     let kind: String
     let text: String
     let radius: CGFloat
+    /// A dot's colour (`#rrggbb`).
+    let colour: String
     /// A plane's heading on screen, degrees clockwise from up, and its kind.
     let angle: Double
     let planeKind: String
+}
+
+/// A line on the ground in screen points.
+struct GroundPath {
+    let points: [CGPoint]
+    let colour: String
+    let width: CGFloat
+    let dashed: Bool
+}
+
+/// A point of a live feed or the library: what a tap on it shows.
+struct InfoCard {
+    let title: String
+    let lines: [String]
+    let url: URL?
+}
+
+/// A regional terrain model and whether it is used.
+struct TerrainSource: Identifiable {
+    let id: String
+    let name: String
+    let on: Bool
+}
+
+/// A service a key can be given for.
+struct KeyService: Identifiable {
+    let id: String
+    let name: String
+
+    static let all = [
+        KeyService(id: "openaq", name: "OpenAQ"),
+        KeyService(id: "windy", name: "Windy Webcams"),
+        KeyService(id: "mapillary", name: "Mapillary"),
+    ]
+}
+
+/// One switch of the catalogue (live feeds and the Data Sources library).
+struct CatalogueEntry: Identifiable {
+    let id: String
+    let name: String
+    let group: String
+    let help: String
+    var on: Bool
 }
 
 /// A plane's details for the sheet.
@@ -77,6 +122,10 @@ enum SheetContent: Identifiable {
     case places([SearchResult])
     case plane(PlaneInfo)
     case myPlaces
+    case info(InfoCard)
+    case catalogue
+    case terrain
+    case measure
     case settings
 
     var id: String {
@@ -89,6 +138,10 @@ enum SheetContent: Identifiable {
         case .places: return "places"
         case .plane: return "plane"
         case .myPlaces: return "my_places"
+        case .info: return "info"
+        case .catalogue: return "catalogue"
+        case .terrain: return "terrain"
+        case .measure: return "measure"
         case .settings: return "settings"
         }
     }
@@ -103,6 +156,15 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var lines: [Float] = []
     @Published var labels: [MapLabel] = []
     @Published var markers: [Marker] = []
+    @Published var paths: [GroundPath] = []
+    @Published var catalogue: [CatalogueEntry] = []
+    @Published var waybackDates: [String] = []
+    @Published var waybackIndex = 0
+    @Published var globeOptions: [String: Any] = [:]
+    @Published var terrainSources: [TerrainSource] = []
+    /// Measuring: taps on the globe add points.
+    @Published var measuring = false
+    @Published var measureText = ""
     @Published var heading: Double = 0
     @Published var tilted = false
     @Published var sheet: SheetContent?
@@ -165,6 +227,15 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let saved = UserDefaults.standard.string(forKey: "layers"), let globe {
             gc_string_free(gc_call(globe, "set_layers", saved))
         }
+        for id in UserDefaults.standard.stringArray(forKey: "extras") ?? [] {
+            call("set_extra", ["id": id, "on": true])
+        }
+        if let index = UserDefaults.standard.object(forKey: "wayback") as? Int {
+            call("set_wayback", ["index": index])
+        }
+        if let saved = UserDefaults.standard.string(forKey: "globe"), let globe {
+            gc_string_free(gc_call(globe, "set_globe_options", saved))
+        }
         network.pathUpdateHandler = { [weak self] path in
             let metered = path.status != .satisfied || path.isExpensive || path.isConstrained
             DispatchQueue.main.async {
@@ -226,11 +297,22 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         refreshCamera()
     }
 
+    func refreshPaths() {
+        paths = callArray("paths").map { entry in
+            let flat = (entry["p"] as? [NSNumber] ?? []).map { CGFloat($0.doubleValue) }
+            let points = stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
+            return GroundPath(points: points, colour: entry["c"] as? String ?? "#ffffff",
+                              width: cg(entry["w"]), dashed: entry["d"] as? Bool ?? false)
+        }
+    }
+
     func refreshMarkers() {
+        refreshPaths()
         markers = callArray("markers").map {
             Marker(x: cg($0["x"]), y: cg($0["y"]),
                    kind: $0["k"] as? String ?? "", text: $0["t"] as? String ?? "",
-                   radius: cg($0["r"]), angle: ($0["a"] as? NSNumber)?.doubleValue ?? 0,
+                   radius: cg($0["r"]), colour: $0["c"] as? String ?? "",
+                   angle: ($0["a"] as? NSNumber)?.doubleValue ?? 0,
                    planeKind: $0["c"] as? String ?? "")
         }
     }
@@ -324,6 +406,12 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// A tap on a plane, the station or a place shows what it is.
     func tapMarker(x: CGFloat, y: CGFloat) {
+        if measuring {
+            showMeasure(callObject("measure_add", ["x": x, "y": y]))
+            UISelectionFeedbackGenerator().selectionChanged()
+            refreshMarkers()
+            return
+        }
         guard let marker = callObject("marker_at", ["x": x, "y": y]) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
         switch marker["k"] as? String {
@@ -342,6 +430,11 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             detent = .height(80)
         case "station":
             askPasses()
+        case "info":
+            sheet = .info(InfoCard(title: marker["title"] as? String ?? "",
+                                   lines: marker["lines"] as? [String] ?? [],
+                                   url: (marker["url"] as? String).flatMap(URL.init(string:))))
+            detent = .height(80)
         case "place":
             let place = SearchResult(name: marker["name"] as? String ?? "", lat: marker["lat"] as? Double ?? 0,
                                      lon: marker["lon"] as? Double ?? 0, alt: 3)
@@ -361,12 +454,117 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         liveTimer = nil
         let planes = layer("aircraft")
         // The clouds too: a cloud map that arrived is drawn on the next look.
-        guard planes || layer("station") || layer("clouds") || layer("radar") else { return }
+        let extras = callObject("live")?["live"] as? Bool ?? false
+        guard planes || extras || layer("station") || layer("clouds") || layer("radar") else { return }
         liveTimer = Timer.scheduledTimer(withTimeInterval: planes ? 1 : 3, repeats: true) { [weak self] _ in
             self?.refreshMarkers()
             self?.wake?()
         }
     }
+
+    // MARK: Catalogue, Wayback, globe options, measuring
+
+    func refreshCatalogue() {
+        catalogue = callArray("catalogue").map {
+            CatalogueEntry(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "",
+                           group: $0["group"] as? String ?? "", help: $0["help"] as? String ?? "",
+                           on: $0["on"] as? Bool ?? false)
+        }
+    }
+
+    func setExtra(_ id: String, _ on: Bool) {
+        call("set_extra", ["id": id, "on": on])
+        var kept = Set(UserDefaults.standard.stringArray(forKey: "extras") ?? [])
+        if on { kept.insert(id) } else { kept.remove(id) }
+        UserDefaults.standard.set(Array(kept), forKey: "extras")
+        refreshCatalogue()
+        layers = callObject("layers") ?? layers
+        keepLiveMoving()
+        wake?()
+    }
+
+    func refreshWayback() {
+        let answer = callObject("wayback") ?? [:]
+        waybackDates = answer["dates"] as? [String] ?? []
+        waybackIndex = answer["index"] as? Int ?? 0
+    }
+
+    /// Wayback's list loads after its basemap is chosen: looks for it for a while.
+    func awaitWayback() async {
+        for _ in 0..<20 {
+            refreshWayback()
+            if waybackDates.count > 1 { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    func setWayback(_ index: Int) {
+        call("set_wayback", ["index": index])
+        UserDefaults.standard.set(index, forKey: "wayback")
+        waybackIndex = index
+        wake?()
+    }
+
+    func refreshGlobeOptions() {
+        globeOptions = callObject("globe_options") ?? [:]
+        terrainSources = callArray("terrain_sources").map {
+            TerrainSource(id: $0["code"] as? String ?? "", name: $0["name"] as? String ?? "",
+                          on: $0["on"] as? Bool ?? false)
+        }
+    }
+
+    func setGlobeOption(_ key: String, _ value: Any) {
+        if let answer = call("set_globe_options", [key: value]) {
+            UserDefaults.standard.set(answer, forKey: "globe")
+        }
+        refreshGlobeOptions()
+        wake?()
+    }
+
+    func setTerrain(_ code: String, _ on: Bool) {
+        call("set_terrain", ["code": code, "on": on])
+        refreshGlobeOptions()
+        wake?()
+    }
+
+    func setKey(_ id: String, _ key: String) {
+        call("set_key", ["id": id, "key": key.trimmingCharacters(in: .whitespaces)])
+        refreshCatalogue()
+    }
+
+    func startMeasure() {
+        measuring = true
+        showMeasure(callObject("measure"))
+    }
+
+    func measureCall(_ name: String, _ args: [String: Any] = [:]) {
+        showMeasure(callObject(name, args))
+        refreshMarkers()
+    }
+
+    func endMeasure() {
+        measuring = false
+        call("measure_clear")
+        refreshMarkers()
+        sheet = nil
+    }
+
+    private func showMeasure(_ state: [String: Any]?) {
+        guard let state else { return }
+        let km = (state["km"] as? NSNumber)?.doubleValue ?? 0
+        var parts = [km < 1 ? "\(Int((km * 1000).rounded())) m" : String(format: "%.2f km", km)]
+        if let area = (state["area_km2"] as? NSNumber)?.doubleValue {
+            parts.append(area < 1 ? "\(Int((area * 1e6).rounded())) m²" : String(format: "%.2f km²", area))
+        }
+        measureText = (state["points"] as? Int ?? 0) == 0
+            ? NSLocalizedString("measure_help", comment: "")
+            : parts.joined(separator: " · ")
+        measureClosed = state["closed"] as? Bool ?? false
+        sheet = .measure
+        detent = .height(80)
+    }
+
+    @Published var measureClosed = false
 
     // MARK: My places
 
