@@ -42,7 +42,35 @@ fn row_height(painter: &egui::Painter, font: &FontId) -> f32 {
         .y
 }
 
+/// Below this altitude the regional terrain models under the view centre are credited:
+/// their tiles start at zoom `REGIONAL_TERRAIN_CREDIT_ZOOM`, about 5 km across.
+const REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM: f64 = 60.0;
+const REGIONAL_TERRAIN_CREDIT_ZOOM: u8 = 13;
+/// The Seafloor's source (Open Waters Seascape, CC BY 4.0).
+const SEAFLOOR_CREDIT: &str = "© Open Waters";
+
 impl App {
+    /// The regional terrain models in use under the view centre.
+    fn regional_terrain_credits(&self, lg: Lang) -> Vec<String> {
+        let n = f64::from(1u32 << REGIONAL_TERRAIN_CREDIT_ZOOM);
+        let x = ((self.cam.lon + 180.0) / 360.0 * n).clamp(0.0, n - 1.0) as u32;
+        let y = ((1.0 - self.cam.lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+            .clamp(0.0, n - 1.0) as u32;
+        globecraft_data::tiles::regional::sources()
+            .filter(|source| {
+                self.settings.layers.regional_terrain_off.on(*source)
+                    && source.source().covers(REGIONAL_TERRAIN_CREDIT_ZOOM, x, y)
+            })
+            .map(|source| source.attribution(lg).to_owned())
+            .fold(Vec::new(), |mut credits, credit| {
+                // A region's flights share one credit.
+                if !credits.contains(&credit) {
+                    credits.push(credit);
+                }
+                credits
+            })
+    }
+
     /// Every source drawn now, each credited once, the base map first.
     pub(super) fn map_credits(&self, lg: Lang, basis: &Basis, rect: Rect) -> Vec<String> {
         let mut credits: Vec<String> = Vec::new();
@@ -63,6 +91,12 @@ impl App {
             credits.push(base);
         }
         let earth = self.explorer.on_earth();
+        if self.terrain_active() && self.cam.alt <= REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM {
+            credits.extend(self.regional_terrain_credits(lg));
+        }
+        if self.terrain_active() && self.settings.layers.seafloor {
+            credits.push(SEAFLOOR_CREDIT.to_owned());
+        }
         if self.layer(MapLayer::NightLights) {
             credits.push(self.night_lights_credit(lg));
         }
@@ -98,6 +132,13 @@ impl App {
         {
             credits.push(BUILDINGS_CREDIT.to_owned());
         }
+        // The national models whose buildings show.
+        if earth
+            && self.layer(MapLayer::Buildings)
+            && let Some(models) = &self.map_data.buildings.models_current
+        {
+            credits.extend(models.sources().map(|source| source.credit.to_owned()));
+        }
         if earth
             && self.layer(MapLayer::StreetPhotos)
             && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
@@ -128,6 +169,42 @@ impl App {
                 credits.push(lg.text("live-radar-credit").to_owned());
             }
         }
+        if self.layer(MapLayer::Cyclones)
+            && self
+                .live
+                .cyclones
+                .storms()
+                .is_some_and(|storms| !storms.storms.is_empty())
+        {
+            credits.push(lg.text("cyclones-credit").to_owned());
+        }
+        if self.layer(MapLayer::AirQuality)
+            && self
+                .live
+                .air_quality
+                .readings()
+                .is_some_and(|readings| !readings.readings.is_empty())
+        {
+            credits.push(lg.text("air-quality-credit").to_owned());
+        }
+        if self.layer(MapLayer::PointClouds)
+            && self
+                .live
+                .point_clouds
+                .cloud()
+                .is_some_and(|cloud| !cloud.points.is_empty())
+        {
+            credits.push(lg.text("point-clouds-credit").to_owned());
+        }
+        if self.layer(MapLayer::Lightning)
+            && self
+                .live
+                .lightning
+                .flashes()
+                .is_some_and(|flashes| !flashes.flashes.is_empty())
+        {
+            credits.push(lg.text("lightning-credit").to_owned());
+        }
         if self.layer(MapLayer::Aurora) && self.live.aurora.grid().is_some() {
             credits.push(lg.text("aurora-credit").to_owned());
         }
@@ -151,6 +228,9 @@ impl App {
             && let Some(key) = self.live.vessels.credit_key()
         {
             credits.push(lg.text(key).to_owned());
+        }
+        if earth && self.layer(MapLayer::Webcams) {
+            credits.extend(self.webcam_credits());
         }
         if earth && self.layer(MapLayer::Satellites) && !self.live.satellites.snapshot().is_empty()
         {

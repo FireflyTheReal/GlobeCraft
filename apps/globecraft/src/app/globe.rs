@@ -213,6 +213,7 @@ impl App {
             provider: self.effective_provider(),
             release_index: self.wayback.index,
             compare: self.active_compare().map(|compare| compare.index),
+            lidar: self.lidar_relief().map(|lidar| lidar.grey),
             grid: self.layer(MapLayer::Grid),
             atmosphere: self.layer(MapLayer::Atmosphere),
             terrain: relief,
@@ -328,6 +329,29 @@ impl App {
             self.run_reporting("photo.select", params);
         } else if !ruler_captured
             && resp.clicked()
+            && !self.measure.on
+            && let Some(click) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.webcam_click(p))
+        {
+            match click {
+                super::webcams::WebcamClick::Camera(source, id) => {
+                    let params = serde_json::json!({"source": source, "id": &*id});
+                    self.run_reporting("webcam.select", params);
+                }
+                super::webcams::WebcamClick::Group {
+                    lat,
+                    lon,
+                    altitude_km,
+                } => {
+                    let params =
+                        serde_json::json!({"lat": lat, "lon": lon, "altitude_km": altitude_km});
+                    self.run_reporting("camera.flyTo", params);
+                }
+            }
+        } else if !ruler_captured
+            && resp.clicked()
             && (!self.measure.on || self.places.editing.is_some())
             && resp
                 .interact_pointer_pos()
@@ -335,6 +359,16 @@ impl App {
                 .is_some_and(|at| self.click_places(rect, aspect, at))
         {
             // A path or polygon was picked: its points are being edited.
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
+            && let Some(code) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p))
+                .and_then(|p| self.airport_at(&basis, rect, p))
+        {
+            // Last of the things on the map: an airport's board (F8).
+            self.run_reporting("airport.board", serde_json::json!({"code": code}));
         } else if !ruler_captured && resp.clicked() && !self.measure.on {
             // A click beside the planes, ships and satellites closes what was selected
             // (the places' selection was cleared above).
@@ -501,15 +535,16 @@ impl App {
         } else if let Some(tex) = &self.frame.texture {
             painter.image(tex.id(), rect, shown, Color32::WHITE);
         }
-        // The swipe compare: the compare release's frame, right of the split.
-        if let (Some(compare), Some((texture, _))) = (
-            self.active_compare(),
+        // The swipe compare: the compare release's frame, or the LiDAR view's, right
+        // of the split.
+        if let (Some(split), Some((texture, _))) = (
+            self.split_share(),
             self.wayback
                 .compare_texture
                 .as_ref()
                 .filter(|(_, shown)| *shown == compare_release(self)),
         ) {
-            let x = rect.left() + rect.width() * compare.split;
+            let x = rect.left() + rect.width() * split;
             let right =
                 painter.with_clip_rect(Rect::from_min_max(Pos2::new(x, rect.top()), rect.max));
             // Its sky is left to the sky layer too: drawn straight over the main
@@ -583,6 +618,7 @@ impl App {
         self.paint_scale_bar(&controls, rect, above, &display_basis, display_cam);
         self.paint_present_only_note(&controls, above);
         self.compare_split(ui, &painter, rect);
+        self.lidar_split(ui, &painter, rect);
         let credits = self.map_credits(lg, &display_basis, rect);
         self.paint_credits(&controls, above, &credits);
         self.paint_poster(ui, viewport);
@@ -941,8 +977,10 @@ impl App {
             self.frame.raster_scale,
         );
         self.paint_screen_rasters(painter, &display_basis, rect);
+        // The blocks' mesh also carries the LiDAR points.
+        let meshed = self.layer(MapLayer::Buildings) || self.layer(MapLayer::PointClouds);
         let live_geometry = if self.layer(MapLayer::Roads)
-            || self.layer(MapLayer::Buildings)
+            || meshed
             || self.layer(MapLayer::Traffic)
             || self.layer(MapLayer::Vessels)
             || self.layer(MapLayer::Satellites)
@@ -1016,10 +1054,8 @@ impl App {
             );
             taken.add(self.map_data.roads.placed());
         }
-        // Blocks over the roads they stand beside.
-        if self.layer(MapLayer::Buildings)
-            && let Some(geometry) = &live_geometry
-        {
+        // Blocks (and LiDAR points) over the roads they stand beside.
+        if meshed && let Some(geometry) = &live_geometry {
             // The frame on screen, whose photograph the roofs show.
             let frame = self
                 .frame
@@ -1032,10 +1068,15 @@ impl App {
                     size: [image.width as u32, image.height as u32],
                     screen_rows: image.screen,
                 });
-            self.map_data
-                .buildings
-                .draw(painter, &geometry.buildings, &geometry.input.view, frame);
-        } else if !self.layer(MapLayer::Buildings) || !self.explorer.on_earth() {
+            let lidar = self.active_lidar_view().zip(self.lidar_relief());
+            self.map_data.buildings.draw(
+                painter,
+                &geometry.buildings,
+                &geometry.input.view,
+                frame,
+                lidar,
+            );
+        } else if !meshed || !self.explorer.on_earth() {
             self.map_data.buildings.release();
         }
         if self.layer(MapLayer::Traffic)
@@ -1062,10 +1103,15 @@ impl App {
             self.map_data.transport_shapes.draw_airports(painter);
         }
         self.user_layers.paint_features(painter);
+        self.paint_day_night_line(painter, &display_basis, rect);
+        self.paint_cyclones(painter, &display_basis, rect);
+        self.paint_air_quality(painter, &display_basis, rect);
+        self.paint_lightning(painter, &display_basis, rect);
         self.user_layers.hover(painter, rect, self.lang);
         self.paint_pressure(painter, &display_basis, rect);
         self.paint_wind(painter, &display_basis, rect);
         self.paint_street_photos(painter, &display_basis, rect);
+        self.paint_webcams(painter, &display_basis, rect);
         self.draw_live_layers(
             painter,
             &display_basis,
@@ -1230,15 +1276,16 @@ fn draw_planet(
     painter.add(egui::Shape::mesh(mesh));
 }
 
-/// The release index the swipe compare shows right of the split.
+/// The frame the swipe compare shows right of the split: a release's index, or the
+/// LiDAR view's (`CompareRelease::LIDAR_REL`).
 fn compare_release(app: &App) -> u16 {
+    if app.active_lidar_view().is_some() {
+        return globecraft_render::worker::CompareRelease::LIDAR_REL;
+    }
     app.active_compare()
         .map_or(0, |compare| compare.index as u16)
 }
 
-/// Width of the grab area around the swipe-compare split, in points.
-const SPLIT_GRAB_POINTS: f32 = 24.0;
-const SPLIT_KNOB_RADIUS_POINTS: f32 = 13.0;
 /// The date drop-downs at the top of the split.
 const SPLIT_MENU_WIDTH_POINTS: f32 = 170.0;
 const SPLIT_MENU_HEIGHT_POINTS: f32 = 24.0;
@@ -1254,48 +1301,21 @@ impl App {
         let Some(mut compare) = self.active_compare() else {
             return;
         };
-        let x = rect.left() + rect.width() * compare.split;
-        let grab = Rect::from_x_y_ranges(
-            (x - SPLIT_GRAB_POINTS / 2.0)..=(x + SPLIT_GRAB_POINTS / 2.0),
-            rect.y_range(),
+        let split = super::lidar_view::split_handle(
+            ui,
+            painter,
+            rect,
+            compare.split,
+            "wayback_compare_split",
         );
-        let handle = ui.interact(grab, ui.id().with("wayback_compare_split"), Sense::drag());
-        if handle.hovered() || handle.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-        }
-        if handle.dragged()
-            && let Some(pointer) = handle.interact_pointer_pos()
-        {
-            let split = ((pointer.x - rect.left()) / rect.width())
-                .clamp(super::wayback::MIN_SPLIT, 1.0 - super::wayback::MIN_SPLIT);
-            if split != compare.split {
-                compare.split = split;
-                self.wayback.compare = Some(compare);
-                // Only the cut between the two finished frames moves: no new raster,
-                // and no switch to the lower-resolution frames of a moving camera.
-                ui.ctx().request_repaint();
-            }
+        if split != compare.split {
+            compare.split = split;
+            // Only the cut between the two finished frames moves: no new raster,
+            // and no switch to the lower-resolution frames of a moving camera.
+            self.wayback.compare = Some(compare);
         }
         let x = rect.left() + rect.width() * compare.split;
-        let line = Stroke::new(2.0, Color32::WHITE);
-        painter.line_segment(
-            [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-            line,
-        );
         let knob = Pos2::new(x, rect.center().y);
-        painter.circle(
-            knob,
-            SPLIT_KNOB_RADIUS_POINTS,
-            Color32::from_rgba_unmultiplied(20, 28, 40, 220),
-            line,
-        );
-        painter.text(
-            knob,
-            Align2::CENTER_CENTER,
-            "◀▶",
-            FontId::proportional(10.0),
-            Color32::WHITE,
-        );
         // Each side's date, as a drop-down at the top, and a swap button under the knob.
         let top = rect.top() + SPLIT_MENU_MARGIN_POINTS;
         let sides = [
@@ -1331,7 +1351,10 @@ impl App {
             }
         }
         let swap = Rect::from_center_size(
-            knob + Vec2::new(0.0, SPLIT_KNOB_RADIUS_POINTS + SPLIT_SWAP_SIZE_POINTS),
+            knob + Vec2::new(
+                0.0,
+                super::lidar_view::SPLIT_KNOB_RADIUS_POINTS + SPLIT_SWAP_SIZE_POINTS,
+            ),
             Vec2::splat(SPLIT_SWAP_SIZE_POINTS),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(swap));

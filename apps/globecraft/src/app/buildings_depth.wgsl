@@ -9,8 +9,28 @@
 // A wall's corner carries `WALL_FACE` and its block's seed, and its place on the
 // wall in metres (along its edge, up from the ground): windows are drawn on it.
 //
-// `NO_ROOF` and `WALL_FACE` in `live_layers::buildings`.
+// A LiDAR point's corner carries `LIDAR_POINT`, its height (metres above the sea) and
+// its ASPRS class: right of the LiDAR view's split only points are drawn, in the
+// colours of `lidar_colour`, as the LiDAR view's ground (`RenderCfg::lidar`).
+//
+// `NO_ROOF`, `WALL_FACE` and `LIDAR_POINT` in `live_layers::buildings`.
 const NO_ROOF: u32 = 0xffffffffu;
+const LIDAR_POINT: u32 = 1u;
+// ASPRS class 2: ground.
+const GROUND_CLASS: u32 = 2u;
+// The LiDAR view's height colours, low to high (sRGB, as egui reads the picture):
+// deep blue, cyan, green, yellow, orange, red (`LIDAR_HEIGHT_STOPS`).
+const HEIGHT_STOPS: array<vec3<f32>, 6> = array<vec3<f32>, 6>(
+    vec3<f32>(0.12, 0.16, 0.62), vec3<f32>(0.05, 0.62, 0.86), vec3<f32>(0.22, 0.78, 0.30),
+    vec3<f32>(0.96, 0.90, 0.22), vec3<f32>(0.98, 0.55, 0.12), vec3<f32>(0.86, 0.12, 0.12),
+);
+// The hillshade (`tint`: red the surface's, green the bare earth's) lights the height
+// colours from this much in full shadow to this much facing the sun (flat ground,
+// half lit, about 0.8).
+const RELIEF_SHADOW: f32 = 0.35;
+const RELIEF_LIGHT: f32 = 1.3;
+// Relief: the ground's grey (`LIDAR_GREY`) lit by the hillshade as the colours are.
+const LIDAR_GREY: f32 = 0.72;
 const WALL_FACE: u32 = 0x80000000u;
 // Below `WALL_FACE`: the block's storeys (0: no limit) and its seed
 // (`WALL_STOREYS_SHIFT`, `WALL_SEEDS`).
@@ -40,10 +60,17 @@ const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 
 @group(0) @binding(0) var photograph: texture_2d<f32>;
 @group(0) @binding(1) var photograph_sampler: sampler;
-// The share of the frame's rows the screen covers (`x`): a frame reaching below the
-// screen (`Basis::extended_below`) shows the ground under near roofs in the rest.
-// Zero while the frame's picture is not on the GPU: roofs in their colours.
-@group(0) @binding(2) var<uniform> frame_rows: vec4<f32>;
+// `frame.x`: the share of the frame's rows the screen covers: a frame reaching below
+// the screen (`Basis::extended_below`) shows the ground under near roofs in the rest;
+// zero while the frame's picture is not on the GPU: roofs in their colours.
+// `frame.y`: the LiDAR view's split (pixels from the picture's left; past its right
+// edge while off). z: its colours (0 height, 1 relief, grey). w: 1 for ground points
+// only. `span.xy`: the heights its colours span (metres).
+struct Settings {
+    frame: vec4<f32>,
+    span: vec4<f32>,
+}
+@group(0) @binding(2) var<uniform> settings: Settings;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
@@ -105,13 +132,36 @@ fn windowed(corner: Corner, metres: vec2<f32>, detail: f32) -> vec4<f32> {
     return vec4<f32>(mix(light, glass, pane) * alpha, corner.colour.a);
 }
 
+// A LiDAR point's colour in the LiDAR view, from its height and its shade (0 to 1):
+// the height's colour, or grey, lit by the relief.
+fn lidar_colour(height_m: f32, shade: f32) -> vec3<f32> {
+    var colour = vec3<f32>(LIDAR_GREY);
+    if (settings.frame.z < 0.5) {
+        let span = max(settings.span.y - settings.span.x, 1e-30);
+        let at = clamp((height_m - settings.span.x) / span, 0.0, 1.0) * 5.0;
+        let low = min(u32(at), 4u);
+        colour = mix(HEIGHT_STOPS[low], HEIGHT_STOPS[low + 1u], at - f32(low));
+    }
+    return min(colour * mix(RELIEF_SHADOW, RELIEF_LIGHT, shade), vec3<f32>(1.0));
+}
+
 @fragment
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     // Derivatives only in uniform control flow: taken before any branch.
     let metres = corner.roof_at.xy;
     let bays = fwidth(metres / vec2<f32>(BAY_M, STOREY_M));
     let detail = 1.0 - smoothstep(WINDOW_FADE.x, WINDOW_FADE.y, max(bays.x, bays.y));
-    if (corner.roof == NO_ROOF) {
+    // The LiDAR view: points alone (the ground's only, when asked), opaque.
+    if (corner.position.x > settings.frame.y) {
+        let asprs = u32(corner.roof_at.y + 0.5);
+        if (corner.roof != LIDAR_POINT || (settings.frame.w > 0.5 && asprs != GROUND_CLASS)) {
+            discard;
+        }
+        // Ground alone: shaded by the bare earth's relief.
+        let shade = select(corner.tint.r, corner.tint.g, settings.frame.w > 0.5);
+        return vec4<f32>(lidar_colour(corner.roof_at.x, shade), 1.0);
+    }
+    if (corner.roof == NO_ROOF || corner.roof == LIDAR_POINT) {
         return corner.colour;
     }
     if (corner.roof >= WALL_FACE) {
@@ -120,9 +170,9 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     // A photographed roof: the frame where it shows the ground under it, its plain
     // colour where the frame does not. Colour and tint are premultiplied.
     let depth = corner.roof_at.z;
-    let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH) * vec2<f32>(1.0, frame_rows.x);
+    let at = corner.roof_at.xy / max(depth, MIN_GROUND_DEPTH) * vec2<f32>(1.0, settings.frame.x);
     let past = max(max(-at.x, at.x - 1.0), max(-at.y, at.y - 1.0));
-    let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0 && frame_rows.x > 0.0);
+    let shown = select(0.0, 1.0 - smoothstep(0.0, PHOTO_EDGE, past), depth > 0.0 && settings.frame.x > 0.0);
     let frame = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0));
     let photo = textureSampleLevel(photograph, photograph_sampler, frame, 0.0).rgb;
     return vec4<f32>(mix(corner.colour.rgb, photo * corner.tint.rgb, shown), corner.colour.a);

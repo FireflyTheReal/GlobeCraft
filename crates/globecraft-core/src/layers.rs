@@ -63,6 +63,19 @@ pub enum MapLayer {
     Precipitation,
     /// The land-sea border, by day too (without it, only on the night side).
     Coastlines,
+    /// Public webcams (panoramas, road and volcano cameras) with their current picture.
+    Webcams,
+    /// Tropical cyclones: tracks, forecast cones and wind radii (GDACS), following the
+    /// timeline.
+    Cyclones,
+    /// Lightning flashes of the last five minutes (NOAA GOES GLM: the Americas, the
+    /// Atlantic and the Pacific).
+    Lightning,
+    /// Air quality stations: their newest PM2.5 reading (OpenAQ, with the user's key).
+    AirQuality,
+    /// Airborne LiDAR points close up, coloured by what they hit (IGN LiDAR HD:
+    /// France).
+    PointClouds,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -99,13 +112,14 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 41] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
         Self::MunicipalBorders,
         Self::Coastlines,
         Self::Terrain,
+        Self::PointClouds,
         Self::Grid,
         Self::GridLabels,
         Self::TimeZones,
@@ -116,9 +130,13 @@ impl MapLayer {
         Self::Radar,
         Self::Clouds,
         Self::Aurora,
+        Self::Cyclones,
+        Self::Lightning,
+        Self::AirQuality,
         Self::Flights,
         Self::Vessels,
         Self::Satellites,
+        Self::Webcams,
         Self::Roads,
         Self::Buildings,
         Self::Traffic,
@@ -146,6 +164,7 @@ impl MapLayer {
             Self::PlaceLabels => "place_labels",
             Self::MunicipalBorders => "municipal_borders",
             Self::Terrain => "terrain",
+            Self::PointClouds => "point_clouds",
             Self::Grid => "grid",
             Self::GridLabels => "grid_labels",
             Self::Atmosphere => "atmosphere",
@@ -177,6 +196,10 @@ impl MapLayer {
             Self::Pressure => "pressure",
             Self::Precipitation => "precipitation",
             Self::Coastlines => "coastlines",
+            Self::Webcams => "webcams",
+            Self::Cyclones => "cyclones",
+            Self::Lightning => "lightning",
+            Self::AirQuality => "air_quality",
         }
     }
 
@@ -192,6 +215,7 @@ impl MapLayer {
             Self::PlaceLabels => "layers-place-labels-toggle",
             Self::MunicipalBorders => "layers-municipal-borders-toggle",
             Self::Terrain => "layers-terrain-toggle",
+            Self::PointClouds => "layers-point-clouds-toggle",
             Self::Grid => "layers-grid-toggle",
             Self::GridLabels => "layers-grid-numbers-toggle",
             Self::Atmosphere => "layers-atmosphere-toggle",
@@ -223,6 +247,10 @@ impl MapLayer {
             Self::Pressure => "layers-pressure-toggle",
             Self::Precipitation => "layers-precipitation-toggle",
             Self::Coastlines => "layers-coastlines-toggle",
+            Self::Webcams => "layers-webcams-toggle",
+            Self::Cyclones => "layers-cyclones-toggle",
+            Self::Lightning => "layers-lightning-toggle",
+            Self::AirQuality => "layers-air-quality-toggle",
         }
     }
 
@@ -234,6 +262,7 @@ impl MapLayer {
             Self::MunicipalBorders => "borders_fine",
             Self::PlaceLabels => "label",
             Self::Terrain => "terrain",
+            Self::PointClouds => "point_cloud",
             Self::Grid | Self::GridLabels => "graticule",
             Self::Atmosphere => "atmosphere",
             Self::Sunlight => "sun",
@@ -264,6 +293,10 @@ impl MapLayer {
             Self::Pressure => "barometer",
             Self::Precipitation => "rain",
             Self::Coastlines => "coast",
+            Self::Webcams => "camera",
+            Self::Cyclones => "cyclone",
+            Self::Lightning => "lightning",
+            Self::AirQuality => "air_quality",
         }
     }
 
@@ -280,7 +313,9 @@ impl MapLayer {
             | Self::SeaNames
             | Self::Parks
             | Self::StreetPhotos => LayerGroup::Geography,
-            Self::Terrain | Self::Grid | Self::GridLabels | Self::TimeZones => LayerGroup::Globe,
+            Self::Terrain | Self::PointClouds | Self::Grid | Self::GridLabels | Self::TimeZones => {
+                LayerGroup::Globe
+            }
             Self::Atmosphere
             | Self::Sunlight
             | Self::NightLights
@@ -292,8 +327,13 @@ impl MapLayer {
             | Self::Wind
             | Self::Temperature
             | Self::Pressure
-            | Self::Precipitation => LayerGroup::Weather,
-            Self::Flights | Self::Vessels | Self::Satellites => LayerGroup::LiveObjects,
+            | Self::Precipitation
+            | Self::Cyclones
+            | Self::Lightning
+            | Self::AirQuality => LayerGroup::Weather,
+            Self::Flights | Self::Vessels | Self::Satellites | Self::Webcams => {
+                LayerGroup::LiveObjects
+            }
             Self::Roads
             | Self::Buildings
             | Self::Traffic
@@ -325,11 +365,16 @@ impl MapLayer {
                 | Self::Buildings
                 | Self::Traffic
                 | Self::Terrain
+                | Self::PointClouds
                 | Self::StreetPhotos
                 | Self::Wind
                 | Self::Temperature
                 | Self::Pressure
                 | Self::Precipitation
+                | Self::Webcams
+                | Self::Cyclones
+                | Self::Lightning
+                | Self::AirQuality
         )
     }
 
@@ -350,6 +395,10 @@ impl MapLayer {
                 | Self::Vessels
                 | Self::Satellites
                 | Self::Traffic
+                | Self::Webcams
+                | Self::Cyclones
+                | Self::Lightning
+                | Self::AirQuality
         )
     }
 
@@ -380,7 +429,7 @@ impl MapLayer {
     pub fn present_only(self) -> bool {
         matches!(
             self,
-            Self::Flights | Self::Vessels | Self::Aurora | Self::Traffic
+            Self::Flights | Self::Vessels | Self::Aurora | Self::Traffic | Self::Webcams
         )
     }
 
@@ -491,7 +540,7 @@ mod tests {
     #[test]
     fn feeds_are_live_layers_that_start_hidden() {
         let feeds: Vec<_> = MapLayer::ALL.into_iter().filter(|l| l.is_feed()).collect();
-        assert_eq!(feeds.len(), 11);
+        assert_eq!(feeds.len(), 15);
         for layer in feeds {
             assert!(layer.is_live() && layer.starts_hidden(), "{layer:?}");
             assert!(!layer.default_visible(), "{layer:?}");

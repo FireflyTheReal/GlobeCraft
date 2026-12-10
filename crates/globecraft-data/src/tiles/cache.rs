@@ -908,6 +908,39 @@ impl TileCache {
         }
         true
     }
+    /// Drops every elevation tile made so far and what is remembered of their
+    /// requests (but those still loading), so the view asks for them again: after a
+    /// regional terrain model was switched on or off (`regional::set_on`).
+    pub fn forget_elevation(&self) {
+        let elevation = |key: TileKey| unkey(key).0 == super::Provider::TerrainDem;
+        for (key, _) in &self.ready {
+            if elevation(*key) {
+                self.ready.invalidate(&*key);
+            }
+        }
+        self.requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|&key, state| !elevation(key) || state.is_pending());
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.elevation_generation.fetch_add(1, Ordering::Relaxed);
+    }
+    /// Puts an elevation tile made again (with regional terrain) in place of the one
+    /// held under `key`; it grows in from it as a new tile does.
+    fn replace_elevation(&self, key: TileKey, tile: Tile) {
+        self.ready
+            .insert(key, Arc::new(tile.arriving(Instant::now())));
+        self.requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&key);
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.elevation_generation.fetch_add(1, Ordering::Relaxed);
+        *self
+            .elevation_arrived
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
+    }
     /// Changes whenever a tile request finishes, including failures.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::Relaxed)
@@ -1039,8 +1072,11 @@ async fn decode(
     provider: super::Provider,
 ) -> Result<(Tile, Vec<u8>), crate::Error> {
     crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        let kind = provider.source().kind;
         if provider == super::Provider::TerrainDem {
-            Tile::decode_elevation(&bytes)
+            Tile::decode_elevation(&bytes, super::regional::seafloor())
+        } else if kind == super::SourceKind::Bathymetry {
+            Tile::decode_elevation(&bytes, true)
         } else {
             Tile::decode(&bytes)
         }
@@ -1050,7 +1086,7 @@ async fn decode(
 }
 /// Writes a source's first failed download to the run log, so a wrong address in
 /// `sources.json` shows up without a debugger. Later failures stay quiet.
-fn report_first_failure(provider: super::Provider, url: &str, reason: &str) {
+pub(super) fn report_first_failure(provider: super::Provider, url: &str, reason: &str) {
     static REPORTED: std::sync::Mutex<u32> = std::sync::Mutex::new(0);
     let bit = 1u32 << (provider.id() as u32);
     if let Ok(mut reported) = REPORTED.lock()
@@ -1075,7 +1111,257 @@ fn report_disk_failure(result: Result<(), crate::Error>) {
         );
     }
 }
+/// A tile, and whether regional terrain covering it is still to be downloaded (it
+/// then arrives later, `upgrade_with_regional_terrain`).
 async fn fetch_tile(
+    k: TileKey,
+    disk: &DiskCache,
+    fixture_source: Option<&str>,
+    ahead: bool,
+    revalidate: Option<Validity>,
+) -> (Result<FetchedTile, TileFailure>, bool) {
+    let fetched = fetch_source_tile(k, disk, fixture_source, ahead, revalidate).await;
+    let (provider, zoom, x, y, _) = unkey(k);
+    if provider != super::Provider::TerrainDem || fixture_source.is_some() {
+        return (fetched, false);
+    }
+    let fetched = if super::regional::seafloor() {
+        with_seafloor(fetched, (zoom, x, y), disk, ahead).await
+    } else {
+        fetched
+    };
+    let layers = super::regional::covering(zoom, x, y);
+    if layers.is_empty() {
+        return (fetched, false);
+    }
+    with_regional_terrain(fetched, &layers, (zoom, x, y), disk, ahead, None).await
+}
+
+/// An elevation tile with the regional terrain models covering it laid over it
+/// (`regional.rs`): those on disk, and with `download` the others too. Where the
+/// base source has no tile this fine, the finest coarser one it has stands in under
+/// them. Without any regional height here, the base tile (or its failure) as it was.
+/// Also returns whether a model was left out for not being on disk.
+async fn with_regional_terrain(
+    fetched: Result<FetchedTile, TileFailure>,
+    layers: &[super::Provider],
+    (zoom, x, y): (u8, u32, u32),
+    disk: &DiskCache,
+    ahead: bool,
+    download: Option<&(dyn Fn() -> bool + Sync)>,
+) -> (Result<FetchedTile, TileFailure>, bool) {
+    use super::regional::{Layer, SIDE, under};
+    let mut found = Vec::new();
+    let mut later = false;
+    for &layer in layers {
+        match super::regional::heights(layer, (zoom, x, y), disk, download).await {
+            Layer::Heights(heights) => found.push(heights),
+            Layer::NotStored => later = true,
+            Layer::Missing => {}
+        }
+    }
+    if found.is_empty() {
+        return (fetched, later);
+    }
+    let base = match &fetched {
+        Ok(tile) => match tile.tile.elevation() {
+            Some(elevation) if elevation.size() == SIDE => Some(elevation.heights().to_vec()),
+            Some(elevation) => Some(under(elevation, 0, x, y)),
+            None => None,
+        },
+        Err(TileFailure::Unavailable) => coarser_base(zoom, x, y, disk, ahead).await,
+        Err(_) => None,
+    };
+    let Some(mut heights) = base else {
+        return (fetched, later);
+    };
+    let merged = crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        let texel_m = super::regional::texel_m(zoom, y);
+        let laid = found.iter().fold(false, |laid, layer| {
+            super::regional::lay(&mut heights, layer, texel_m) | laid
+        });
+        Ok(laid.then(|| Tile::from_elevation(super::Elevation::from_heights(SIDE, heights))))
+    })
+    .await;
+    let result = match (merged, fetched) {
+        (Ok(Some(tile)), Ok(base)) => Ok(FetchedTile { tile, ..base }),
+        (Ok(Some(tile)), Err(_)) => Ok(FetchedTile {
+            tile,
+            persistence: None,
+            stale: None,
+        }),
+        (_, fetched) => fetched,
+    };
+    (result, later)
+}
+
+/// An elevation tile with the sea's depths laid in where it stands at sea level (the
+/// Seafloor, `regional::set_seafloor`), from the bathymetry source's tile of the same
+/// place, kept on disk like any tile.
+async fn with_seafloor(
+    fetched: Result<FetchedTile, TileFailure>,
+    (zoom, x, y): (u8, u32, u32),
+    disk: &DiskCache,
+    ahead: bool,
+) -> Result<FetchedTile, TileFailure> {
+    if !matches!(fetched, Ok(_) | Err(TileFailure::Unavailable)) {
+        return fetched;
+    }
+    let Some(source) = super::regional::bathymetry() else {
+        return fetched;
+    };
+    if zoom > source.max_zoom() {
+        return fetched;
+    }
+    let key = make_key(source, zoom, x, y, 0);
+    let Ok(depths) = fetch_source_tile(key, disk, None, ahead, None).await else {
+        return fetched;
+    };
+    // Mapterhorn has no tiles over the open sea: there the finest coarser one it has
+    // stands in, or the sea's surface.
+    let base = match fetched {
+        Ok(base) => base,
+        Err(_) => {
+            let size = depths.tile.elevation().map_or(0, super::Elevation::size);
+            let heights = match coarser_base(zoom, x, y, disk, ahead).await {
+                Some(heights) if heights.len() == size * size => heights,
+                _ => vec![0.0; size * size],
+            };
+            FetchedTile {
+                tile: Tile::from_elevation(super::Elevation::from_heights(size.max(1), heights)),
+                persistence: None,
+                stale: None,
+            }
+        }
+    };
+    if let Some((path, bytes, validity)) = depths.persistence {
+        report_disk_failure(
+            disk.write_owned(&path, bytes, Some(validity), disk.epoch())
+                .await,
+        );
+    }
+    let (Some(ground), Some(sea)) = (base.tile.elevation(), depths.tile.elevation()) else {
+        return Ok(base);
+    };
+    let (mut heights, sea) = (ground.heights().to_vec(), sea.heights().to_vec());
+    let size = ground.size();
+    if sea.len() != heights.len() {
+        return Ok(base);
+    }
+    let merged = crate::cpu::run(crate::cpu::Service::Tiles, move || {
+        super::regional::lay_seafloor(&mut heights, &sea);
+        Ok(Tile::from_elevation(super::Elevation::from_heights(
+            size, heights,
+        )))
+    })
+    .await;
+    Ok(match merged {
+        Ok(tile) => FetchedTile { tile, ..base },
+        Err(_) => base,
+    })
+}
+
+/// Regional terrain downloads waiting or running, at most; past it a tile keeps its
+/// base heights until it is made again.
+const MAX_REGIONAL_UPGRADES: usize = 64;
+/// Elevation tiles whose regional terrain is being downloaded.
+static UPGRADING: std::sync::LazyLock<Mutex<HashSet<TileKey>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Downloads the regional terrain an elevation tile was shown without and puts the
+/// tile with it in its place, while the tile is still held or known missing (the view
+/// moved on otherwise: national servers took up to 24 s a tile, and the base tile's download
+/// slot does not wait for them).
+async fn upgrade_with_regional_terrain(
+    cache: std::sync::Weak<TileCache>,
+    key: TileKey,
+    repaint: Arc<dyn Fn() + Send + Sync>,
+) {
+    {
+        let Ok(mut upgrading) = UPGRADING.lock() else {
+            return;
+        };
+        if upgrading.len() >= MAX_REGIONAL_UPGRADES || !upgrading.insert(key) {
+            return;
+        }
+    }
+    let upgraded = async {
+        let cache = cache.upgrade()?;
+        let (_, zoom, x, y, _) = unkey(key);
+        let layers = super::regional::covering(zoom, x, y);
+        let held = {
+            let weak = Arc::downgrade(&cache);
+            // Held, or remembered as missing from the base source (finer than its
+            // finest tiles here, where the regional models matter most).
+            move || {
+                weak.upgrade().is_some_and(|cache| {
+                    matches!(cache.lookup(key), Lookup::Ready(_) | Lookup::Unavailable)
+                })
+            }
+        };
+        let base = fetch_source_tile(key, &cache.disk, None, false, None).await;
+        let (made, _) =
+            with_regional_terrain(base, &layers, (zoom, x, y), &cache.disk, false, Some(&held))
+                .await;
+        let tile = made.ok()?.tile;
+        (tile.elevation().is_some() && held()).then(|| cache.replace_elevation(key, tile))
+    };
+    if upgraded.await.is_some() {
+        repaint();
+    }
+    if let Ok(mut upgrading) = UPGRADING.lock() {
+        upgrading.remove(&key);
+    }
+}
+
+/// Base elevation tiles known not to exist this session (`coarser_base`), so the
+/// tiles under them do not each ask again.
+static MISSING_BASE: std::sync::LazyLock<Mutex<HashSet<TileKey>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Heights for tile `z/x/y` from the finest coarser base tile there is, kept on disk
+/// like any fetched tile.
+async fn coarser_base(zoom: u8, x: u32, y: u32, disk: &DiskCache, ahead: bool) -> Option<Vec<f32>> {
+    for depth in 1..=zoom {
+        let key = make_key(
+            super::Provider::TerrainDem,
+            zoom - depth,
+            x >> depth,
+            y >> depth,
+            0,
+        );
+        if MISSING_BASE
+            .lock()
+            .is_ok_and(|missing| missing.contains(&key))
+        {
+            continue;
+        }
+        match fetch_source_tile(key, disk, None, ahead, None).await {
+            Ok(fetched) => {
+                if let Some((path, bytes, validity)) = fetched.persistence {
+                    report_disk_failure(
+                        disk.write_owned(&path, bytes, Some(validity), disk.epoch())
+                            .await,
+                    );
+                }
+                let elevation = fetched.tile.elevation()?;
+                return Some(super::regional::under(elevation, depth, x, y));
+            }
+            Err(TileFailure::Unavailable) => {
+                if let Ok(mut missing) = MISSING_BASE.lock() {
+                    if missing.len() >= MAX_REMEMBERED_REQUESTS {
+                        missing.clear();
+                    }
+                    missing.insert(key);
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+async fn fetch_source_tile(
     k: TileKey,
     disk: &DiskCache,
     fixture_source: Option<&str>,
@@ -1242,7 +1528,7 @@ impl<F: std::future::Future> std::future::Future for CatchPanic<F> {
     }
 }
 
-async fn download(cache: &TileCache, job: Job, repaint: &Arc<dyn Fn() + Send + Sync>) {
+async fn download(cache: &Arc<TileCache>, job: Job, repaint: &Arc<dyn Fn() + Send + Sync>) {
     let revalidating = job.revalidate.clone();
     let fetch = CatchPanic(Box::pin(fetch_tile(
         job.key,
@@ -1251,13 +1537,23 @@ async fn download(cache: &TileCache, job: Job, repaint: &Arc<dyn Fn() + Send + S
         job.ahead,
         revalidating.clone(),
     )));
-    let outcome = tokio::select! {
+    let (outcome, regional_later) = match tokio::select! {
         result = fetch => Some(result.unwrap_or_else(|panic| {
             crate::log_line!("Tile download panicked: {panic}");
-            Err(TileFailure::Error)
+            (Err(TileFailure::Error), false)
         })),
         () = job.cancel.notified() => None,
+    } {
+        Some((outcome, later)) => (Some(outcome), later),
+        None => (None, false),
     };
+    if regional_later && matches!(outcome, Some(Ok(_) | Err(TileFailure::Unavailable))) {
+        tokio::spawn(upgrade_with_regional_terrain(
+            Arc::downgrade(cache),
+            job.key,
+            repaint.clone(),
+        ));
+    }
     cache
         .downloading
         .lock()

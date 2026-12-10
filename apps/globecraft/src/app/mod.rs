@@ -21,6 +21,8 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+mod air_quality;
+mod airport_board;
 mod antarctica;
 #[cfg(feature = "assistant")]
 mod assistant;
@@ -31,6 +33,7 @@ mod chrome;
 mod commands;
 mod controllers;
 mod credits;
+mod cyclones;
 mod diagnostics;
 mod explorer;
 mod files;
@@ -45,6 +48,8 @@ mod here;
 mod keys;
 mod layer_solo;
 mod legend;
+mod lidar_view;
+mod lightning;
 mod live;
 mod live_geometry;
 mod live_layers;
@@ -100,6 +105,7 @@ mod update_restart;
 mod user_layers;
 mod view_links;
 mod wayback;
+mod webcams;
 mod wind;
 mod windows;
 pub(crate) use update_restart::RestartRequest;
@@ -369,6 +375,7 @@ impl App {
         };
         app.map_data.buildings.gpu = cc.wgpu_render_state.clone();
         app.restore_kml_session();
+        app.apply_regional_terrain();
         if let Some(error) = &app.updates.restart.error {
             app.status = error.clone();
         }
@@ -571,15 +578,23 @@ impl eframe::App for App {
                 vessels: self.layer(MapLayer::Vessels),
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
+                cyclones: self.layer(MapLayer::Cyclones),
+                lightning: self.layer(MapLayer::Lightning),
+                air_quality: self.layer(MapLayer::AirQuality),
+                point_clouds: self.layer(MapLayer::PointClouds),
                 wind: self.layer(MapLayer::Wind),
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),
                 precipitation: self.layer(MapLayer::Precipitation),
                 scene_unix: self.scene_unix(),
                 traffic: self.layer(MapLayer::Traffic),
+                webcams: self.layer(MapLayer::Webcams),
+                webcams_switched: self.settings.layers.webcams_switched,
                 // Airports by code: for the search box and a selected flight's route.
                 airports: self.picked.flight.selected().is_some()
-                    || !self.search.query.trim().is_empty(),
+                    || !self.search.query.trim().is_empty()
+                    || self.picked.airport.shown()
+                    || (self.layer(MapLayer::Airports) && self.layer(MapLayer::Flights)),
                 tomtom_key: self.keys.get(globecraft_data::keys::TOMTOM),
             },
         );
@@ -597,6 +612,7 @@ impl eframe::App for App {
                 poi: self.poi_layers().any(),
                 roads: self.layer(MapLayer::Roads),
                 buildings: self.layer(MapLayer::Buildings),
+                building_models: self.settings.layers.building_models_off.switches(),
                 photos: self.layer(MapLayer::StreetPhotos),
             },
         );
@@ -628,8 +644,10 @@ impl eframe::App for App {
                 || self.layer(MapLayer::Satellites)
                 || self.layer(MapLayer::Roads)
                 || self.layer(MapLayer::Buildings)
+                || self.layer(MapLayer::PointClouds)
                 || self.layer(MapLayer::Traffic)
                 || self.layer(MapLayer::Aurora)
+                || self.layer(MapLayer::Webcams)
                 || self.user_layers_refresh())
         {
             ctx.request_repaint_after(LIVE_SERVICE_HEARTBEAT);
@@ -762,6 +780,7 @@ impl eframe::App for App {
         self.altitude_window(ui);
         self.add_data_window(ui);
         self.photo_window(ui);
+        self.webcam_window(ui);
         self.command_search_window(ui);
         self.shortcut_dialog(ui);
         self.quit_dialog(ui);

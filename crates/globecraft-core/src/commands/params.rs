@@ -415,6 +415,18 @@ params! {
         pub visible: Option<bool>,
     }
 
+    /// `data.terrain`: a regional terrain model used or not.
+    pub struct SwitchTerrainSource {
+        pub source: String,
+        pub on: Option<bool>,
+    }
+
+    /// `data.buildings`: a national 3D building model used or not.
+    pub struct SwitchBuildingModel {
+        pub source: String,
+        pub on: Option<bool>,
+    }
+
     /// `data.show`
     pub struct ShowData {
         pub id: u64,
@@ -456,6 +468,14 @@ params! {
         pub left_date: Option<String>,
         pub swap: Option<bool>,
         pub step: Option<i64>,
+        pub split: Option<f64>,
+    }
+
+    /// `layer.lidarView`
+    pub struct LidarView {
+        pub enabled: Option<bool>,
+        pub colours: Option<String>,
+        pub ground_only: Option<bool>,
         pub split: Option<f64>,
     }
 
@@ -522,10 +542,28 @@ params! {
         pub mmsi: Identifier,
     }
 
+    /// `airport.board`: an airport by its IATA or ICAO code.
+    pub struct AirportBoard {
+        pub code: String,
+    }
+
     /// `photo.select`
     pub struct SelectPhoto {
         pub source: String,
         pub id: String,
+    }
+
+    /// `webcam.select`: a camera by its service and id, and which of its views.
+    pub struct SelectWebcam {
+        pub source: String,
+        pub id: String,
+        pub view: Option<u64>,
+    }
+
+    /// `webcam.source`: a webcam service shown or not.
+    pub struct SwitchWebcamSource {
+        pub source: String,
+        pub on: Option<bool>,
     }
 
     /// `time.set`

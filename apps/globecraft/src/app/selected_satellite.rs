@@ -6,14 +6,19 @@
 //! satellite itself enlarged, and a card with what it is and how it moves. The orbit
 //! is predicted with SGP4 from the elements already loaded: nothing is downloaded.
 use super::App;
-use super::live_layers::{satellite_colour, satellite_symbol};
+use super::live_layers::{lit_satellite_symbol, satellite_colour};
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
 use globecraft_core::{camera::Basis, commands::SatelliteCommand};
-use globecraft_data::satellites::{Satellite, SatellitePosition};
+use globecraft_data::satellites::{Pass, Satellite, SatellitePosition};
 use serde_json::{Value, json};
 
 /// Points along one revolution: enough for a smooth curve at any zoom.
 const ORBIT_SAMPLES: usize = 360;
+/// Points around the selected satellite's footprint (F2): the ground it stands above
+/// the horizon of.
+const FOOTPRINT_SAMPLES: usize = 120;
+const FOOTPRINT_POINTS: f32 = 1.5;
+const FOOTPRINT_ALPHA: f32 = 0.7;
 const ORBIT_POINTS: f32 = 2.0;
 const CASING_POINTS: f32 = 2.0;
 const CASING: Color32 = Color32::from_rgba_premultiplied(8, 10, 16, 200);
@@ -25,6 +30,11 @@ const SYMBOL_POINTS: f32 = 5.0;
 /// Clicks this close to a satellite pick it.
 const PICK_RADIUS_POINTS: f32 = 13.0;
 const SECONDS_PER_DAY: f64 = 86_400.0;
+/// Passes listed (F3), and how far the view's centre moves or the time runs before
+/// they are predicted again (a pass's times shift by seconds over 0.25°).
+const PASSES_SHOWN: usize = 3;
+const PASS_PLACE_DEG: f64 = 0.25;
+const PASS_REFRESH_SECS: f64 = 600.0;
 const KM_PER_MILE: f64 = 1.609_344;
 /// The Earth's turn relative to the stars, degrees a second (one sidereal day).
 const EARTH_TURN_DEG_PER_SEC: f64 = 360.0 / 86_164.090_5;
@@ -45,6 +55,18 @@ fn in_space(at: f64, now: f64, position: &SatellitePosition) -> SatellitePositio
 pub(super) struct SatelliteSelection {
     norad: Option<String>,
     drawn: Vec<(Pos2, String)>,
+    /// The selected one's next passes over the view's centre (F3), and what they were
+    /// predicted for.
+    passes: Option<(PassesFor, Vec<Pass>)>,
+}
+
+/// What passes were predicted for: the satellite, the place (to [`PASS_PLACE_DEG`])
+/// and the time (to [`PASS_REFRESH_SECS`]).
+#[derive(Clone, PartialEq)]
+struct PassesFor {
+    norad: String,
+    place: (i64, i64),
+    slot: i64,
 }
 
 impl SatelliteSelection {
@@ -172,12 +194,32 @@ impl App {
             shapes.push(Shape::line(run.clone(), casing));
             shapes.push(Shape::line(run, stroke));
         }
-        if let Some(at) = satellite
-            .position(now)
-            .and_then(|at| orbit_point(basis, rect, &at, heights))
-        {
-            let size = SYMBOL_POINTS * SELECTED_SCALE * scale;
-            shapes.extend(satellite_symbol(satellite.group, at, size, scale));
+        if let Some(here) = satellite.position(now) {
+            // The circle of ground that sees it above the horizon.
+            let radius_km = globecraft_core::math::footprint_radius_km(here.altitude_km);
+            let ring = (0..=FOOTPRINT_SAMPLES).map(|i| {
+                let bearing = i as f64 * 360.0 / FOOTPRINT_SAMPLES as f64;
+                let (lat, lon) =
+                    globecraft_core::math::destination(here.lat, here.lon, bearing, radius_km);
+                basis.project(basis.surface_position(lat, lon), rect)
+            });
+            let ring_stroke = Stroke::new(
+                FOOTPRINT_POINTS * scale,
+                colour.gamma_multiply(FOOTPRINT_ALPHA),
+            );
+            for run in runs(ring) {
+                shapes.push(Shape::line(run, ring_stroke));
+            }
+            if let Some(at) = orbit_point(basis, rect, &here, heights) {
+                let size = SYMBOL_POINTS * SELECTED_SCALE * scale;
+                let lit = !globecraft_core::math::in_earths_shadow(
+                    here.lat,
+                    here.lon,
+                    here.altitude_km,
+                    now,
+                );
+                shapes.extend(lit_satellite_symbol(satellite.group, at, size, scale, lit));
+            }
         }
         painter.extend(shapes);
     }
@@ -219,6 +261,27 @@ impl App {
             if let Ok(place) = self.settings.coordinate_display.format(at.lat, at.lon) {
                 lines.push(lang.format("satellite-card-over", &[("place", place.into())]));
             }
+            let shadow =
+                globecraft_core::math::in_earths_shadow(at.lat, at.lon, at.altitude_km, now);
+            lines.push(
+                lang.text(if shadow {
+                    "satellite-card-in-shadow"
+                } else {
+                    "satellite-card-sunlit"
+                })
+                .to_owned(),
+            );
+            lines.push(
+                lang.format(
+                    "satellite-card-footprint",
+                    &[(
+                        "radius",
+                        units
+                            .distance(globecraft_core::math::footprint_radius_km(at.altitude_km))
+                            .into(),
+                    )],
+                ),
+            );
         }
         // The craft docked to it (or flying with it), drawn as this one.
         if let Some(here) = position {
@@ -251,6 +314,10 @@ impl App {
                 ],
             ));
         }
+        let passes = self.pass_lines(now);
+        let Some(satellite) = self.selected_satellite() else {
+            return;
+        };
         let age_days = (now - satellite.orbit.epoch_unix_secs) / SECONDS_PER_DAY;
         let source = lang.format(
             "satellite-card-source",
@@ -274,7 +341,86 @@ impl App {
             ui.label(line);
         }
         ui.add_space(4.0);
+        for line in &passes {
+            ui.label(line);
+        }
+        ui.add_space(4.0);
         ui.small(source);
+    }
+}
+
+impl App {
+    /// The selected satellite's next passes over the view's centre (F3), as card lines:
+    /// predicted again when the centre moves or time runs on.
+    fn pass_lines(&mut self, now: f64) -> Vec<String> {
+        let Some(satellite) = self.selected_satellite() else {
+            return Vec::new();
+        };
+        let (lat, lon) = (self.cam.lat, self.cam.lon);
+        let wanted = PassesFor {
+            norad: satellite.norad.clone(),
+            place: (
+                (lat / PASS_PLACE_DEG).round() as i64,
+                (lon / PASS_PLACE_DEG).round() as i64,
+            ),
+            slot: (now / PASS_REFRESH_SECS).floor() as i64,
+        };
+        let stale = self.picked.satellite.passes.as_ref().map(|(made, _)| made) != Some(&wanted);
+        // From the slot's start, so the list holds still within it; two more than
+        // shown, so it still has enough at the slot's end.
+        let predicted = stale.then(|| {
+            let from = wanted.slot as f64 * PASS_REFRESH_SECS;
+            satellite.passes(lat, lon, from, PASSES_SHOWN + 2)
+        });
+        if let Some(passes) = predicted {
+            self.picked.satellite.passes = Some((wanted, passes));
+        }
+        let Some(satellite) = self.selected_satellite() else {
+            return Vec::new();
+        };
+        let lang = self.lang;
+        let zone = self.time_zone_secs(now);
+        let passes = self
+            .picked
+            .satellite
+            .passes
+            .as_ref()
+            .map(|(_, passes)| passes.as_slice())
+            .unwrap_or_default();
+        let coming: Vec<&Pass> = passes
+            .iter()
+            .filter(|pass| pass.set_unix > now)
+            .take(PASSES_SHOWN)
+            .collect();
+        let mut lines = vec![lang.text("satellite-card-passes").to_owned()];
+        if coming.is_empty() {
+            let height = satellite.elevation_deg(lat, lon, now).unwrap_or(-90.0);
+            lines.push(if height > 0.0 {
+                lang.format(
+                    "satellite-card-always-up",
+                    &[("height", format!("{height:.0}").into())],
+                )
+            } else {
+                lang.text("satellite-card-no-passes").to_owned()
+            });
+        }
+        for pass in coming {
+            let rise = super::time::format_zoned(pass.rise_unix, zone);
+            let set = super::time::format_zoned(pass.set_unix, zone);
+            lines.push(lang.format(
+                if pass.visible {
+                    "satellite-card-pass-visible"
+                } else {
+                    "satellite-card-pass"
+                },
+                &[
+                    ("rise", rise.into()),
+                    ("set", set.get(11..16).unwrap_or_default().to_owned().into()),
+                    ("height", format!("{:.0}", pass.peak_deg).into()),
+                ],
+            ));
+        }
+        lines
     }
 }
 

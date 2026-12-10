@@ -115,7 +115,7 @@ impl Provider {
         let source = self.source();
         match source.access {
             Access::Wayback => wayback_tile_url(rel, z, x, y),
-            Access::Xyz { .. } | Access::Plain { .. } => {
+            Access::Xyz { .. } | Access::Bbox { .. } | Access::Plain { .. } => {
                 source.tile_url(z, x, y, rel).unwrap_or_default()
             }
         }
@@ -257,13 +257,15 @@ impl Tile {
         }
         self
     }
-    /// Decodes a Terrarium elevation tile into heights and block maxima.
-    pub fn decode_elevation(bytes: &[u8]) -> Result<Self, crate::Error> {
+    /// Decodes a Terrarium elevation tile into heights and block maxima; heights below
+    /// sea level are kept with `below_sea` (`Elevation::from_terrarium`).
+    pub fn decode_elevation(bytes: &[u8], below_sea: bool) -> Result<Self, crate::Error> {
         let img = crate::bounded::image(bytes, crate::bounded::ImageLimit::TILE)?.into_rgba8();
         let (w, h) = (img.width() as usize, img.height() as usize);
-        let elevation = Elevation::from_terrarium(w, h, img.as_raw()).ok_or_else(|| {
-            crate::Error::msg("elevation tiles must be square with a power-of-two size")
-        })?;
+        let elevation =
+            Elevation::from_terrarium(w, h, img.as_raw(), below_sea).ok_or_else(|| {
+                crate::Error::msg("elevation tiles must be square with a power-of-two size")
+            })?;
         Ok(Self {
             w,
             h,
@@ -463,6 +465,7 @@ mod downloads;
 pub mod source;
 pub use source::{Access, Prefetch, SourceKind, TileSource};
 mod elevation;
+pub mod regional;
 pub use cache::{
     CacheBudgets, DEFAULT_TILE_CACHE_BUDGET_BYTES, FINE_IMAGERY_ZOOM, LoadedElevation, Lookup,
     MAX_INFLIGHT, SourceQueue, TileCache,

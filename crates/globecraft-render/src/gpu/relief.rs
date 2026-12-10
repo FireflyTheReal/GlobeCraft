@@ -155,14 +155,15 @@ pub(crate) struct Walked {
 /// the levels' own distances) points of the finest levels take their texel from the
 /// camera's (`NearMap`).
 const NEAR_RANGE: f64 = 1.6e-3;
-/// Texels across the map at the zoom the near map counts in (the finest, 15).
-const NEAR_SIDE: f64 = 512.0 * 32768.0;
+/// Texels across the map at the zoom the near map counts in (the finest,
+/// `DEM_MAX_ZOOM`: the shader's `NEAR_ZOOM`).
+const NEAR_SIDE: f64 = 512.0 * (1u32 << terrain::DEM_MAX_ZOOM) as f64;
 
 /// The map near the camera for the finest levels, where an f32 map coordinate is a
 /// quarter texel or coarser: the camera's texel on a map `side` texels across (whole
 /// and fraction) and the first and second derivatives of its texel coordinates in
 /// world units there, so a point's texel follows from its f32 offset from the camera.
-/// The relief walk counts in zoom-15 elevation texels (`NEAR_SIDE`), the overview in
+/// The relief walk counts in its finest level's elevation texels (`NEAR_SIDE`), the overview in
 /// zoom-20 imagery texels (`overview::NEAR_SIDE`).
 pub(super) struct NearMap {
     /// How far from the camera the map holds (world units).
@@ -596,7 +597,9 @@ impl ReliefMarch {
             right: v4(rotation.x_axis, 0.0),
             up: v4(super::screen_axes(&request.basis).0, 0.0),
             forward: v4(super::screen_axes(&request.basis).1, 0.0),
-            q: v4(geometry.inverse_axes_squared(), 0.0),
+            // w: the floor rays go down to (world units): the sea's surface, or the
+            // Seafloor's depth.
+            q: v4(geometry.inverse_axes_squared(), relief.floor_m() * to_world),
             axes: v4(geometry.axes(), terrain::MAX_TERRAIN_M * to_world),
             march: [
                 to_world as f32,
@@ -1303,7 +1306,7 @@ mod tests {
 
     /// The near map's texel for a point within its range of the camera (as the
     /// shader works it out from the f32 derivatives) stays within a fiftieth of a
-    /// zoom-15 texel of the exact one, also across the antimeridian and far north.
+    /// finest-level texel of the exact one, also across the antimeridian and far north.
     #[test]
     fn the_near_map_finds_the_finest_texels_round_the_camera() {
         let q = globecraft_core::earth_model::EarthModel::Wgs84

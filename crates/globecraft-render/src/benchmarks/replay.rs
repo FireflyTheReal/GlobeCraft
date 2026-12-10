@@ -277,6 +277,7 @@ fn replay(
         aurora: None,
         polar_day: None,
         map_texel_px: 1.0,
+        lidar: None,
     };
     let hole = hole_rgba(&config(1.0));
     let used = Mutex::new(HashSet::<TileKey>::new());

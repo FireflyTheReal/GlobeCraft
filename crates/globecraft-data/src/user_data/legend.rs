@@ -65,6 +65,41 @@ pub fn wms_legend_url(template: &str) -> Option<String> {
     Some(url)
 }
 
+/// NASA GIBS's legend images of the GIBS layers the library offers (WMTS tiles have no
+/// GetLegendGraphic; the WMTS capabilities name these, checked 2026-12-09): the layer
+/// as its tile address names it, and its horizontal legend.
+const GIBS_LEGENDS: [(&str, &str); 4] = [
+    (
+        "/GHRSST_L4_MUR_Sea_Ice_Concentration/",
+        "https://gibs.earthdata.nasa.gov/legends/GHRSST_Sea_Ice_Concentration_H.png",
+    ),
+    (
+        "/VIIRS_NOAA20_AOD_Deep_Blue_Land_Ocean/",
+        "https://gibs.earthdata.nasa.gov/legends/MODIS_VIIRS_AOD_H.png",
+    ),
+    (
+        "/OMPS_Ozone_Total_Column/",
+        "https://gibs.earthdata.nasa.gov/legends/OMPS_Ozone_Total_Column_H.png",
+    ),
+    (
+        "/IMERG_Precipitation_Rate/",
+        "https://gibs.earthdata.nasa.gov/legends/GPM_Precipitation_Rate_H.png",
+    ),
+];
+
+/// The legend image of a tile layer: a WMS's GetLegendGraphic (`wms_legend_url`), or
+/// GIBS's own for its layers the library offers.
+pub fn legend_url(template: &str) -> Option<String> {
+    wms_legend_url(template).or_else(|| {
+        GIBS_LEGENDS
+            .iter()
+            .find(|(layer, _)| {
+                template.starts_with("https://gibs.earthdata.nasa.gov/") && template.contains(layer)
+            })
+            .map(|(_, legend)| (*legend).to_string())
+    })
+}
+
 /// Fetches and decodes a legend image.
 pub async fn legend_image(url: String) -> Result<RgbaImage, crate::Error> {
     let client = crate::http::client(crate::http::Policy::UserData)?;
@@ -93,6 +128,22 @@ pub async fn legend_image(url: String) -> Result<RgbaImage, crate::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_library_s_gibs_layers_have_their_legends() {
+        for code in ["sea_ice", "aerosols", "ozone", "gibs_imerg"] {
+            let preset = crate::user_data::presets::find(code).expect(code);
+            let crate::user_data::UserSource::Tiles { template, .. } = preset.source() else {
+                panic!("{code} is tiles");
+            };
+            let url = legend_url(&template).expect(code);
+            assert!(
+                url.starts_with("https://gibs.earthdata.nasa.gov/legends/"),
+                "{url}"
+            );
+        }
+        assert_eq!(legend_url("https://tiles.example/{z}/{x}/{y}.png"), None);
+    }
 
     #[test]
     fn a_get_map_template_gives_its_first_layer_legend() {

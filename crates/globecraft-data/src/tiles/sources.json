@@ -1,5 +1,5 @@
 {
-  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap). `access.template` takes {z}, {x} and {y}. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
+  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
   "sources": [
     {
       "id": 0,
@@ -204,6 +204,346 @@
       "max_parallel": 4,
       "daily": true,
       "notes": "As polar_day_north, in EPSG:3031."
+    },
+    {
+      "id": 11,
+      "code": "regional_ahn",
+      "name": "Netherlands 0.5 m terrain (AHN4)",
+      "name_key": "terrain-regional-ahn",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://service.pdok.nl/rws/ahn/wcs/v1_0?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=dtm_05m&CRS=EPSG:3857&RESPONSE_CRS=EPSG:3857&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={size}&HEIGHT={size}&FORMAT=GEOTIFF"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_ahn",
+      "attribution": "AHN, Rijkswaterstaat (CC0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[3.2, 50.7, 7.3, 53.7]],
+      "surface": "https://service.pdok.nl/rws/ahn/wcs/v1_0?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=dsm_05m&CRS=EPSG:3857&RESPONSE_CRS=EPSG:3857&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={size}&HEIGHT={size}&FORMAT=GEOTIFF",
+      "notes": "PDOK's AHN4 WCS (MapServer), frozen at AHN4. Heights in NAP. Checked 2026-12-08: a zoom-14 tile in EPSG:3857 answers in about 1 s as a deflate float32 GeoTIFF. Its surface model (shown with layer.surface): AHN4 dsm_05m."
+    },
+    {
+      "id": 12,
+      "code": "regional_gugik",
+      "name": "Poland 1 m terrain (GUGiK NMT)",
+      "name_key": "terrain-regional-gugik",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModelFormatTIFF?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/3857&OUTPUTCRS=http://www.opengis.net/def/crs/EPSG/0/3857&COVERAGEID=DTM_PL-KRON86-NH_TIFF&SUBSET=x({xmin},{xmax})&SUBSET=y({ymin},{ymax})&SCALESIZE=x({size}),y({size})&FORMAT=image/tiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_gugik",
+      "attribution": "NMT, Główny Urząd Geodezji i Kartografii (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[14.1, 49.0, 24.2, 54.9]],
+      "nodata": 0.0,
+      "notes": "Heights in PL-KRON86-NH; 0 where it has none. Checked 2026-12-08: about 6 s a zoom-14 tile, uncompressed float32."
+    },
+    {
+      "id": 13,
+      "code": "regional_cuzk",
+      "name": "Czechia 2 m terrain (ČÚZK DMR 5G)",
+      "name_key": "terrain-regional-cuzk",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_cuzk",
+      "attribution": "DMR 5G, ČÚZK (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[12.0, 48.5, 18.9, 51.1]],
+      "surface": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmp1g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "ArcGIS ImageServer (moved to ags.cuzk.gov.cz/arcgis2 in 2026), projected to EPSG:3857 by the server. Heights in Bpv. Its surface model (shown with layer.surface): DMP 1G (2 m)."
+    },
+    {
+      "id": 14,
+      "code": "regional_south_tyrol",
+      "name": "South Tyrol 0.5 m terrain",
+      "name_key": "terrain-regional-south-tyrol",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://geoservices9.civis.bz.it/geoserver/ows?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&SUBSETTINGCRS=http://www.opengis.net/def/crs/EPSG/0/3857&OUTPUTCRS=http://www.opengis.net/def/crs/EPSG/0/3857&COVERAGEID=p_bz-Elevation__DigitalElevationModel-0.5m&SUBSET=X({xmin},{xmax})&SUBSET=Y({ymin},{ymax})&SCALESIZE=i({size}),j({size})&FORMAT=image/tiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_south_tyrol",
+      "attribution": "DTM, Autonome Provinz Bozen – Südtirol (CC0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[10.38, 46.21, 12.48, 47.1]],
+      "notes": "GeoServer WCS 2.0.1; the axis labels in EPSG:3857 are X and Y."
+    },
+    {
+      "id": 21,
+      "code": "regional_emilia_romagna_2022",
+      "name": "Emilia-Romagna 0.5 m terrain (DTM RER 2022)",
+      "name_key": "terrain-regional-emilia-romagna-2022",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2022/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_emilia_romagna_2022",
+      "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[10.2, 43.6, 12.7, 45.0]],
+      "notes": "The 2022 flight, laid under the later ones."
+    },
+    {
+      "id": 15,
+      "code": "regional_emilia_romagna",
+      "name": "Emilia-Romagna 0.5 m terrain (DTM RER 2023–24)",
+      "name_key": "terrain-regional-emilia-romagna",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2023_24/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_emilia_romagna",
+      "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[9.19, 43.73, 12.76, 45.14]],
+      "notes": "The WCS in the capabilities is this ImageServer's; parts of the region are not flown yet (an empty answer of about 1.3 KB)."
+    },
+    {
+      "id": 22,
+      "code": "regional_emilia_romagna_2026",
+      "name": "Emilia-Romagna 0.5 m terrain (DTM RER 2025–26)",
+      "name_key": "terrain-regional-emilia-romagna-2026",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2025_26/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_emilia_romagna_2026",
+      "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[10.0, 43.6, 12.3, 45.0]],
+      "notes": "The 2025–26 flight, laid over the earlier ones."
+    },
+    {
+      "id": 23,
+      "code": "regional_bologna",
+      "name": "Bologna 0.5 m terrain (2023)",
+      "name_key": "terrain-regional-bologna",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/Dtm_comune_BO_2023/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_bologna",
+      "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[11.2, 44.4, 11.47, 44.57]],
+      "notes": "The city of Bologna's own 2023 model: the region's flights leave the city out."
+    },
+    {
+      "id": 16,
+      "code": "regional_queensland",
+      "name": "Queensland 1 m terrain (QldDem)",
+      "name_key": "terrain-regional-queensland",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_queensland",
+      "attribution": "QldDem, State of Queensland (CC BY-SA 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[137.9, -29.6, 154.0, -9.1]],
+      "notes": "LiDAR DEMs of 0.5 to 5 m in Web Mercator. Streamed and cached only, never redistributed (share-alike)."
+    },
+    {
+      "id": 17,
+      "code": "regional_usgs_3dep",
+      "name": "USA terrain (USGS 3DEP, up to 1 m)",
+      "name_key": "terrain-regional-usgs-3dep",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_usgs_3dep",
+      "attribution": "3DEP, U.S. Geological Survey (public domain)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-125.0, 24.4, -66.9, 49.4],
+        [-180.0, 51.0, -129.0, 71.5],
+        [-160.3, 18.9, -154.8, 22.3],
+        [-67.3, 17.6, -64.5, 18.6]
+      ],
+      "notes": "The National Map's dynamic 3DEP service: the best resolution there is at each place (1 m LiDAR where flown, 1/3 arc-second elsewhere), in NAVD88. Checked 2026-12-08: about 8 s a zoom-14 tile in Yosemite."
+    },
+    {
+      "id": 18,
+      "code": "regional_ign_france",
+      "name": "France 1 m terrain (IGN RGE ALTI)",
+      "name_key": "terrain-regional-ign-france",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:3857&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={size}&HEIGHT={size}&FORMAT=image/geotiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_ign_france",
+      "attribution": "RGE ALTI, IGN (Licence Ouverte 2.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-5.3, 41.3, 9.7, 51.2],
+        [55.2, -21.4, 55.9, -20.8],
+        [-61.9, 15.8, -61.0, 16.6],
+        [-61.3, 14.3, -60.8, 14.9],
+        [-54.7, 2.1, -51.6, 5.8],
+        [45.0, -13.1, 45.3, -12.6]
+      ],
+      "surface": "https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS&STYLES=&CRS=EPSG:3857&BBOX={xmin},{ymin},{xmax},{ymax}&WIDTH={size}&HEIGHT={size}&FORMAT=image/geotiff",
+      "notes": "Géoplateforme WMS-R, raw float GeoTIFF (GDAL_NODATA -99999), metropolitan France and the overseas departments, in IGN69 and the local datums. Checked 2026-12-08: 1.7 s a zoom-14 tile on Mont Blanc. Its surface model (shown with layer.surface): the MNS (checked 2026-12-08 over Paris: roofs to 116 m)."
+    },
+    {
+      "id": 19,
+      "code": "regional_arcticdem",
+      "name": "Arctic 2 m terrain (ArcticDEM)",
+      "name_key": "terrain-regional-arcticdem",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_arcticdem",
+      "attribution": "ArcticDEM, Polar Geospatial Center, NSF (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [
+        [-74.0, 59.5, -10.0, 84.0],
+        [-25.0, 63.0, -13.0, 67.0],
+        [10.0, 76.0, 66.0, 82.0],
+        [-141.0, 68.0, -60.0, 84.0],
+        [30.0, 68.5, 180.0, 82.0],
+        [-180.0, 64.0, -169.0, 72.0]
+      ],
+      "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "PGC's ArcticDEM mosaic ImageServer (EPSG:3413, projected by the server), a surface model over the ellipsoid: the geoid (PGC's EGM2008 service) is taken off. Only treeless land Mapterhorn has at 30 m or so: Greenland, Iceland, Svalbard, the Canadian and Russian Arctic; never Alaska (its ArcticDEM is not CC BY)."
+    },
+    {
+      "id": 20,
+      "code": "regional_rema",
+      "name": "Antarctic 2 m terrain (REMA)",
+      "name_key": "terrain-regional-rema",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/rema_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_rema",
+      "attribution": "REMA, Polar Geospatial Center, NSF (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[-180.0, -85.06, 180.0, -60.0]],
+      "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "PGC's REMA mosaic ImageServer (EPSG:3031, projected by the server), over the ellipsoid: the geoid is taken off as for ArcticDEM. Checked 2026-12-08: under 1 s a tile at McMurdo."
+    },
+    {
+      "id": 25,
+      "code": "regional_hrdem",
+      "name": "Canada 1–2 m terrain (NRCan HRDEM)",
+      "name_key": "terrain-regional-hrdem",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "access": {
+        "type": "bbox",
+        "template": "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosaic?service=WCS&version=1.1.1&request=GetCoverage&identifier=dtm&BoundingBox={cxmin},{cymin},{cxmax},{cymax},urn:ogc:def:crs:EPSG::3857&GridBaseCRS=urn:ogc:def:crs:EPSG::3857&GridOffsets={res},-{res}&format=image/geotiff"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_hrdem",
+      "attribution": "HRDEM Mosaic, Natural Resources Canada (Open Government Licence – Canada)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "nodata": -32767.0,
+      "coverage": [[-141.0, 41.6, -52.6, 68.0]],
+      "surface": "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosaic?service=WCS&version=1.1.1&request=GetCoverage&identifier=dsm&BoundingBox={cxmin},{cymin},{cxmax},{cymax},urn:ogc:def:crs:EPSG::3857&GridBaseCRS=urn:ogc:def:crs:EPSG::3857&GridOffsets={res},-{res}&format=image/geotiff",
+      "notes": "NRCan's HRDEM Mosaic WCS 1.1.1 (EPSG:3979, projected by the server): the LiDAR mosaic at 1 m and the ArcticDEM-derived one at 2 m, heights in CGVD2013. WCS 1.1 grids sit on the box's edges, so the pixels' centres are asked for ({cxmin}…). It answered 502 on 8 Dec, about 1.2 s a tile on 9 Dec. South of 68° N: ArcticDEM serves the Arctic. Its surface model (shown with layer.surface): the mosaic's DSM."
+    },
+    {
+      "id": 24,
+      "code": "seafloor",
+      "name": "Seafloor (Open Waters)",
+      "name_key": "terrain-seafloor",
+      "kind": "bathymetry",
+      "basemap": false,
+      "access": {
+        "type": "xyz",
+        "template": "https://tiles.openwaters.io/seascape/{z}/{x}/{y}.webp"
+      },
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "openwaters_seafloor",
+      "attribution": "© Open Waters (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 4,
+      "notes": "Open Waters Seascape: Terrarium WebP depths from 23 bathymetry sources (EMODnet 2024, GEBCO, lake surveys), 512 pixels, zoom 0 to 18 (TileJSON tiles.openwaters.io/seascape/raster.json, checked 2026-12-08). Datums not normalised; not for navigation. Laid in only where Mapterhorn stands at the sea's surface, while the Seafloor is shown (layer.seafloor)."
     }
   ]
 }

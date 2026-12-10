@@ -60,6 +60,9 @@ fluent-syntax = "0.12.0"
 unic-langid = "0.9.6"
 unicode-normalization = "0.1.25"
 quick-xml = "0.42.0"
+# Decodes the H.264 of webcams' live video (HLS) inside the app; `source` builds Cisco's
+# OpenH264 (BSD-2-Clause) from its bundled C++ source, so no system library is needed.
+openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
 kml = { version = "0.14.0", default-features = false }
 # Reads KMZ imports (bounded) and writes KMZ exports; kml decodes the extracted text.
 # The version self_update uses, so one zip is built.
@@ -80,6 +83,18 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
 sgp4 = { version = "2.4.0", default-features = false, features = ["std", "serde"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
+# Float GeoTIFF heights from national elevation services (regional terrain).
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
+# NOAA's lightning flashes (GOES GLM, NetCDF-4 files): a pure-Rust, read-only HDF5 reader.
+hdf5-reader = { version = "0.13.0", default-features = false }
+# LiDAR point clouds (IGN's EPT, LAZ): approved by Julien on 8 Dec 2026.
+las = { version = "0.11.2", default-features = false, features = ["laz"] }
+# 3D Tiles buildings compressed with EXT_meshopt_compression (3D BAG): approved by Julien
+# on 8 Dec 2026; builds meshoptimizer's C++ source.
+meshopt = { version = "0.7.0", default-features = false }
+# 3D Tiles buildings compressed with KHR_draco_mesh_compression (swisstopo, PLATEAU):
+# a pure-Rust port of Google's Draco, decoding only; approved by Julien on 9 Dec 2026.
+draco-core = { version = "2.5.1", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

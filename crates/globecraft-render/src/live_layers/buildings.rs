@@ -28,6 +28,11 @@ pub const NO_ROOF: u32 = u32::MAX;
 /// where its ground lies past the frame's edge or behind the camera: there the roof
 /// shows its plain colour.
 pub const FRAME_PHOTO: u32 = 0;
+/// A LiDAR point's corner: drawn in `colour` in the view, and in the LiDAR view
+/// (right of its split) from `roof_at`: the point's height (metres above the sea, as
+/// the LiDAR view's ground is coloured) and its ASPRS class; `tint` its hillshade
+/// (red: the surface's, green: the bare earth's; 0 dark to 255 lit).
+pub const LIDAR_POINT: u32 = 1;
 /// The seeds; the lowest bit stays clear so no wall is `NO_ROOF`.
 const WALL_SEEDS: u32 = 0x00FF_FFFE;
 /// Where the block's storey count sits (0: no limit): no windows above it, in a gable.
@@ -52,14 +57,27 @@ use rayon::prelude::*;
 
 mod faces;
 mod light;
+mod models;
+mod points;
 mod shadow;
 #[cfg(test)]
 mod tests;
+
 use faces::*;
 pub(super) use faces::{FaceScratch, Paint, face};
 use light::*;
 pub(super) use light::{Light, anticlockwise, colour};
 use shadow::*;
+
+/// The Point clouds layer's colour of an ASPRS class (0–255), before its height's
+/// light: for the legend.
+pub fn lidar_class_colour(class: u8) -> [u8; 3] {
+    points::class_colour(class).map(|c| c.round() as u8)
+}
+/// The classes the Point clouds layer colours apart, as the legend lists them: ground,
+/// low, medium and high vegetation, buildings, water, bridges, other structures, the
+/// rest (ASPRS codes; IGN's 64 for its lasting structures).
+pub const LIDAR_LEGEND_CLASSES: [u8; 9] = [2, 3, 4, 5, 6, 9, 17, 64, 1];
 
 /// The blocks to draw: screen points with their colours (RGBA, not premultiplied),
 /// and triangles over them, farthest first.
@@ -192,7 +210,9 @@ pub(super) fn project(
     let tree_opacity = altitude_fade(globecraft_data::trees::MAX_ALTITUDE_KM, view.altitude_km);
     let snapshot = input.buildings.as_deref().filter(|_| opacity > 0.0);
     let trees = input.trees.as_deref().filter(|_| tree_opacity > 0.0);
-    if snapshot.is_none() && trees.is_none() {
+    let models = input.models.as_deref().filter(|_| opacity > 0.0);
+    let cloud = input.point_cloud.as_deref();
+    if snapshot.is_none() && trees.is_none() && models.is_none() && cloud.is_none() {
         return BuildingMesh::default();
     }
     let visibility = TerrainVisibility::new(&view.basis, ground)
@@ -237,6 +257,22 @@ pub(super) fn project(
             faces
         })
         .collect();
+    // The national models' buildings, where Overture's blocks are left out.
+    if let Some(models) = models {
+        runs.extend(models::runs(
+            input,
+            models,
+            ground,
+            imagery,
+            visibility.as_ref(),
+            reach,
+            opacity,
+        ));
+    }
+    // The LiDAR points, among the blocks in the depth test.
+    if let Some(cloud) = cloud {
+        runs.extend(points::runs(input, cloud, visibility.as_ref(), reach));
+    }
     // Trees among the blocks, ordered with them.
     if let Some(trees) = trees {
         runs.extend(super::trees::runs(
@@ -274,16 +310,21 @@ pub(super) fn project(
         .flat_map_iter(|&(run, face)| {
             let range = face.points.start as usize..face.points.end as usize;
             let run = &runs[run as usize];
-            run.points[range.clone()].iter().zip(&run.roof[range]).map(
-                move |(&(at, nearness), &(roof_at, roof))| BuildingVertex {
-                    at,
-                    nearness,
-                    colour: face.colour,
-                    roof,
-                    roof_at,
-                    tint: face.tint,
-                },
-            )
+            let colours = run.colours.get(range.clone());
+            run.points[range.clone()]
+                .iter()
+                .zip(&run.roof[range])
+                .enumerate()
+                .map(
+                    move |(i, (&(at, nearness), &(roof_at, roof)))| BuildingVertex {
+                        at,
+                        nearness,
+                        colour: colours.map_or(face.colour, |colours| colours[i].0),
+                        roof,
+                        roof_at,
+                        tint: colours.map_or(face.tint, |colours| colours[i].1),
+                    },
+                )
         })
         .collect();
     let indices: Vec<u32> = faces
@@ -336,6 +377,9 @@ pub(super) struct Faces {
     /// Each point's `BuildingVertex::roof_at` and `roof`.
     roof: Vec<([f32; 3], u32)>,
     triangles: Vec<u32>,
+    /// Each point's own colour and tint, where its face has none (the LiDAR points':
+    /// the tint holds their hillshade, `LIDAR_POINT`); empty for the blocks.
+    colours: Vec<([u8; 4], [u8; 4])>,
     /// The buffers `face` works in.
     kept: FaceScratch,
     /// The block's share nearer its faces count (`footprint_bias`).
@@ -445,6 +489,14 @@ fn block(
         (lat + a / count, lon + b / count)
     });
     if visibility.is_some_and(|visibility| !visibility.visible(lat, lon)) {
+        return;
+    }
+    // A national model has this building: it is drawn from there.
+    if input
+        .models
+        .as_deref()
+        .is_some_and(|models| models.covers(lat, lon))
+    {
         return;
     }
     // One ground height and one "up" for the block: its floor is level.

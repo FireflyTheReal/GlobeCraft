@@ -164,6 +164,10 @@ fn stars(rect: Rect, basis: &Basis, frame: CelestialFrame, pixels_per_point: f32
     );
     let mut mesh = Mesh::default();
     for dot in globecraft_render::stars::seen(basis, frame, width, height, scale) {
+        if dot.lit.is_some() {
+            disc(&mut mesh, rect, pixels_per_point, &dot);
+            continue;
+        }
         let side = dot.size.round().max(1.0);
         let spread = (dot.size / side).powi(2).min(1.0);
         let corner = (rect.min.to_vec2() * pixels_per_point + dot.centre.to_vec2()
@@ -180,6 +184,47 @@ fn stars(rect: Rect, basis: &Basis, frame: CelestialFrame, pixels_per_point: f32
         mesh.add_colored_rect(square, Color32::from_rgba_premultiplied(r, g, b, 0));
     }
     mesh
+}
+
+/// The Moon (F4): its lit part, pixel by pixel.
+fn disc(
+    mesh: &mut Mesh,
+    rect: Rect,
+    pixels_per_point: f32,
+    dot: &globecraft_render::stars::StarDot,
+) {
+    let radius = dot.size * 0.5;
+    let (x0, y0) = (
+        (dot.centre.x - radius).floor().max(0.0) as usize,
+        (dot.centre.y - radius).floor().max(0.0) as usize,
+    );
+    let (x1, y1) = (
+        (dot.centre.x + radius)
+            .ceil()
+            .min(rect.width() * pixels_per_point) as usize,
+        (dot.centre.y + radius)
+            .ceil()
+            .min(rect.height() * pixels_per_point) as usize,
+    );
+    let pixel = egui::Vec2::splat(1.0 / pixels_per_point);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let share = dot.coverage(x, y);
+            if share <= 0.0 {
+                continue;
+            }
+            let [r, g, b] = dot
+                .light
+                .map(|c| ((c * share).clamp(0.0, 1.0) * 255.0) as u8);
+            let corner = rect.min + egui::vec2(x as f32, y as f32) / pixels_per_point;
+            // Opaque where wholly lit: the stars behind it do not show through.
+            let alpha = if share >= 1.0 { 255 } else { 0 };
+            mesh.add_colored_rect(
+                Rect::from_min_size(corner, pixel),
+                Color32::from_rgba_premultiplied(r, g, b, alpha),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -202,9 +247,13 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(800.0, 500.0));
         let scale = 2.0;
         let mesh = stars(rect, &basis, frame, scale);
-        let dots = globecraft_render::stars::seen(&basis, frame, 1600.0, 1000.0, 2.0);
+        // The stars come first, a square each; the Moon, if in view, after them.
+        let dots: Vec<_> = globecraft_render::stars::seen(&basis, frame, 1600.0, 1000.0, 2.0)
+            .into_iter()
+            .filter(|dot| dot.lit.is_none())
+            .collect();
         assert!(!dots.is_empty(), "some stars are in view");
-        assert_eq!(mesh.vertices.len(), dots.len() * 4);
+        assert!(mesh.vertices.len() >= dots.len() * 4);
         for (square, dot) in mesh.vertices.chunks(4).zip(&dots) {
             // Corners on whole pixels, the middle within half a pixel of the star.
             let corner = square[0].pos.to_vec2() * scale;

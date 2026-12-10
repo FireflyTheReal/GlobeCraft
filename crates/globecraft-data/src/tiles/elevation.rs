@@ -3,7 +3,8 @@
 //! it, so it skips the whole block in one step (the maximum-mipmap traversal).
 
 /// Heights below sea level are drawn at sea level: the globe's surface is the floor
-/// the ray marcher stops at (bathymetry and the Dead Sea shore read as flat water).
+/// the ray marcher stops at (bathymetry and the Dead Sea shore read as flat water),
+/// unless the Seafloor is shown (`regional::seafloor`).
 const SEA_LEVEL_M: f32 = 0.0;
 
 /// A square grid of heights and its block maxima.
@@ -18,8 +19,15 @@ pub struct Elevation {
 }
 
 impl Elevation {
-    /// Decodes Terrarium RGB, `(R * 256 + G + B / 256) - 32768` metres.
-    pub fn from_terrarium(width: usize, height: usize, rgba: &[u8]) -> Option<Self> {
+    /// Decodes Terrarium RGB, `(R * 256 + G + B / 256) - 32768` metres; heights below
+    /// sea level are drawn at it unless `below_sea` (the Seafloor shown).
+    pub fn from_terrarium(
+        width: usize,
+        height: usize,
+        rgba: &[u8],
+        below_sea: bool,
+    ) -> Option<Self> {
+        let floor = if below_sea { f32::MIN } else { SEA_LEVEL_M };
         if width != height || !width.is_power_of_two() || rgba.len() != width * height * 4 {
             return None;
         }
@@ -30,7 +38,7 @@ impl Elevation {
             .map(|p| {
                 let metres =
                     f32::from(p[0]) * 256.0 + f32::from(p[1]) + f32::from(p[2]) / 256.0 - 32768.0;
-                metres.max(SEA_LEVEL_M)
+                metres.max(floor)
             })
             .collect();
         Some(Self::from_heights(width, heights))
@@ -200,9 +208,9 @@ mod tests {
         for _ in 0..2 {
             rgba.extend_from_slice(&[131, 232, 0, 255, 127, 206, 0, 255]);
         }
-        let tile = Elevation::from_terrarium(2, 2, &rgba).unwrap();
+        let tile = Elevation::from_terrarium(2, 2, &rgba, false).unwrap();
         assert_eq!(tile.height_m(0.5, 0.5), 1000.0);
         assert_eq!(tile.height_m(1.5, 0.5), 0.0);
-        assert!(Elevation::from_terrarium(3, 3, &[0; 36]).is_none());
+        assert!(Elevation::from_terrarium(3, 3, &[0; 36], false).is_none());
     }
 }

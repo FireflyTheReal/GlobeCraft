@@ -184,6 +184,31 @@ fn note(ui: &mut Ui, t: &Tokens, text: &str) {
 
 /// A feature layer's legend: its marker and line in the layer colour, and how many
 /// points and lines it holds.
+/// The earthquakes' colours by the depth of their focus (F5).
+fn quake_depth_legend(ui: &mut Ui, t: &Tokens, lang: globecraft_core::language::Lang) {
+    use crate::app::user_layers::{DEPTH_BANDS_KM, depth_colour};
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(INDENT + 24.0);
+        ui.label(
+            egui::RichText::new(lang.text("layers-quake-depth"))
+                .size(11.0)
+                .color(t.text_dim),
+        );
+        let mut low = 0.0;
+        for band in 0..=DEPTH_BANDS_KM.len() {
+            let text = match DEPTH_BANDS_KM.get(band) {
+                Some(high) => format!("{low:.0}–{high:.0}"),
+                None => format!("{low:.0}+"),
+            };
+            let (swatch, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            ui.painter()
+                .circle_filled(swatch.center(), 4.0, depth_colour(low + 1.0));
+            ui.label(egui::RichText::new(text).size(11.0).color(t.text_dim));
+            low = DEPTH_BANDS_KM.get(band).copied().unwrap_or(low);
+        }
+    });
+}
+
 fn feature_legend(
     ui: &mut Ui,
     t: &Tokens,
@@ -655,6 +680,9 @@ impl App {
             if feature && let Some(features) = self.user_layers.feature_set(layer.id) {
                 feature_legend(ui, t, layer.rgb(), &features, lang);
             }
+            if layer.preset.as_deref() == Some(crate::app::user_layers::EARTHQUAKES_PRESET) {
+                quake_depth_legend(ui, t, lang);
+            }
             if !feature
                 && let Some(texture) = self
                     .user_layers
@@ -721,6 +749,51 @@ impl App {
         });
     }
 
+    /// The Point clouds layer's LiDAR view: on or off, its colours, ground only.
+    fn lidar_view_controls(&mut self, ui: &mut Ui, t: &Tokens) {
+        use crate::app::lidar_view::LidarColours;
+        let lang = self.lang;
+        let view = self.active_lidar_view();
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 46.0);
+            let mut on = view.is_some();
+            if ui
+                .checkbox(&mut on, lang.text("lidar-view-label"))
+                .on_hover_text(lang.text("lidar-view-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"enabled": on}));
+            }
+        });
+        let Some(view) = view else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 70.0);
+            ui.label(lang.text("lidar-view-colours-label"));
+            for colours in [LidarColours::Height, LidarColours::Relief] {
+                if ui
+                    .selectable_label(view.colours == colours, lang.text(colours.label_key()))
+                    .clicked()
+                {
+                    self.run_reporting("layer.lidarView", json!({"colours": colours.code()}));
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 70.0);
+            let mut ground = view.ground_only;
+            if ui
+                .checkbox(&mut ground, lang.text("lidar-view-ground-only"))
+                .on_hover_text(lang.text("lidar-view-ground-only-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"ground_only": ground}));
+            }
+        });
+        note(ui, t, lang.text("lidar-view-legend"));
+    }
+
     /// Settings, status and credits of a visible layer.
     /// The opacity slider of a layer that has one (roadmap 6.1).
     fn layer_opacity_control(&mut self, ui: &mut Ui, layer: MapLayer) {
@@ -759,6 +832,27 @@ impl App {
                     );
                 });
                 note(ui, t, lang.text("layers-terrain-help"));
+                let surface = self.settings.layers.terrain_surface;
+                let mut checked = surface;
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    ui.checkbox(&mut checked, lang.text("layers-terrain-surface"))
+                        .on_hover_text(lang.text("layers-terrain-surface-help"));
+                });
+                if checked != surface {
+                    self.run_reporting("layer.surface", json!({"on": checked}));
+                }
+                let seafloor = self.settings.layers.seafloor;
+                let mut checked = seafloor;
+                ui.horizontal(|ui| {
+                    ui.add_space(INDENT + 46.0);
+                    ui.checkbox(&mut checked, lang.text("layers-terrain-seafloor"))
+                        .on_hover_text(lang.text("layers-terrain-seafloor-help"));
+                });
+                if checked != seafloor {
+                    self.run_reporting("layer.seafloor", json!({"on": checked}));
+                }
+                self.lidar_view_controls(ui, t);
                 credit(ui, "© Mapterhorn", "https://mapterhorn.com/attribution");
             }
             MapLayer::PointsOfInterest | MapLayer::Peaks | MapLayer::Waters | MapLayer::Parks => {
@@ -890,6 +984,54 @@ impl App {
                 credit(ui, "OpenSky Network", "https://opensky-network.org/");
                 credit(ui, "ADSB.lol (ODbL)", "https://www.adsb.lol/");
             }
+            MapLayer::Webcams => {
+                for line in self.webcam_status(lang) {
+                    note(ui, t, &line);
+                }
+                let switches = self.settings.layers.webcams_switched;
+                let mut switched = None;
+                // Services waiting for a key go under one heading, so the list stays
+                // short until the user has keys.
+                let (waiting, ready): (Vec<_>, Vec<_>) = self
+                    .live
+                    .webcams
+                    .feed
+                    .sources()
+                    .into_iter()
+                    .partition(|status| {
+                        status
+                            .source
+                            .key()
+                            .is_some_and(|key| globecraft_data::keys::get(key).is_none())
+                    });
+                for status in &ready {
+                    webcam_source_row(ui, lang, status, switches, &mut switched, false);
+                }
+                if !waiting.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(INDENT + 46.0);
+                        egui::CollapsingHeader::new(
+                            lang.format(
+                                "webcams-more-with-key",
+                                &[("count", waiting.len().into())],
+                            ),
+                        )
+                        .id_salt("webcams-more-with-key")
+                        .show(ui, |ui| {
+                            ui.weak(lang.text("webcams-more-with-key-help"));
+                            for status in &waiting {
+                                webcam_source_row(ui, lang, status, switches, &mut switched, true);
+                            }
+                        });
+                    });
+                }
+                if let Some((source, on)) = switched {
+                    self.run_reporting(
+                        "webcam.source",
+                        serde_json::json!({"source": source.code(), "on": on}),
+                    );
+                }
+            }
             MapLayer::Vessels => {
                 note(ui, t, &self.live.vessels.status(lang));
                 credit(ui, "OpenSeaFeed AIS", "https://openseafeed.com/");
@@ -917,6 +1059,28 @@ impl App {
                     ui,
                     lang.text("timezones-source"),
                     "https://github.com/evansiroky/timezone-boundary-builder",
+                );
+            }
+            MapLayer::Cyclones => {
+                note(ui, t, &self.live.cyclones.status(lang));
+                credit(ui, "GDACS", "https://www.gdacs.org/");
+            }
+            MapLayer::AirQuality => {
+                note(ui, t, &self.live.air_quality.status(lang));
+                note(ui, t, lang.text("air-quality-legend"));
+                credit(ui, "OpenAQ", "https://openaq.org/");
+            }
+            MapLayer::PointClouds => {
+                note(ui, t, &self.live.point_clouds.status(self.cam.alt, lang));
+                note(ui, t, lang.text("point-clouds-legend"));
+                credit(ui, "IGN LiDAR HD", "https://geoservices.ign.fr/lidarhd");
+            }
+            MapLayer::Lightning => {
+                note(ui, t, &self.live.lightning.status(lang));
+                credit(
+                    ui,
+                    "NOAA GOES GLM",
+                    "https://registry.opendata.aws/noaa-goes/",
                 );
             }
             MapLayer::Aurora => {
@@ -1013,6 +1177,45 @@ impl App {
             }
         });
     }
+}
+
+/// One webcam service's line: its switch, its count or trouble, and its credit.
+fn webcam_source_row(
+    ui: &mut egui::Ui,
+    lang: globecraft_core::language::Lang,
+    status: &globecraft_data::webcams::SourceStatus,
+    switches: globecraft_data::settings::layers::WebcamSwitches,
+    switched: &mut Option<(globecraft_data::webcams::WebcamSource, bool)>,
+    nested: bool,
+) {
+    let source = status.source;
+    let mut on = switches.on(source);
+    let keyless = source
+        .key()
+        .is_some_and(|key| globecraft_data::keys::get(key).is_none());
+    ui.horizontal(|ui| {
+        if !nested {
+            ui.add_space(INDENT + 46.0);
+        }
+        if ui.checkbox(&mut on, source.name()).changed() {
+            *switched = Some((source, on));
+        }
+        let note = if keyless {
+            lang.text("webcams-source-needs-key").to_owned()
+        } else if let Some(error) = &status.error {
+            lang.format(
+                "webcams-source-error-short",
+                &[("error", error.clone().into())],
+            )
+        } else if on && status.cameras > 0 {
+            status.cameras.to_string()
+        } else {
+            String::new()
+        };
+        ui.weak(note);
+        ui.hyperlink_to(egui::RichText::new("ⓘ").size(11.0), source.home())
+            .on_hover_text(source.credit());
+    });
 }
 
 #[cfg(test)]

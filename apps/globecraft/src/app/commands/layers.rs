@@ -48,6 +48,7 @@ impl App {
                 self.set_wayback(index);
                 json!({"release": self.wayback.releases[index].date})
             }
+            LayerCommand::LidarView(p) => self.set_lidar_view(&p)?,
             LayerCommand::WaybackCompare(p) => {
                 if self.wayback.releases.len() < 2 {
                     return Err(
@@ -73,6 +74,8 @@ impl App {
                 if self.wayback.compare.is_none() {
                     self.set_wayback_compare(true);
                 }
+                // One split at a time: the LiDAR view's would cover this one.
+                self.live.lidar_view = None;
                 let mut compare = self.wayback.compare.ok_or("nothing to compare")?;
                 if let Some(date) = &p.date {
                     compare.index = self
@@ -125,6 +128,11 @@ impl App {
                 }
                 let visible = p.visible.unwrap_or(!self.layer(layer));
                 self.settings.set_layer_visible(layer, visible);
+                // Buildings on the measured surface would stand on its roofs.
+                if visible && layer == MapLayer::Buildings && self.settings.layers.terrain_surface {
+                    self.settings.layers.terrain_surface = false;
+                    self.apply_regional_terrain();
+                }
                 // A refinement is useless without its parent.
                 if visible && let Some(parent) = layer.parent() {
                     self.settings.set_layer_visible(parent, true);
@@ -161,6 +169,21 @@ impl App {
                 let layers = &mut self.settings.layers;
                 layers.flat_live_objects = p.toggled(layers.flat_live_objects);
                 json!({"flat": layers.flat_live_objects})
+            }
+            LayerCommand::Surface(p) => {
+                let on = p.toggled(self.settings.layers.terrain_surface);
+                self.settings.layers.terrain_surface = on;
+                if on {
+                    self.settings.set_layer_visible(MapLayer::Buildings, false);
+                }
+                self.apply_regional_terrain();
+                json!({"surface": on})
+            }
+            LayerCommand::Seafloor(p) => {
+                let on = p.toggled(self.settings.layers.seafloor);
+                self.settings.layers.seafloor = on;
+                self.apply_regional_terrain();
+                json!({"seafloor": on})
             }
             LayerCommand::StateAltitude(p) => {
                 // Finite: the parameter reader refuses anything else.

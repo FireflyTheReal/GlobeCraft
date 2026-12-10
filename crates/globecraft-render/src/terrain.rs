@@ -63,8 +63,11 @@ pub fn relief_fade(altitude_km: f64, smooth: bool) -> f32 {
 pub const MIN_EXAGGERATION: f32 = 0.5;
 pub const MAX_EXAGGERATION: f32 = 3.0;
 
-/// Finest elevation zoom requested; finer imagery reuses its relief.
-pub(crate) const DEM_MAX_ZOOM: i32 = 15;
+/// Finest elevation zoom requested (Mapterhorn's and the 0.5 m regional models' finest:
+/// ~0.4 m a texel in Europe); finer imagery reuses its relief. Each level asked for
+/// only as close as its texels cover two pixels, so a finer one adds tiles only
+/// near a low camera (15 before 8 Dec, Julien: "raise zoom limit").
+pub(crate) const DEM_MAX_ZOOM: i32 = 17;
 /// Elevation texels per screen pixel along the ray: relief varies slowly, so a texel
 /// may cover two pixels.
 pub(crate) const DEM_PIXELS_PER_TEXEL: f64 = 2.0;
@@ -97,6 +100,16 @@ pub(crate) const SHADE_BASE: f64 = 0.9;
 pub(crate) const SHADE_GAIN: f64 = 0.7;
 pub(crate) const MIN_SHADE: f64 = 0.58;
 pub(crate) const MAX_SHADE: f64 = 1.25;
+/// The LiDAR view's hill shading (`Slope::lidar_light`): the same light, the slopes
+/// steepened this many times and the shade's range widened, for a survey's contrast
+/// (banks, ditches and old fields read on ground that looks flat). Three times and
+/// a gain of 1.5 left a town's roofs and walls pure white and black (Brixen,
+/// 2026-12-09).
+pub(crate) const LIDAR_SLOPE_GAIN: f64 = 2.0;
+pub(crate) const LIDAR_SHADE_BASE: f64 = 0.95;
+pub(crate) const LIDAR_SHADE_GAIN: f64 = 1.25;
+pub(crate) const LIDAR_MIN_SHADE: f64 = 0.22;
+pub(crate) const LIDAR_MAX_SHADE: f64 = 1.35;
 /// Steepest slope (rise over run) the shading uses; cliffs beyond it shade the same.
 pub(crate) const MAX_SLOPE: f64 = 5.0;
 /// Keeps slope distances finite next to the poles.
@@ -118,7 +131,13 @@ pub struct TerrainCfg {
     /// Heights and shading blend between elevation levels, and arriving tiles grow
     /// in; off, each level and tile shows at once (Settings › Graphics, for speed).
     smooth: bool,
+    /// The lowest the ground may lie, metres (before exaggeration): 0, the sea's
+    /// surface, or `SEAFLOOR_DEPTH_M` below it while the Seafloor is shown.
+    floor_m: f64,
 }
+
+/// The deepest the ground lies with the Seafloor shown (the Challenger Deep, 10,935 m).
+pub const SEAFLOOR_DEPTH_M: f64 = 11_000.0;
 
 impl TerrainCfg {
     /// The exaggeration the heights stand at (after `fade`).
@@ -139,7 +158,24 @@ impl TerrainCfg {
                 * f64::from(fade.clamp(0.0, 1.0)),
             fade: fade.clamp(0.0, 1.0),
             smooth: true,
+            floor_m: 0.0,
         }
+    }
+    /// This relief with the ground below the sea's surface as deep as it lies (the
+    /// Seafloor): rays go on under sea level to the sea's floor.
+    pub fn with_seafloor(self) -> Self {
+        Self {
+            floor_m: -SEAFLOOR_DEPTH_M,
+            ..self
+        }
+    }
+    /// How far down rays go (metres, ≤ 0): the sea's surface, or the Seafloor's depth.
+    pub(crate) fn floor_m(self) -> f64 {
+        self.floor_m
+    }
+    /// Whether the ground may lie below the sea's surface (`with_seafloor`).
+    pub fn below_sea(self) -> bool {
+        self.floor_m < 0.0
     }
     /// This relief without blending between levels or growing tiles in: faster.
     pub fn without_smoothing(self) -> Self {
@@ -614,6 +650,18 @@ pub(super) fn horizon_dip(
     (2.0 * height.max(0.0)).sqrt() * f64::from(terrain.fade)
 }
 
+/// The ground's height at `hit` above the surface (metres, before exaggeration): what
+/// the LiDAR view colours by.
+pub(super) fn ground_height_m(
+    hit: &rays::RaySample,
+    geometry: SurfaceGeometry,
+    terrain: TerrainCfg,
+) -> f64 {
+    height_above(hit.point, geometry.inverse_axes_squared())
+        / terrain.exaggeration.max(f64::MIN_POSITIVE)
+        * globecraft_core::EARTH_RADIUS_M
+}
+
 /// Where a march met the ground.
 struct Found {
     t: f64,
@@ -1004,10 +1052,16 @@ fn march_near(
             March::Miss
         };
     };
-    let end = if hits_surface {
-        ray.distance.min(leave)
-    } else {
-        leave
+    // Below the sea's surface (the Seafloor) the march goes on to the deepest floor.
+    let floor = terrain.floor_m * to_world;
+    let deep_end = (floor < 0.0)
+        .then(|| shell_span(geometry, origin, direction, floor))
+        .flatten()
+        .map(|(near, _)| near);
+    let end = match (hits_surface, deep_end) {
+        (true, Some(deep)) => deep.min(leave),
+        (true, None) => ray.distance.min(leave),
+        (false, _) => leave,
     };
     let q = geometry.inverse_axes_squared();
     let mut t = enter.max(start);
@@ -1030,7 +1084,7 @@ fn march_near(
         }
         let point = origin + direction * t;
         let height = height_above(point, q);
-        if height <= 0.0 {
+        if height <= floor.min(0.0) {
             break;
         }
         let (zoom, weight) = levels.at(t, pixel_angle, anchor.latitude_cosine);
@@ -1064,7 +1118,11 @@ fn march_near(
             None
         };
         let Some(tile) = current.as_ref() else {
-            // No elevation here yet: flat at sea level until this zoom's tile area ends.
+            // No elevation here yet: flat at sea level until this zoom's tile area ends
+            // (with the Seafloor, the ray stops at the sea's surface there).
+            if height <= 0.0 {
+                break;
+            }
             let n = (1u64 << zoom) as f64;
             let (x, y) = (uv.0 * n, uv.1 * n);
             let (vx, vy) = (anchor.duv.0 * n, anchor.duv.1 * n);
@@ -1119,6 +1177,13 @@ fn march_near(
                     });
                 top = top.max(coarse.unwrap_or(f32::MAX));
             }
+            // Past the Mercator limit the faded heights rise toward the surface: ground
+            // below the sea's surface may stand above its block's top there.
+            let top = if floor < 0.0 && polar_fade(point) < 1.0 {
+                top.max(0.0)
+            } else {
+                top
+            };
             let top = f64::from(top) * to_world;
             if height > top {
                 clear = Some((level, bx, by, top));
@@ -1309,14 +1374,29 @@ impl Slope {
     /// the north-west and above, 1 on the flat globe (flat relief shades darker,
     /// `SHADE_BASE`), faded with the relief.
     pub(crate) fn chart_light(self, fade: f32) -> f32 {
+        let shade = (SHADE_BASE + SHADE_GAIN * self.lit_over_flat()).clamp(MIN_SHADE, MAX_SHADE);
+        1.0 + (shade as f32 - 1.0) * fade
+    }
+    /// The LiDAR view's hill shading: as `chart_light`, the slope steepened by
+    /// `LIDAR_SLOPE_GAIN` and the shade spread wider.
+    pub(crate) fn lidar_light(self, fade: f32) -> f32 {
+        let steep = Self {
+            east: self.east * LIDAR_SLOPE_GAIN,
+            north: self.north * LIDAR_SLOPE_GAIN,
+        };
+        let shade = (LIDAR_SHADE_BASE + LIDAR_SHADE_GAIN * steep.lit_over_flat())
+            .clamp(LIDAR_MIN_SHADE, LIDAR_MAX_SHADE);
+        1.0 + (shade as f32 - 1.0) * fade
+    }
+    /// The fixed light's cosine on this slope less its cosine on flat ground.
+    fn lit_over_flat(self) -> f64 {
         let light_length =
             (LIGHT_UP * LIGHT_UP + LIGHT_NORTH * LIGHT_NORTH + LIGHT_WEST * LIGHT_WEST).sqrt();
         let flat = LIGHT_UP / light_length;
         let relief = ((LIGHT_UP + self.east * LIGHT_WEST - self.north * LIGHT_NORTH)
             / (self.length() * light_length))
             .max(0.0);
-        let shade = (SHADE_BASE + SHADE_GAIN * (relief - flat)).clamp(MIN_SHADE, MAX_SHADE) as f32;
-        1.0 + (shade - 1.0) * fade
+        relief - flat
     }
     /// The cosine between the relief's normal at `up` (the globe's there) and `sun`.
     pub(crate) fn sun_cosine(self, up: DVec3, sun: DVec3, fade: f32) -> f64 {
@@ -1351,6 +1431,40 @@ fn slope(tile: &Grid, elevation: &Elevation, uv: (f64, f64), up: DVec3, to_world
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lidar_light_shows_gentle_slopes_more_than_the_chart_light() {
+        // A 5 % slope facing the light (north-west) and one facing away.
+        let toward = Slope {
+            east: 0.035,
+            north: -0.035,
+        };
+        let away = Slope {
+            east: -0.035,
+            north: 0.035,
+        };
+        let spread = |light: fn(Slope, f32) -> f32| light(toward, 1.0) - light(away, 1.0);
+        assert!(spread(Slope::lidar_light) > 2.0 * spread(Slope::chart_light));
+        assert!(Slope::lidar_light(toward, 1.0) > Slope::lidar_light(Slope::FLAT, 1.0));
+        // Faded out, it is no light at all.
+        assert_eq!(Slope::lidar_light(toward, 0.0), 1.0);
+        // The height colours run from the first stop to the last.
+        let lidar = crate::LidarRelief {
+            low_m: 100.0,
+            high_m: 300.0,
+            grey: false,
+        };
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near(
+            crate::lidar_height_colour(lidar.share(50.0)),
+            crate::LIDAR_HEIGHT_STOPS[0]
+        ));
+        assert!(near(
+            crate::lidar_height_colour(lidar.share(300.0)),
+            crate::LIDAR_HEIGHT_STOPS[5]
+        ));
+        assert_eq!(lidar.share(200.0), 0.5);
+    }
 
     #[test]
     fn mercator_uv_matches_the_surface_projection() {
@@ -1525,6 +1639,49 @@ mod march_tests {
                 .clone();
             Lookup::Ready(tile)
         }
+    }
+
+    /// With the Seafloor shown, a ray straight down over sea 2,000 m deep meets the
+    /// floor 2,000 m under the sea's surface; without it, the surface stands.
+    #[test]
+    fn the_seafloor_lies_under_the_sea_only_with_the_seafloor_shown() {
+        let geometry = EarthModel::PerfectSphere.geometry();
+        let lookup = |key: TileKey| {
+            if crate::unkey(key).0 != Provider::TerrainDem {
+                return Lookup::Absent;
+            }
+            Lookup::Ready(Arc::new(Tile::from_elevation(Elevation::from_heights(
+                64,
+                vec![-2_000.0; 64 * 64],
+            ))))
+        };
+        let km = 1.0 / globecraft_core::EARTH_RADIUS_KM;
+        let up = globecraft_core::math::ll_to_v3(40.0, -30.0);
+        let origin = geometry.position(40.0, -30.0) + up * 5.0 * km;
+        let (ray, hits) = ray_from(origin, -up, geometry);
+        let mut loc = Local {
+            lookup: &lookup,
+            map: HashMap::<_, _, KeyBuild>::default(),
+            dem: Vec::new(),
+            dem_placed: Vec::new(),
+            dem_index: HashMap::default(),
+            now: std::time::Instant::now(),
+        };
+        let cfg = TerrainCfg::new(1.0, 1.0);
+        let marched = |cfg: TerrainCfg, loc: &mut Local<_>| {
+            march(&ray, 0.0, hits, origin, geometry, cfg, 1e-3, 0.0, loc)
+        };
+        assert!(matches!(marched(cfg, &mut loc), March::Floor));
+        assert!(cfg.with_seafloor().below_sea() && !cfg.below_sea());
+        let March::Hit(hit, _) = marched(cfg.with_seafloor(), &mut loc) else {
+            panic!("no floor under the sea");
+        };
+        let depth_km = (hit.point.length() - geometry.position(40.0, -30.0).length())
+            * globecraft_core::EARTH_RADIUS_KM;
+        assert!(
+            (depth_km + 2.0).abs() < 0.01,
+            "met the floor at {depth_km} km"
+        );
     }
 
     /// A ray that meets the ground just past a tile's edge meets it there, not in

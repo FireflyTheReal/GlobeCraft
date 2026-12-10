@@ -71,6 +71,9 @@ impl DiskCache {
             // The newest edition keeps the folder's top level (where the cache had it
             // before editions); older ones get their own.
             base = base.join(edition);
+        } else if release > 0 && provider.source().kind == super::SourceKind::RegionalElevation {
+            // A regional source's surface model (`regional::set_surface`).
+            base = base.join("surface");
         }
         Ok(base
             .join(zoom.to_string())

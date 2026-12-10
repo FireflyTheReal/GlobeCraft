@@ -37,6 +37,9 @@ const fn downloaded(
 /// NASA's estimate of the rain from satellites (IMERG), offered with the radar.
 pub(in crate::app) const RAIN_FROM_SPACE: &str = "gibs_imerg";
 
+/// The sea's ice of the day (NASA GIBS, GHRSST MUR), with the day/night line (F6).
+pub(in crate::app) const SEA_ICE: &str = "sea_ice";
+
 /// Earth yesterday from space (NASA GIBS), offered as a basemap.
 pub(in crate::app) const YESTERDAY: &str = "gibs_true_colour";
 
@@ -73,6 +76,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             "marine_ecosystems",
             "fishing_areas",
             "marine_heritage",
+            SEA_ICE,
         ],
     },
     Topic {
@@ -105,15 +109,27 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Pressure, "NOAA GFS", None),
             downloaded(MapLayer::Precipitation, "NOAA GFS", None),
             downloaded(MapLayer::Aurora, "NOAA SWPC", None),
+            downloaded(MapLayer::AirQuality, "OpenAQ (with your key)", None),
         ],
         // In the Rain Radar's menu (Julien, 2026-11-30).
         buttons: &[RAIN_FROM_SPACE],
-        menu: &["ozone"],
+        menu: &["ozone", "aerosols"],
     },
     Topic {
         group: "live.hazards",
         title: "ribbon-group-hazards",
-        layers: &[],
+        layers: &[
+            downloaded(
+                MapLayer::Cyclones,
+                "GDACS (EC JRC, UN OCHA): JTWC, NHC and regional centres",
+                None,
+            ),
+            downloaded(
+                MapLayer::Lightning,
+                "NOAA GOES-19 and GOES-18 lightning mappers (GLM), on AWS",
+                None,
+            ),
+        ],
         buttons: &["earthquakes", "active_fires", "gdacs_alerts"],
         menu: &[],
     },
@@ -125,6 +141,11 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             downloaded(MapLayer::Vessels, "OpenSeaFeed, Digitraffic", None),
             downloaded(MapLayer::Satellites, "CelesTrak", None),
             downloaded(MapLayer::Traffic, "TomTom", Some(keys::TOMTOM)),
+            downloaded(
+                MapLayer::Webcams,
+                "Panomax, Foto-Webcam.eu, Fintraffic, DGT, NZTA, TfL, Caltrans, VDOT, USGS, GeoNet, Windy",
+                None,
+            ),
         ],
         buttons: &[],
         menu: &[],

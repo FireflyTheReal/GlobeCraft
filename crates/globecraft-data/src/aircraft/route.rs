@@ -7,11 +7,11 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 const TRACE_BASE: &str = "https://globe.adsb.lol/data/traces";
-const ROUTESET: &str = "https://api.adsb.lol/api/0/routeset";
+pub(super) const ROUTESET: &str = "https://api.adsb.lol/api/0/routeset";
 const HEX: &str = "https://api.adsb.lol/v2/hex";
 /// A day's trace is at most a few MB.
 const MAX_TRACE_BYTES: u64 = 16_000_000;
-const MAX_SMALL_BYTES: u64 = 2_000_000;
+pub(super) const MAX_SMALL_BYTES: u64 = 2_000_000;
 /// The most a gzip-compressed answer may unpack to: a day's trace of a long flight
 /// is a few megabytes of JSON.
 const MAX_UNPACKED_BYTES: u64 = 64_000_000;
@@ -136,7 +136,17 @@ pub fn parse_route(
     json: &serde_json::Value,
     airports: Option<&crate::airports::Airports>,
 ) -> Option<Route> {
-    let entry = json.as_array()?.iter().find(|entry| entry.is_object())?;
+    route_of(
+        json.as_array()?.iter().find(|entry| entry.is_object())?,
+        airports,
+    )
+}
+
+/// The route of one entry of a `routeset` answer (see [`parse_route`]).
+pub(super) fn route_of(
+    entry: &serde_json::Value,
+    airports: Option<&crate::airports::Airports>,
+) -> Option<Route> {
     let text = |value: &serde_json::Value, key: &str| {
         value
             .get(key)

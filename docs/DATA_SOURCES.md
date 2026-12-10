@@ -2,6 +2,8 @@
 
 Candidate map and data layers for GlobeCraft. Researched 2026-10-18 (sections 1–19) and 2026-10-19 (sections 20–26, link audit and triage).
 
+Deeper research write-ups: [elevation, LiDAR and 3D beyond Mapterhorn](research/ELEVATION_SOURCES.md) (with [all sources](research/ELEVATION_SOURCES_INDEX.md)) and [live webcams](research/WEBCAM_SOURCES.md).
+
 Every row was confirmed by web search on the date above unless marked **†** (from memory, unverified). Check each licence before shipping. Terms change.
 
 ## Legend

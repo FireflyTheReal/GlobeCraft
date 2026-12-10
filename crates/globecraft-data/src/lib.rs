@@ -1,13 +1,16 @@
 //! Map services and persistence. Background loaders report values to the desktop app.
 #![forbid(unsafe_code)]
+pub mod air_quality;
 pub mod aircraft;
 pub mod airports;
 pub mod antarctic_claims;
 pub mod aurora;
 pub mod boundaries;
 mod bounded;
+pub mod building_models;
 pub mod buildings;
 mod cpu;
+pub mod cyclones;
 pub mod download_stats;
 mod error;
 mod features;
@@ -20,6 +23,7 @@ mod http;
 mod json_fields;
 pub mod keys;
 pub mod kml;
+pub mod lightning;
 pub mod links;
 pub mod live;
 pub mod live_maps;
@@ -32,6 +36,7 @@ mod paths;
 pub mod planet;
 mod pmtiles;
 pub mod poi;
+pub mod point_clouds;
 #[cfg(feature = "profiling")]
 pub mod profiling;
 pub mod roads;
@@ -59,6 +64,7 @@ pub mod vector_tiles;
 pub mod vessels;
 pub mod view_query;
 pub mod wayback;
+pub mod webcams;
 pub mod wind;
 pub use error::Error;
 pub use paths::{

@@ -373,6 +373,21 @@ fn the_self_check_accepts_rounding_and_refuses_wrong_pictures() {
 #[test]
 #[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
 fn gpu_relief_march_keeps_the_cpu_picture() {
+    relief_march_keeps_the_cpu_picture(false);
+}
+
+/// The same with the Seafloor: the mountains 6.5 km under the sea's surface, every one
+/// of them below it, the walk going on to the 11 km floor as the CPU's march does.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_march_keeps_the_cpu_picture_under_the_sea() {
+    relief_march_keeps_the_cpu_picture(true);
+}
+
+/// Heights this far down for the Seafloor's walk: under the sea everywhere.
+const UNDER_THE_SEA_M: f32 = -6_500.0;
+
+fn relief_march_keeps_the_cpu_picture(seafloor: bool) {
     relief_variant();
     use std::sync::Mutex;
     let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
@@ -385,7 +400,8 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
         let mut tiles = tiles.lock().unwrap();
         Lookup::Ready(Arc::clone(tiles.entry(key).or_insert_with(|| {
             if provider == Provider::TerrainDem {
-                crate::tests::probe_dem_tile(z, x, y)
+                let shift = if seafloor { UNDER_THE_SEA_M } else { 0.0 };
+                crate::tests::probe_dem_tile_shifted(z, x, y, shift)
             } else {
                 crate::tests::probe_image_tile(z, x, y)
             }
@@ -426,7 +442,12 @@ fn gpu_relief_march_keeps_the_cpu_picture() {
         };
         let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
         cfg.grid = false;
-        cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+        let relief = crate::TerrainCfg::new(1.0, 1.0);
+        cfg.terrain = Some(if seafloor {
+            relief.with_seafloor()
+        } else {
+            relief
+        });
         // A low sun in the west: long shadows.
         cfg.sun = Some(globecraft_core::math::ll_to_v3(15.0, -10.0));
         let request = RenderRequest {
@@ -899,7 +920,8 @@ fn gpu_close_overview_matches_cpu() {
 /// met and the CPU would take as its own, its slope, the sun's share there and the
 /// sun rising earlier over high ground, as the CPU draws the same frame from the same
 /// walk; the CPU draws the rest (its part printed). With the sun low and high, without
-/// it (hill shading), with more exaggeration and the relief half faded in.
+/// it (hill shading), with more exaggeration and the relief half faded in, and as the
+/// LiDAR view draws it.
 #[test]
 #[ignore = "needs a native GPU adapter; run explicitly to verify relief parity"]
 fn gpu_relief_view_matches_cpu() {
@@ -940,25 +962,46 @@ fn gpu_relief_view_matches_cpu() {
         ("tilt-52km", 52.0, 75.0, 0.0),
         ("tilt-6km", 6.0, 72.0, 30.0),
     ] {
-        for (light, sun, exaggeration, fade) in [
+        // The LiDAR view: heights in colour under its steep hill shading.
+        let lidar = Some(crate::LidarRelief {
+            low_m: 500.0,
+            high_m: 6_000.0,
+            grey: false,
+        });
+        for (light, sun, exaggeration, fade, lidar) in [
             (
                 "low sun",
                 Some(globecraft_core::math::ll_to_v3(15.0, -10.0)),
                 1.0,
                 1.0,
+                None,
             ),
             (
                 "high sun",
                 Some(globecraft_core::math::ll_to_v3(25.0, 70.0)),
                 1.0,
                 1.0,
+                None,
             ),
-            ("no sun", None, 1.0, 1.0),
+            ("no sun", None, 1.0, 1.0, None),
             (
                 "low sun, 2× and half faded",
                 Some(globecraft_core::math::ll_to_v3(15.0, -10.0)),
                 2.0,
                 0.5,
+                None,
+            ),
+            ("LiDAR view", None, 1.0, 1.0, lidar),
+            ("LiDAR view, 2× and half faded", None, 2.0, 0.5, lidar),
+            (
+                "LiDAR view in grey",
+                None,
+                1.0,
+                1.0,
+                lidar.map(|lidar| crate::LidarRelief {
+                    grey: true,
+                    ..lidar
+                }),
             ),
         ] {
             let cam = Cam {
@@ -973,6 +1016,7 @@ fn gpu_relief_view_matches_cpu() {
             cfg.grid = false;
             cfg.terrain = Some(crate::TerrainCfg::new(exaggeration, fade));
             cfg.sun = sun;
+            cfg.lidar = lidar;
             // The sky behind the frame, as the app draws it (the GPU's, G5).
             cfg.sky_behind = true;
             let request = RenderRequest {
@@ -1620,7 +1664,9 @@ fn gpu_close_flat_relief_matches_cpu() {
                 ));
             }
             match std::fs::read(dir.join(format!("{z}-{x}-{y}.webp"))) {
-                Ok(bytes) => Arc::new(Tile::decode_elevation(&bytes).expect("elevation tile")),
+                Ok(bytes) => {
+                    Arc::new(Tile::decode_elevation(&bytes, false).expect("elevation tile"))
+                }
                 Err(_) => Arc::new(Tile::from_elevation(
                     globecraft_data::tiles::Elevation::from_heights(512, vec![FLAT_M; 512 * 512]),
                 )),
@@ -1847,4 +1893,26 @@ fn gpu_close_flat_relief_matches_cpu() {
         "{plain_off} of {n} pixels off the CPU's own"
     );
     assert!(parity(&frame.view.pixels, &cpu).is_ok());
+}
+
+/// The overview shader, with its constants in place, compiles: checked on any adapter,
+/// a software one too (the parity tests need a native one).
+#[test]
+fn the_overview_shader_compiles() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::PRIMARY,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        eprintln!("No GPU adapter: skipped");
+        return;
+    };
+    let (device, _) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("overview"),
+        source: wgpu::ShaderSource::Wgsl(super::shader::source().into()),
+    });
+    let error = pollster::block_on(scope.pop());
+    assert!(error.is_none(), "{error:?}");
 }

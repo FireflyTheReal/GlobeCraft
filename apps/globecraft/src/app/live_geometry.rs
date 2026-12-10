@@ -122,6 +122,11 @@ impl App {
             },
             roads: self.map_data.roads.current.clone(),
             buildings: self.map_data.buildings.current.clone(),
+            models: self.map_data.buildings.models_current.clone(),
+            point_cloud: (self.layer(globecraft_core::layers::MapLayer::PointClouds)
+                && self.explorer.on_earth())
+            .then(|| self.live.point_clouds.cloud())
+            .flatten(),
             trees: self.map_data.buildings.trees_current.clone(),
             sun: self
                 .layer(globecraft_core::layers::MapLayer::Sunlight)
@@ -231,6 +236,8 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            models: None,
+            point_cloud: None,
             trees: None,
             sun: None,
             imagery: None,
@@ -300,6 +307,8 @@ mod tests {
             },
             roads: None,
             buildings: None,
+            models: None,
+            point_cloud: None,
             trees: None,
             sun: None,
             imagery: None,

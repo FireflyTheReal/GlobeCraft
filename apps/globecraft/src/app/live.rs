@@ -1,5 +1,7 @@
 //! The live layers (roadmap 10.2: one of the feature states split out of `App`).
-use super::{live_geometry, live_layers, live_maps, surface_weather, timezones, traffic, wind};
+use super::{
+    live_geometry, live_layers, live_maps, surface_weather, timezones, traffic, webcams, wind,
+};
 use eframe::egui;
 use globecraft_core::camera::Cam;
 use globecraft_data::{runtime::ServiceRuntime, tiles::TileCache};
@@ -23,6 +25,10 @@ pub(super) struct LiveQuery<'a> {
     pub(super) vessels: bool,
     pub(super) satellites: bool,
     pub(super) aurora: bool,
+    pub(super) cyclones: bool,
+    pub(super) lightning: bool,
+    pub(super) air_quality: bool,
+    pub(super) point_clouds: bool,
     pub(super) wind: bool,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
@@ -31,6 +37,9 @@ pub(super) struct LiveQuery<'a> {
     /// pressure follow it.
     pub(super) scene_unix: f64,
     pub(super) traffic: bool,
+    pub(super) webcams: bool,
+    /// The webcam services the user switched from their default.
+    pub(super) webcams_switched: globecraft_data::settings::layers::WebcamSwitches,
     /// Something looks airports up by code.
     pub(super) airports: bool,
     pub(super) tomtom_key: &'a str,
@@ -47,6 +56,13 @@ pub(super) struct LiveState {
     /// The vessels and satellites as drawn.
     pub(super) world_shapes: live_layers::WorldShapes,
     pub(super) aurora: globecraft_data::aurora::LiveAurora,
+    pub(super) cyclones: globecraft_data::cyclones::LiveCyclones,
+    pub(super) lightning: globecraft_data::lightning::LiveLightning,
+    pub(super) air_quality: globecraft_data::air_quality::LiveAirQuality,
+    /// IGN's LiDAR points round what the camera looks at.
+    /// The LiDAR view beside the view (`layer.lidarView`), while set.
+    pub(super) lidar_view: Option<super::lidar_view::LidarView>,
+    pub(super) point_clouds: globecraft_data::point_clouds::LivePointClouds,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
     pub(super) temperature: globecraft_data::surface_weather::LiveTemperature,
@@ -63,6 +79,8 @@ pub(super) struct LiveState {
     pub(super) maps: live_maps::LiveMaps,
     pub(super) traffic: traffic::TrafficOverlay,
     pub(super) geometry: live_geometry::LiveOverlay,
+    /// The webcams, their markers and the picked one.
+    pub(super) webcams: webcams::WebcamState,
 }
 
 impl LiveState {
@@ -106,6 +124,18 @@ impl LiveState {
             .update(runtime, query.earth && query.satellites, wake());
         self.aurora
             .update(runtime, query.earth && query.aurora, wake());
+        self.cyclones
+            .update(runtime, query.earth && query.cyclones, wake());
+        self.lightning
+            .update(runtime, query.earth && query.lightning, wake());
+        self.air_quality
+            .update(runtime, query.earth && query.air_quality, wake());
+        self.point_clouds.update(
+            runtime,
+            query.earth && query.point_clouds,
+            globecraft_data::ViewQuery::from(*query.cam),
+            wake(),
+        );
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
         self.temperature.update(
@@ -124,6 +154,16 @@ impl LiveState {
             runtime,
             query.earth && query.precipitation,
             query.scene_unix,
+            wake(),
+        );
+        let switched = query.webcams_switched;
+        self.webcams.feed.update(
+            runtime,
+            globecraft_data::webcams::WebcamQuery {
+                enabled: query.earth && query.webcams,
+                source_on: &|source| switched.on(source),
+                view: globecraft_data::ViewQuery::from(*query.cam),
+            },
             wake(),
         );
         self.airports.update(runtime, query.airports, wake());
@@ -153,6 +193,11 @@ impl LiveState {
             satellites: Default::default(),
             world_shapes: Default::default(),
             aurora: Default::default(),
+            cyclones: Default::default(),
+            lightning: Default::default(),
+            air_quality: Default::default(),
+            point_clouds: Default::default(),
+            lidar_view: None,
             wind: Default::default(),
             wind_overlay: Default::default(),
             temperature: Default::default(),
@@ -167,6 +212,7 @@ impl LiveState {
             maps: Default::default(),
             traffic: Default::default(),
             geometry: live_geometry::LiveOverlay::new(ctx.clone(), Some(cache.clone())),
+            webcams: Default::default(),
         }
     }
 }

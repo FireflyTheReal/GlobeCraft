@@ -6,6 +6,8 @@ const SECONDS_PER_DAY: f64 = 86_400.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CelestialFrame {
     celestial_from_earth_fixed: DMat3,
+    /// Its moment in Terrestrial Time (a two-part Julian date), for the ephemerides.
+    tt: (f64, f64),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct CelestialTimeError(pub i32);
@@ -38,6 +40,7 @@ impl CelestialFrame {
         // as glam columns gives its transpose, terrestrial-to-celestial.
         Self {
             celestial_from_earth_fixed: DMat3::from_cols_array_2d(&rows),
+            tt: (tt1, tt2),
         }
     }
     pub fn direction(self, earth_fixed: DVec3) -> DVec3 {
@@ -48,6 +51,106 @@ impl CelestialFrame {
         self.celestial_from_earth_fixed.transpose() * celestial
     }
 }
+const KM_PER_AU: f64 = 149_597_870.7;
+/// The Moon's mean radius (km).
+pub const MOON_RADIUS_KM: f64 = 1_737.4;
+
+/// A body of the solar system in the sky (F4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkyBodyKind {
+    Moon,
+    Mercury,
+    Venus,
+    Mars,
+    Jupiter,
+    Saturn,
+}
+
+/// Where a body of the solar system is, seen from the Earth's centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyBody {
+    pub kind: SkyBodyKind,
+    /// Its place from the Earth's centre, celestial (J2000) frame, km.
+    pub position_km: DVec3,
+    /// Its visual magnitude from the Earth.
+    pub magnitude: f64,
+}
+
+/// The planets' SOFA numbers, absolute magnitudes (at 1 au from the sun and the
+/// Earth, full phase) and how much they dim a degree of phase angle (Meeus, Astronomical
+/// Algorithms ch. 41; Saturn's rings left out). Venus has its own curve.
+const PLANETS: [(SkyBodyKind, i32, f64, f64); 5] = [
+    (SkyBodyKind::Mercury, 1, -0.42, 0.038),
+    (SkyBodyKind::Venus, 2, -4.40, 0.0),
+    (SkyBodyKind::Mars, 4, -1.52, 0.016),
+    (SkyBodyKind::Jupiter, 5, -9.40, 0.005),
+    (SkyBodyKind::Saturn, 6, -8.88, 0.044),
+];
+
+/// How much Venus dims at phase angle `degrees` (Mallama and Hilton 2018, under 163.7°).
+fn venus_phase_mag(degrees: f64) -> f64 {
+    -1.044e-3 * degrees + 3.687e-4 * degrees.powi(2) - 2.814e-6 * degrees.powi(3)
+        + 8.938e-9 * degrees.powi(4)
+        + 0.016
+}
+
+impl CelestialFrame {
+    /// The sun's place from the Earth's centre, celestial (J2000) frame, km (SOFA's
+    /// VSOP2000 extract, within ~10 km).
+    pub fn sun_km(self) -> Option<DVec3> {
+        let (heliocentric, _) = sofars::eph::epv00(self.tt.0, self.tt.1)?;
+        Some(-DVec3::from_array(heliocentric[0]) * KM_PER_AU)
+    }
+
+    /// The Moon and the five planets seen with the eye, from the Earth's centre: the
+    /// Moon from SOFA's `moon98` (to some 10″), the planets from `plan94` (to under
+    /// 1′). TT stands in for TDB (they differ by under 2 ms).
+    pub fn sky_bodies(self) -> Vec<SkyBody> {
+        let Some(sun) = self.sun_km() else {
+            return Vec::new();
+        };
+        let (tt1, tt2) = self.tt;
+        let moon = DVec3::from_array(sofars::eph::moon98(tt1, tt2)[0]) * KM_PER_AU;
+        let mut bodies = vec![SkyBody {
+            kind: SkyBodyKind::Moon,
+            position_km: moon,
+            magnitude: moon_magnitude(phase_angle_deg(moon, sun)),
+        }];
+        for (kind, number, absolute, per_deg) in PLANETS {
+            let Ok((heliocentric, _)) = sofars::eph::plan94(tt1, tt2, number) else {
+                continue;
+            };
+            let from_sun = DVec3::from_array(heliocentric[0]) * KM_PER_AU;
+            let position_km = sun + from_sun;
+            let (r, delta) = (
+                from_sun.length() / KM_PER_AU,
+                position_km.length() / KM_PER_AU,
+            );
+            bodies.push(SkyBody {
+                kind,
+                position_km,
+                magnitude: absolute
+                    + 5.0 * (r * delta).log10()
+                    + match kind {
+                        SkyBodyKind::Venus => venus_phase_mag(phase_angle_deg(position_km, sun)),
+                        _ => per_deg * phase_angle_deg(position_km, sun),
+                    },
+            });
+        }
+        bodies
+    }
+}
+
+/// The angle at a body between the sun and the Earth (0: full), degrees.
+fn phase_angle_deg(body: DVec3, sun: DVec3) -> f64 {
+    (sun - body).angle_between(-body).to_degrees()
+}
+
+/// The Moon's magnitude at phase angle `degrees` (Allen's formula: −12.7 full).
+fn moon_magnitude(degrees: f64) -> f64 {
+    -12.73 + 0.026 * degrees + 4e-9 * degrees.powi(4)
+}
+
 /// The published map centers RA 0h and increases RA leftward; declination is up.
 pub fn equatorial_uv(direction: DVec3) -> DVec2 {
     let ra = direction.y.atan2(direction.x);
@@ -77,6 +180,39 @@ mod tests {
         let frame = CelestialFrame::at_unix(1.7e9).unwrap();
         let d = DVec3::new(0.3, -0.4, 0.5).normalize();
         assert!(frame.earth_fixed(frame.direction(d)).abs_diff_eq(d, 1e-12));
+    }
+    #[test]
+    fn the_moon_and_planets_are_where_and_as_bright_as_they_should_be() {
+        // Full moon of 2026-03-03 11:38 UTC (a total lunar eclipse): opposite the sun.
+        let frame = CelestialFrame::at_unix(1_772_537_880.0).unwrap();
+        let (sun, bodies) = (frame.sun_km().unwrap(), frame.sky_bodies());
+        let moon = bodies[0];
+        assert_eq!(moon.kind, SkyBodyKind::Moon);
+        assert!(moon.position_km.angle_between(-sun).to_degrees() < 1.0);
+        assert!((356_000.0..407_000.0).contains(&moon.position_km.length()));
+        assert!((moon.magnitude + 12.7).abs() < 0.1);
+        // The sun about 1 au away; Venus never more than 47° from it, and the brightest.
+        assert!((sun.length() / KM_PER_AU - 1.0).abs() < 0.02);
+        let venus = bodies
+            .iter()
+            .find(|b| b.kind == SkyBodyKind::Venus)
+            .unwrap();
+        assert!(venus.position_km.angle_between(sun).to_degrees() < 48.0);
+        assert!(
+            (-4.9..-3.7).contains(&venus.magnitude),
+            "{}",
+            venus.magnitude
+        );
+        let jupiter = bodies
+            .iter()
+            .find(|b| b.kind == SkyBodyKind::Jupiter)
+            .unwrap();
+        assert!(
+            (-3.0..-1.5).contains(&jupiter.magnitude),
+            "{}",
+            jupiter.magnitude
+        );
+        assert_eq!(bodies.len(), 6);
     }
     #[test]
     fn map_ra_is_leftward_and_poles_are_not_mirrored() {

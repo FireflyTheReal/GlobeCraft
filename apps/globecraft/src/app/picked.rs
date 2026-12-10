@@ -12,6 +12,8 @@ pub(super) struct PickedState {
     pub(super) satellite: SatelliteSelection,
     /// The ship picked on the globe (F1).
     pub(super) vessel: super::selected_vessel::VesselSelection,
+    /// The airport whose board shows (F8).
+    pub(super) airport: super::airport_board::AirportBoardState,
     /// The flights with the picked one's newest position merged in.
     pub(super) snapshot: Option<MergedFlights>,
 }

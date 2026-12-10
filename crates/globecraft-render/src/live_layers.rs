@@ -7,7 +7,10 @@ mod trees;
 mod worker;
 use crate::motion;
 use crate::overlays::{Ground, GroundHeights, OverlayGround, TerrainVisibility};
-pub use buildings::{BuildingMesh, BuildingVertex, FRAME_PHOTO, NO_ROOF, WALL_FACE};
+pub use buildings::{
+    BuildingMesh, BuildingVertex, FRAME_PHOTO, LIDAR_LEGEND_CLASSES, LIDAR_POINT, NO_ROOF,
+    WALL_FACE, lidar_class_colour,
+};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::{camera::Basis, math::destination};
 use globecraft_data::{
@@ -111,6 +114,10 @@ pub struct LiveInput {
     pub view: LiveView,
     pub roads: Option<Arc<[Road]>>,
     pub buildings: Option<Arc<BuildingSnapshot>>,
+    /// Detailed national building models, drawn with the blocks and in their place.
+    pub models: Option<Arc<globecraft_data::building_models::ModelSnapshot>>,
+    /// LiDAR points round the view (Point clouds), drawn among the blocks.
+    pub point_cloud: Option<Arc<globecraft_data::point_clouds::Cloud>>,
     /// Trees, drawn with the blocks.
     pub trees: Option<Arc<globecraft_data::trees::TreeSnapshot>>,
     /// Where the sun is (unit vector), when Sunlight is on: blocks are lit by it. The
@@ -161,6 +168,8 @@ impl LiveInput {
             && self.poi_layers == other.poi_layers
             && self.roads.is_some() == other.roads.is_some()
             && self.buildings.is_some() == other.buildings.is_some()
+            && self.models.is_some() == other.models.is_some()
+            && self.point_cloud.is_some() == other.point_cloud.is_some()
             && self.vessels.is_some() == other.vessels.is_some()
             && self.satellites.is_some() == other.satellites.is_some()
             && self.satellite_heights == other.satellite_heights
@@ -184,6 +193,8 @@ impl LiveInput {
     /// no tile of them fading in or out.
     fn same_buildings(&self, other: &Self) -> bool {
         same(&self.buildings, &other.buildings)
+            && same(&self.models, &other.models)
+            && same(&self.point_cloud, &other.point_cloud)
             && same(&self.trees, &other.trees)
             && self.imagery == other.imagery
             && self.sun == other.sun
@@ -238,6 +249,9 @@ pub struct ProjectedSatellite {
     /// The point on the ground below it, when that is in front of the camera.
     pub ground: Option<Pos2>,
     pub altitude_km: f64,
+    /// Whether the sun shines on it (outside the Earth's shadow, F2): those catching
+    /// the light over a dark ground are the ones seen at dusk.
+    pub sunlit: bool,
     /// Whether the satellite itself is in the view. Satellites out of it are kept
     /// when the ground below them is in it, for the line down to it (user,
     /// 2026-11-08): only that line is drawn.
@@ -516,6 +530,12 @@ fn project_satellites(input: &LiveInput) -> Vec<ProjectedSatellite> {
                 position,
                 ground,
                 altitude_km: at.altitude_km,
+                sunlit: !globecraft_core::math::in_earths_shadow(
+                    at.lat,
+                    at.lon,
+                    at.altitude_km,
+                    input.satellite_unix(),
+                ),
                 in_view,
                 together: std::mem::take(&mut together[k]),
             })

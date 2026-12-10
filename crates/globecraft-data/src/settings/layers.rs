@@ -1,5 +1,6 @@
 //! Visible map layers, the basemap and terrain exaggeration, kept across launches.
 use crate::tiles::Provider;
+use crate::webcams::WebcamSource;
 use globecraft_core::layers::{LayerSet, MapLayer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -37,6 +38,205 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_opacity"
     )]
     pub opacity: LayerOpacity,
+    /// The webcam services the user switched from their default (on, or off for the
+    /// ones that wait to be turned on).
+    #[serde(
+        serialize_with = "serialize_webcams",
+        deserialize_with = "deserialize_webcams"
+    )]
+    pub webcams_switched: WebcamSwitches,
+    /// The regional terrain models left out (`data.terrain`); all are used at first.
+    #[serde(
+        serialize_with = "serialize_regional",
+        deserialize_with = "deserialize_regional"
+    )]
+    pub regional_terrain_off: RegionalTerrainOff,
+    /// The national 3D building models left out (`data.buildings`); all are used at
+    /// first.
+    #[serde(
+        serialize_with = "serialize_models",
+        deserialize_with = "deserialize_models"
+    )]
+    pub building_models_off: BuildingModelsOff,
+    /// The regional models' surface (DSM: roofs, trees and bridges as measured)
+    /// instead of their bare ground, where they have one (`layer.surface`).
+    pub terrain_surface: bool,
+    /// The sea's depths as relief under the water's colour (`layer.seafloor`).
+    pub seafloor: bool,
+}
+
+/// Regional terrain models left out, one bit per tile source id; saved as their codes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegionalTerrainOff(u32);
+
+impl RegionalTerrainOff {
+    /// Whether `source` is used.
+    pub fn on(self, source: Provider) -> bool {
+        self.0 & (1 << source.id()) == 0
+    }
+
+    pub fn set(&mut self, source: Provider, on: bool) {
+        if on {
+            self.0 &= !(1 << source.id());
+        } else {
+            self.0 |= 1 << source.id();
+        }
+    }
+}
+
+fn serialize_regional<S: Serializer>(
+    off: &RegionalTerrainOff,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        crate::tiles::regional::sources()
+            .filter(|source| !off.on(*source))
+            .map(Provider::code),
+    )
+}
+
+fn deserialize_regional<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RegionalTerrainOff, D::Error> {
+    // Unknown or broken entries are passed over: those models stay in use.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut off = RegionalTerrainOff::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(source) = crate::tiles::regional::sources().find(|s| s.code() == code) {
+            off.set(source, false);
+        }
+    }
+    Ok(off)
+}
+
+/// National 3D building models left out, one bit each in the order of
+/// `building_models::SOURCES`; saved as their codes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BuildingModelsOff(u32);
+
+impl BuildingModelsOff {
+    /// Whether model `index` (into `building_models::SOURCES`) is used.
+    pub fn on(self, index: usize) -> bool {
+        self.0 & (1 << index) == 0
+    }
+
+    pub fn set(&mut self, index: usize, on: bool) {
+        if on {
+            self.0 &= !(1 << index);
+        } else {
+            self.0 |= 1 << index;
+        }
+    }
+
+    /// Each model's switch, in the order of `building_models::SOURCES`.
+    pub fn switches(self) -> [bool; crate::building_models::SOURCES.len()] {
+        std::array::from_fn(|index| self.on(index))
+    }
+}
+
+fn serialize_models<S: Serializer>(
+    off: &BuildingModelsOff,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        crate::building_models::SOURCES
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !off.on(*index))
+            .map(|(_, source)| source.code),
+    )
+}
+
+fn deserialize_models<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BuildingModelsOff, D::Error> {
+    // Unknown or broken entries are passed over: those models stay in use.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut off = BuildingModelsOff::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(index) = crate::building_models::SOURCES
+            .iter()
+            .position(|s| s.code == code)
+        {
+            off.set(index, false);
+        }
+    }
+    Ok(off)
+}
+
+const _: () = assert!(WebcamSource::ALL.len() <= u128::BITS as usize);
+
+/// Webcam services switched from their default, one bit each in the order of
+/// [`WebcamSource::ALL`]; saved as their codes, so a service added later starts at
+/// its default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WebcamSwitches(u128);
+
+impl WebcamSwitches {
+    fn bit(source: WebcamSource) -> u128 {
+        let index = WebcamSource::ALL
+            .iter()
+            .position(|other| *other == source)
+            .unwrap_or_default();
+        1 << index
+    }
+
+    /// Whether `source` is shown.
+    pub fn on(self, source: WebcamSource) -> bool {
+        source.default_on() != (self.0 & Self::bit(source) != 0)
+    }
+
+    pub fn set(&mut self, source: WebcamSource, on: bool) {
+        if on == source.default_on() {
+            self.0 &= !Self::bit(source);
+        } else {
+            self.0 |= Self::bit(source);
+        }
+    }
+
+    fn codes(self) -> Vec<&'static str> {
+        WebcamSource::ALL
+            .into_iter()
+            .filter(|source| self.0 & Self::bit(*source) != 0)
+            .map(WebcamSource::code)
+            .collect()
+    }
+}
+
+fn serialize_webcams<S: Serializer>(
+    switched: &WebcamSwitches,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(switched.codes())
+}
+
+fn deserialize_webcams<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<WebcamSwitches, D::Error> {
+    // A broken entry is passed over: the services stay at their defaults.
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut switched = WebcamSwitches::default();
+    for code in value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.as_str())
+    {
+        if let Some(source) = WebcamSource::from_code(code) {
+            switched.0 |= WebcamSwitches::bit(source);
+        }
+    }
+    Ok(switched)
 }
 
 /// Opacities from 0 (hidden) to 1, one for each of `MapLayer::WITH_OPACITY`.
@@ -100,6 +300,11 @@ impl Default for LayerPreferences {
             flat_live_objects: false,
             cloud_resolution_px: DEFAULT_CLOUD_RESOLUTION_PX,
             opacity: LayerOpacity::default(),
+            webcams_switched: WebcamSwitches::default(),
+            regional_terrain_off: RegionalTerrainOff::default(),
+            building_models_off: BuildingModelsOff::default(),
+            terrain_surface: false,
+            seafloor: false,
         }
     }
 }
@@ -152,6 +357,67 @@ impl LayerPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regional_terrain_left_out_is_kept_by_code() {
+        let ahn = crate::tiles::regional::sources()
+            .find(|s| s.code() == "regional_ahn")
+            .unwrap();
+        let mut prefs = LayerPreferences::default();
+        assert!(prefs.regional_terrain_off.on(ahn));
+        prefs.regional_terrain_off.set(ahn, false);
+        let json = serde_json::to_value(prefs).unwrap();
+        assert_eq!(
+            json["regional_terrain_off"],
+            serde_json::json!(["regional_ahn"])
+        );
+        let mut loaded = LayerPreferences::default();
+        loaded.apply(&serde_json::json!({"regional_terrain_off": ["regional_ahn", "gone", 7]}));
+        let mut models = LayerPreferences::default();
+        assert!(models.building_models_off.on(1));
+        models.building_models_off.set(1, false);
+        let json = serde_json::to_value(models).unwrap();
+        assert_eq!(
+            json["building_models_off"],
+            serde_json::json!(["models_basemap_de"])
+        );
+        let mut back = LayerPreferences::default();
+        back.apply(&json);
+        assert_eq!(
+            back.building_models_off.switches(),
+            [true, false, true, true, true]
+        );
+        assert!(!loaded.regional_terrain_off.on(ahn));
+        assert_eq!(
+            crate::tiles::regional::sources()
+                .filter(|s| !loaded.regional_terrain_off.on(*s))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn webcam_services_keep_their_switch_and_new_ones_start_at_their_default() {
+        let mut prefs = LayerPreferences::default();
+        assert!(prefs.webcams_switched.on(WebcamSource::Panomax));
+        assert!(!prefs.webcams_switched.on(WebcamSource::Lithuania));
+        prefs.webcams_switched.set(WebcamSource::Panomax, false);
+        prefs.webcams_switched.set(WebcamSource::Lithuania, true);
+        let json = serde_json::to_value(prefs).unwrap();
+        assert_eq!(
+            json["webcams_switched"],
+            serde_json::json!(["panomax", "lithuania"])
+        );
+        let mut loaded = LayerPreferences::default();
+        loaded.apply(&serde_json::json!({"webcams_switched": ["panomax", "nope", 3]}));
+        assert!(!loaded.webcams_switched.on(WebcamSource::Panomax));
+        assert!(loaded.webcams_switched.on(WebcamSource::Dgt));
+        assert!(!loaded.webcams_switched.on(WebcamSource::Lithuania));
+        // Back at its default, a service is not saved.
+        prefs.webcams_switched.set(WebcamSource::Panomax, true);
+        assert!(prefs.webcams_switched.on(WebcamSource::Panomax));
+        assert_eq!(prefs.webcams_switched.codes(), ["lithuania"]);
+    }
 
     #[test]
     fn opacities_roundtrip_clamped_and_only_for_layers_that_have_one() {

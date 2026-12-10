@@ -144,6 +144,13 @@ fn point_layer_screenshot() {
     );
     settle(&mut h, 3.0);
     save(&mut h, &dir, "17-point-layer-close");
+    // Tilted over the Andes: each quake's stem down to its focus, coloured by depth.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": -30.0, "lon": -72.0, "altitude_km": 1500.0, "tilt_deg": 70.0}),
+    );
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "18-point-layer-depth");
 }
 
 /// A WMS layer's legend in the Layers pane. `GLOBECRAFT_SHOT_WMS` is the service's
@@ -437,4 +444,282 @@ fn legend_screenshot() {
         .expect("aurora on");
     settle(&mut h, 0.5);
     assert!(h.state().legend_open(), "a key coming back opens it");
+}
+
+/// The sea's ice of the day before the app's time over the Arctic, with the line
+/// between day and night (F6). Manual: asks NASA GIBS.
+#[test]
+#[ignore = "manual: renders the sea ice from NASA GIBS"]
+fn sea_ice_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 75.0, "lon": -40.0, "altitude_km": 9000.0}),
+    );
+    app.run("data.source", json!({"preset": "sea_ice", "visible": true}))
+        .expect("sea ice");
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "40-sea-ice");
+    // Over the North Pole: past 85° from GIBS's geographic grid.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 88.0, "lon": 0.0, "altitude_km": 4000.0}),
+    );
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "40b-sea-ice-north-pole");
+    // The Antarctic in its summer daylight, past 85° too.
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": -82.0, "lon": 0.0, "altitude_km": 5000.0}),
+    );
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "40c-sea-ice-south-pole");
+}
+
+/// The smoke and dust of the day before the app's time over Africa and the Atlantic
+/// (F10). Manual: asks NASA GIBS.
+#[test]
+#[ignore = "manual: renders the aerosols from NASA GIBS"]
+fn aerosols_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    let _ = app.run(
+        "camera.set",
+        json!({"lat": 15.0, "lon": 0.0, "altitude_km": 12000.0}),
+    );
+    app.run(
+        "data.source",
+        json!({"preset": "aerosols", "visible": true}),
+    )
+    .expect("aerosols");
+    settle(&mut h, 8.0);
+    save(&mut h, &dir, "42-aerosols");
+}
+
+/// Today's tropical cyclones from GDACS over the Indian Ocean (F7): tracks, cones and
+/// the wind radii at the app's time. Manual: asks GDACS.
+#[test]
+#[ignore = "manual: renders the live tropical cyclones from GDACS"]
+fn cyclones_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.run("layer.show", json!({"layer": "cyclones", "visible": true}))
+        .expect("cyclones");
+    for _ in 0..60 {
+        if h.state().live.cyclones.storms().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let storms = h.state().live.cyclones.storms().expect("storms from GDACS");
+    println!("{} storms", storms.storms.len());
+    let (lat, lon) = storms
+        .storms
+        .first()
+        .and_then(|storm| storm.track.last())
+        .map_or((-10.0, 80.0), |point| (point.lat, point.lon));
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": 5000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "41-cyclones");
+}
+
+/// The last five minutes of lightning from NOAA's GOES mappers, over the busiest
+/// place (F9). Manual: reads NOAA's buckets.
+#[test]
+#[ignore = "manual: renders the live lightning from NOAA"]
+fn lightning_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run("layer.show", json!({"layer": "lightning", "visible": true}))
+        .expect("lightning");
+    for _ in 0..60 {
+        if h.state().live.lightning.flashes().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let flashes = h
+        .state()
+        .live
+        .lightning
+        .flashes()
+        .expect("flashes from NOAA");
+    println!("{} flashes", flashes.flashes.len());
+    // The middle of the flashes, as the camera's target.
+    let n = flashes.flashes.len().max(1) as f64;
+    let (lat, lon) = flashes
+        .flashes
+        .iter()
+        .fold((0.0, 0.0), |(lat, lon), flash| {
+            (
+                lat + f64::from(flash.lat) / n,
+                lon + f64::from(flash.lon) / n,
+            )
+        });
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": 6000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "43-lightning");
+}
+
+/// IGN's LiDAR points over farms and woods in central Brittany, tilted from 400 m, then
+/// beside the LiDAR view (by height; the bare earth's relief). Manual: reads IGN's point
+/// clouds.
+#[test]
+#[ignore = "manual: renders IGN's LiDAR HD point clouds"]
+fn point_clouds_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 48.252, "lon": -2.245, "altitude_km": 0.4, "tilt_deg": 55.0}),
+    );
+    h.state_mut()
+        .run(
+            "layer.show",
+            json!({"layer": "point_clouds", "visible": true}),
+        )
+        .expect("point clouds");
+    for _ in 0..240 {
+        if h.state().live.point_clouds.cloud().is_some() {
+            break;
+        }
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let cloud = h
+        .state()
+        .live
+        .point_clouds
+        .cloud()
+        .expect("points from IGN");
+    println!("{} points", cloud.points.len());
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    wait_for_tiles(&mut h);
+    save(&mut h, &dir, "45-point-clouds");
+    let _ = h.state_mut().run("ui.legend", json!({"on": true}));
+    // The LiDAR view right of the split: by height, then the ground alone in grey.
+    for (name, settings) in [
+        (
+            "45-lidar-view-height",
+            json!({"enabled": true, "split": 0.4}),
+        ),
+        (
+            "45-lidar-view-ground",
+            json!({"colours": "relief", "ground_only": true}),
+        ),
+    ] {
+        h.state_mut()
+            .run("layer.lidarView", settings)
+            .expect("LiDAR view");
+        wait_for_tiles(&mut h);
+        save(&mut h, &dir, name);
+    }
+}
+
+/// The LiDAR view over relief alone (no point clouds there): South Tyrol's 0.5 m
+/// model round Brixen, by height and in grey relief, with the Legend open. Manual:
+/// reads the elevation and imagery services.
+#[test]
+#[ignore = "manual: renders the LiDAR view of South Tyrol's relief"]
+fn lidar_view_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 46.7155, "lon": 11.6560, "altitude_km": 1.6, "tilt_deg": 55.0, "heading_deg": 200.0}),
+    );
+    let _ = h.state_mut().run("ui.legend", json!({"on": true}));
+    for (name, settings) in [
+        (
+            "47-lidar-view-relief-height",
+            json!({"enabled": true, "split": 0.35}),
+        ),
+        ("47-lidar-view-relief-grey", json!({"colours": "relief"})),
+    ] {
+        h.state_mut()
+            .run("layer.lidarView", settings)
+            .expect("LiDAR view");
+        for _ in 0..3 {
+            wait_for_tiles(&mut h);
+        }
+        save(&mut h, &dir, name);
+    }
+}
+
+/// Air quality stations over northern India and Europe's PM2.5 (F10). Manual: needs
+/// `GLOBECRAFT_OPENAQ_KEY` and reads OpenAQ.
+#[test]
+#[ignore = "manual: renders OpenAQ's stations with GLOBECRAFT_OPENAQ_KEY"]
+fn air_quality_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run(
+            "layer.show",
+            json!({"layer": "air_quality", "visible": true}),
+        )
+        .expect("air quality");
+    for _ in 0..60 {
+        if h.state().live.air_quality.readings().is_some() {
+            break;
+        }
+        settle(&mut h, 1.0);
+    }
+    let readings = h
+        .state()
+        .live
+        .air_quality
+        .readings()
+        .expect("readings from OpenAQ");
+    println!("{} stations", readings.readings.len());
+    let _ = h.state_mut().run(
+        "camera.set",
+        json!({"lat": 35.0, "lon": 50.0, "altitude_km": 9000.0}),
+    );
+    let _ = h.state_mut().run("ui.pane.layers", Value::Null);
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "44-air-quality");
+}
+
+/// Steps the app for 20 s of real time: user tile layers are not counted as busy, so
+/// `settle` can end before their tiles arrive.
+fn wait_for_tiles(h: &mut egui_kittest::Harness<'static, App>) {
+    for _ in 0..80 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }

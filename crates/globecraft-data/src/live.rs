@@ -106,6 +106,11 @@ impl<T: Send + 'static> Fetch<T> {
     pub(crate) fn error(&self) -> Option<&crate::Error> {
         self.error.as_ref()
     }
+
+    /// Whether a download is under way.
+    pub(crate) fn busy(&self) -> bool {
+        self.rx.is_some()
+    }
 }
 
 #[cfg(test)]

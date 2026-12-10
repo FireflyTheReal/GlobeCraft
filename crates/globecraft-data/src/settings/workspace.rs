@@ -36,12 +36,16 @@ pub enum PaneTab {
     Here,
     /// The street-level photo picked on the globe.
     Photo,
+    /// The live webcam picked on the globe.
+    Webcam,
+    /// An airport's board (F8).
+    Airport,
     /// A tour: recorded, played and its stops edited (Capture › Tour).
     Tour,
 }
 
 impl PaneTab {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Assistant,
         Self::Measure,
         Self::Legend,
@@ -53,6 +57,8 @@ impl PaneTab {
         Self::Ship,
         Self::Here,
         Self::Photo,
+        Self::Webcam,
+        Self::Airport,
         Self::Tour,
     ];
     pub fn code(self) -> &'static str {
@@ -68,6 +74,8 @@ impl PaneTab {
             Self::Ship => "ship",
             Self::Here => "here",
             Self::Photo => "photo",
+            Self::Webcam => "webcam",
+            Self::Airport => "airport",
             Self::Tour => "tour",
         }
     }
@@ -78,7 +86,13 @@ impl PaneTab {
     pub fn is_details(self) -> bool {
         matches!(
             self,
-            Self::Flight | Self::Satellite | Self::Ship | Self::Here | Self::Photo
+            Self::Flight
+                | Self::Satellite
+                | Self::Ship
+                | Self::Here
+                | Self::Photo
+                | Self::Webcam
+                | Self::Airport
         )
     }
 }

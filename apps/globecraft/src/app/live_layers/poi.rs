@@ -464,6 +464,8 @@ pub(in crate::app) fn river_scene(rect: Rect) -> Arc<LiveGeometry> {
         },
         roads: None,
         buildings: None,
+        models: None,
+        point_cloud: None,
         trees: None,
         sun: None,
         imagery: None,

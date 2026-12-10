@@ -278,7 +278,16 @@ impl App {
             // black; finer tiles arriving there raise the ground under it again. It
             // goes straight up onto the ground, the camera with it.
             let off_by = BURIED_KM + self.cam.alt * BURIED_PER_KM;
-            let buried = under_point.filter(|ground| *ground > self.motion.ground_km + off_by);
+            // While the line of sight meets ground the point slides along it (the
+            // picture stays still), unless it is buried deeper than the camera is far:
+            // only a jump leaves it that deep. Snapped straight up whenever it lay a
+            // few tens of metres in the ground, a point beside a cliff jumped up and
+            // down frame after frame as finer terrain came in, and the view with it
+            // (Julien's Grand Canyon recording, 8 Dec 21:59).
+            let buried = under_point.filter(|ground| {
+                *ground > self.motion.ground_km + off_by
+                    && (hit.is_none() || *ground > self.motion.ground_km + self.cam.alt)
+            });
             // Likewise a jump from mountains to lowland left it in the air at the
             // mountains' height, where the line of sight meets no ground, and the
             // camera that far too high (Bremen at 0.4 km after the Alps showed 3.2 km,
@@ -326,7 +335,24 @@ impl App {
         let (lat, lon) = geometry.coordinates(basis.c);
         let surface = geometry.position(lat, lon);
         let camera_km = (basis.c - surface).length() * globecraft_core::EARTH_RADIUS_KM;
-        let Some(below_km) = ground_km(self, lat, lon, zoom) else {
+        // The ground under the camera and round it, at the relief's finest level: a
+        // steep wall beside it counts too. Read a tile across the view, a cliff the
+        // relief draws from 1 m terrain let the camera into the rock, where the
+        // picture filled with a blur (Julien's Grand Canyon recording, 8 Dec 21:59).
+        let metres_per_degree_lon = METERS_PER_DEGREE_LAT * lat.to_radians().cos().max(0.01);
+        let Some(below_km) = CLEARANCE_AROUND
+            .iter()
+            .filter_map(|(east, north)| {
+                let (east_m, north_m) = (east * CLEARANCE_RADIUS_M, north * CLEARANCE_RADIUS_M);
+                ground_km(
+                    self,
+                    lat + north_m / METERS_PER_DEGREE_LAT,
+                    lon + east_m / metres_per_degree_lon,
+                    CLEARANCE_ZOOM,
+                )
+            })
+            .reduce(f64::max)
+        else {
             return;
         };
         let lacking = below_km + MIN_GROUND_CLEARANCE_KM - camera_km;
@@ -355,6 +381,23 @@ const GROUND_SETTLED_KM: f64 = 0.0005;
 /// not to look through a slope (150 m until 2026-11-16, which kept the camera out
 /// of valleys).
 const MIN_GROUND_CLEARANCE_KM: f64 = 0.01;
+/// The camera keeps its clearance from the ground this far round it too (metres)...
+const CLEARANCE_RADIUS_M: f64 = 30.0;
+/// ...at these points (unit offsets east and north): under it and eight round it.
+const CLEARANCE_AROUND: [(f64, f64); 9] = [
+    (0.0, 0.0),
+    (1.0, 0.0),
+    (-1.0, 0.0),
+    (0.0, 1.0),
+    (0.0, -1.0),
+    (0.7, 0.7),
+    (0.7, -0.7),
+    (-0.7, 0.7),
+    (-0.7, -0.7),
+];
+/// The level the clearance reads: the relief's finest (`DEM_MAX_ZOOM`, ~0.4 m a texel).
+const CLEARANCE_ZOOM: u8 = 17;
+const METERS_PER_DEGREE_LAT: f64 = 111_320.0;
 /// Steepest tilt considered when backing away (cos 85°, `MAX_TILT_DEG`), so the step
 /// stays finite.
 const MIN_RISE_PER_KM: f64 = 0.087;

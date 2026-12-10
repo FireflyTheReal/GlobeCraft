@@ -9,6 +9,7 @@ pub mod compass;
 pub mod controller;
 pub mod coordinates;
 pub mod earth_model;
+pub mod ecef;
 pub mod flight;
 pub mod held;
 pub mod language;

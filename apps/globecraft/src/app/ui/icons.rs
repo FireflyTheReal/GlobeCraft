@@ -732,6 +732,62 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 Some((1.2, ink)),
             );
         }
+        "air_quality" => {
+            // Haze: three wavy lines over a dot.
+            for (row, colour) in [(7.0, SKY), (12.0, AMBER), (17.0, RED)] {
+                let wave: Vec<(f32, f32)> = (0..=12)
+                    .map(|step| {
+                        let x = 4.0 + step as f32 * (16.0 / 12.0);
+                        (x, row + 1.5 * (x * 0.8).sin())
+                    })
+                    .collect();
+                p.line(&wave, 2.0, colour);
+            }
+        }
+        "point_cloud" => {
+            // Points scattered over a slope: ground below, a tree and a roof above.
+            for (x, y, colour) in [
+                (4.0, 19.0, AMBER),
+                (8.0, 18.0, AMBER),
+                (12.0, 18.5, AMBER),
+                (16.0, 17.5, AMBER),
+                (20.0, 18.0, AMBER),
+                (6.0, 13.0, GREEN),
+                (8.5, 9.0, GREEN),
+                (10.0, 13.5, GREEN),
+                (15.0, 11.0, RED),
+                (18.5, 11.0, RED),
+                (16.5, 7.0, RED),
+            ] {
+                p.circle(x, y, 1.4, Some(colour), None);
+            }
+        }
+        "lightning" => {
+            // A bolt: two wedges, the upper one down to the left, the lower one on
+            // from its middle down to a point.
+            let upper = [(14.5, 2.0), (6.0, 13.5), (13.0, 12.0)];
+            let lower = [(11.0, 10.5), (18.5, 9.5), (9.0, 22.0)];
+            p.poly(&upper, AMBER);
+            p.poly(&lower, AMBER);
+            p.line(&[upper[0], upper[1], (11.0, 12.6)], 1.0, ink);
+            p.line(&[(13.0, 10.3), lower[1], lower[2]], 1.0, ink);
+        }
+        "cyclone" => {
+            // The storm's symbol: an eye with two arms curling out of it.
+            let arm = |start: f32| -> Vec<(f32, f32)> {
+                (0..=14)
+                    .map(|step| {
+                        let t = step as f32 / 14.0;
+                        let angle = start + t * 1.4 * std::f32::consts::PI;
+                        let radius = 3.0 + t * 6.5;
+                        (12.0 + radius * angle.cos(), 12.0 + radius * angle.sin())
+                    })
+                    .collect()
+            };
+            p.line(&arm(0.0), 2.2, SKY);
+            p.line(&arm(std::f32::consts::PI), 2.2, SKY);
+            p.circle(12.0, 12.0, 3.0, None, Some((1.8, ink)));
+        }
         "wind" => {
             // Three gusts, each a stroke ending in a curl (up, up, down).
             let gust = |from: f32, y: f32, curl: (f32, f32), up: bool| {

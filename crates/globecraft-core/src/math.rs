@@ -111,6 +111,44 @@ pub fn subsolar(unix: f64) -> (f64, f64) {
     let gmst = (SIDEREAL_ANGLE_AT_J2000_DEG + SIDEREAL_RATE_DEG_PER_DAY * n).rem_euclid(360.0);
     (dec.to_degrees(), wrap_lon(ra - gmst))
 }
+
+/// Whether a point `altitude_km` over `(lat, lon)` lies in the Earth's shadow at `unix`:
+/// on the night side and within the cylinder the Earth casts away from the sun (a
+/// sphere; the penumbra, a few seconds of a low orbit, is ignored).
+pub fn in_earths_shadow(lat: f64, lon: f64, altitude_km: f64, unix: f64) -> bool {
+    let (sun_lat, sun_lon) = subsolar(unix);
+    let sun = ll_to_v3(sun_lat, sun_lon);
+    let point = ll_to_v3(lat, lon) * (1.0 + altitude_km / crate::EARTH_RADIUS_KM);
+    let along = point.dot(sun);
+    along < 0.0 && (point - sun * along).length() < 1.0
+}
+
+/// How high above the horizon (degrees) a point `altitude_km` over `(lat, lon)` stands
+/// for someone on the ground at `(from_lat, from_lon)` (a sphere).
+pub fn elevation_deg(from_lat: f64, from_lon: f64, lat: f64, lon: f64, altitude_km: f64) -> f64 {
+    let up = ll_to_v3(from_lat, from_lon);
+    let point = ll_to_v3(lat, lon) * (1.0 + altitude_km / EARTH_RADIUS_KM);
+    above_horizon_deg(up, point - up)
+}
+
+/// The angle (degrees) of direction `to` above the plane square to `up` (a unit vector).
+fn above_horizon_deg(up: DVec3, to: DVec3) -> f64 {
+    let along = to.dot(up);
+    along.atan2((to - up * along).length()).to_degrees()
+}
+
+/// How high the sun stands above the horizon at `(lat, lon)` at `unix`, degrees.
+pub fn sun_elevation_deg(lat: f64, lon: f64, unix: f64) -> f64 {
+    let (sun_lat, sun_lon) = subsolar(unix);
+    above_horizon_deg(ll_to_v3(lat, lon), ll_to_v3(sun_lat, sun_lon))
+}
+
+/// The radius (km, along the ground) of the circle a satellite `altitude_km` up sees
+/// down to its horizon: where it stands above the horizon.
+pub fn footprint_radius_km(altitude_km: f64) -> f64 {
+    let r = crate::EARTH_RADIUS_KM;
+    r * (r / (r + altitude_km.max(0.0))).acos()
+}
 pub fn now_unix() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -148,5 +186,41 @@ mod destination_tests {
                 assert!((haversine_km((lat, lon), next) - 100.0).abs() < 0.000001);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    #[test]
+    fn heights_above_the_horizon() {
+        // Straight overhead, and on the horizon from where its footprint ends.
+        assert!((elevation_deg(10.0, 20.0, 10.0, 20.0, 400.0) - 90.0).abs() < 1e-9);
+        let edge_deg = (footprint_radius_km(400.0) / EARTH_RADIUS_KM).to_degrees();
+        assert!(elevation_deg(0.0, 0.0, 0.0, edge_deg, 400.0).abs() < 1e-6);
+        assert!(elevation_deg(0.0, 0.0, 0.0, edge_deg + 1.0, 400.0) < 0.0);
+        // The sun at the subsolar point is overhead, and below the horizon opposite.
+        let unix = 1_781_870_400.0;
+        let (lat, lon) = subsolar(unix);
+        assert!((sun_elevation_deg(lat, lon, unix) - 90.0).abs() < 1e-6);
+        assert!((sun_elevation_deg(-lat, wrap_lon(lon + 180.0), unix) + 90.0).abs() < 1e-6);
+    }
+
+    use super::*;
+
+    #[test]
+    fn a_satellite_behind_the_earth_from_the_sun_is_in_its_shadow() {
+        let unix = 1_766_000_000.0;
+        let (lat, lon) = subsolar(unix);
+        // Over the subsolar point: lit; over its antipode, low or high: in the shadow.
+        assert!(!in_earths_shadow(lat, lon, 400.0, unix));
+        assert!(in_earths_shadow(-lat, lon + 180.0, 400.0, unix));
+        assert!(in_earths_shadow(-lat, lon + 180.0, 36_000.0, unix));
+        // Over the terminator, high up: beside the shadow, in the sun.
+        let (side_lat, side_lon) = destination(lat, lon, 90.0, 90.0 * 111.195);
+        assert!(!in_earths_shadow(side_lat, side_lon, 2_000.0, unix));
+        // The ISS (408 km) sees the ground about 2,250 km around it.
+        let radius = footprint_radius_km(408.0);
+        assert!((2_200.0..2_300.0).contains(&radius), "{radius}");
+        assert_eq!(footprint_radius_km(0.0), 0.0);
     }
 }

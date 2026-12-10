@@ -190,6 +190,36 @@ fn ozone() -> UserSource {
     }
 }
 
+/// Smoke, dust and haze of the day (F10): aerosol optical depth from VIIRS on NOAA-20
+/// (Deep Blue, land and sea), the day before the app's time like Earth Yesterday; the
+/// MODIS layers fade out with Terra and Aqua, this one is current (checked 2026-12-08).
+fn aerosols() -> UserSource {
+    UserSource::Tiles {
+        template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
+                   VIIRS_NOAA20_AOD_Deep_Blue_Land_Ocean/default/{date}/\
+                   GoogleMapsCompatible_Level6/{z}/{y}/{x}.png"
+            .into(),
+        min_zoom: 0,
+        max_zoom: 6,
+        tile_px: 256,
+    }
+}
+
+/// How much of the sea is frozen (F6), each day from the GHRSST MUR analysis (passive
+/// microwave, 0.01°), the day before the app's time like Earth Yesterday; current to
+/// yesterday and back to 2002 (checked 2026-12-08; AMSR2's own layer ends in 2025).
+fn sea_ice() -> UserSource {
+    UserSource::Tiles {
+        template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
+                   GHRSST_L4_MUR_Sea_Ice_Concentration/default/{date}/\
+                   GoogleMapsCompatible_Level7/{z}/{y}/{x}.png"
+            .into(),
+        min_zoom: 0,
+        max_zoom: 7,
+        tile_px: 256,
+    }
+}
+
 fn forest_loss() -> UserSource {
     UserSource::Tiles {
         template:
@@ -425,6 +455,20 @@ pub static PRESETS: &[Preset] = &[
         source: gibs_imerg,
     },
     Preset {
+        code: "sea_ice",
+        name_key: "preset-sea-ice",
+        help_key: "preset-sea-ice-help",
+        category: Category::Ocean,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NASA EOSDIS GIBS, GHRSST MUR (JPL PO.DAAC)",
+        opacity: 0.8,
+        key: None,
+        color: "#e8f4ff",
+        source: sea_ice,
+    },
+    Preset {
         code: "ozone",
         name_key: "preset-ozone",
         help_key: "preset-ozone-help",
@@ -437,6 +481,20 @@ pub static PRESETS: &[Preset] = &[
         key: None,
         color: "#a070ff",
         source: ozone,
+    },
+    Preset {
+        code: "aerosols",
+        name_key: "preset-aerosols",
+        help_key: "preset-aerosols-help",
+        category: Category::Earth,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NASA EOSDIS GIBS, VIIRS Deep Blue (NOAA-20)",
+        opacity: 0.7,
+        key: None,
+        color: "#c08040",
+        source: aerosols,
     },
     Preset {
         code: "forest_loss",

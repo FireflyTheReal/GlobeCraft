@@ -43,6 +43,8 @@ pub(in crate::app) enum Place {
 const HEADER_HEIGHT_POINTS: f32 = 36.0;
 const PADDING_POINTS: i8 = 14;
 const CORNER_RADIUS: u8 = 10;
+/// A dialog filling the globe's area keeps this far from its edges (points).
+const FILL_MARGIN_POINTS: f32 = 8.0;
 
 /// A dialog, card or popover. `show` returns `false` once the user closed it (✕, or
 /// Escape for dialogs and popovers).
@@ -53,6 +55,8 @@ pub(in crate::app) struct Surface<'a> {
     place: Place,
     height: Option<f32>,
     min_size: Option<egui::Vec2>,
+    /// Fills the globe's area (a maximized picture).
+    fill_globe: bool,
 }
 
 impl<'a> Surface<'a> {
@@ -64,6 +68,7 @@ impl<'a> Surface<'a> {
             place: Place::Centre,
             height: None,
             min_size: None,
+            fill_globe: false,
         }
     }
     pub(in crate::app) fn popover(id: &str, title: &'a str, at: egui::Pos2, pivot: Align2) -> Self {
@@ -74,7 +79,13 @@ impl<'a> Surface<'a> {
             place: Place::At { at, pivot },
             height: None,
             min_size: None,
+            fill_globe: false,
         }
+    }
+    /// Fills the area over the globe, leaving this margin (points), when `fill`.
+    pub(in crate::app) fn filling_globe(mut self, fill: bool) -> Self {
+        self.fill_globe = fill;
+        self
     }
     /// A fixed body height (with the footer), for dialogs whose pages differ in length.
     pub(in crate::app) fn height(mut self, height: f32) -> Self {
@@ -117,17 +128,25 @@ impl<'a> Surface<'a> {
                 .min_width(self.width)
                 .max_width(self.width),
         };
-        window = match self.place {
-            Place::Centre => match globe_rect(ctx) {
-                // Over the globe, so the ribbon and the panes stay in reach.
-                Some(globe) => window
-                    .pivot(Align2::CENTER_CENTER)
-                    .fixed_pos(globe.center())
-                    .constrain_to(globe),
-                None => window.anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)),
-            },
-            Place::At { at, pivot } => window.pivot(pivot).fixed_pos(at),
-        };
+        if self.fill_globe
+            && let Some(globe) = globe_rect(ctx)
+        {
+            window = window
+                .resizable(false)
+                .fixed_rect(globe.shrink(FILL_MARGIN_POINTS));
+        } else {
+            window = match self.place {
+                Place::Centre => match globe_rect(ctx) {
+                    // Over the globe, so the ribbon and the panes stay in reach.
+                    Some(globe) => window
+                        .pivot(Align2::CENTER_CENTER)
+                        .fixed_pos(globe.center())
+                        .constrain_to(globe),
+                    None => window.anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)),
+                },
+                Place::At { at, pivot } => window.pivot(pivot).fixed_pos(at),
+            };
+        }
         let mut open = true;
         let response = window.show(ctx, |ui| {
             if self.min_size.is_none() {

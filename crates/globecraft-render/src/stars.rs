@@ -7,7 +7,8 @@
 //! Stars are drawn as dots behind the frame, at the picture's full resolution: the
 //! app's sky layer draws them on screen, `paint_behind` into screenshots. The sun is
 //! drawn in the frame itself, through the air (`sun`).
-use emath::{Pos2, Rect};
+mod bodies;
+use emath::{Pos2, Rect, Vec2};
 use glam::{DVec3, Vec3};
 use globecraft_core::{VERTICAL_FOV_HALF_TAN, camera::Basis, celestial::CelestialFrame};
 use std::sync::LazyLock;
@@ -77,11 +78,54 @@ pub struct StarDot {
     pub size: f32,
     /// The light it adds (0 to 1 per channel, as drawn).
     pub light: [f32; 3],
+    /// For the Moon: the part the sun lights (F4).
+    pub lit: Option<Lit>,
+}
+
+/// The sunlit part of a disc with phases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lit {
+    /// Towards the sun, a unit direction in the picture.
+    pub towards: Vec2,
+    /// The cosine of the phase angle: 1 full, 0 half, −1 new.
+    pub cos_phase: f32,
+}
+
+impl StarDot {
+    /// Whether picture point `at` (pixels) is lit by the dot: within its disc and, for
+    /// the Moon, on the sunlit side of the terminator (an ellipse, as seen).
+    fn lights(&self, at: Pos2) -> bool {
+        let offset = at - self.centre;
+        let radius = self.size * 0.5;
+        if offset.length_sq() > radius * radius {
+            return false;
+        }
+        let Some(lit) = self.lit else {
+            return true;
+        };
+        let along = offset.dot(lit.towards);
+        let across = offset.dot(lit.towards.rot90());
+        along >= -lit.cos_phase * (radius * radius - across * across).max(0.0).sqrt()
+    }
+
+    /// How much of pixel `(x, y)` it lights, 0 to 1 (sampled 4 × 4).
+    pub fn coverage(&self, x: usize, y: usize) -> f32 {
+        const SAMPLES: usize = 4;
+        let covered = (0..SAMPLES * SAMPLES)
+            .filter(|s| {
+                self.lights(Pos2::new(
+                    x as f32 + ((s % SAMPLES) as f32 + 0.5) / SAMPLES as f32,
+                    y as f32 + ((s / SAMPLES) as f32 + 0.5) / SAMPLES as f32,
+                ))
+            })
+            .count();
+        covered as f32 / (SAMPLES * SAMPLES) as f32
+    }
 }
 
 /// The stars a camera at `basis` sees at `frame`'s moment, in a `width` × `height`
-/// pixel picture. `pixel_scale` is how many of its pixels make a screen point: the
-/// dots grow with it.
+/// pixel picture, then the planets and the Moon (F4). `pixel_scale` is how many of its
+/// pixels make a screen point: the dots grow with it.
 pub fn seen(
     basis: &Basis,
     frame: CelestialFrame,
@@ -113,8 +157,10 @@ pub fn seen(
                 centre: at,
                 size,
                 light: (star.colour * light(star.magnitude)).to_array(),
+                lit: None,
             })
         })
+        .chain(bodies::seen(basis, frame, width, height, base))
         .collect()
 }
 
@@ -184,10 +230,9 @@ pub(crate) fn paint_behind(
 /// A screenshot's star dots are sized as on a screen this many points high.
 const STILL_POINTS_HIGH: f64 = 900.0;
 
-/// Adds `dot`'s light to the strip's light buffer: a disc, its edge pixels by how
-/// much of them it covers (sampled 4 × 4).
+/// Adds `dot`'s light to the strip's light buffer: a disc (the Moon's lit part), its
+/// edge pixels by how much of them it covers.
 fn add_dot(light: &mut [Vec3], width: usize, rows: std::ops::Range<usize>, dot: StarDot) {
-    const SAMPLES: usize = 4;
     let radius = dot.size * 0.5;
     let colour = Vec3::from(dot.light);
     let x0 = (dot.centre.x - radius).floor().max(0.0) as usize;
@@ -196,14 +241,7 @@ fn add_dot(light: &mut [Vec3], width: usize, rows: std::ops::Range<usize>, dot: 
     let y1 = ((dot.centre.y + radius).ceil() as usize).min(rows.end);
     for y in y0..y1 {
         for x in x0..x1 {
-            let mut covered = 0;
-            for s in 0..SAMPLES * SAMPLES {
-                let px = x as f32 + ((s % SAMPLES) as f32 + 0.5) / SAMPLES as f32;
-                let py = y as f32 + ((s / SAMPLES) as f32 + 0.5) / SAMPLES as f32;
-                covered += usize::from(dot.centre.distance(Pos2::new(px, py)) <= radius);
-            }
-            light[(y - rows.start) * width + x] +=
-                colour * (covered as f32 / (SAMPLES * SAMPLES) as f32);
+            light[(y - rows.start) * width + x] += colour * dot.coverage(x, y);
         }
     }
 }

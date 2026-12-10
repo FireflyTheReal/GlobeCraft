@@ -1,6 +1,6 @@
 //! Globe rasterization (CPU/GPU) and background frame coordination.
 #![forbid(unsafe_code)]
-use glam::{DVec3, Vec2, Vec4};
+use glam::{DVec3, Vec2, Vec3, Vec4};
 mod atmosphere;
 pub mod backend;
 pub mod cancel;
@@ -116,6 +116,54 @@ pub struct RenderCfg {
     /// were drawn for, not half of it on a Retina screen (Julien, 2 Dec 2026). The
     /// imagery's level only; 1 for photographs.
     pub map_texel_px: f32,
+    /// The LiDAR view: the ground without imagery, in the colour of its height between
+    /// these heights and lit by a steep fixed hillshade (`terrain::Slope::lidar_light`).
+    pub lidar: Option<LidarRelief>,
+}
+
+/// The heights the LiDAR view's colours span (metres above the sea): blue at
+/// `low_m`, red at `high_m` (`lidar_height_colour`); or the ground all grey
+/// (`LIDAR_GREY`), the hillshade alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LidarRelief {
+    pub low_m: f32,
+    pub high_m: f32,
+    pub grey: bool,
+}
+
+/// The LiDAR view's ground in grey (Relief), before its hillshade.
+pub const LIDAR_GREY: f32 = 0.72;
+
+impl LidarRelief {
+    /// The share of the span a height is at (0 to 1, clamped).
+    pub fn share(self, height_m: f32) -> f32 {
+        ((height_m - self.low_m) / (self.high_m - self.low_m).max(f32::MIN_POSITIVE))
+            .clamp(0.0, 1.0)
+    }
+}
+
+/// The LiDAR view's height colours, low to high (0–1, as the picture's bytes): deep
+/// blue, cyan, green, yellow, orange, red. The points' (`buildings_depth.wgsl`) and the
+/// legend's are these.
+pub const LIDAR_HEIGHT_STOPS: [[f32; 3]; 6] = [
+    [0.12, 0.16, 0.62],
+    [0.05, 0.62, 0.86],
+    [0.22, 0.78, 0.30],
+    [0.96, 0.90, 0.22],
+    [0.98, 0.55, 0.12],
+    [0.86, 0.12, 0.12],
+];
+
+/// The colour at `share` (0 to 1) of `LIDAR_HEIGHT_STOPS`.
+pub fn lidar_height_colour(share: f32) -> [f32; 3] {
+    let at = share.clamp(0.0, 1.0) * (LIDAR_HEIGHT_STOPS.len() - 1) as f32;
+    let low = (at as usize).min(LIDAR_HEIGHT_STOPS.len() - 2);
+    let (a, b, t) = (
+        LIDAR_HEIGHT_STOPS[low],
+        LIDAR_HEIGHT_STOPS[low + 1],
+        at - low as f32,
+    );
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
 impl RenderCfg {
@@ -144,6 +192,7 @@ impl RenderCfg {
             aurora: None,
             polar_day: None,
             map_texel_px: 1.0,
+            lidar: None,
         }
     }
 
@@ -319,6 +368,9 @@ fn shade_surface(
     loc: &mut Local<impl Fn(TileKey) -> Lookup>,
     relief: Relief,
 ) -> Vec4 {
+    if let Some(colour) = relief.colour {
+        return finish_surface(colour, surface, relief, None);
+    }
     if !cfg.level_blend {
         let natural = natural_level(&surface);
         let level = match cfg.fixed_level {
@@ -352,6 +404,14 @@ fn shade_surface(
     finish_surface(col, surface, relief, night_lights(loc, cfg, &surface))
 }
 
+/// A height's colour in the LiDAR view, opaque.
+fn lidar_colour(lidar: LidarRelief, height_m: f32) -> Vec4 {
+    if lidar.grey {
+        return Vec3::splat(LIDAR_GREY).extend(1.0);
+    }
+    Vec3::from(lidar_height_colour(lidar.share(height_m))).extend(1.0)
+}
+
 /// The relief's part in a surface pixel's light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Relief {
@@ -365,6 +425,8 @@ pub(crate) struct Relief {
     /// How far the ground's own horizon lies below the level one (radians,
     /// `terrain::horizon_dip`).
     dip: f64,
+    /// A colour of its own in place of the imagery's: the LiDAR view's height colour.
+    colour: Option<Vec4>,
 }
 
 impl Relief {
@@ -374,6 +436,7 @@ impl Relief {
         sky: 1.0,
         seen: 1.0,
         dip: 0.0,
+        colour: None,
     };
 }
 
@@ -770,8 +833,16 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
                 )
             }) {
                 terrain::March::Hit(ground, slope) => {
-                    let light = match cfg.sun {
-                        Some(sun) => Relief {
+                    let light = match (cfg.lidar, cfg.sun) {
+                        (Some(lidar), _) => {
+                            let height = terrain::ground_height_m(&ground, geometry, relief);
+                            Relief {
+                                chart: slope.lidar_light(relief.fade),
+                                colour: Some(lidar_colour(lidar, height as f32)),
+                                ..Relief::FLAT
+                            }
+                        }
+                        (None, Some(sun)) => Relief {
                             chart: 1.0,
                             sun_cosine: Some(slope.sun_cosine(ground.normal, sun, relief.fade)),
                             sky: slope.sky_share(relief.fade),
@@ -789,8 +860,9 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
                                 }),
                             },
                             dip: terrain::horizon_dip(&ground, geometry, relief),
+                            colour: None,
                         },
-                        None => Relief {
+                        (None, None) => Relief {
                             chart: slope.chart_light(relief.fade),
                             sky: slope.sky_share(relief.fade),
                             ..Relief::FLAT
@@ -817,7 +889,10 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
                     cfg,
                     cfg.rel,
                     loc,
-                    Relief::FLAT,
+                    Relief {
+                        colour: cfg.lidar.map(|lidar| lidar_colour(lidar, 0.0)),
+                        ..Relief::FLAT
+                    },
                 ),
                 terrain::March::Miss => {
                     let sky = sky(&ray, rays, air, cfg);
@@ -1180,6 +1255,7 @@ pub mod still;
 pub mod street_photos;
 pub mod surface_weather;
 pub mod view;
+pub mod webcams;
 pub mod wind;
 
 pub mod live_layers;

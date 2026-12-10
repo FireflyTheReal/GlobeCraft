@@ -335,6 +335,13 @@ fn border_strokes(policy: FadePolicy, style: &MapStyle) -> [Stroke; BORDER_KINDS
     })
 }
 
+/// The halo of a name drawn in `color`: [`LABEL_HALO`], faded by the square of the
+/// name's own opacity, so a name fading in shows as light text, never as a dark smudge.
+fn halo_for(color: Color32) -> Color32 {
+    let opacity = f32::from(color.a()) / 255.0;
+    with_opacity(LABEL_HALO, opacity * opacity)
+}
+
 fn with_opacity(color: Color32, opacity: f32) -> Color32 {
     if opacity >= 1.0 {
         return color;
@@ -450,12 +457,15 @@ fn build_labels<'a>(
             let top_left = Align2::CENTER_CENTER.anchor_size(pos, galley.size()).min;
             let text_at = top_left + Vec2::new(0.0, LABEL_HIGHLIGHT_OFFSET_POINTS);
             // A dark halo all round, so names stay readable where border lines and bright
-            // imagery run through them (HIG: Maps, contrast over the map).
+            // imagery run through them (HIG: Maps, contrast over the map). It fades with
+            // the name, and faster: at full strength under a name fading in it drew the
+            // name dark (Julien's recording, 8 Dec 22:01).
+            let halo = halo_for(color);
             for offset in LABEL_HALO_OFFSETS {
                 shapes.push(Shape::galley_with_override_text_color(
                     text_at + offset,
                     galley.clone(),
-                    LABEL_HALO,
+                    halo,
                 ));
             }
             shapes.push(Shape::galley_with_override_text_color(
@@ -546,6 +556,14 @@ fn kind_priority(kind: LabelKind) -> u8 {
 #[cfg(test)]
 mod fade_tests {
     use super::*;
+
+    #[test]
+    fn a_fading_name_fades_its_halo_faster() {
+        assert_eq!(halo_for(Color32::WHITE), LABEL_HALO);
+        let half = halo_for(with_opacity(Color32::WHITE, 0.5));
+        assert!(half.a() <= LABEL_HALO.a() / 4 + 1, "{}", half.a());
+        assert_eq!(halo_for(with_opacity(Color32::WHITE, 0.0)).a(), 0);
+    }
 
     #[test]
     fn a_border_exchange_fades_the_new_set_in_before_the_old_one_out() {

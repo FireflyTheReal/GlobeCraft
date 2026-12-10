@@ -349,6 +349,11 @@ fn live_symbols_screenshot() {
                 "32-satellite-docked",
                 json!({"lat": at.lat, "lon": at.lon, "altitude_km": 800.0, "tilt_deg": 0.0}),
             ),
+            // Its next passes over the view's centre, Berlin (F3).
+            (
+                "32-satellite-passes",
+                json!({"lat": 52.52, "lon": 13.40, "altitude_km": 3_000.0, "tilt_deg": 0.0}),
+            ),
         ] {
             h.state_mut().run("camera.set", camera).expect("camera");
             settle(&mut h, 4.0);
@@ -646,4 +651,67 @@ fn selected_ship_is_followed() {
     settle(&mut h, 0.5);
     assert!(!h.state().following(), "the ship gone, following ends");
     assert!(!h.state().settings.workspace.right_is_open(PaneTab::Ship));
+}
+
+/// Frankfurt's board (F8) from recorded lines: arrivals and departures in the Airport
+/// tab, beside the Flights layer; closing the tab clears it.
+#[test]
+fn airport_board_lists_arrivals_and_departures() {
+    use egui_kittest::kittest::Queryable;
+    use globecraft_data::aircraft::{board::BoardFlight, route::RouteAirport};
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut settings = Settings::default();
+    settings.appearance.theme = ThemePreference::Light;
+    settings.set_layer_visible(globecraft_core::layers::MapLayer::Flights, true);
+    settings.set_layer_visible(globecraft_core::layers::MapLayer::Airports, true);
+    let mut h = harness_with(settings);
+    let sample = "kind\tiata\ticao\tlat\tlon\televation_ft\tcountry\tmunicipality\tname\n\
+        L\tFRA\tEDDF\t50.03625\t8.55929\t364\tDE\tFrankfurt am Main\tFrankfurt am Main Airport\n";
+    let app = h.state_mut();
+    app.live
+        .airports
+        .set(globecraft_data::airports::Airports::parse(sample).expect("sample"));
+    app.run(
+        "camera.set",
+        json!({"lat": 50.03, "lon": 8.56, "altitude_km": 60.0, "tilt_deg": 0.0}),
+    )
+    .unwrap();
+    assert!(app.run("airport.board", json!({"code": "xx"})).is_err());
+    app.run("airport.board", json!({"code": "eddf"})).unwrap();
+    let line =
+        |callsign: &str, arriving: bool, code: &str, name: &str, km: f64, feet| BoardFlight {
+            hex: format!("3c{km:04.0}"),
+            callsign: callsign.into(),
+            arriving,
+            other: RouteAirport {
+                code: code.into(),
+                name: name.into(),
+                lat: 0.0,
+                lon: 0.0,
+            },
+            altitude_feet: feet,
+            distance_km: km,
+        };
+    app.picked.airport.show_recorded(vec![
+        line("UAE45", true, "DXB", "Dubai", 2.0, None),
+        line("DLH400", false, "JFK", "New York", 9.0, Some(4_000.0)),
+        line("BAW903", true, "LHR", "London", 48.0, Some(9_500.0)),
+    ]);
+    settle(&mut h, 1.0);
+    assert!(h.state().settings.workspace.right_is_open(PaneTab::Airport));
+    assert!(
+        h.query_by_label_contains("DLH400 to JFK New York")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label_contains("BAW903 from LHR London")
+            .is_some()
+    );
+    save(&mut h, &dir, "f8-airport-board");
+    h.state_mut().run("airport.clear", json!({})).unwrap();
+    settle(&mut h, 0.5);
+    assert!(!h.state().settings.workspace.right_is_open(PaneTab::Airport));
 }

@@ -16,6 +16,12 @@ pub enum SourceKind {
     Elevation,
     /// Drawn over the basemap (night lights).
     Overlay,
+    /// Finer heights for a region, laid over the elevation tiles it covers
+    /// (`regional.rs`): national LiDAR terrain models.
+    RegionalElevation,
+    /// Terrarium depths laid under the sea in the elevation tiles while the Seafloor is
+    /// shown (`regional::set_seafloor`).
+    Bathymetry,
 }
 
 /// How a tile's address is built.
@@ -26,6 +32,10 @@ pub enum Access {
     Xyz { template: String },
     /// Esri Wayback: the release's own address, from the release list.
     Wayback,
+    /// A map service asked for one tile's box in Web Mercator metres: `{xmin}`,
+    /// `{ymin}`, `{xmax}` and `{ymax}` are its edges and `{size}` its pixels per side
+    /// (WCS `GetCoverage`, ArcGIS `exportImage`). Answers are float GeoTIFFs.
+    Bbox { template: String },
     /// No downloads: every tile is one colour, made at once (`Tile::plain`), so the
     /// relief shows in the sun's light and shadows without imagery (Julien,
     /// 2026-12-02).
@@ -85,6 +95,25 @@ pub struct TileSource {
     /// daily layer, `daily_edition`) instead of one of `editions`.
     #[serde(default)]
     pub daily: bool,
+    /// Where a regional source has heights, as boxes of degrees `[west, south, east,
+    /// north]`; tiles outside them never ask it. Empty for the others.
+    #[serde(default)]
+    pub coverage: Vec<[f64; 4]>,
+    /// The value a source writes where it has no height, besides NaN and the GeoTIFF's
+    /// own `GDAL_NODATA`.
+    #[serde(default)]
+    pub nodata: Option<f32>,
+    /// For a regional source whose heights are over the ellipsoid (ArcticDEM, REMA):
+    /// the geoid's height in the same box, as a `bbox` template answered at
+    /// `GEOID_SIDE` pixels, taken off its heights so they are over the sea like the
+    /// base's.
+    #[serde(default)]
+    pub geoid: Option<String>,
+    /// For a regional source that also has a surface model (DSM: roofs, trees and
+    /// bridges as measured): its `bbox` template, used while the surface is shown
+    /// (`regional::set_surface`).
+    #[serde(default)]
+    pub surface: Option<String>,
 }
 
 /// 2000-01-01 in days since 1970: the first day a daily source's release index counts.
@@ -94,6 +123,55 @@ const DAILY_EPOCH_DAYS: i64 = 10_957;
 pub fn daily_edition(unix: f64) -> u16 {
     let day = (unix / globecraft_core::time::DAY_SECS).floor() as i64 - DAILY_EPOCH_DAYS;
     u16::try_from(day.max(0)).unwrap_or(u16::MAX)
+}
+
+/// A `bbox` template filled for tile `z/x/y` at `size` pixels a side.
+pub fn fill_box(template: &str, (z, x, y): (u8, u32, u32), size: u16) -> String {
+    let [xmin, ymin, xmax, ymax] = mercator_box(z, x, y);
+    // A pixel's width, and the box of the pixels' centres: what a WCS 1.1 grid asks for
+    // (its samples sit on the box's edges, so the tile's own box gives one too many).
+    let res = (xmax - xmin) / f64::from(size);
+    let half = res / 2.0;
+    template
+        .replace("{xmin}", &format!("{xmin:.3}"))
+        .replace("{ymin}", &format!("{ymin:.3}"))
+        .replace("{xmax}", &format!("{xmax:.3}"))
+        .replace("{ymax}", &format!("{ymax:.3}"))
+        .replace("{cxmin}", &format!("{:.3}", xmin + half))
+        .replace("{cymin}", &format!("{:.3}", ymin + half))
+        .replace("{cxmax}", &format!("{:.3}", xmax - half))
+        .replace("{cymax}", &format!("{:.3}", ymax - half))
+        .replace("{res}", &format!("{res:.9}"))
+        .replace("{size}", &size.to_string())
+}
+
+/// Half the Web Mercator world's width, in metres (EPSG:3857).
+const MERCATOR_HALF_WIDTH_M: f64 = 20_037_508.342_789_244;
+
+/// Tile `z/x/y`'s edges in Web Mercator metres: `[xmin, ymin, xmax, ymax]`.
+pub fn mercator_box(z: u8, x: u32, y: u32) -> [f64; 4] {
+    let side = 2.0 * MERCATOR_HALF_WIDTH_M / f64::from(1u32 << z);
+    let xmin = -MERCATOR_HALF_WIDTH_M + f64::from(x) * side;
+    let ymax = MERCATOR_HALF_WIDTH_M - f64::from(y) * side;
+    [xmin, ymax - side, xmin + side, ymax]
+}
+
+/// Tile `z/x/y`'s edges in degrees: `[west, south, east, north]`.
+pub fn tile_degrees(z: u8, x: u32, y: u32) -> [f64; 4] {
+    let n = f64::from(1u32 << z);
+    let lon = |x: f64| x / n * 360.0 - 180.0;
+    let lat = |y: f64| {
+        (std::f64::consts::PI * (1.0 - 2.0 * y / n))
+            .sinh()
+            .atan()
+            .to_degrees()
+    };
+    [
+        lon(f64::from(x)),
+        lat(f64::from(y) + 1.0),
+        lon(f64::from(x) + 1.0),
+        lat(f64::from(y)),
+    ]
 }
 
 fn default_max_parallel() -> u8 {
@@ -171,7 +249,9 @@ impl TileSource {
     /// The host its tiles come from (with a port when the template names one).
     pub fn host(&self) -> Option<&str> {
         match &self.access {
-            Access::Xyz { template } => crate::network::host_of_url(template),
+            Access::Xyz { template } | Access::Bbox { template } => {
+                crate::network::host_of_url(template)
+            }
             Access::Wayback => Some(crate::network::WAYBACK_TILE_HOST),
             Access::Plain { .. } => None,
         }
@@ -212,8 +292,17 @@ impl TileSource {
                 }
                 Some(url)
             }
+            Access::Bbox { template } => Some(fill_box(template, (z, x, y), self.tile_px)),
             Access::Wayback | Access::Plain { .. } => None,
         }
+    }
+
+    /// Whether this source has heights somewhere in tile `z/x/y`.
+    pub fn covers(&self, z: u8, x: u32, y: u32) -> bool {
+        let [west, south, east, north] = tile_degrees(z, x, y);
+        self.coverage
+            .iter()
+            .any(|&[w, s, e, n]| west < e && east > w && south < n && north > s)
     }
 
     /// A plain source's colour: its tiles are made, not downloaded.
@@ -231,6 +320,19 @@ mod tests {
 
     /// A daily source's release index is its day: Earth Yesterday's day in the
     /// polar caps' projection.
+    #[test]
+    fn a_box_template_gets_the_pixels_centres_and_width() {
+        let filled = fill_box("{cxmin} {cymax} {res} {xmin}", (0, 0, 0), 512);
+        let res = 2.0 * MERCATOR_HALF_WIDTH_M / 512.0;
+        let expected = format!(
+            "{:.3} {:.3} {res:.9} {:.3}",
+            -MERCATOR_HALF_WIDTH_M + res / 2.0,
+            MERCATOR_HALF_WIDTH_M - res / 2.0,
+            -MERCATOR_HALF_WIDTH_M
+        );
+        assert_eq!(filled, expected);
+    }
+
     #[test]
     fn a_daily_source_takes_its_day_from_the_release_index() {
         assert_eq!(
@@ -271,6 +373,29 @@ mod tests {
                 for part in ["{z}", "{x}", "{y}"] {
                     assert!(template.contains(part), "{}: {part}", source.code);
                 }
+            }
+            if let Access::Bbox { template } = &source.access {
+                assert!(template.starts_with("https://"), "{}", source.code);
+                // The tile's box and its size in pixels, or its pixels' centres and a
+                // pixel's width (WCS 1.1).
+                let parts: &[&str] = if template.contains("{cxmin}") {
+                    &["{cxmin}", "{cymin}", "{cxmax}", "{cymax}", "{res}"]
+                } else {
+                    &["{xmin}", "{ymin}", "{xmax}", "{ymax}", "{size}"]
+                };
+                for part in parts {
+                    assert!(template.contains(part), "{}: {part}", source.code);
+                }
+            }
+            assert_eq!(
+                source.kind == SourceKind::RegionalElevation,
+                !source.coverage.is_empty(),
+                "{}: only regional sources have a coverage",
+                source.code
+            );
+            if source.kind == SourceKind::RegionalElevation {
+                assert!(matches!(source.access, Access::Bbox { .. }));
+                assert_eq!(source.tile_px, 512, "{}: the base tiles' size", source.code);
             }
         }
     }
@@ -329,11 +454,34 @@ mod tests {
             revalidate_days: None,
             editions: Vec::new(),
             daily: false,
+            coverage: Vec::new(),
+            nodata: None,
+            geoid: None,
+            surface: None,
         };
         assert_eq!(
             source.tile_url(3, 5, 2, 0).as_deref(),
             Some("https://example.org/3/2/5.png")
         );
+        let boxed = TileSource {
+            access: Access::Bbox {
+                template: "https://example.org/wcs?BBOX={xmin},{ymin},{xmax},{ymax}&W={size}"
+                    .into(),
+            },
+            tile_px: 512,
+            coverage: vec![[3.2, 50.7, 7.3, 53.7]],
+            ..source
+        };
+        // Zoom 1, tile 1/0: the north-east quarter of the world.
+        assert_eq!(
+            boxed.tile_url(1, 1, 0, 0).as_deref(),
+            Some("https://example.org/wcs?BBOX=0.000,0.000,20037508.343,20037508.343&W=512")
+        );
+        // Amsterdam's zoom-14 tile is in the box, Paris's is not.
+        assert!(boxed.covers(14, 8414, 5384));
+        assert!(!boxed.covers(14, 8299, 5636));
+        let [west, south, east, north] = tile_degrees(14, 8414, 5384);
+        assert!(west < 4.9 && east > 4.87 && south < 52.38 && north > 52.36);
     }
 
     #[test]

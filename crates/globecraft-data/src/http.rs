@@ -1,8 +1,10 @@
 use crate::network::{
-    AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT, CLOUD_USER_AGENT,
-    RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT, STREET_PHOTOS_USER_AGENT,
-    SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT, USER_DATA_USER_AGENT,
-    VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WIND_USER_AGENT,
+    AIR_QUALITY_USER_AGENT, AIRCRAFT_USER_AGENT, AURORA_USER_AGENT, BOUNDARY_USER_AGENT,
+    BUILDING_MODELS_USER_AGENT, CLOUD_USER_AGENT, CYCLONES_USER_AGENT, LIGHTNING_USER_AGENT,
+    POINT_CLOUDS_USER_AGENT, RADAR_USER_AGENT, SATELLITES_USER_AGENT, SEARCH_USER_AGENT,
+    STREET_PHOTOS_USER_AGENT, SUGGEST_USER_AGENT, TILE_USER_AGENT, TRAFFIC_USER_AGENT,
+    USER_DATA_USER_AGENT, VESSELS_USER_AGENT, WAYBACK_USER_AGENT, WEBCAMS_USER_AGENT,
+    WIND_USER_AGENT,
 };
 use std::time::Duration;
 const JSON_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -37,7 +39,24 @@ pub(crate) enum Policy {
     StreetPhotos,
     /// The wind (NOAA GFS).
     Wind,
+    /// Live webcams: the services' camera lists, and a picked camera's picture.
+    Webcams,
+    /// Tropical cyclones (GDACS).
+    Cyclones,
+    /// Lightning flashes (NOAA GOES GLM on AWS).
+    Lightning,
+    /// Air quality stations (OpenAQ, with the user's key).
+    AirQuality,
+    /// LiDAR point clouds (IGN LiDAR HD's EPT).
+    PointClouds,
+    /// Detailed 3D buildings (national 3D Tiles: 3D BAG, basemap.de, swisstopo, PLATEAU).
+    BuildingModels,
+    /// National terrain models (`tiles::regional`): their servers cut and project each
+    /// tile on request, which took ČÚZK 13 to 24 s a tile on 2026-12-08.
+    RegionalTerrain,
 }
+/// A regional terrain tile's whole request, at most.
+const REGIONAL_TERRAIN_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
 /// Redirects followed at most, as reqwest's own policy.
 const MAX_REDIRECTS: usize = 10;
 
@@ -81,7 +100,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     }
     let mut builder = reqwest::Client::builder();
     let agent = match policy {
-        Policy::Tile => TILE_USER_AGENT,
+        Policy::Tile | Policy::RegionalTerrain => TILE_USER_AGENT,
         Policy::Search => SEARCH_USER_AGENT,
         Policy::Boundary => BOUNDARY_USER_AGENT,
         Policy::Wayback => WAYBACK_USER_AGENT,
@@ -92,14 +111,29 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Aircraft => AIRCRAFT_USER_AGENT,
         Policy::Vessels => VESSELS_USER_AGENT,
         Policy::Aurora => AURORA_USER_AGENT,
+        Policy::Cyclones => CYCLONES_USER_AGENT,
+        Policy::Lightning => LIGHTNING_USER_AGENT,
+        Policy::AirQuality => AIR_QUALITY_USER_AGENT,
+        Policy::PointClouds => POINT_CLOUDS_USER_AGENT,
+        Policy::BuildingModels => BUILDING_MODELS_USER_AGENT,
         Policy::Satellites => SATELLITES_USER_AGENT,
         Policy::UserData => USER_DATA_USER_AGENT,
         Policy::StreetPhotos => STREET_PHOTOS_USER_AGENT,
         Policy::Wind => WIND_USER_AGENT,
+        Policy::Webcams => WEBCAMS_USER_AGENT,
     };
     builder = builder.user_agent(agent);
     match policy {
         Policy::Tile => builder = builder.timeout(Duration::from_secs(15)),
+        // HTTP/1.1 only: South Tyrol's GeoServer sends a tile over HTTP/2 in so many
+        // small frames that the h2 client ends the connection as a flood
+        // ("too_many_data_frames", 2026-12-08).
+        Policy::RegionalTerrain => {
+            builder = builder
+                .http1_only()
+                .connect_timeout(JSON_CONNECT_TIMEOUT)
+                .timeout(REGIONAL_TERRAIN_TOTAL_TIMEOUT)
+        }
         Policy::Boundary => {
             builder = builder
                 .connect_timeout(JSON_CONNECT_TIMEOUT)
@@ -114,16 +148,22 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         Policy::Suggest => builder = builder.timeout(Duration::from_secs(8)),
         Policy::Cloud => builder = builder.timeout(Duration::from_secs(65)),
         Policy::Radar | Policy::Traffic => builder = builder.timeout(Duration::from_secs(12)),
-        Policy::Aircraft | Policy::Aurora | Policy::Satellites | Policy::Wind => {
-            builder = builder.timeout(Duration::from_secs(25))
-        }
+        Policy::Aircraft
+        | Policy::Aurora
+        | Policy::Cyclones
+        | Policy::Lightning
+        | Policy::AirQuality
+        | Policy::PointClouds
+        | Policy::BuildingModels
+        | Policy::Satellites
+        | Policy::Wind => builder = builder.timeout(Duration::from_secs(25)),
         // The worldwide ship snapshot is tens of megabytes.
         Policy::Vessels => {
             builder = builder
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(90))
         }
-        Policy::UserData | Policy::StreetPhotos => {
+        Policy::UserData | Policy::StreetPhotos | Policy::Webcams => {
             builder = builder
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(60))

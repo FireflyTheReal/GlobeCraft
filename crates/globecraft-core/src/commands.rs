@@ -630,7 +630,23 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         View,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","gibs_true_colour","ozone","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","eez_boundaries","iho_sea_areas","territorial_seas","contiguous_zones","continental_shelves","marine_ecosystems","fishing_areas","marine_heritage","sea_ice","gibs_true_colour","ozone","aerosols","forest_loss","active_fires","gdacs_alerts","power_plants","earthquakes"],"description":"A library source (data.search lists them)"},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["preset"]}"#
+    ),
+    command!(
+        "data.buildings",
+        "data-buildings",
+        "building",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["models_3dbag","models_basemap_de","models_swisstopo","models_plateau","models_estonia"],"description":"A national 3D building model (roofs as built) drawn by the Buildings layer in place of Overture's blocks where it has buildings: Netherlands 3D BAG, Germany basemap.de LoD2, Switzerland swissBUILDINGS3D, Japan PLATEAU, Estonia Maa- ja Ruumiamet"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+    ),
+    command!(
+        "data.terrain",
+        "data-terrain",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["regional_ahn","regional_gugik","regional_cuzk","regional_south_tyrol","regional_emilia_romagna","regional_queensland","regional_usgs_3dep","regional_ign_france","regional_arcticdem","regional_rema","regional_hrdem","regional_emilia_romagna_2022","regional_emilia_romagna_2026","regional_bologna"],"description":"A regional terrain model laid over the base relief where it has heights: Netherlands AHN 0.5 m, Poland GUGiK 1 m, Czechia ČÚZK 2 m, South Tyrol 0.5 m, Emilia-Romagna 0.5 m (flights of 2022, 2023–24 and 2025–26, and Bologna 2023), Queensland 1 m, USA 3DEP up to 1 m, France IGN 1 m, ArcticDEM 2 m, Antarctica REMA 2 m"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
         "data.search",
@@ -707,12 +723,20 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle"},"date":{"type":"string","description":"Release shown right of the split, as listed"},"left_date":{"type":"string","description":"Release shown left of the split, as listed"},"swap":{"type":"boolean","description":"Exchange the two sides' releases"},"step":{"type":"integer","description":"+1 for an older, -1 for a newer comparison release"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge)"}}}"#
     ),
     command!(
+        "layer.lidarView",
+        "layer-lidar-view",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"enabled":{"type":"boolean","description":"Omit to toggle; any other setting turns it on (and 3D Terrain with it)"},"colours":{"type":"string","enum":["height","relief"],"description":"height: blue low to red high round what is looked at, lit by a steep hillshade; relief: grey, the hillshade alone"},"ground_only":{"type":"boolean","description":"Of the Point clouds layer, only the points classed as ground: the bare earth"},"split":{"type":"number","description":"Where the split runs, 0 (left edge) .. 1 (right edge); the LiDAR view is right of it"}}}"#
+    ),
+    command!(
         "layer.show",
         "layer-show",
         "eye",
         Map,
         View,
-        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","flights","vessels","satellites","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","point_clouds","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","cyclones","lightning","air_quality","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
         "layer.cloudResolution",
@@ -753,6 +777,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: aircraft and satellites drawn on the ground; false: at their height. Omit to toggle"}}}"#
+    ),
+    command!(
+        "layer.surface",
+        "layer-surface",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the regional terrain models' surface (roofs, trees and bridges as measured: Netherlands, Czechia, France, the Arctic) instead of their bare ground, with the 3D buildings off; false: bare ground. Omit to toggle"}}}"#
+    ),
+    command!(
+        "layer.seafloor",
+        "layer-seafloor",
+        "terrain",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the sea's depths (Open Waters bathymetry) and land below sea level drawn as relief under the water's colour; false: the sea's surface. Omit to toggle"}}}"#
     ),
     command!(
         "layer.stateAltitude",
@@ -934,6 +974,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "airport.board",
+        "airport-board",
+        "airport",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"code":{"type":"string","description":"The airport's IATA or ICAO code, such as FRA or EDDF"}},"required":["code"]}"#
+    ),
+    command!(
+        "airport.clear",
+        "airport-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
         "flight.clear",
         "flight-clear",
         "close",
@@ -958,6 +1014,39 @@ pub const COMMANDS: &[CommandSpec] = &[
         Interface,
         TOGGLE
     ),
+    command!(
+        "webcam.select",
+        "webcam-select",
+        "camera",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","maryland","nycdot","toronto","calgary","drivebc","hongkong","singapore","arso","metnorway","wsdot","ohgo","tripcheck","nsw","qld","korea_its","ibi-ontario","ibi-alberta","ibi-yukon","ibi-newbrunswick","ibi-newfoundland","ibi-georgia","ibi-arizona","ibi-nevada","ibi-utah","ibi-wisconsin","ibi-idaho","ibi-louisiana","ibi-pennsylvania","ibi-florida","ibi-connecticut","ibi-newengland","ibi-alaska","ibi-manitoba","ibi-saskatchewan","ibi-novascotia","ibi-southafrica","ibi-northcarolina","cars-colorado","cars-minnesota","cars-newyork","iteris-southdakota","iteris-montana","iteris-southcarolina","txdot","aviationwx","vegagerdin","trafikverket","faa","vegvesen","iowa_dot","illinois","nddot","modot","austin","seattle","vancouver","ottawa","nps","ndbc","jma_volcano","noaa_gml","montenegro","kentucky","nmroads","onthesnow","usap","bas","aad","amrdc","windy"],"description":"The service publishing the camera"},"id":{"type":"string","description":"The camera's id at that service"},"view":{"type":"integer","description":"Which of the camera's views (from 0; some stations turn to several). Omit for the first"}},"required":["source","id"]}"#
+    ),
+    command!(
+        "webcam.clear",
+        "webcam-clear",
+        "close",
+        Live,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "webcam.source",
+        "webcam-source",
+        "camera",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panomax","foto_webcam","digitraffic","dgt","nzta","tfl","usgs_ashcam","geonet","usgs_rivers","caltrans","vdot","deldot","lithuania","opendatahub","roundshot","maryland","nycdot","toronto","calgary","drivebc","hongkong","singapore","arso","metnorway","wsdot","ohgo","tripcheck","nsw","qld","korea_its","ibi-ontario","ibi-alberta","ibi-yukon","ibi-newbrunswick","ibi-newfoundland","ibi-georgia","ibi-arizona","ibi-nevada","ibi-utah","ibi-wisconsin","ibi-idaho","ibi-louisiana","ibi-pennsylvania","ibi-florida","ibi-connecticut","ibi-newengland","ibi-alaska","ibi-manitoba","ibi-saskatchewan","ibi-novascotia","ibi-southafrica","ibi-northcarolina","cars-colorado","cars-minnesota","cars-newyork","iteris-southdakota","iteris-montana","iteris-southcarolina","txdot","aviationwx","vegagerdin","trafikverket","faa","vegvesen","iowa_dot","illinois","nddot","modot","austin","seattle","vancouver","ottawa","nps","ndbc","jma_volcano","noaa_gml","montenegro","kentucky","nmroads","onthesnow","usap","bas","aad","amrdc","windy"],"description":"The webcam service"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
+    ),
+    command!(
+        "webcam.large",
+        "webcam-large",
+        "camera",
+        Live,
+        Interface,
+        TOGGLE
+    ),
+    command!("webcam.video", "webcam-video", "run", Live, View, TOGGLE),
     command!(
         "time.set",
         "time-set",

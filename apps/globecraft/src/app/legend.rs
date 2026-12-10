@@ -7,6 +7,7 @@ use super::App;
 use super::live_layers::{
     PoiGroup, VesselClass, aurora_colour, class_symbol, satellite_symbol, vessel_symbol,
 };
+use super::webcams::WebcamKind;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, Vec2};
 use globecraft_core::units::DistanceUnits;
 use globecraft_core::{commands::LegendCommand, layers::MapLayer};
@@ -24,10 +25,45 @@ const SWATCH_POINTS: f32 = 12.0;
 /// The aircraft and satellite symbols are drawn in a square this large.
 const SYMBOL_POINTS: f32 = 22.0;
 const SATELLITE_SYMBOL_POINTS: f32 = 5.0;
+/// A webcam marker's radius in the legend.
+const WEBCAM_SYMBOL_POINTS: f32 = 5.0;
 /// The track's colours span the ground to this height.
 const TRACK_TOP_FEET: f64 = 40_000.0;
 /// The aurora glow starts at this chance (%) and is full at the second.
 const AURORA_CHANCE_SPAN: (f32, f32) = (4.0, 60.0);
+/// The Point clouds layer's classes, as `LIDAR_LEGEND_CLASSES` lists them.
+const POINT_CLASS_KEYS: [&str; 9] = [
+    "legend-points-ground",
+    "legend-points-low-vegetation",
+    "legend-points-medium-vegetation",
+    "legend-points-high-vegetation",
+    "legend-points-buildings",
+    "legend-points-water",
+    "legend-points-bridges",
+    "legend-points-structures",
+    "legend-points-other",
+];
+/// The storms' categories, weakest first, and a wind in each (km/h) for its colour.
+const CYCLONE_CATEGORIES: [(&str, f64); 7] = [
+    ("legend-cyclone-depression", 40.0),
+    ("legend-cyclone-storm", 90.0),
+    ("legend-cyclone-category-1", 130.0),
+    ("legend-cyclone-category-2", 165.0),
+    ("legend-cyclone-category-3", 190.0),
+    ("legend-cyclone-category-4", 230.0),
+    ("legend-cyclone-category-5", 270.0),
+];
+/// The EPA's PM2.5 categories, cleanest first (`air_quality::PM25_BANDS`).
+const PM25_KEYS: [&str; 6] = [
+    "legend-pm25-good",
+    "legend-pm25-moderate",
+    "legend-pm25-sensitive",
+    "legend-pm25-unhealthy",
+    "legend-pm25-very-unhealthy",
+    "legend-pm25-hazardous",
+];
+/// A line's sample in the legend (points).
+const LINE_SAMPLE_POINTS: f32 = 22.0;
 
 /// A colour key the legend can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +79,15 @@ pub(super) enum LegendKind {
     Pressure,
     Precipitation,
     PlacesOfInterest,
+    Webcams,
+    LidarView,
+    PointClouds,
+    Earthquakes,
+    Lightning,
+    Cyclones,
+    AirQuality,
+    /// The legend images of the map layers shown (WMS, GIBS).
+    MapLayers,
 }
 
 /// Which keys were on the globe last frame (a key that was not opens the legend's pane).
@@ -163,6 +208,25 @@ fn two_columns<T>(
         });
 }
 
+/// A line (solid or dashed) and what it stands for.
+fn line_key(ui: &mut egui::Ui, colour: Color32, dashed: bool, text: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(LINE_SAMPLE_POINTS, SWATCH_POINTS),
+            Sense::hover(),
+        );
+        let ends = [rect.left_center(), rect.right_center()];
+        let stroke = Stroke::new(2.5, colour);
+        if dashed {
+            ui.painter()
+                .extend(egui::Shape::dashed_line(&ends, stroke, 5.0, 3.0));
+        } else {
+            ui.painter().line_segment(ends, stroke);
+        }
+        ui.label(text);
+    });
+}
+
 /// A coloured square and what it stands for.
 fn swatch(ui: &mut egui::Ui, colour: Color32, text: &str) {
     ui.horizontal(|ui| {
@@ -174,6 +238,52 @@ fn swatch(ui: &mut egui::Ui, colour: Color32, text: &str) {
 }
 
 impl App {
+    /// The map layers shown that have a legend image (`user_data::legend_url`).
+    fn legend_layers(&self) -> impl Iterator<Item = &globecraft_data::user_data::UserLayer> {
+        self.settings.user_layers.iter().filter(|layer| {
+            layer.visible
+                && matches!(&layer.source,
+                    globecraft_data::user_data::UserSource::Tiles { template, .. }
+                        if globecraft_data::user_data::legend_url(template).is_some())
+        })
+    }
+
+    /// Whether the library's earthquakes (USGS) are shown.
+    fn earthquakes_shown(&self) -> bool {
+        self.settings.user_layers.iter().any(|layer| {
+            layer.visible && layer.preset.as_deref() == Some(super::user_layers::EARTHQUAKES_PRESET)
+        })
+    }
+
+    /// The LiDAR view's key: its heights' colours with the heights they stand for now
+    /// (they follow the view), or its grey; its shading and the points.
+    fn lidar_legend(&self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        ui.strong(lang.text("legend-lidar-view"));
+        let Some(span) = self.lidar_relief() else {
+            return;
+        };
+        if span.grey {
+            ui.label(lang.text("legend-lidar-relief"));
+        } else {
+            let units = self.distance_units();
+            let height = |m: f32| units.altitude(f64::from(m) / 1000.0);
+            let middle = height((span.low_m + span.high_m) / 2.0);
+            let (low, high) = (height(span.low_m), height(span.high_m));
+            ramp(
+                ui,
+                |t| {
+                    let [r, g, b] = globecraft_render::lidar_height_colour(t)
+                        .map(|c| (c * 255.0).round() as u8);
+                    Color32::from_rgb(r, g, b)
+                },
+                &[(0.0, &low), (0.5, &middle), (1.0, &high)],
+            );
+            ui.label(lang.text("legend-lidar-height"));
+        }
+        ui.label(lang.text("legend-lidar-shading"));
+    }
+
     /// The colour keys of what is on the globe now.
     pub(super) fn legend_kinds(&self) -> Vec<LegendKind> {
         let earth = self.earth_shown();
@@ -201,6 +311,14 @@ impl App {
                 LegendKind::PlacesOfInterest,
                 self.layer(MapLayer::PointsOfInterest),
             ),
+            (LegendKind::Webcams, self.layer(MapLayer::Webcams)),
+            (LegendKind::LidarView, self.active_lidar_view().is_some()),
+            (LegendKind::PointClouds, self.layer(MapLayer::PointClouds)),
+            (LegendKind::Earthquakes, self.earthquakes_shown()),
+            (LegendKind::Lightning, self.layer(MapLayer::Lightning)),
+            (LegendKind::Cyclones, self.layer(MapLayer::Cyclones)),
+            (LegendKind::AirQuality, self.layer(MapLayer::AirQuality)),
+            (LegendKind::MapLayers, self.legend_layers().next().is_some()),
         ]
         .into_iter()
         .filter_map(|(kind, shown)| shown.then_some(kind))
@@ -261,6 +379,21 @@ impl App {
                         );
                     });
                 }
+                LegendKind::Webcams => {
+                    ui.strong(lang.text("legend-webcams"));
+                    two_columns(ui, "legend-webcams", &WebcamKind::ALL, |ui, kind| {
+                        symbol(
+                            ui,
+                            |at| super::webcams::legend_symbol(*kind, at, WEBCAM_SYMBOL_POINTS),
+                            lang.text(kind.label_key()),
+                        );
+                    });
+                    symbol(
+                        ui,
+                        super::webcams::legend_badge,
+                        lang.text("legend-webcams-group"),
+                    );
+                }
                 LegendKind::Vessels => {
                     ui.strong(lang.text("legend-vessels"));
                     two_columns(ui, "legend-vessels", &VesselClass::ALL, |ui, class| {
@@ -284,6 +417,31 @@ impl App {
                                 lang.text(group.label_key()),
                             );
                         },
+                    );
+                    let group = SatelliteGroup::ALL[0];
+                    symbol(
+                        ui,
+                        |at| {
+                            super::live_layers::lit_satellite_symbol(
+                                group,
+                                at,
+                                SATELLITE_SYMBOL_POINTS,
+                                1.0,
+                                false,
+                            )
+                        },
+                        lang.text("legend-satellite-shadow"),
+                    );
+                    symbol(
+                        ui,
+                        |at| {
+                            vec![egui::Shape::circle_stroke(
+                                at,
+                                SYMBOL_POINTS * 0.4,
+                                Stroke::new(1.5, super::live_layers::satellite_colour(group)),
+                            )]
+                        },
+                        lang.text("legend-satellite-footprint"),
                     );
                 }
                 LegendKind::FlightAltitude => {
@@ -366,6 +524,112 @@ impl App {
                     two_columns(ui, "legend-poi-groups", &PoiGroup::ALL, |ui, group| {
                         swatch(ui, group.color(), lang.text(group.label_key()));
                     });
+                }
+                LegendKind::LidarView => self.lidar_legend(ui),
+                LegendKind::PointClouds => {
+                    ui.strong(lang.text("legend-points"));
+                    let classes: Vec<(u8, &str)> =
+                        globecraft_render::live_layers::LIDAR_LEGEND_CLASSES
+                            .into_iter()
+                            .zip(POINT_CLASS_KEYS)
+                            .collect();
+                    two_columns(ui, "legend-points", &classes, |ui, (class, key)| {
+                        let [r, g, b] = globecraft_render::live_layers::lidar_class_colour(*class);
+                        swatch(ui, Color32::from_rgb(r, g, b), lang.text(key));
+                    });
+                    ui.label(lang.text("legend-points-height"));
+                }
+                LegendKind::Earthquakes => {
+                    use super::user_layers::{DEPTH_BANDS_KM, depth_colour};
+                    ui.strong(lang.text("legend-earthquakes"));
+                    let mut low = 0.0;
+                    for band in 0..=DEPTH_BANDS_KM.len() {
+                        let range = match DEPTH_BANDS_KM.get(band) {
+                            Some(high) => format!("{low:.0}–{high:.0} km"),
+                            None => format!("{low:.0}+ km"),
+                        };
+                        swatch(ui, depth_colour(low + 1.0), &range);
+                        low = DEPTH_BANDS_KM.get(band).copied().unwrap_or(low);
+                    }
+                    ui.label(lang.text("legend-earthquakes-help"));
+                }
+                LegendKind::Lightning => {
+                    ui.strong(lang.text("legend-lightning"));
+                    ramp(
+                        ui,
+                        super::lightning::colour,
+                        &[(0.0, lang.text("legend-lightning-new")), (1.0, "5 min")],
+                    );
+                    ui.label(lang.text("legend-lightning-help"));
+                }
+                LegendKind::Cyclones => {
+                    ui.strong(lang.text("legend-cyclones"));
+                    two_columns(
+                        ui,
+                        "legend-cyclones",
+                        &CYCLONE_CATEGORIES,
+                        |ui, (key, wind_kmh)| {
+                            swatch(
+                                ui,
+                                super::cyclones::category_colour(*wind_kmh),
+                                lang.text(key),
+                            );
+                        },
+                    );
+                    let track = super::cyclones::category_colour(CYCLONE_CATEGORIES[3].1);
+                    line_key(ui, track, false, lang.text("legend-cyclone-observed"));
+                    line_key(ui, track, true, lang.text("legend-cyclone-forecast"));
+                    line_key(
+                        ui,
+                        super::cyclones::CONE_COLOUR,
+                        true,
+                        lang.text("legend-cyclone-cone"),
+                    );
+                    for (knots, colour) in super::cyclones::RADII_COLOURS {
+                        let text = lang.format(
+                            "legend-cyclone-winds",
+                            &[("knots", knots.to_string().into())],
+                        );
+                        line_key(ui, colour, false, &text);
+                    }
+                }
+                LegendKind::MapLayers => {
+                    let layers: Vec<_> = self.legend_layers().cloned().collect();
+                    for (index, layer) in layers.iter().enumerate() {
+                        if index > 0 {
+                            ui.add_space(6.0);
+                        }
+                        ui.strong(&layer.name);
+                        match self.user_layers.legends.get(ui.ctx(), &self.runtime, layer) {
+                            Some(texture) => {
+                                let size = texture.size_vec2();
+                                let fit = ((ui.available_width() - 4.0).max(1.0) / size.x).min(1.0);
+                                ui.image((texture.id(), size * fit));
+                            }
+                            None => {
+                                ui.label(lang.text("legend-map-layer-loading"));
+                            }
+                        }
+                    }
+                }
+                LegendKind::AirQuality => {
+                    ui.strong(lang.text("legend-air-quality"));
+                    let mut low = 0.0;
+                    for ((upper, colour), key) in
+                        super::air_quality::PM25_BANDS.iter().zip(PM25_KEYS)
+                    {
+                        let range = if upper.is_finite() {
+                            format!("{low:.1}–{upper:.1}")
+                        } else {
+                            format!("{low:.1}+")
+                        };
+                        let text = lang.format(
+                            "legend-pm25-band",
+                            &[("name", lang.text(key).into()), ("range", range.into())],
+                        );
+                        swatch(ui, *colour, &text);
+                        low = *upper;
+                    }
                 }
             }
         }

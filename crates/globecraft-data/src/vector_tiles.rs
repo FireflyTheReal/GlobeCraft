@@ -50,13 +50,20 @@ fn disk_path(set: &str) -> std::path::PathBuf {
     crate::paths::cache_dir().join(format!("map_data_{set}.sqlite"))
 }
 
-/// The bytes the vector sets' disk caches hold now (their files' sizes).
+/// The bytes the vector sets' disk caches hold now (their files' sizes), with the
+/// 3D building models' (`building_models`).
 pub fn disk_cache_usage() -> u64 {
     DISK_SETS
         .iter()
         .filter_map(|set| std::fs::metadata(disk_path(set)).ok())
         .map(|meta| meta.len())
-        .sum()
+        .sum::<u64>()
+        + crate::building_models::disk_usage()
+}
+
+/// Each vector set's disk limit (bytes), as set.
+pub(crate) fn disk_limit() -> u64 {
+    DISK_LIMIT_BYTES.load(Ordering::Relaxed)
 }
 
 /// Tiles downloaded in one batch. A batch shares archive lookups and coalesced byte

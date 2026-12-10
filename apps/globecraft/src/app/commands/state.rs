@@ -181,6 +181,10 @@ impl App {
                 enabled: !self.wayback.releases.is_empty(),
                 checked: false,
             },
+            "layer.lidarView" => CommandState {
+                enabled: earth,
+                checked: self.active_lidar_view().is_some(),
+            },
             "layer.waybackCompare" => CommandState {
                 enabled: self.wayback.releases.len() > 1,
                 checked: self.active_compare().is_some(),

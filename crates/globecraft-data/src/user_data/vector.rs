@@ -26,6 +26,9 @@ pub struct NamedPoint {
     pub time_ms: Option<i64>,
     /// A few other properties, one `key: value` per line, for its hover card.
     pub details: String,
+    /// A GeoJSON position's third number, as given: a height in metres by the
+    /// standard, a depth in kilometres in USGS's earthquake feeds.
+    pub z: Option<f64>,
 }
 
 /// What a layer draws.
@@ -70,6 +73,7 @@ impl FeatureSet {
             value,
             time_ms,
             details,
+            z: None,
         });
         self.vertices += 1;
     }
@@ -237,7 +241,12 @@ fn geojson_object(
             match kind {
                 "Point" => {
                     if let Some((lat, lon)) = position(coordinates) {
+                        let before = set.points.len();
                         set.point(lat, lon, named.name.clone(), named.properties.clone());
+                        let z = coordinates.get(2).and_then(serde_json::Value::as_f64);
+                        if let Some(point) = set.points.get_mut(before) {
+                            point.z = z;
+                        }
                     }
                 }
                 "MultiPoint" => {
@@ -612,6 +621,7 @@ mod tests {
                 value: None,
                 time_ms: None,
                 details: String::new(),
+                z: Some(10.0),
             }]
         );
         assert_eq!(set.lines.len(), 2);
@@ -654,6 +664,7 @@ mod tests {
                 value: None,
                 time_ms: None,
                 details: String::new(),
+                z: None,
             }]
         );
         let error = parse_features(FeatureFormat::Csv, b"a,b\n1,2\n", None).unwrap_err();

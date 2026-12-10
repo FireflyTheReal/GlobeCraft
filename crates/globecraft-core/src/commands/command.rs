@@ -22,7 +22,9 @@ pub enum Command {
     Flights(FlightCommand),
     Satellites(SatelliteCommand),
     Vessels(VesselCommand),
+    Airports(AirportCommand),
     Photos(PhotoCommand),
+    Webcams(WebcamCommand),
     Legend(LegendCommand),
     Settings(SettingsCommand),
     Info(InfoCommand),
@@ -119,12 +121,15 @@ pub enum LayerCommand {
     Basemap(SetBasemap),
     WaybackRelease(WaybackRelease),
     WaybackCompare(WaybackCompare),
+    LidarView(LidarView),
     Show(ShowLayer),
     Opacity(LayerOpacity),
     CloudResolution(CloudResolution),
     Solo(SoloLayer),
     TerrainExaggeration(Amount),
     FlatLiveObjects(Switch),
+    Surface(Switch),
+    Seafloor(Switch),
     StateAltitude(StateAltitude),
 }
 
@@ -143,6 +148,8 @@ pub enum DataCommand {
     Add(AddData),
     Search(DataSearch),
     Source(ShowSource),
+    Terrain(SwitchTerrainSource),
+    Buildings(SwitchBuildingModel),
     Show(ShowData),
     Opacity(DataOpacity),
     Move(MoveData),
@@ -185,12 +192,29 @@ pub enum VesselCommand {
     Clear,
 }
 
+/// An airport's board (F8): `airport.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AirportCommand {
+    Board(AirportBoard),
+    Clear,
+}
+
 /// The street-level photo shown: `photo.*`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhotoCommand {
     Select(SelectPhoto),
     Clear,
     Large(Switch),
+}
+
+/// The live webcam shown: `webcam.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WebcamCommand {
+    Select(SelectWebcam),
+    Clear,
+    Large(Switch),
+    Video(Switch),
+    Source(SwitchWebcamSource),
 }
 
 /// The map legend.
@@ -365,6 +389,8 @@ command_table! {
     "ui.addData" => Data(DataCommand::OpenAddData),
     "data.add" => Data(DataCommand::Add(AddData)),
     "data.source" => Data(DataCommand::Source(ShowSource)),
+    "data.terrain" => Data(DataCommand::Terrain(SwitchTerrainSource)),
+    "data.buildings" => Data(DataCommand::Buildings(SwitchBuildingModel)),
     "data.search" => Data(DataCommand::Search(DataSearch)),
     "data.show" => Data(DataCommand::Show(ShowData)),
     "data.opacity" => Data(DataCommand::Opacity(DataOpacity)),
@@ -374,12 +400,15 @@ command_table! {
     "layer.basemap" => Layers(LayerCommand::Basemap(SetBasemap)),
     "layer.waybackRelease" => Layers(LayerCommand::WaybackRelease(WaybackRelease)),
     "layer.waybackCompare" => Layers(LayerCommand::WaybackCompare(WaybackCompare)),
+    "layer.lidarView" => Layers(LayerCommand::LidarView(LidarView)),
     "layer.show" => Layers(LayerCommand::Show(ShowLayer)),
     "layer.opacity" => Layers(LayerCommand::Opacity(LayerOpacity)),
     "layer.cloudResolution" => Layers(LayerCommand::CloudResolution(CloudResolution)),
     "layer.solo" => Layers(LayerCommand::Solo(SoloLayer)),
     "layer.terrainExaggeration" => Layers(LayerCommand::TerrainExaggeration(Amount)),
     "layer.flatLiveObjects" => Layers(LayerCommand::FlatLiveObjects(Switch)),
+    "layer.surface" => Layers(LayerCommand::Surface(Switch)),
+    "layer.seafloor" => Layers(LayerCommand::Seafloor(Switch)),
     "layer.stateAltitude" => Layers(LayerCommand::StateAltitude(StateAltitude)),
     "world.earthModel" => Worlds(WorldCommand::EarthModel(SetEarthModel)),
     "world.body" => Worlds(WorldCommand::Body(SetBody)),
@@ -402,10 +431,17 @@ command_table! {
     "satellite.clear" => Satellites(SatelliteCommand::Clear),
     "vessel.select" => Vessels(VesselCommand::Select(SelectVessel)),
     "vessel.clear" => Vessels(VesselCommand::Clear),
+    "airport.board" => Airports(AirportCommand::Board(AirportBoard)),
+    "airport.clear" => Airports(AirportCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),
     "photo.large" => Photos(PhotoCommand::Large(Switch)),
+    "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
+    "webcam.clear" => Webcams(WebcamCommand::Clear),
+    "webcam.large" => Webcams(WebcamCommand::Large(Switch)),
+    "webcam.video" => Webcams(WebcamCommand::Video(Switch)),
+    "webcam.source" => Webcams(WebcamCommand::Source(SwitchWebcamSource)),
     "time.set" => Time(TimeCommand::Set(SetTime)),
     "time.step" => Time(TimeCommand::Step(Hours)),
     "time.play" => Time(TimeCommand::Play(Play)),
