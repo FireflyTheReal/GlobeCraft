@@ -170,6 +170,7 @@ impl TerrainCfg {
         }
     }
     /// How far down rays go (metres, ≤ 0): the sea's surface, or the Seafloor's depth.
+    #[cfg(feature = "gpu")]
     pub(crate) fn floor_m(self) -> f64 {
         self.floor_m
     }

@@ -772,9 +772,13 @@ mod tests {
         let ground = disk.path(make_key(ahn, 15, 1, 2, 0)).unwrap();
         let surface = disk.path(make_key(ahn, 15, 1, 2, SURFACE_RELEASE)).unwrap();
         assert!(
-            surface
-                .to_string_lossy()
-                .contains("regional_ahn/surface/15")
+            surface.ends_with(
+                std::path::Path::new("regional_ahn")
+                    .join("surface")
+                    .join("15")
+                    .join("1")
+                    .join("2.tile")
+            )
         );
         assert_ne!(ground, surface);
     }
