@@ -208,6 +208,23 @@ pub unsafe extern "C" fn gc_string_free(s: *mut c_char) {
     }
 }
 
+/// The wind's strokes moved on one step (`STROKE_FLOATS` = 8 floats each: from x, y, to
+/// x, y in points, red, green, blue, alpha 0–255); valid until the next call on `g`.
+///
+/// # Safety
+/// `g` from `gc_globe_new`, not freed; `count` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gc_wind(g: *mut Globe, count: *mut usize) -> *const f32 {
+    let strokes = unsafe { globe(g) }.map(|g| g.wind_strokes());
+    let (n, pointer) = match strokes {
+        Some(strokes) if !strokes.is_empty() => (strokes.len(), strokes.as_ptr()),
+        _ => (0, std::ptr::null()),
+    };
+    // SAFETY: the caller passes a writable pointer.
+    unsafe { *count = n };
+    pointer
+}
+
 /// The frame's border segments: `count` floats, five per segment (x0, y0, x1, y1,
 /// kind), in points. Valid until the next `gc_tick`.
 ///

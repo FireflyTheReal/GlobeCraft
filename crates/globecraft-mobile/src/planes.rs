@@ -79,6 +79,11 @@ impl Planes {
         (aircraft, placed)
     }
 
+    /// The planes of the latest report.
+    pub(crate) fn aircraft(&self) -> Arc<[Aircraft]> {
+        self.live.snapshot().aircraft.clone()
+    }
+
     /// Where the plane `hex` is now, flown on from its report.
     pub(crate) fn position(&self, hex: &str, unix: f64) -> Option<(f64, f64)> {
         let snapshot = self.live.snapshot();

@@ -387,6 +387,32 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_call(
     }
 }
 
+/// The wind's strokes, moved on one step (`wind::STROKE_FLOATS` floats each), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_wind(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let strokes = host.globe.wind_strokes();
+        let functions = &**env;
+        let (Some(new), Some(set)) = (functions.NewFloatArray, functions.SetFloatArrayRegion)
+        else {
+            return std::ptr::null_mut();
+        };
+        let array = new(env, strokes.len() as jsize);
+        if !array.is_null() && !strokes.is_empty() {
+            set(env, array, 0, strokes.len() as jsize, strokes.as_ptr());
+        }
+        array
+    }
+}
+
 /// The frame's border segments (five floats each, `OverlayFrame::lines`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_lines(

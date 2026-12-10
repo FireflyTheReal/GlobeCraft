@@ -97,3 +97,10 @@
 "viewshed_working" = "Calculando o que se vê…";
 "viewshed_seen" = "%1$d%% do terreno em 20 km é visível";
 "line_of_sight" = "Linha de visada";
+"profile_summary" = "Mínimo %1$d m · máximo %2$d m · subida %3$d m · descida %4$d m";
+"flights" = "Voos";
+"arrivals" = "Chegando";
+"departures" = "Partindo";
+"on_ground" = "em solo";
+"board_none" = "Nenhum voo com indicativo perto deste aeroporto agora. Ative Aeronaves para os dados mais recentes.";
+"board_loading" = "Procurando voos…";

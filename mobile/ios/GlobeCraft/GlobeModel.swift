@@ -49,6 +49,15 @@ struct InfoCard {
     /// What Follow rides with, and the satellite whose passes can be asked for.
     var follow: String? = nil
     var norad: String? = nil
+    /// An airport's code: its board of flights can be asked for.
+    var board: String? = nil
+}
+
+/// One flight on an airport's board.
+struct BoardFlight: Identifiable {
+    let id: String
+    let line: String
+    let arriving: Bool
 }
 
 /// A regional terrain model and whether it is used.
@@ -122,6 +131,7 @@ enum SheetContent: Identifiable {
     case layers
     case place(PickedPlace)
     case passesLoading
+    case board(code: String, flights: [BoardFlight]?, error: String?)
     case passes(name: String, passes: [Pass])
     case places([SearchResult])
     case plane(PlaneInfo)
@@ -140,6 +150,7 @@ enum SheetContent: Identifiable {
         case .layers: return "layers"
         case .place: return "place"
         case .passesLoading, .passes: return "passes"
+        case .board: return "board"
         case .places: return "places"
         case .plane: return "plane"
         case .myPlaces: return "my_places"
@@ -355,6 +366,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                     call("fly_to", ["lat": first.lat, "lon": first.lon, "alt": 50])
                     call("clear_pin")
                 }
+            } else if let board = message["board"] as? [String: Any] {
+                showBoard(board)
             } else if let error = message["kml_error"] as? String {
                 toast = String(format: NSLocalizedString("kml_failed", comment: ""), error)
             }
@@ -445,7 +458,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                                    lines: marker["lines"] as? [String] ?? [],
                                    url: (marker["url"] as? String).flatMap(URL.init(string:)),
                                    follow: marker["follow"] as? String,
-                                   norad: marker["norad"] as? String))
+                                   norad: marker["norad"] as? String,
+                                   board: marker["board"] as? String))
             detent = .height(80)
         case "place":
             let place = SearchResult(name: marker["name"] as? String ?? "", lat: marker["lat"] as? Double ?? 0,
@@ -460,13 +474,36 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// While planes, the station or the clouds show, the globe is looked at again on a
     /// timer: planes move every second, the station every few seconds.
     private var liveTimer: Timer?
+    /// The wind's strokes (eight floats each) and the timer that moves them on.
+    @Published var wind: [Float] = []
+    private var windTimer: Timer?
+
+    private func stepWind() {
+        guard let globe else { return }
+        var count = 0
+        if let pointer = gc_wind(globe, &count), count > 0 {
+            wind = Array(UnsafeBufferPointer(start: pointer, count: count))
+        } else if !wind.isEmpty {
+            wind = []
+        }
+    }
 
     func keepLiveMoving() {
         liveTimer?.invalidate()
         liveTimer = nil
         let planes = layer("aircraft")
         // The clouds too: a cloud map that arrived is drawn on the next look.
-        let extras = callObject("live")?["live"] as? Bool ?? false
+        let live = callObject("live")
+        let extras = live?["live"] as? Bool ?? false
+        windTimer?.invalidate()
+        windTimer = nil
+        if live?["wind"] as? Bool ?? false {
+            windTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                self?.stepWind()
+            }
+        } else {
+            wind = []
+        }
         guard planes || extras || layer("station") || layer("clouds") || layer("radar") else { return }
         liveTimer = Timer.scheduledTimer(withTimeInterval: planes ? 1 : 3, repeats: true) { [weak self] _ in
             self?.refreshMarkers()
@@ -605,12 +642,36 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             : parts.joined(separator: " · ")
         measureClosed = state["closed"] as? Bool ?? false
         measurePoints = state["points"] as? Int ?? 0
+        if let profile = state["profile"] as? [String: Any], let heights = profile["h"] as? [Any] {
+            profileHeights = heights.map { ($0 as? NSNumber)?.doubleValue }
+            if let low = (profile["lowest_m"] as? NSNumber)?.intValue,
+               let high = (profile["highest_m"] as? NSNumber)?.intValue,
+               let up = (profile["ascent_m"] as? NSNumber)?.intValue,
+               let down = (profile["descent_m"] as? NSNumber)?.intValue {
+                profileText = String(format: NSLocalizedString("profile_summary", comment: ""), low, high, up, down)
+            } else {
+                profileText = ""
+            }
+            // Heights still loading: look again in a moment.
+            if profileHeights.contains(where: { $0 == nil }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    guard let self, self.measuring, case .measure = self.sheet else { return }
+                    self.showMeasure(self.callObject("measure"))
+                }
+            }
+        } else {
+            profileHeights = []
+            profileText = ""
+        }
         sheet = .measure
         detent = .height(80)
     }
 
     @Published var measureClosed = false
     @Published var measurePoints = 0
+    /// The ruler's heights (nil until loaded) and their summary.
+    @Published var profileHeights: [Double?] = []
+    @Published var profileText = ""
     /// Line of sight along the ruler's first line.
     @Published var sight = false
 
@@ -618,6 +679,29 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         sight = on
         call("sight", ["on": on])
         refreshMarkers()
+    }
+
+    // MARK: Airport boards
+
+    func askBoard(_ code: String) {
+        if callObject("airport_board", ["code": code])?["ok"] as? Bool == true {
+            sheet = .board(code: code, flights: nil, error: nil)
+            detent = .medium
+        }
+    }
+
+    private func showBoard(_ board: [String: Any]) {
+        let code = board["code"] as? String ?? ""
+        let flights = (board["flights"] as? [[String: Any]] ?? []).map { flight in
+            let height = (flight["alt_ft"] as? NSNumber).map { "\($0.intValue) ft" }
+                ?? NSLocalizedString("on_ground", comment: "")
+            let km = (flight["km"] as? NSNumber)?.doubleValue ?? 0
+            return BoardFlight(id: flight["hex"] as? String ?? UUID().uuidString,
+                               line: "\(flight["callsign"] as? String ?? "") · \(flight["other"] as? String ?? "") · \(km) km · \(height)",
+                               arriving: flight["arriving"] as? Bool ?? false)
+        }
+        sheet = .board(code: code, flights: flights, error: board["error"] as? String)
+        detent = .medium
     }
 
     // MARK: Viewshed
@@ -872,6 +956,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         playing = false
         liveTimer?.invalidate()
         liveTimer = nil
+        windTimer?.invalidate()
+        windTimer = nil
         call("trim_memory")
         locations.stopUpdatingLocation()
         locations.stopUpdatingHeading()

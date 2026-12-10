@@ -50,6 +50,8 @@ pub(crate) struct Info {
     /// asked for.
     pub(crate) follow: Option<String>,
     pub(crate) norad: Option<String>,
+    /// An airport's code: its board of flights can be asked for.
+    pub(crate) board: Option<String>,
 }
 
 /// A line on the ground.
@@ -93,6 +95,9 @@ pub(crate) struct Extras {
     temperature: LiveTemperature,
     pressure: LivePressure,
     precipitation: LivePrecipitation,
+    wind: globecraft_data::wind::LiveWind,
+    /// TomTom's congestion, with the user's key (desktop D10).
+    traffic: globecraft_data::traffic::LiveTraffic,
     /// The weather fields of the app's time, taken at the last update.
     fields: Fields,
     library: HashMap<&'static str, Stream>,
@@ -120,7 +125,9 @@ enum Stream {
 }
 
 /// The built-in live layers: id, label key (the desktop's), group.
-const LIVE: [(&str, &str, &str); 21] = [
+const LIVE: [(&str, &str, &str); 23] = [
+    ("traffic", "layers-traffic-toggle", "live"),
+    ("wind", "layers-wind-toggle", "weather"),
     ("marine", "layers-sea-names-toggle", "map"),
     ("time_zones", "layers-timezones-toggle", "map"),
     ("roads", "layers-roads-toggle", "map"),
@@ -152,8 +159,10 @@ impl Extras {
     /// The catalogue: `[{"id","name","group","on","help"?}]`, live layers first, then
     /// the library by category. Names in `lang`, the desktop's own words.
     pub(crate) fn catalogue(&self, lang: Lang) -> serde_json::Value {
+        let traffic_key = globecraft_data::keys::get(globecraft_data::keys::TOMTOM).is_some();
         let mut list: Vec<serde_json::Value> = LIVE
             .iter()
+            .filter(|(id, _, _)| *id != "traffic" || traffic_key)
             .map(|(id, key, group)| {
                 serde_json::json!({
                     "id": id, "name": text_or(lang, key, if *id == "glint" { "Sun glint on water" } else { id }),
@@ -218,6 +227,8 @@ impl Extras {
         self.pressure.update(runtime, pressure, unix, || {});
         self.precipitation
             .update(runtime, precipitation, unix, || {});
+        self.wind
+            .update(runtime, self.on.contains("wind"), unix, || {});
         self.fields = Fields {
             temperature: temperature.then(|| self.temperature.field(unix)).flatten(),
             pressure: pressure.then(|| self.pressure.field(unix)).flatten(),
@@ -246,6 +257,16 @@ impl Extras {
         self.air_quality.update(runtime, air, || {});
         self.aurora.update(runtime, aurora, || {});
         let view = globecraft_data::ViewQuery::from(*cam);
+        let key = globecraft_data::keys::get(globecraft_data::keys::TOMTOM).unwrap_or_default();
+        self.traffic.update(
+            runtime,
+            globecraft_data::traffic::TrafficQuery {
+                enabled: self.on.contains("traffic") && !metered,
+                key: &key,
+                view,
+            },
+            || {},
+        );
         let shown = crate::vectors::Shown {
             roads: self.on.contains("roads"),
             transport: self.on.contains("transport"),
@@ -327,8 +348,15 @@ impl Extras {
             .collect()
     }
 
+    /// TomTom's congestion tiles while the layer shows and they are fresh.
+    fn traffic(&self) -> Option<Arc<globecraft_data::traffic::TrafficTiles>> {
+        self.is_on("traffic")
+            .then(|| self.traffic.shared_tiles())
+            .flatten()
+    }
+
     /// The weather fields on, as pictures on the ground (the desktop's colours and
-    /// strengths), bottom to top.
+    /// strengths), bottom to top; TomTom's congestion over them.
     pub(crate) fn weather(&self) -> Vec<(RasterData, Sample)> {
         use globecraft_render::surface_weather::{
             ZERO_CELSIUS_K, field_sample, opaque, precipitation_colour, pressure_colour,
@@ -368,6 +396,15 @@ impl Extras {
                 ),
             ));
         }
+        if let Some(tiles) = self.traffic() {
+            let sampled = tiles.clone();
+            let sample: Sample = Arc::new(move |lat, lon, pixel: &mut [u8]| {
+                if let Some(colour) = sampled.sample(lat, lon) {
+                    pixel.copy_from_slice(&colour);
+                }
+            });
+            out.push((RasterData::default().hold(tiles), sample));
+        }
         out
     }
 
@@ -395,6 +432,7 @@ impl Extras {
             .map(Arc::as_ptr)
             .hash(&mut hash);
         self.aurora().as_ref().map(Arc::as_ptr).hash(&mut hash);
+        self.traffic().as_ref().map(Arc::as_ptr).hash(&mut hash);
         hash.finish()
     }
 
@@ -485,6 +523,7 @@ impl Extras {
                         )),
                         follow: Some(format!("sat:{}", sat.norad)),
                         norad: Some(sat.norad.clone()),
+                        board: None,
                     },
                 });
             }
@@ -591,6 +630,8 @@ impl Extras {
                         title: airport.name.to_string(),
                         lines: vec![format!("{} · {}", airport.code(), airport.municipality)],
                         url: None,
+                        board: (airport.kind != AirportKind::Small)
+                            .then(|| airport.code().to_owned()),
                         ..Info::default()
                     },
                 });
@@ -764,6 +805,7 @@ impl Extras {
             ("parks", "© OpenStreetMap contributors"),
             ("photos", "Photos: Panoramax (CC BY-SA), Mapillary"),
             ("marine", "Sea names: Marine Regions"),
+            ("wind", "Wind: NOAA GFS"),
             ("time_zones", "Time zones: timezone-boundary-builder"),
         ];
         for (id, credit) in live_credit {
@@ -785,6 +827,19 @@ impl Extras {
     }
 
     /// Whether anything on moves or loads by itself (the hosts look again on a timer).
+    /// The airports' list, once loaded.
+    pub(crate) fn airports(&self) -> Option<Arc<globecraft_data::airports::Airports>> {
+        self.airports.airports()
+    }
+
+    /// The wind at `unix` while its layer shows and it has arrived.
+    pub(crate) fn wind(&mut self, unix: f64) -> Option<Arc<globecraft_data::wind::WindField>> {
+        if !self.on.contains("wind") {
+            return None;
+        }
+        self.wind.field(unix)
+    }
+
     pub(crate) fn live(&self) -> bool {
         !self.on.is_empty()
     }

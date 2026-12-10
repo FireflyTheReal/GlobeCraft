@@ -56,6 +56,7 @@ mod places;
 mod planes;
 mod sky;
 mod vectors;
+pub mod wind;
 
 pub use overlays::OverlayFrame;
 
@@ -257,6 +258,8 @@ pub struct Globe {
     my_places: Vec<Placemark>,
     app_dir: std::path::PathBuf,
     search_out: jobs::Slot<String>,
+    /// An airport's board of flights, answered as a message.
+    board_out: jobs::Slot<String>,
     kml_out: jobs::Slot<Result<jobs::KmlContent, String>>,
     /// Paths and polygons, and tours, from KML files.
     kml_paths: Vec<globecraft_core::placemark::PlacePath>,
@@ -275,6 +278,7 @@ pub struct Globe {
     viewshed_generation: u64,
     /// Line of sight along the ruler's first line.
     sight: bool,
+    wind: wind::Wind,
     /// Municipal lines and the land-sea border by day (Settings › Globe).
     municipal: bool,
     coastlines: bool,
@@ -450,6 +454,7 @@ impl Globe {
             my_places,
             app_dir,
             search_out: jobs::Slot::default(),
+            board_out: jobs::Slot::default(),
             kml_out: jobs::Slot::default(),
             kml_paths: Vec::new(),
             ground_overlays: None,
@@ -462,6 +467,7 @@ impl Globe {
             viewshed_sweeps: 0,
             viewshed_generation: 0,
             sight: false,
+            wind: wind::Wind::default(),
             municipal: false,
             coastlines: false,
             messages: Vec::new(),
@@ -1194,8 +1200,73 @@ impl Globe {
         self.extras.live()
     }
 
+    /// Moves the wind's particles on (the host asks some thirty times a second while
+    /// the wind shows) and gives their strokes, `wind::STROKE_FLOATS` floats each.
+    pub fn wind_strokes(&mut self) -> &[f32] {
+        let unix = self.scene_unix();
+        let field = self.extras.wind(unix);
+        match &self.shown {
+            Some(shown) => self.wind.step(field.as_deref(), &shown.basis, shown.rect),
+            None => self.wind.strokes.clear(),
+        }
+        &self.wind.strokes
+    }
+
+    /// Asks for the board of the airport `code` (desktop's airport board): the
+    /// planes near it with a callsign, arriving or leaving, and where from or to.
+    /// Answers `{"board":{"code","flights":[{"hex","callsign","arriving","other",
+    /// "alt_ft","km"}]}}` as a message; false for an unknown airport.
+    pub fn airport_board(&mut self, code: &str) -> bool {
+        let airports = self.extras.airports();
+        let Some(airport) = airports.as_ref().and_then(|a| a.by_code(code)) else {
+            return false;
+        };
+        let asked = globecraft_data::aircraft::board::BoardAirport {
+            codes: [&airport.iata, &airport.icao]
+                .into_iter()
+                .flatten()
+                .map(|code| code.to_string())
+                .collect(),
+            lat: airport.lat,
+            lon: airport.lon,
+        };
+        let near = globecraft_data::aircraft::board::near(&asked, &self.planes.aircraft());
+        let (out, code) = (self.board_out.clone(), code.to_owned());
+        self.runtime.handle().spawn(async move {
+            let answer = match globecraft_data::aircraft::board::board(asked, near, airports).await {
+                Ok(flights) => {
+                    let flights: Vec<_> = flights
+                        .iter()
+                        .map(|f| {
+                            serde_json::json!({
+                                "hex": f.hex, "callsign": f.callsign.trim(), "arriving": f.arriving,
+                                "other": format!("{} {}", f.other.code, f.other.name).trim().to_owned(),
+                                "alt_ft": f.altitude_feet.map(f64::round),
+                                "km": (f.distance_km * 10.0).round() / 10.0,
+                            })
+                        })
+                        .collect();
+                    serde_json::json!({ "board": { "code": code, "flights": flights } })
+                }
+                Err(error) => {
+                    serde_json::json!({ "board": { "code": code, "error": error.to_string() } })
+                }
+            };
+            out.put(answer.to_string());
+        });
+        true
+    }
+
+    /// Whether the wind's layer is on (the host then asks for strokes on a timer).
+    pub fn wind_on(&self) -> bool {
+        self.extras.is_on("wind")
+    }
+
     /// Collects background answers into `messages`.
     fn collect_messages(&mut self) {
+        if let Some(answer) = self.board_out.take() {
+            self.messages.push(answer);
+        }
         if let Some(answer) = self.search_out.take() {
             self.messages.push(answer);
             // Searches share one slot: a later answer replaces an earlier one.

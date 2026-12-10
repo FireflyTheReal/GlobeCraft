@@ -99,4 +99,11 @@
     <string name="viewshed_working">Working out what is seen…</string>
     <string name="viewshed_seen">%1$d%% of the ground within 20 km is seen</string>
     <string name="line_of_sight">Line of sight</string>
+    <string name="profile_summary">Lowest %1$d m · highest %2$d m · up %3$d m · down %4$d m</string>
+    <string name="flights">Flights</string>
+    <string name="arrivals">Arriving</string>
+    <string name="departures">Leaving</string>
+    <string name="on_ground">on the ground</string>
+    <string name="board_none">No flights with a callsign near this airport now. Turn on Aircraft for the latest.</string>
+    <string name="board_loading">Looking for flights…</string>
 </resources>

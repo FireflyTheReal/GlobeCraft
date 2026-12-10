@@ -21,6 +21,10 @@ class OverlayView(context: Context) : View(context) {
     private var labels = JSONArray()
     private var markers = JSONArray()
     private var paths = JSONArray()
+    private var wind = FloatArray(0)
+    private val windLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 2f * density; strokeCap = Paint.Cap.ROUND
+    }
     private val placed = ArrayList<RectF>()
 
     private fun sp(value: Float) =
@@ -66,6 +70,12 @@ class OverlayView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** The wind's strokes for this step (eight floats each), drawn under everything. */
+    fun updateWind(strokes: FloatArray?) {
+        wind = strokes ?: FloatArray(0)
+        invalidate()
+    }
+
     private fun parse(json: String?) = json?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
 
     private val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -96,6 +106,12 @@ class OverlayView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val d = density
+        var w = 0
+        while (w + 7 < wind.size) {
+            windLine.color = Color.argb(wind[w + 7].toInt(), wind[w + 4].toInt(), wind[w + 5].toInt(), wind[w + 6].toInt())
+            canvas.drawLine(wind[w] * d, wind[w + 1] * d, wind[w + 2] * d, wind[w + 3] * d, windLine)
+            w += 8
+        }
         var i = 0
         while (i + 4 < lines.size) {
             val paint = when (lines[i + 4].toInt()) {

@@ -170,13 +170,50 @@ struct ContentView: View {
 
 /// Borders, names and markers over the globe, in points. Names come in priority order;
 /// one that would overlap a name already placed is left out. Text follows Dynamic Type.
+/// The ruler's height profile as a filled outline (heights not loaded are left out).
+struct ProfileShape: Shape {
+    let heights: [Double?]
+
+    func path(in rect: CGRect) -> Path {
+        let known = heights.enumerated().compactMap { index, h in h.map { (index, $0) } }
+        guard known.count >= 2, let low = known.map(\.1).min(), let top = known.map(\.1).max() else { return Path() }
+        let high = max(top, low + 1)
+        let step = rect.width / CGFloat(max(heights.count - 1, 1))
+        var path = Path()
+        path.move(to: CGPoint(x: CGFloat(known[0].0) * step, y: rect.maxY))
+        for (index, h) in known {
+            path.addLine(to: CGPoint(x: CGFloat(index) * step,
+                                     y: rect.maxY - 4 - CGFloat((h - low) / (high - low)) * (rect.height - 8)))
+        }
+        path.addLine(to: CGPoint(x: CGFloat(known[known.count - 1].0) * step, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct OverlayCanvas: View {
     @ObservedObject var model: GlobeModel
+
+    /// The wind's strokes: from, to, then red, green, blue, alpha (0–255).
+    private func drawWind(_ context: GraphicsContext) {
+        let w = model.wind
+        var i = 0
+        while i + 7 < w.count {
+            var line = Path()
+            line.move(to: CGPoint(x: CGFloat(w[i]), y: CGFloat(w[i + 1])))
+            line.addLine(to: CGPoint(x: CGFloat(w[i + 2]), y: CGFloat(w[i + 3])))
+            let colour = Color(red: Double(w[i + 4]) / 255, green: Double(w[i + 5]) / 255,
+                               blue: Double(w[i + 6]) / 255, opacity: Double(w[i + 7]) / 255)
+            context.stroke(line, with: .color(colour), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            i += 8
+        }
+    }
     @ScaledMetric private var countrySize: CGFloat = 14
     @ScaledMetric private var nameSize: CGFloat = 12
 
     var body: some View {
         Canvas { context, _ in
+            drawWind(context)
             drawLines(context)
             for path in model.paths where path.points.count > 1 {
                 var line = Path()
@@ -366,6 +403,23 @@ struct SheetView: View {
                                            place.lat, place.lon, place.lat, place.lon)) {
                         Label("share_place", systemImage: "square.and.arrow.up")
                     }
+                case .board(_, let flights, let error):
+                    if let error { Text(error) }
+                    if let flights {
+                        if flights.isEmpty && error == nil { Text("board_none") }
+                        ForEach([true, false], id: \.self) { arriving in
+                            let these = flights.filter { $0.arriving == arriving }
+                            if !these.isEmpty {
+                                Section(LocalizedStringKey(arriving ? "arrivals" : "departures")) {
+                                    ForEach(these) { flight in
+                                        Button(flight.line) { model.follow("plane:" + flight.id) }
+                                    }
+                                }
+                            }
+                        }
+                    } else if error == nil {
+                        Text("board_loading")
+                    }
                 case .passesLoading:
                     Text("passes_loading")
                 case .passes(_, let passes):
@@ -394,6 +448,9 @@ struct SheetView: View {
                     if let id = card.follow {
                         Button("follow") { model.follow(id) }
                     }
+                    if let code = card.board {
+                        Button("flights") { model.askBoard(code) }
+                    }
                     if let norad = card.norad {
                         Button("passes") { model.satellitePasses(norad) }
                     }
@@ -421,6 +478,12 @@ struct SheetView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    if model.profileHeights.compactMap({ $0 }).count >= 2 {
+                        ProfileShape(heights: model.profileHeights)
+                            .fill(Color(red: 0.59, green: 0.25, blue: 0.25, opacity: 0.6))
+                            .frame(height: 96)
+                        if !model.profileText.isEmpty { Text(model.profileText).font(.footnote) }
+                    }
                     if model.measurePoints >= 2 {
                         Toggle("line_of_sight", isOn: Binding(get: { model.sight }, set: { model.setSight($0) }))
                     }
@@ -467,6 +530,7 @@ struct SheetView: View {
         case .results: return "results"
         case .layers: return "layers"
         case .place(let place): return LocalizedStringKey(place.country ?? NSLocalizedString("place", comment: ""))
+        case .board(let code, _, _): return LocalizedStringKey(code)
         case .passesLoading, .passes: return "passes"
         case .places: return "places"
         case .plane(let plane): return LocalizedStringKey(plane.title)

@@ -98,4 +98,11 @@
     <string name="viewshed_working">Calculando o que se vê…</string>
     <string name="viewshed_seen">%1$d%% do terreno em 20 km é visível</string>
     <string name="line_of_sight">Linha de visada</string>
+    <string name="profile_summary">Mínimo %1$d m · máximo %2$d m · subida %3$d m · descida %4$d m</string>
+    <string name="flights">Voos</string>
+    <string name="arrivals">Chegando</string>
+    <string name="departures">Partindo</string>
+    <string name="on_ground">em solo</string>
+    <string name="board_none">Nenhum voo com indicativo perto deste aeroporto agora. Ative Aeronaves para os dados mais recentes.</string>
+    <string name="board_loading">Procurando voos…</string>
 </resources>

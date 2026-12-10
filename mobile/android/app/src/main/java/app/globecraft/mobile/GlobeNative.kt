@@ -43,6 +43,8 @@ object GlobeNative {
     external fun call(handle: Long, name: String, args: String): String?
     /** The frame's border segments in dp: x0, y0, x1, y1, kind for each. */
     external fun lines(handle: Long): FloatArray?
+    /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
+    external fun wind(handle: Long): FloatArray?
 }
 
 /** [GlobeNative] bound to one globe, with JSON arguments built from pairs. */

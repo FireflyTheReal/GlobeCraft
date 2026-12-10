@@ -355,6 +355,7 @@ class MainActivity : Activity() {
                 json.has("query") -> showResults(json)
                 json.has("passes") -> showPasses(json)
                 json.has("places") -> showPlaces(json.getJSONArray("places"), json.optJSONArray("tours"))
+                json.has("board") -> showBoard(json.getJSONObject("board"))
                 json.has("kml_error") -> toast(getString(R.string.kml_failed, json.getString("kml_error")))
             }
         }
@@ -466,11 +467,23 @@ class MainActivity : Activity() {
         }
     }
 
+    /** While the wind shows, its particles move on thirty times a second. */
+    private val windTick = object : Runnable {
+        override fun run() {
+            val strokes = GlobeNative.wind(handle)
+            overlay.updateWind(strokes)
+            main.postDelayed(this, WIND_STEP_MS)
+        }
+    }
+
     private fun keepLiveMoving(layers: JSONObject) {
         main.removeCallbacks(liveTick)
+        main.removeCallbacks(windTick)
         val aircraft = layers.optBoolean("aircraft")
         liveRefreshMs = if (aircraft) PLANE_REFRESH_MS else STATION_REFRESH_MS
-        val extras = globe.call("live")?.let { JSONObject(it).optBoolean("live") } == true
+        val live = globe.call("live")?.let { JSONObject(it) }
+        val extras = live?.optBoolean("live") == true
+        if (live?.optBoolean("wind") == true) main.post(windTick) else overlay.updateWind(null)
         if (aircraft || extras || listOf("station", "clouds", "radar").any { layers.optBoolean(it) }) {
             main.postDelayed(liveTick, liveRefreshMs)
         }
@@ -724,6 +737,19 @@ class MainActivity : Activity() {
             showMeasure(globe.call("measure_close", "closed" to !state.optBoolean("closed"))); refreshMarkers()
         })
         content.addView(row)
+        state.optJSONObject("profile")?.let { profile ->
+            val heights = profile.optJSONArray("h") ?: return@let
+            content.addView(ProfileView(this, heights))
+            if (!profile.isNull("lowest_m")) {
+                content.addView(note(getString(R.string.profile_summary,
+                    profile.getDouble("lowest_m").roundToInt(), profile.getDouble("highest_m").roundToInt(),
+                    profile.getDouble("ascent_m").roundToInt(), profile.getDouble("descent_m").roundToInt())))
+            }
+            // Heights still loading: look again in a moment.
+            if ((0 until heights.length()).any { heights.isNull(it) }) {
+                globeView?.postDelayed({ if (measuring && sheet.title.text == getString(R.string.measure)) showMeasure(globe.call("measure")) }, 1000)
+            }
+        }
         if (state.optInt("points") >= 2) {
             content.addView(switch(getString(R.string.line_of_sight), sight) { on ->
                 sight = on
@@ -764,10 +790,38 @@ class MainActivity : Activity() {
                 globe.call("satellite_passes", "norad" to norad)?.let { showPasses(JSONObject(it)) }
             })
         }
+        info.optString("board").takeIf { it.isNotEmpty() && it != "null" }?.let { code ->
+            content.addView(action(getString(R.string.flights)) {
+                if (globe.call("airport_board", "code" to code)?.let { JSONObject(it).optBoolean("ok") } == true) {
+                    sheet.open(code, Sheet.Height.HALF).addView(note(getString(R.string.board_loading)))
+                }
+            })
+        }
         info.optString("url").takeIf { it.startsWith("http") }?.let { url ->
             content.addView(action(getString(R.string.open_link)) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             })
+        }
+    }
+
+    /** An airport's board: the flights near it, arriving then leaving; a tap follows one. */
+    private fun showBoard(board: JSONObject) {
+        val content = sheet.open(board.optString("code"), Sheet.Height.HALF)
+        if (board.has("error")) {
+            content.addView(note(board.getString("error")))
+            return
+        }
+        val flights = board.optJSONArray("flights") ?: JSONArray()
+        if (flights.length() == 0) content.addView(note(getString(R.string.board_none)))
+        for (arriving in listOf(true, false)) {
+            val these = (0 until flights.length()).map { flights.getJSONObject(it) }.filter { it.optBoolean("arriving") == arriving }
+            if (these.isEmpty()) continue
+            content.addView(section(getString(if (arriving) R.string.arrivals else R.string.departures)))
+            for (flight in these) {
+                val height = if (flight.isNull("alt_ft")) getString(R.string.on_ground) else "${flight.getDouble("alt_ft").roundToInt()} ft"
+                val line = "${flight.optString("callsign")} · ${flight.optString("other")} · ${flight.optDouble("km")} km · $height"
+                content.addView(action(line) { follow("plane:" + flight.optString("hex")) })
+            }
         }
     }
 
@@ -1140,6 +1194,7 @@ class MainActivity : Activity() {
         if (handle == 0L) return
         globeView?.pause()
         main.removeCallbacks(liveTick)
+        main.removeCallbacks(windTick)
         if (playing) setPlaying(false)
         sensors.stopLocation()
         sensors.stopOrientation()
@@ -1207,6 +1262,7 @@ class MainActivity : Activity() {
         const val TIMELINE_STEP_MINUTES = 15
         const val STATION_REFRESH_MS = 3_000L
         const val PLANE_REFRESH_MS = 1_000L
+        const val WIND_STEP_MS = 33L
         /** A quarter hour of the timeline every quarter second: an hour a second. */
         const val PLAY_STEP_MS = 250L
     }

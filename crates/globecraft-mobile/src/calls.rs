@@ -224,7 +224,7 @@ impl Globe {
                 return Some(self.measure_json());
             }
             "measure" => return Some(self.measure_json()),
-            "live" => json!({ "live": self.live() }),
+            "live" => json!({ "live": self.live(), "wind": self.wind_on() }),
             "set_key" => {
                 globecraft_data::keys::set(text(&args, "id"), text(&args, "key"));
                 json!({ "ok": globecraft_data::keys::save().is_ok() })
@@ -248,6 +248,7 @@ impl Globe {
                 return None;
             }
             "viewshed_state" => return self.viewshed_json(),
+            "airport_board" => json!({ "ok": self.airport_board(text(&args, "code")) }),
             "clear_viewshed" => {
                 self.clear_viewshed();
                 return None;

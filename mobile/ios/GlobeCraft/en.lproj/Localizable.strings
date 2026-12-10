@@ -97,3 +97,10 @@
 "viewshed_working" = "Working out what is seen…";
 "viewshed_seen" = "%1$d%% of the ground within 20 km is seen";
 "line_of_sight" = "Line of sight";
+"profile_summary" = "Lowest %1$d m · highest %2$d m · up %3$d m · down %4$d m";
+"flights" = "Flights";
+"arrivals" = "Arriving";
+"departures" = "Leaving";
+"on_ground" = "on the ground";
+"board_none" = "No flights with a callsign near this airport now. Turn on Aircraft for the latest.";
+"board_loading" = "Looking for flights…";

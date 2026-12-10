@@ -29,6 +29,12 @@ pub(crate) fn read_my_places(
     }
 }
 
+/// Heights sampled along the ruler, and what picks their elevation level.
+const PROFILE_SAMPLES: usize = 120;
+const DEM_TILE_SAMPLES: f64 = 256.0;
+const EARTH_CIRCUMFERENCE_KM: f64 = 40_075.0;
+/// The Antarctic claims' names show while the camera is south of this latitude.
+const ANTARCTIC_NAMES_NORTH_OF_DEG: f64 = -35.0;
 /// The eye of a line of sight or viewshed stands this high over the ground.
 const EYE_ABOVE_GROUND_M: f64 = 2.0;
 /// A viewshed reaches this far (the desktop's default).
@@ -339,8 +345,31 @@ impl Globe {
     /// The live feeds' and the library's points on the frame shown.
     fn marks_on_screen(&self) -> Vec<(f32, f32, crate::layers::Mark)> {
         let unix = self.scene_unix();
-        self.extras
-            .marks(&self.cam, unix, Self::now_unix(), self.lang)
+        let mut marks = self
+            .extras
+            .marks(&self.cam, unix, Self::now_unix(), self.lang);
+        // The Antarctic claims' names go with the place names, as on the desktop.
+        if self.layers.labels && self.cam.lat < ANTARCTIC_NAMES_NORTH_OF_DEG {
+            marks.extend(
+                globecraft_data::antarctic_claims::CLAIMS
+                    .iter()
+                    .map(|claim| {
+                        let name = self.lang.text(claim.name_key).to_owned();
+                        crate::layers::Mark {
+                            lat: claim.label_lat_deg,
+                            lon: claim.middle_lon_deg(),
+                            colour: [255, 170, 120],
+                            size: 0.0,
+                            label: Some(name.clone()),
+                            info: crate::layers::Info {
+                                title: name,
+                                ..crate::layers::Info::default()
+                            },
+                        }
+                    }),
+            );
+        }
+        marks
             .into_iter()
             .filter_map(|mark| {
                 let (x, y) = self.project(mark.lat, mark.lon)?;
@@ -370,6 +399,24 @@ impl Globe {
             });
         }
         paths.extend(self.sight_paths());
+        if self.layers.borders {
+            for side in globecraft_data::antarctic_claims::boundaries() {
+                paths.push(crate::layers::Path {
+                    points: (0..=30)
+                        .map(|n| {
+                            let lat = globecraft_data::antarctic_claims::NORTH_LIMIT_DEG
+                                - f64::from(n)
+                                    * (90.0 + globecraft_data::antarctic_claims::NORTH_LIMIT_DEG)
+                                    / 30.0;
+                            (lat, side)
+                        })
+                        .collect(),
+                    colour: [255, 170, 120],
+                    width: 1.2,
+                    dashed: true,
+                });
+            }
+        }
         for path in self
             .ruler
             .measured_paths()
@@ -450,8 +497,46 @@ impl Globe {
             "km": self.ruler.distance_km(model),
             "area_km2": self.ruler.area_km2(model),
             "closed": self.ruler.closed(),
+            "profile": self.profile_json(model),
         })
         .to_string()
+    }
+
+    /// The ruler's height profile (desktop's Measure pane): `PROFILE_SAMPLES` heights
+    /// in metres (null until their tile arrives; asking requests it) and their
+    /// summary, or null under two points.
+    fn profile_json(&self, model: EarthModel) -> serde_json::Value {
+        let paths = self.ruler.measured_paths();
+        let points = globecraft_core::profile::sample(
+            paths.iter().map(Vec::as_slice),
+            model,
+            PROFILE_SAMPLES,
+        );
+        let Some(total_km) = points.last().map(|point| point.distance_km) else {
+            return serde_json::Value::Null;
+        };
+        if points.len() < 2 || total_km <= 0.0 {
+            return serde_json::Value::Null;
+        }
+        let spacing_km = (total_km / PROFILE_SAMPLES as f64).max(1e-3);
+        let zoom = (EARTH_CIRCUMFERENCE_KM / (spacing_km * DEM_TILE_SAMPLES))
+            .log2()
+            .clamp(
+                0.0,
+                f64::from(globecraft_data::tiles::Provider::TerrainDem.max_zoom()),
+            ) as u8;
+        let heights: Vec<Option<f32>> = points
+            .iter()
+            .map(|point| self.cache.elevation_m(point.lat, point.lon, zoom))
+            .collect();
+        let stats = globecraft_core::profile::stats(&points, &heights);
+        serde_json::json!({
+            "h": heights.iter().map(|h| h.map(f32::round)).collect::<Vec<_>>(),
+            "lowest_m": stats.map(|s| s.min_m.round()),
+            "highest_m": stats.map(|s| s.max_m.round()),
+            "ascent_m": stats.map(|s| s.ascent_m.round()),
+            "descent_m": stats.map(|s| s.descent_m.round()),
+        })
     }
 
     /// The planes on the frame shown: where, which way they point on screen (degrees
@@ -583,6 +668,7 @@ impl Globe {
                     "k": "info", "title": mark.info.title, "lines": mark.info.lines,
                     "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
                     "follow": mark.info.follow, "norad": mark.info.norad,
+                    "board": mark.info.board,
                 }),
             );
         }

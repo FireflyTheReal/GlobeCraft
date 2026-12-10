@@ -1,6 +1,6 @@
 use super::*;
 
-fn globe() -> Globe {
+pub(crate) fn globe() -> Globe {
     let dir = std::env::temp_dir().join(format!("globecraft-mobile-test-{}", std::process::id()));
     let mut globe = Globe::new(dir, 4 << 30, "en").expect("start the globe");
     globe.set_size(400, 300, 2.0);

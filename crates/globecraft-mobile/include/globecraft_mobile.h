@@ -48,3 +48,6 @@ void gc_string_free(char *s);
 // The frame's border segments: count floats, five per segment (x0, y0, x1, y1, kind:
 // 0 country, 1 state, 2 municipal, 3 disputed), in points. Valid until gc_tick.
 const float *gc_lines(Globe *globe, size_t *count);
+// The wind's strokes moved on one step: count floats, eight per stroke (x0, y0, x1,
+// y1 in points, red, green, blue, alpha 0-255). Valid until the next call.
+const float *gc_wind(Globe *globe, size_t *count);
