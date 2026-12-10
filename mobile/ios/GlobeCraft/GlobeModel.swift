@@ -26,6 +26,15 @@ struct Marker {
     let kind: String
     let text: String
     let radius: CGFloat
+    /// A plane's heading on screen, degrees clockwise from up, and its kind.
+    let angle: Double
+    let planeKind: String
+}
+
+/// A plane's details for the sheet.
+struct PlaneInfo {
+    let title: String
+    let lines: [String]
 }
 
 struct Basemap: Identifiable {
@@ -66,6 +75,7 @@ enum SheetContent: Identifiable {
     case passesLoading
     case passes(name: String, passes: [Pass])
     case places([SearchResult])
+    case plane(PlaneInfo)
     case settings
 
     var id: String {
@@ -76,6 +86,7 @@ enum SheetContent: Identifiable {
         case .place: return "place"
         case .passesLoading, .passes: return "passes"
         case .places: return "places"
+        case .plane: return "plane"
         case .settings: return "settings"
         }
     }
@@ -134,6 +145,10 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         locations.delegate = self
         call("motion_quality", ["share": motionQuality])
+        // The layers as they were last time.
+        if let saved = UserDefaults.standard.string(forKey: "layers"), let globe {
+            gc_string_free(gc_call(globe, "set_layers", saved))
+        }
         network.pathUpdateHandler = { [weak self] path in
             let metered = path.status != .satisfied || path.isExpensive || path.isConstrained
             DispatchQueue.main.async {
@@ -146,6 +161,7 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.call("trim_memory") }
         refreshLayers()
+        keepLiveMoving()
     }
 
     deinit {
@@ -198,7 +214,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         markers = callArray("markers").map {
             Marker(x: cg($0["x"]), y: cg($0["y"]),
                    kind: $0["k"] as? String ?? "", text: $0["t"] as? String ?? "",
-                   radius: cg($0["r"]))
+                   radius: cg($0["r"]), angle: ($0["a"] as? NSNumber)?.doubleValue ?? 0,
+                   planeKind: $0["c"] as? String ?? "")
         }
     }
 
@@ -289,6 +306,50 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         detent = .height(80)
     }
 
+    /// A tap on a plane, the station or a place shows what it is.
+    func tapMarker(x: CGFloat, y: CGFloat) {
+        guard let marker = callObject("marker_at", ["x": x, "y": y]) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        switch marker["k"] as? String {
+        case "plane":
+            var title = (marker["callsign"] as? String) ?? ""
+            if title.isEmpty { title = ((marker["hex"] as? String) ?? "").uppercased() }
+            var first: [String] = []
+            if let feet = (marker["altitude_ft"] as? NSNumber)?.doubleValue {
+                first.append("\(Int(feet.rounded())) ft (\(Int((feet * 0.3048).rounded())) m)")
+            }
+            if let knots = (marker["speed_kt"] as? NSNumber)?.doubleValue {
+                first.append("\(Int(knots.rounded())) kt (\(Int((knots * 1.852).rounded())) km/h)")
+            }
+            let second = ["type", "registration", "squawk"].compactMap { marker[$0] as? String }
+            sheet = .plane(PlaneInfo(title: title, lines: [first.joined(separator: " · "), second.joined(separator: " · ")].filter { !$0.isEmpty }))
+            detent = .height(80)
+        case "station":
+            askPasses()
+        case "place":
+            let place = SearchResult(name: marker["name"] as? String ?? "", lat: marker["lat"] as? Double ?? 0,
+                                     lon: marker["lon"] as? Double ?? 0, alt: 3)
+            sheet = .places([place])
+            detent = .height(80)
+        default:
+            break
+        }
+    }
+
+    /// While planes or the station show, their markers move on (planes every second).
+    private var liveTimer: Timer?
+
+    func keepLiveMoving() {
+        liveTimer?.invalidate()
+        liveTimer = nil
+        let planes = layer("aircraft")
+        guard planes || layer("station") else { return }
+        liveTimer = Timer.scheduledTimer(withTimeInterval: planes ? 1 : 3, repeats: true) { [weak self] _ in
+            self?.refreshMarkers()
+            self?.wake?()
+        }
+    }
+
     func zoomIn(on place: PickedPlace) {
         let alt = (callObject("camera")?["alt"] as? Double ?? 1000) / 4
         call("fly_to", ["lat": place.lat, "lon": place.lon, "alt": alt])
@@ -329,7 +390,11 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func setLayer(_ key: String, _ value: Any) {
-        layers = callObject("set_layers", [key: value]) ?? layers
+        if let answer = call("set_layers", [key: value]) {
+            UserDefaults.standard.set(answer, forKey: "layers")
+            layers = callObject("layers") ?? layers
+        }
+        keepLiveMoving()
         wake?()
     }
 
@@ -477,6 +542,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// The app went to the background: decoded tiles go (the disk keeps them).
     func background() {
+        liveTimer?.invalidate()
+        liveTimer = nil
         call("trim_memory")
         locations.stopUpdatingLocation()
         locations.stopUpdatingHeading()
@@ -484,6 +551,7 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func foreground() {
+        keepLiveMoving()
         if located { locations.startUpdatingLocation() }
         if compassFollow { locations.startUpdatingHeading() }
         if lookAround { startMotion() }

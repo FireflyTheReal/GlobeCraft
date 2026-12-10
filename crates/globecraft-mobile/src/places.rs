@@ -5,6 +5,18 @@ use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
 use emath::pos2;
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
 
+/// A finger this close to a marker (points) picks it.
+const MARKER_REACH_POINTS: f32 = 24.0;
+
+struct PlaneOnScreen {
+    x: f32,
+    y: f32,
+    angle: f32,
+    class: globecraft_data::aircraft::AircraftClass,
+    hex: String,
+    details: serde_json::Value,
+}
+
 impl Globe {
     /// The user's position from the device, with its accuracy in metres; NaN clears it.
     pub fn set_location(&mut self, lat: f64, lon: f64, accuracy_m: f64) {
@@ -160,7 +172,90 @@ impl Globe {
         {
             out.push(serde_json::json!({ "x": x, "y": y, "k": "station", "t": "ISS" }));
         }
+        for plane in self.planes_on_screen() {
+            out.push(serde_json::json!({
+                "x": plane.x, "y": plane.y, "k": "plane", "a": plane.angle,
+                "c": crate::planes::kind(plane.class), "i": plane.hex,
+            }));
+        }
         serde_json::Value::Array(out).to_string()
+    }
+
+    /// The planes on the frame shown: where, which way they point on screen (degrees
+    /// clockwise from up) and which they are.
+    fn planes_on_screen(&self) -> Vec<PlaneOnScreen> {
+        if !self.layers.aircraft {
+            return Vec::new();
+        }
+        let (aircraft, placed) = self
+            .planes
+            .now(Self::now_unix(), self.cam.lat, self.cam.lon);
+        placed
+            .iter()
+            .filter_map(|at| {
+                let (lat, lon) = (at.lat, at.lon);
+                let plane = &aircraft[at.index];
+                let (x, y) = self.project(lat, lon)?;
+                // A point a kilometre ahead gives its heading on screen, tilted or not.
+                let (ahead_lat, ahead_lon) =
+                    globecraft_core::math::destination(lat, lon, plane.heading_deg, 1.0);
+                let angle = self
+                    .project(ahead_lat, ahead_lon)
+                    .map_or(plane.heading_deg as f32, |(ax, ay)| {
+                        (ax - x).atan2(-(ay - y)).to_degrees()
+                    });
+                Some(PlaneOnScreen {
+                    x,
+                    y,
+                    angle,
+                    class: plane.class,
+                    hex: plane.hex.to_string(),
+                    details: crate::planes::details(plane),
+                })
+            })
+            .collect()
+    }
+
+    /// What is under the point (`x`, `y`) within a finger's reach: a plane (its
+    /// details), the station, a place or the pin; None for the bare globe.
+    pub fn marker_at(&self, x: f32, y: f32) -> Option<String> {
+        let near = |mx: f32, my: f32| {
+            let d = (mx - x).hypot(my - y);
+            (d <= MARKER_REACH_POINTS).then_some(d)
+        };
+        let mut best: Option<(f32, serde_json::Value)> = None;
+        let mut offer = |d: Option<f32>, value: serde_json::Value| {
+            if let Some(d) = d
+                && best.as_ref().is_none_or(|(b, _)| d < *b)
+            {
+                best = Some((d, value));
+            }
+        };
+        for plane in self.planes_on_screen() {
+            let mut details = plane.details;
+            details["k"] = "plane".into();
+            offer(near(plane.x, plane.y), details);
+        }
+        if let Some((lat, lon)) = self.station.position(Self::now_unix())
+            && let Some((sx, sy)) = self.project(lat, lon)
+        {
+            offer(
+                near(sx, sy),
+                serde_json::json!({ "k": "station", "lat": lat, "lon": lon }),
+            );
+        }
+        for place in &self.places {
+            if let Some((px, py)) = self.project(place.lat, place.lon) {
+                offer(
+                    near(px, py),
+                    serde_json::json!({
+                        "k": "place", "name": place.name, "desc": place.desc,
+                        "lat": place.lat, "lon": place.lon,
+                    }),
+                );
+            }
+        }
+        best.map(|(_, value)| value.to_string())
     }
 
     /// The next answer for the host (search results, passes, places, errors), oldest

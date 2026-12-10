@@ -52,6 +52,7 @@ mod jobs;
 pub mod offline;
 pub mod overlays;
 mod places;
+mod planes;
 mod sky;
 
 pub use overlays::OverlayFrame;
@@ -92,6 +93,8 @@ const NOT_ON_PHONE: [&str; 2] = ["streets", "wayback"];
 /// Where the borders and names come from.
 const BORDER_CREDIT: &str =
     "Borders and names: Natural Earth, © OpenStreetMap contributors (OpenFreeMap)";
+/// Where the planes come from.
+const AIRCRAFT_CREDIT: &str = "Aircraft: ADSB.lol (ODbL), The OpenSky Network";
 /// Where the space station's orbit comes from.
 const STATION_CREDIT: &str = "Orbits: CelesTrak";
 
@@ -118,6 +121,8 @@ pub struct Layers {
     pub night_lights: bool,
     /// The space station's marker and passes.
     pub station: bool,
+    /// Live aircraft round the view.
+    pub aircraft: bool,
 }
 
 impl Default for Layers {
@@ -130,6 +135,7 @@ impl Default for Layers {
             sunlight: true,
             night_lights: true,
             station: false,
+            aircraft: false,
         }
     }
 }
@@ -180,6 +186,7 @@ pub struct Globe {
     time_offset_secs: f64,
     boundaries: overlays::Boundaries,
     station: sky::Station,
+    planes: planes::Planes,
     offline: offline::Offline,
     /// The network costs money (mobile data): no prefetching or offline downloads.
     metered: bool,
@@ -267,6 +274,7 @@ impl Globe {
             },
         )?;
         let boundaries = overlays::Boundaries::start(&runtime)?;
+        let planes = planes::Planes::new(&runtime);
         Ok(Self {
             worker,
             cache,
@@ -301,6 +309,7 @@ impl Globe {
             time_offset_secs: 0.0,
             boundaries,
             station: sky::Station::default(),
+            planes,
             offline: offline::Offline::default(),
             metered: true,
             downloading: false,
@@ -497,6 +506,9 @@ impl Globe {
         }
         if self.layers.station {
             lines.push(STATION_CREDIT.to_owned());
+        }
+        if self.layers.aircraft {
+            lines.push(AIRCRAFT_CREDIT.to_owned());
         }
         lines.retain(|line| !line.is_empty());
         lines.join("\n")
@@ -739,6 +751,7 @@ impl Globe {
         {
             self.changed = true;
         }
+        self.planes.update(&self.cam, self.layers.aircraft);
         if self.station.take_arrival() {
             self.changed = true;
         }

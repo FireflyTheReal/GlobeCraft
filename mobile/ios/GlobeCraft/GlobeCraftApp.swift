@@ -224,6 +224,8 @@ struct OverlayCanvas: View {
                 context.fill(Path(CGRect(x: p.x - 1.2, y: head.y, width: 2.4, height: 14)), with: .color(.red))
                 context.fill(circle(head, 8), with: .color(.red))
                 context.fill(circle(head, 3), with: .color(.white))
+            case "plane":
+                drawPlane(context, at: p, angle: marker.angle, kind: marker.planeKind)
             case "place", "station":
                 context.fill(circle(p, 6), with: .color(.black))
                 context.fill(circle(p, 4.5), with: .color(marker.kind == "place" ? .yellow : .cyan))
@@ -240,6 +242,36 @@ struct OverlayCanvas: View {
                 break
             }
         }
+    }
+
+    /// A plane's outline, nose up, 2 units across, turned to its heading on screen.
+    private func drawPlane(_ context: GraphicsContext, at p: CGPoint, angle: Double, kind: String) {
+        let points: [(CGFloat, CGFloat)] = [
+            (0, -1), (0.12, -0.6), (0.12, -0.2), (0.95, 0.25), (0.95, 0.4), (0.12, 0.15), (0.1, 0.65),
+            (0.35, 0.85), (0.35, 0.97), (0, 0.88), (-0.35, 0.97), (-0.35, 0.85), (-0.1, 0.65),
+            (-0.12, 0.15), (-0.95, 0.4), (-0.95, 0.25), (-0.12, -0.2), (-0.12, -0.6),
+        ]
+        let size: CGFloat
+        switch kind {
+        case "heavy": size = 11
+        case "light", "helicopter", "drone", "balloon": size = 7
+        default: size = 9
+        }
+        let colour: Color
+        switch kind {
+        case "helicopter": colour = Color(red: 0.47, green: 0.86, blue: 0.47)
+        case "fast": colour = Color(red: 1, green: 0.47, blue: 0.47)
+        case "light": colour = Color(red: 0.78, green: 0.9, blue: 1)
+        default: colour = Color(red: 1, green: 0.84, blue: 0.04)
+        }
+        var shape = Path()
+        shape.addLines(points.map { CGPoint(x: $0.0 * size, y: $0.1 * size) })
+        shape.closeSubpath()
+        let placed = shape
+            .applying(CGAffineTransform(rotationAngle: angle * .pi / 180))
+            .applying(CGAffineTransform(translationX: p.x, y: p.y))
+        context.stroke(placed, with: .color(.black.opacity(0.8)), lineWidth: 1.6)
+        context.fill(placed, with: .color(colour))
     }
 
     private func circle(_ p: CGPoint, _ r: CGFloat) -> Path {
@@ -259,6 +291,7 @@ struct LayerSwitch: Identifiable {
         LayerSwitch(id: "sunlight", label: "sunlight"),
         LayerSwitch(id: "night_lights", label: "night_lights"),
         LayerSwitch(id: "station", label: "station"),
+        LayerSwitch(id: "aircraft", label: "aircraft"),
     ]
 }
 
@@ -311,6 +344,8 @@ struct SheetView: View {
                     ForEach(places) { place in
                         Button(place.name) { model.fly(to: place) }
                     }
+                case .plane(let plane):
+                    ForEach(plane.lines, id: \.self) { Text($0) }
                 case .settings:
                     settings
                 }
@@ -328,6 +363,7 @@ struct SheetView: View {
         case .place(let place): return LocalizedStringKey(place.country ?? NSLocalizedString("place", comment: ""))
         case .passesLoading, .passes: return "passes"
         case .places: return "places"
+        case .plane(let plane): return LocalizedStringKey(plane.title)
         case .settings: return "settings"
         }
     }

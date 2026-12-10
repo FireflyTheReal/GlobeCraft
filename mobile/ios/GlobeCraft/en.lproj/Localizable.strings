@@ -50,3 +50,6 @@
 "statistics" = "Show renderer statistics";
 "timeline_now" = "Now";
 "timeline_description" = "Time of day for the sun";
+"aircraft" = "Aircraft";
+"plane_altitude" = "%1$ld ft (%2$ld m)";
+"plane_speed" = "%1$d kt (%2$d km/h)";

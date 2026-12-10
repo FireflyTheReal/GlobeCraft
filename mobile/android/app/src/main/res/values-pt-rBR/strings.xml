@@ -51,4 +51,7 @@
     <string name="statistics">Mostrar estatísticas do renderizador</string>
     <string name="timeline_now">Agora</string>
     <string name="timeline_description">Hora do dia para o sol</string>
+    <string name="aircraft">Aeronaves</string>
+    <string name="plane_altitude">%1$,d pés (%2$,d m)</string>
+    <string name="plane_speed">%1$d nós (%2$d km/h)</string>
 </resources>

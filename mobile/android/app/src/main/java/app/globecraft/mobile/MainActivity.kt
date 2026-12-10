@@ -98,6 +98,8 @@ class MainActivity : Activity() {
             return
         }
         globe = Globe(handle)
+        // The layers as they were last time.
+        prefs().getString("layers", null)?.let { GlobeNative.call(handle, "set_layers", it) }
         sensors = Sensors(this)
         val view = GlobeView(this, handle)
         globeView = view
@@ -107,6 +109,7 @@ class MainActivity : Activity() {
         view.onFrame = ::frameShown
         view.onMoved = ::globeMoved
         view.onLongPress = ::showPlace
+        view.onTap = ::tapMarker
         view.onTick = ::pollMessages
 
         stats = TextView(this).apply {
@@ -386,11 +389,15 @@ class MainActivity : Activity() {
         for ((key, label) in listOf(
             "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
             "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights, "station" to R.string.station,
+            "aircraft" to R.string.aircraft,
         )) {
             content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
-                setLayer(key, on)
-                if (key == "station") keepStationMoving(on)
+                val now = setLayer(key, on)
+                keepLiveMoving(now.optBoolean("station"), now.optBoolean("aircraft"))
             })
+        }
+        layers.optString("aircraft_error").takeIf { it.isNotEmpty() && it != "null" && layers.optBoolean("aircraft") }?.let {
+            content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         }
         content.addView(action(getString(R.string.passes_button)) { askPasses() })
         content.addView(action(getString(R.string.open_kml)) { pickKml() })
@@ -398,23 +405,61 @@ class MainActivity : Activity() {
         content.addView(note(layers.optString("credits")).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
     }
 
-    private fun setLayer(key: String, value: Any) {
-        globe.call("set_layers", key to value)
+    /** Sets one layer, keeps the layers for next time; the layers as they are now. */
+    private fun setLayer(key: String, value: Any): JSONObject {
+        val answer = globe.call("set_layers", key to value)
+        answer?.let { prefs().edit().putString("layers", it).apply() }
         globeView?.resume()
+        return answer?.let { JSONObject(it) } ?: JSONObject()
     }
 
-    /** While the station shows, its marker moves on every few seconds. */
-    private val stationTick = object : Runnable {
+    /** While planes or the station show, their markers move on (planes every second). */
+    private var liveRefreshMs = 0L
+    private val liveTick = object : Runnable {
         override fun run() {
             globeView?.resume()
             refreshMarkers()
-            main.postDelayed(this, STATION_REFRESH_MS)
+            main.postDelayed(this, liveRefreshMs)
         }
     }
 
-    private fun keepStationMoving(on: Boolean) {
-        main.removeCallbacks(stationTick)
-        if (on) main.postDelayed(stationTick, STATION_REFRESH_MS)
+    private fun keepLiveMoving(station: Boolean, aircraft: Boolean) {
+        main.removeCallbacks(liveTick)
+        liveRefreshMs = if (aircraft) PLANE_REFRESH_MS else STATION_REFRESH_MS
+        if (station || aircraft) main.postDelayed(liveTick, liveRefreshMs)
+    }
+
+    /** A tap on a plane, the station or a place shows what it is. */
+    private fun tapMarker(x: Float, y: Float) {
+        val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
+        globeView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        when (marker.optString("k")) {
+            "plane" -> showPlane(marker)
+            "station" -> askPasses()
+            "place" -> {
+                val content = sheet.open(marker.optString("name"), Sheet.Height.PEEK)
+                marker.optString("desc").takeIf { it.isNotBlank() }?.let { content.addView(note(it)) }
+                content.addView(note(getString(R.string.coordinates, marker.optDouble("lat"), marker.optDouble("lon"))))
+            }
+        }
+    }
+
+    private fun showPlane(plane: JSONObject) {
+        val callsign = plane.optString("callsign").ifBlank { plane.optString("hex").uppercase(Locale.ROOT) }
+        val content = sheet.open(callsign, Sheet.Height.PEEK)
+        val parts = mutableListOf<String>()
+        if (!plane.isNull("altitude_ft")) {
+            val feet = plane.getDouble("altitude_ft")
+            parts += getString(R.string.plane_altitude, feet.roundToInt(), (feet * 0.3048).roundToInt())
+        }
+        if (!plane.isNull("speed_kt")) {
+            val knots = plane.getDouble("speed_kt")
+            parts += getString(R.string.plane_speed, knots.roundToInt(), (knots * 1.852).roundToInt())
+        }
+        content.addView(note(parts.joinToString(" · ")))
+        listOf("type", "registration", "squawk").mapNotNull { key ->
+            plane.optString(key).takeIf { it.isNotEmpty() && it != "null" }
+        }.takeIf { it.isNotEmpty() }?.let { content.addView(note(it.joinToString(" · "))) }
     }
 
     // --- A place ---------------------------------------------------------------------
@@ -738,6 +783,7 @@ class MainActivity : Activity() {
         sensors.startNetwork()
         if (located) sensors.startLocation()
         if (compassFollow || lookAround) sensors.startOrientation()
+        globe.call("layers")?.let { JSONObject(it) }?.let { keepLiveMoving(it.optBoolean("station"), it.optBoolean("aircraft")) }
         globeView?.resume()
     }
 
@@ -745,6 +791,7 @@ class MainActivity : Activity() {
         super.onPause()
         if (handle == 0L) return
         globeView?.pause()
+        main.removeCallbacks(liveTick)
         sensors.stopLocation()
         sensors.stopOrientation()
         sensors.stopNetwork()
@@ -810,5 +857,6 @@ class MainActivity : Activity() {
         const val TIMELINE_STEPS = 192
         const val TIMELINE_STEP_MINUTES = 15
         const val STATION_REFRESH_MS = 3_000L
+        const val PLANE_REFRESH_MS = 1_000L
     }
 }

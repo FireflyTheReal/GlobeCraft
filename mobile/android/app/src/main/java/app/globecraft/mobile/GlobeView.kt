@@ -23,6 +23,8 @@ class GlobeView(context: Context, private val handle: Long) :
     var onStats: ((String) -> Unit)? = null
     /** A new frame is on screen: its borders, names and markers changed. */
     var onFrame: (() -> Unit)? = null
+    /** A single tap on the globe, at (x, y) dp (a marker under it opens). */
+    var onTap: ((Float, Float) -> Unit)? = null
     /** A finger held still on the globe, at (x, y) dp. */
     var onLongPress: ((Float, Float) -> Unit)? = null
     /** Every display refresh while ticking (to collect the Rust side's answers). */
@@ -231,6 +233,7 @@ class GlobeView(context: Context, private val handle: Long) :
                         lastTapTime = 0
                     } else {
                         lastTapTime = event.eventTime; lastTapX = event.x; lastTapY = event.y
+                        onTap?.invoke(dp(event.x), dp(event.y))
                     }
                 }
                 mode = Mode.NONE

@@ -52,4 +52,7 @@
     <string name="statistics">Show renderer statistics</string>
     <string name="timeline_now">Now</string>
     <string name="timeline_description">Time of day for the sun</string>
+    <string name="aircraft">Aircraft</string>
+    <string name="plane_altitude">%1$,d ft (%2$,d m)</string>
+    <string name="plane_speed">%1$d kt (%2$d km/h)</string>
 </resources>

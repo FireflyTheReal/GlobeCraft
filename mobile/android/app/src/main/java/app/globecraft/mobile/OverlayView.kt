@@ -138,8 +138,40 @@ class OverlayView(context: Context) : View(context) {
                 }
                 "place" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(251, 188, 4))
                 "station" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(0, 200, 255))
+                "plane" -> drawPlane(canvas, x, y, marker.optDouble("a").toFloat(), marker.optString("c"))
             }
         }
+    }
+
+    /** A plane's outline, nose up, in a box 2 units across (scaled to its kind). */
+    private val planeShape = android.graphics.Path().apply {
+        moveTo(0f, -1f); lineTo(0.12f, -0.6f); lineTo(0.12f, -0.2f); lineTo(0.95f, 0.25f)
+        lineTo(0.95f, 0.4f); lineTo(0.12f, 0.15f); lineTo(0.1f, 0.65f); lineTo(0.35f, 0.85f)
+        lineTo(0.35f, 0.97f); lineTo(0f, 0.88f); lineTo(-0.35f, 0.97f); lineTo(-0.35f, 0.85f)
+        lineTo(-0.1f, 0.65f); lineTo(-0.12f, 0.15f); lineTo(-0.95f, 0.4f); lineTo(-0.95f, 0.25f)
+        lineTo(-0.12f, -0.2f); lineTo(-0.12f, -0.6f); close()
+    }
+    private val planeOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 0, 0, 0); style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
+    }
+
+    private fun drawPlane(canvas: Canvas, x: Float, y: Float, angle: Float, kind: String) {
+        val d = density
+        val size = when (kind) { "heavy" -> 11f; "light", "helicopter", "drone", "balloon" -> 7f; else -> 9f } * d
+        dot.color = when (kind) {
+            "helicopter" -> Color.rgb(120, 220, 120)
+            "fast" -> Color.rgb(255, 120, 120)
+            "light" -> Color.rgb(200, 230, 255)
+            else -> Color.rgb(255, 214, 10)
+        }
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(angle)
+        canvas.scale(size, size)
+        planeOutline.strokeWidth = 1.6f / size * d
+        canvas.drawPath(planeShape, planeOutline)
+        canvas.drawPath(planeShape, dot)
+        canvas.restore()
     }
 
     private fun drawNamedDot(canvas: Canvas, x: Float, y: Float, name: String, colour: Int) {

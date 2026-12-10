@@ -27,6 +27,7 @@ impl Layers {
             "sunlight": self.sunlight,
             "night_lights": self.night_lights,
             "station": self.station,
+            "aircraft": self.aircraft,
         })
     }
 }
@@ -40,6 +41,7 @@ impl Globe {
             "layers" => {
                 let mut layers = self.layers().to_json();
                 layers["credits"] = json!(self.credits());
+                layers["aircraft_error"] = json!(self.planes.error());
                 layers
             }
             "set_layers" => {
@@ -54,6 +56,7 @@ impl Globe {
                     sunlight: flag(&args, "sunlight", now.sunlight),
                     night_lights: flag(&args, "night_lights", now.night_lights),
                     station: flag(&args, "station", now.station),
+                    aircraft: flag(&args, "aircraft", now.aircraft),
                     ..self.layers()
                 });
                 let mut layers = self.layers().to_json();
@@ -128,6 +131,12 @@ impl Globe {
                 return self.pick(x as f32, y as f32);
             }
             "markers" => return Some(self.markers_json()),
+            "marker_at" => {
+                let (Some(x), Some(y)) = (number(&args, "x"), number(&args, "y")) else {
+                    return None;
+                };
+                return self.marker_at(x as f32, y as f32);
+            }
             "labels" => return Some(self.overlays().labels_json()),
             "message" => return self.take_message(),
             "station_passes" => {

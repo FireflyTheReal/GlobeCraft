@@ -50,3 +50,6 @@
 "statistics" = "Mostrar estatísticas do renderizador";
 "timeline_now" = "Agora";
 "timeline_description" = "Hora do dia para o sol";
+"aircraft" = "Aeronaves";
+"plane_altitude" = "%1$ld pés (%2$ld m)";
+"plane_speed" = "%1$d nós (%2$d km/h)";

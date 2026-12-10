@@ -11,6 +11,7 @@ struct GlobeRepresentable: UIViewRepresentable {
         view.onFrame = { [weak model] in model?.frameShown() }
         view.onTick = { [weak model] time in model?.poll(at: time) }
         view.onLongPress = { [weak model] point in model?.pick(x: point.x, y: point.y) }
+        view.onTap = { [weak model] point in model?.tapMarker(x: point.x, y: point.y) }
         view.onMoved = { [weak model] in model?.globeMoved() }
         model.wake = { [weak view] in view?.start() }
         return view
@@ -33,6 +34,8 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
     var onFrame: (() -> Void)?
     /// Every display refresh while ticking, with its time.
     var onTick: ((CFTimeInterval) -> Void)?
+    /// A single tap on the globe, in points (a marker under it opens).
+    var onTap: ((CGPoint) -> Void)?
     /// A finger held still on the globe, in points.
     var onLongPress: ((CGPoint) -> Void)?
     /// A gesture moved the globe.
@@ -79,7 +82,9 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         twoFingerTap.numberOfTouchesRequired = 2
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress))
         hold.minimumPressDuration = 0.45
-        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap, hold] {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        tap.require(toFail: doubleTap)
+        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap, hold, tap] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -167,6 +172,10 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         g.setTranslation(.zero, in: self)
         onMoved?()
         start()
+    }
+
+    @objc private func handleTap(_ g: UITapGestureRecognizer) {
+        onTap?(g.location(in: self))
     }
 
     @objc private func handleLongPress(_ g: UILongPressGestureRecognizer) {
