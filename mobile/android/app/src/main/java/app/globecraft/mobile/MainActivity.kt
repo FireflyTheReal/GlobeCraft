@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -72,6 +73,9 @@ class MainActivity : Activity() {
     private var compassFollow = false
     /** The view looks where the phone points (Settings). */
     private var lookAround = false
+    /** Look-around's start: the phone's heading then, and the view's. */
+    private var lookFrom = Float.NaN
+    private var lookBase = 0f
     private var followTilt = 0f
     private var located = false
     /** A tap on My Location waits for the first position. */
@@ -171,9 +175,21 @@ class MainActivity : Activity() {
             }
             refreshMarkers()
         }
-        sensors.onOrientation = { heading, pitch ->
+        sensors.onOrientation = { heading, pitch, roll ->
             when {
-                lookAround -> globe.call("look", "heading" to heading.toDouble(), "pitch" to pitch.toDouble())
+                lookAround -> {
+                    // Relative to where look-around started: turning the phone turns the
+                    // view (a little more than the turn), and tilting it sideways too.
+                    if (lookFrom.isNaN()) {
+                        lookFrom = heading
+                        lookBase = globe.call("camera")?.let { JSONObject(it).optDouble("heading") }?.toFloat() ?: 0f
+                    }
+                    var turned = heading - lookFrom
+                    if (turned > 180) turned -= 360
+                    if (turned < -180) turned += 360
+                    val view = lookBase + turned * LOOK_TURN_GAIN + roll * LOOK_ROLL_GAIN
+                    globe.call("look", "heading" to ((view % 360 + 360) % 360).toDouble(), "pitch" to pitch.toDouble())
+                }
                 compassFollow -> globe.call("look", "heading" to heading.toDouble(), "pitch" to followTilt.toDouble())
             }
             view.resume()
@@ -1015,6 +1031,12 @@ class MainActivity : Activity() {
         content.addView(switch(getString(R.string.statistics), stats.visibility == View.VISIBLE) { on ->
             stats.visibility = if (on) View.VISIBLE else View.GONE
         })
+        content.addView(section(getString(R.string.app_icon)))
+        val iconRow = LinearLayout(this)
+        for ((alias, label) in listOf("IconGlobe" to R.string.icon_globe, "IconFlower" to R.string.icon_flower, "IconMac" to R.string.icon_mac)) {
+            iconRow.addView(action(getString(label) + if (alias == currentIcon()) " ✓" else "") { setIcon(alias); showSettings() })
+        }
+        content.addView(iconRow)
         content.addView(action(getString(R.string.share_view)) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } })
         content.addView(action(getString(R.string.share_picture)) { sharePicture() })
         content.addView(action(getString(R.string.share_log)) { shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log") })
@@ -1022,8 +1044,26 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("globecraft", MODE_PRIVATE)
 
+    /** The launcher icon in use: one of the manifest's three aliases. */
+    private fun currentIcon(): String = listOf("IconFlower", "IconMac").firstOrNull { alias ->
+        packageManager.getComponentEnabledSetting(ComponentName(this, "$packageName.$alias")) ==
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    } ?: "IconGlobe"
+
+    /** Shows `alias`'s icon in the launcher (it may take the launcher a moment). */
+    private fun setIcon(alias: String) {
+        for (other in listOf("IconGlobe", "IconFlower", "IconMac")) {
+            val state = if (other == alias) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, "$packageName.$other"), state, PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+
     private fun setLookAround(on: Boolean) {
         lookAround = on
+        lookFrom = Float.NaN
         if (on) {
             if (!sensors.startOrientation()) lookAround = false
         } else if (!compassFollow) {
@@ -1263,6 +1303,9 @@ class MainActivity : Activity() {
         const val STATION_REFRESH_MS = 3_000L
         const val PLANE_REFRESH_MS = 1_000L
         const val WIND_STEP_MS = 33L
+        /** Look-around: the view turns this much per degree the phone turns or tilts sideways. */
+        const val LOOK_TURN_GAIN = 1.3f
+        const val LOOK_ROLL_GAIN = 1.5f
         /** A quarter hour of the timeline every quarter second: an hour a second. */
         const val PLAY_STEP_MS = 250L
     }

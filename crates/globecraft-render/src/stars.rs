@@ -198,12 +198,27 @@ pub fn paint_behind(
     basis: &Basis,
     cfg: &crate::RenderCfg,
 ) {
+    paint_behind_sized(pixels, width, height, rows, basis, cfg, 1.0);
+}
+
+/// [`paint_behind`] with the stars' dots `dot_scale` times their usual size (the
+/// phones, held close, show them larger).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_behind_sized(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    rows: std::ops::Range<usize>,
+    basis: &Basis,
+    cfg: &crate::RenderCfg,
+    dot_scale: f64,
+) {
     let picture = Rect::from_min_size(Pos2::ZERO, emath::vec2(width as f32, height as f32));
     let space = Vec3::from(crate::space_color());
     // The stars' light over the strip, then the sky under each open pixel.
     let mut light = vec![Vec3::ZERO; width * rows.len()];
     if let Some(frame) = cfg.stars {
-        let scale = height as f64 / STILL_POINTS_HIGH;
+        let scale = height as f64 / STILL_POINTS_HIGH * dot_scale;
         for dot in seen(basis, frame, width as f64, height as f64, scale) {
             add_dot(&mut light, width, rows.clone(), dot);
         }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The brand's paper (assets/branding/globecraft/README.md): the app icons' tile. -->
+    <color name="icon_paper">#E9EDF1</color>
+</resources>

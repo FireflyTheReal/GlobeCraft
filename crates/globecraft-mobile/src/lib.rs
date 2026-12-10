@@ -61,6 +61,34 @@ pub mod wind;
 pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.
+/// The globe moving on after a gesture (see [`Globe::fling`]).
+#[derive(Clone, Copy)]
+struct Momentum {
+    pan: (f32, f32),
+    zoom: f32,
+    at: (f32, f32),
+}
+
+impl Momentum {
+    fn stopped(&self) -> bool {
+        self.pan.0.hypot(self.pan.1) < MIN_FLING_POINTS_S && self.zoom.abs() < MIN_FLING_ZOOM_S
+    }
+}
+
+/// Momentum fades by e in this time (seconds), as Google Maps' feels.
+const MOMENTUM_TIME_S: f32 = 0.33;
+/// Flings slower than these stop; faster than these are held to them.
+const MIN_FLING_POINTS_S: f32 = 20.0;
+const MIN_FLING_ZOOM_S: f32 = 0.05;
+const MAX_FLING_POINTS_S: f32 = 5000.0;
+const MAX_FLING_ZOOM_S: f32 = 6.0;
+/// A long pause between ticks (the app was away) moves at most this much.
+const MAX_COAST_STEP_S: f64 = 0.05;
+
+/// The stars' dots on the phone, against the desktop's: a phone is held close and
+/// its pixels are small.
+const STAR_DOT_SCALE: f64 = 2.0;
+
 /// Pictures on the ground with their pictures, and the sample that lays them.
 type GroundOverlays = (
     Vec<(
@@ -220,6 +248,8 @@ pub struct Globe {
     /// Microseconds the last frame took to render.
     render_us: Arc<AtomicU64>,
     flight: Option<Flight>,
+    /// The globe still moving after a quick drag or pinch let go.
+    momentum: Option<Momentum>,
     /// Seconds the timeline moved the sun from now.
     time_offset_secs: f64,
     boundaries: overlays::Boundaries,
@@ -338,13 +368,14 @@ impl Globe {
                 // The stars behind the frame, then the clouds over it: the desktop
                 // draws both in its own layers; the phones get them in the frame.
                 if request.cfg.stars.is_some() {
-                    globecraft_render::stars::paint_behind(
+                    globecraft_render::stars::paint_behind_sized(
                         &mut view.pixels,
                         width,
                         height,
                         0..height,
                         &request.basis,
                         &request.cfg,
+                        STAR_DOT_SCALE,
                     );
                 }
                 // Pictures on the ground (the rain radar) under the clouds.
@@ -429,6 +460,7 @@ impl Globe {
             overlay_frame: OverlayFrame::default(),
             render_us,
             flight: None,
+            momentum: None,
             time_offset_secs: 0.0,
             boundaries,
             station: sky::Station::default(),
@@ -532,6 +564,53 @@ impl Globe {
             EarthModel::default(),
         );
         self.moved();
+    }
+
+    /// The fingers let go while moving: the globe carries on at `pan` points a second
+    /// (the ground's drag) and zooms at `zoom` (natural log of the pinch's scale a
+    /// second, above 0 closer) around (`x`, `y`), slowing to a stop as on a map app.
+    pub fn fling(&mut self, pan: (f32, f32), zoom: f32, x: f32, y: f32) {
+        let clamp = |v: f32, most: f32| {
+            if v.is_finite() {
+                v.clamp(-most, most)
+            } else {
+                0.0
+            }
+        };
+        let momentum = Momentum {
+            pan: (
+                clamp(pan.0, MAX_FLING_POINTS_S),
+                clamp(pan.1, MAX_FLING_POINTS_S),
+            ),
+            zoom: clamp(zoom, MAX_FLING_ZOOM_S),
+            at: (x, y),
+        };
+        self.momentum = (!momentum.stopped()).then_some(momentum);
+        self.changed = true;
+    }
+
+    /// A finger touched the globe: any momentum stops.
+    pub fn stop_fling(&mut self) {
+        self.momentum = None;
+    }
+
+    /// Moves the globe on by its momentum over `dt` seconds, slowing it.
+    fn coast(&mut self, dt: f64) {
+        let Some(mut momentum) = self.momentum else {
+            return;
+        };
+        let dt = dt.min(MAX_COAST_STEP_S) as f32;
+        let (dx, dy) = (momentum.pan.0 * dt, momentum.pan.1 * dt);
+        if dx != 0.0 || dy != 0.0 {
+            self.pan(dx, dy);
+        }
+        if momentum.zoom != 0.0 {
+            self.pinch((momentum.zoom * dt).exp(), momentum.at.0, momentum.at.1);
+        }
+        let slow = (-dt / MOMENTUM_TIME_S).exp();
+        momentum.pan = (momentum.pan.0 * slow, momentum.pan.1 * slow);
+        momentum.zoom *= slow;
+        self.momentum = (!momentum.stopped()).then_some(momentum);
     }
 
     /// A two-finger turn by `degrees`, clockwise on screen: the map turns with it.
@@ -652,7 +731,7 @@ impl Globe {
         if self.layers.relief {
             lines.push(Provider::TerrainDem.source().attribution.clone());
         }
-        if self.layers.night_lights && self.layers.sunlight {
+        if self.layers.night_lights {
             lines.push(Provider::NightLights.source().attribution.clone());
         }
         if self.layers.borders || self.layers.labels {
@@ -751,7 +830,9 @@ impl Globe {
             lod_scale,
             level_blend: true,
             fixed_level: None,
-            night_lights: (self.layers.night_lights && self.layers.sunlight)
+            night_lights: self
+                .layers
+                .night_lights
                 .then(|| Provider::NightLights.source().edition_for(&date)),
             stars: self
                 .layers
@@ -1343,6 +1424,10 @@ impl Globe {
                 None => self.following = None,
             }
         }
+        if self.flight.is_some() {
+            self.momentum = None;
+        }
+        self.coast(dt);
         if let Some(flight) = &mut self.flight {
             self.cam = flight.advance(dt);
             if flight.is_finished() {
@@ -1424,6 +1509,7 @@ impl Globe {
         self.changed
             || self.motion_frame
             || self.flight.is_some()
+            || self.momentum.is_some()
             || self.tour.is_some()
             || self.following.is_some()
             || !self.worker.is_idle()

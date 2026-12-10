@@ -443,3 +443,33 @@ fn viewshed_sight_and_ground_overlay() {
         "the overlay's picture is read: {message}"
     );
 }
+
+/// The live feeds are built into the phone library (the workspace turns them off by
+/// default; without them aircraft, weather and clouds never ask for anything).
+#[test]
+fn live_feeds_are_on() {
+    const { assert!(globecraft_data::live::ENABLED) };
+}
+
+/// A fling carries the globe on, slows and stops; a touch stops it at once.
+#[test]
+fn a_fling_coasts_and_stops() {
+    let mut g = globe();
+    let start = (g.cam.lat, g.cam.lon);
+    g.call("fling", r#"{"vx":800,"vy":0,"zoom":0,"x":100,"y":75}"#);
+    assert!(g.busy());
+    g.tick();
+    std::thread::sleep(Duration::from_millis(30));
+    g.tick();
+    assert!((g.cam.lon - start.1).abs() > 1e-6, "moved on");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while g.momentum.is_some() {
+        assert!(Instant::now() < deadline, "never stopped");
+        std::thread::sleep(Duration::from_millis(20));
+        g.tick();
+    }
+    g.call("fling", r#"{"vx":0,"vy":0,"zoom":2,"x":100,"y":75}"#);
+    assert!(g.momentum.is_some());
+    g.call("stop_fling", "");
+    assert!(g.momentum.is_none());
+}

@@ -56,6 +56,16 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
     private var turnSinceStart: CGFloat = 0
     private var moveSinceStart = CGPoint.zero
     private var lastMove = CGPoint.zero
+    /// Two fingers turn the map only once they twisted past `rotateStart` (radians).
+    private var rotating = false
+    private let rotateStart: CGFloat = 15 * .pi / 180
+    /// Double-tap, hold and drag: down zooms in, up out (e times per 120 points).
+    private let quickZoom = UILongPressGestureRecognizer()
+    private var quickStart = CGPoint.zero
+    private var quickLastY: CGFloat = 0
+    private var quickRate: CGFloat = 0
+    private var quickTime: CFTimeInterval = 0
+    private var lastPinchAt = CGPoint.zero
 
     init(globe: OpaquePointer) {
         self.globe = globe
@@ -84,7 +94,10 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         hold.minimumPressDuration = 0.45
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
         tap.require(toFail: doubleTap)
-        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap, hold, tap] {
+        quickZoom.numberOfTapsRequired = 1
+        quickZoom.minimumPressDuration = 0
+        quickZoom.addTarget(self, action: #selector(handleQuickZoom))
+        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap, hold, tap, quickZoom] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -167,11 +180,56 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
     // MARK: Gestures (points)
 
     @objc private func handleOnePan(_ g: UIPanGestureRecognizer) {
+        // A double-tap drag zooms instead.
+        if quickZoom.state == .began || quickZoom.state == .changed {
+            g.setTranslation(.zero, in: self)
+            return
+        }
         let t = g.translation(in: self)
         gc_pan(globe, Float(t.x), Float(t.y))
         g.setTranslation(.zero, in: self)
         onMoved?()
+        if g.state == .ended {
+            // Let go while moving: the globe carries on and slows.
+            let v = g.velocity(in: self)
+            if hypot(v.x, v.y) > 150 { fling(vx: v.x, vy: v.y, zoom: 0, at: .zero) }
+        }
         start()
+    }
+
+    /// Hands momentum to the globe (points a second; zoom as ln of scale a second).
+    private func fling(vx: CGFloat, vy: CGFloat, zoom: CGFloat, at: CGPoint) {
+        let args = "{\"vx\":\(vx),\"vy\":\(vy),\"zoom\":\(zoom),\"x\":\(at.x),\"y\":\(at.y)}"
+        gc_string_free(gc_call(globe, "fling", args))
+        start()
+    }
+
+    @objc private func handleQuickZoom(_ g: UILongPressGestureRecognizer) {
+        let at = g.location(in: self)
+        switch g.state {
+        case .began:
+            quickStart = at
+            quickLastY = at.y
+            quickRate = 0
+            quickTime = CACurrentMediaTime()
+        case .changed:
+            let dy = at.y - quickLastY
+            quickLastY = at.y
+            guard abs(at.y - quickStart.y) > 8 else { return }
+            let log = dy / 120
+            gc_pinch(globe, Float(exp(log)), Float(quickStart.x), Float(quickStart.y))
+            let now = CACurrentMediaTime()
+            if now > quickTime { quickRate = 0.6 * quickRate + 0.4 * log / CGFloat(now - quickTime) }
+            quickTime = now
+            onMoved?()
+            start()
+        case .ended:
+            if abs(at.y - quickStart.y) > 8, CACurrentMediaTime() - quickTime < 0.1 {
+                fling(vx: 0, vy: 0, zoom: quickRate, at: quickStart)
+            }
+        default:
+            break
+        }
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
@@ -184,8 +242,11 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
+        // A finger on the globe stops it.
+        gc_string_free(gc_call(globe, "stop_fling", "{}"))
         if (event?.allTouches?.count ?? 0) >= 2 {
             twoFinger = .undecided
+            rotating = false
             pinchSinceStart = 1
             turnSinceStart = 0
             moveSinceStart = .zero
@@ -207,7 +268,6 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
             twoFinger = .zoomRotate
             let at = pinch.numberOfTouches >= 2 ? pinch.location(in: self) : CGPoint(x: bounds.midX, y: bounds.midY)
             gc_pinch(globe, Float(pinchSinceStart), Float(at.x), Float(at.y))
-            gc_rotate(globe, Float(turnSinceStart * 180 / .pi))
             gc_pan(globe, Float(moveSinceStart.x), Float(moveSinceStart.y))
         }
     }
@@ -238,9 +298,14 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         case .undecided:
             pinchSinceStart *= g.scale
             decide()
+        case .zoomRotate where g.state == .ended:
+            // Let go while pinching: the zoom carries on and slows.
+            let v = twoPan.velocity(in: self)
+            fling(vx: v.x, vy: v.y, zoom: g.velocity, at: lastPinchAt)
         case .zoomRotate where g.numberOfTouches >= 2:
             let at = g.location(in: self)
             gc_pinch(globe, Float(g.scale), Float(at.x), Float(at.y))
+            lastPinchAt = at
         default:
             break
         }
@@ -254,8 +319,14 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
             turnSinceStart += g.rotation
             decide()
         case .zoomRotate:
-            // UIKit's rotation is clockwise-positive, in radians.
-            gc_rotate(globe, Float(g.rotation * 180 / .pi))
+            // No turning while pinching until the fingers clearly twist; UIKit's
+            // rotation is clockwise-positive, in radians.
+            if rotating {
+                gc_rotate(globe, Float(g.rotation * 180 / .pi))
+            } else {
+                turnSinceStart += g.rotation
+                if abs(turnSinceStart) > rotateStart { rotating = true }
+            }
         case .tilt:
             break
         }

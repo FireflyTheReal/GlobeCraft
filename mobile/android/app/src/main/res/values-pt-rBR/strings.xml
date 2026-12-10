@@ -105,4 +105,8 @@
     <string name="on_ground">em solo</string>
     <string name="board_none">Nenhum voo com indicativo perto deste aeroporto agora. Ative Aeronaves para os dados mais recentes.</string>
     <string name="board_loading">Procurando voos…</string>
+    <string name="app_icon">Ícone do app</string>
+    <string name="icon_globe">Globo</string>
+    <string name="icon_flower">Flor</string>
+    <string name="icon_mac">Mac</string>
 </resources>

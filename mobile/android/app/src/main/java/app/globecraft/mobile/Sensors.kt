@@ -15,6 +15,7 @@ import android.net.NetworkCapabilities
 import android.os.Looper
 import android.view.Surface
 import android.view.WindowManager
+import kotlin.math.atan2
 
 /**
  * The phone's own senses for the globe: its position (GPS or network), which way it
@@ -27,13 +28,18 @@ class Sensors(private val context: Context) {
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
     var onLocation: ((Location) -> Unit)? = null
-    /** Heading (degrees from north) and pitch (0 looking down, 90 at the horizon). */
-    var onOrientation: ((Float, Float) -> Unit)? = null
+    /**
+     * Heading (degrees from north), pitch (0 looking down, 90 at the horizon) and roll
+     * (degrees, the phone tilted sideways: right side down positive), all smoothed.
+     */
+    var onOrientation: ((Float, Float, Float) -> Unit)? = null
     var onMetered: ((Boolean) -> Unit)? = null
 
     private var locating = false
     private var orienting = false
     private var smoothedHeading = Float.NaN
+    private var smoothedPitch = Float.NaN
+    private var smoothedRoll = Float.NaN
 
     private val locationListener = LocationListener { location -> onLocation?.invoke(location) }
 
@@ -79,14 +85,28 @@ class Sensors(private val context: Context) {
             // Held flat, the upright frame's heading is unstable: take the screen's top.
             SensorManager.getOrientation(rotation, angles)
             val flat = (Math.toDegrees(angles[0].toDouble()).toFloat() + turnDegrees(turn) + 360f) % 360f
+            // Sideways tilt (right side down positive), from how high the screen's right
+            // and top edges point: about the axis out of the screen held upright, about
+            // the screen's up axis held flat.
+            val (right, up) = when (turn) {
+                Surface.ROTATION_90 -> rotation[7] to -rotation[6]
+                Surface.ROTATION_180 -> -rotation[6] to -rotation[7]
+                Surface.ROTATION_270 -> -rotation[7] to rotation[6]
+                else -> rotation[6] to rotation[7]
+            }
+            val uprightRoll = Math.toDegrees(atan2(-right.toDouble(), up.toDouble())).toFloat()
+            val flatRoll = Math.toDegrees(atan2(-right.toDouble(), rotation[8].toDouble())).toFloat()
             val heading = if (pitch < UPRIGHT_FROM_DEG) flat else upright
+            val roll = (if (pitch < UPRIGHT_FROM_DEG) flatRoll else uprightRoll).coerceIn(-90f, 90f)
+            smoothedPitch = if (smoothedPitch.isNaN()) pitch else smoothedPitch + (pitch - smoothedPitch) * TILT_SMOOTHING
+            smoothedRoll = if (smoothedRoll.isNaN()) roll else smoothedRoll + (roll - smoothedRoll) * TILT_SMOOTHING
             smoothedHeading = if (smoothedHeading.isNaN()) heading else {
                 var d = heading - smoothedHeading
                 if (d > 180) d -= 360
                 if (d < -180) d += 360
                 (smoothedHeading + d * HEADING_SMOOTHING + 360f) % 360f
             }
-            onOrientation?.invoke(smoothedHeading, pitch)
+            onOrientation?.invoke(smoothedHeading, smoothedPitch, smoothedRoll)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         private fun turnDegrees(turn: Int) = when (turn) {
@@ -103,6 +123,8 @@ class Sensors(private val context: Context) {
         val sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return false
         orienting = sensors.registerListener(orientationListener, sensor, SensorManager.SENSOR_DELAY_GAME)
         smoothedHeading = Float.NaN
+        smoothedPitch = Float.NaN
+        smoothedRoll = Float.NaN
         return orienting
     }
 
@@ -133,7 +155,9 @@ class Sensors(private val context: Context) {
         const val LOCATION_INTERVAL_MS = 2_000L
         const val LOCATION_MIN_METRES = 2f
         /** Each sensor reading moves the heading this share of the way. */
-        const val HEADING_SMOOTHING = 0.15f
+        const val HEADING_SMOOTHING = 0.2f
+        /** Pitch and roll move this share of the way each reading (about 50 a second). */
+        const val TILT_SMOOTHING = 0.25f
         /** Raised past this, the phone counts as held upright (looking out of its back). */
         const val UPRIGHT_FROM_DEG = 45f
     }

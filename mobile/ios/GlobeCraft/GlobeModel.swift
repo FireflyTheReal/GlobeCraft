@@ -908,12 +908,20 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// Look-around: the view looks out of the back of the device, its compass heading
     /// and how far it is raised from lying flat (0) to upright (90).
+    private var lookFrom: Double?
+    private var lookBase: Double = 0
+    private var lookTurn: Double = 0
+    private var lookPitch: Double = 0
+    private var lookRoll: Double = 0
+
     private func startMotion() {
+        lookFrom = nil
+        lookTurn = 0
         guard motion.isDeviceMotionAvailable else {
             lookAround = false
             return
         }
-        motion.deviceMotionUpdateInterval = 1.0 / 30
+        motion.deviceMotionUpdateInterval = 1.0 / 60
         motion.startDeviceMotionUpdates(using: .xMagneticNorthZVertical, to: .main) { [weak self] data, _ in
             guard let self, let m = data?.attitude.rotationMatrix else { return }
             // The back of the device (−z) in the north-west-up frame: x north, y west.
@@ -925,7 +933,26 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
                 // Lying flat the back points down: take the device's top instead.
                 heading = atan2(-m.m22, m.m21) * 180 / .pi
             }
-            self.call("look", ["heading": (heading + 360).truncatingRemainder(dividingBy: 360), "pitch": pitch])
+            // Sideways tilt, right side down positive: about the screen's normal held
+            // upright, about its up axis held flat.
+            let roll = (pitch > 45 ? atan2(-m.m13, m.m23) : atan2(-m.m13, m.m33)) * 180 / .pi
+            // Relative to where look-around started: turning the device turns the view
+            // a little more than the turn, and tilting it sideways turns it too; smoothed.
+            if self.lookFrom == nil {
+                self.lookFrom = heading
+                self.lookBase = (self.callObject("camera")?["heading"] as? NSNumber)?.doubleValue ?? 0
+                self.lookPitch = pitch
+                self.lookRoll = roll
+            }
+            self.lookPitch += (pitch - self.lookPitch) * 0.25
+            self.lookRoll += (max(-90, min(90, roll)) - self.lookRoll) * 0.25
+            var turned = heading - (self.lookFrom ?? heading)
+            if turned > 180 { turned -= 360 }
+            if turned < -180 { turned += 360 }
+            self.lookTurn += (turned - self.lookTurn) * 0.3
+            let view = self.lookBase + self.lookTurn * 1.3 + self.lookRoll * 1.5
+            let wrapped = (view.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+            self.call("look", ["heading": wrapped, "pitch": self.lookPitch])
             self.refreshCamera()
             self.wake?()
         }

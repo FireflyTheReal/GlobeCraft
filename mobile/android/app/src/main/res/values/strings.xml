@@ -106,4 +106,8 @@
     <string name="on_ground">on the ground</string>
     <string name="board_none">No flights with a callsign near this airport now. Turn on Aircraft for the latest.</string>
     <string name="board_loading">Looking for flights…</string>
+    <string name="app_icon">App icon</string>
+    <string name="icon_globe">Globe</string>
+    <string name="icon_flower">Flower</string>
+    <string name="icon_mac">Mac</string>
 </resources>

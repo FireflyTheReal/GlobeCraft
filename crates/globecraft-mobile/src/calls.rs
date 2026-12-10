@@ -248,6 +248,15 @@ impl Globe {
                 return None;
             }
             "viewshed_state" => return self.viewshed_json(),
+            "fling" => {
+                let n = |key: &str| number(&args, key).unwrap_or(0.0) as f32;
+                self.fling((n("vx"), n("vy")), n("zoom"), n("x"), n("y"));
+                return None;
+            }
+            "stop_fling" => {
+                self.stop_fling();
+                return None;
+            }
             "airport_board" => json!({ "ok": self.airport_board(text(&args, "code")) }),
             "clear_viewshed" => {
                 self.clear_viewshed();

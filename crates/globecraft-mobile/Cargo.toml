@@ -21,7 +21,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 globecraft-core.workspace = true
-globecraft-data.workspace = true
+globecraft-data = { workspace = true, features = ["live"] }
 globecraft-render = { workspace = true, features = ["gpu"] }
 emath.workspace = true
 image.workspace = true
