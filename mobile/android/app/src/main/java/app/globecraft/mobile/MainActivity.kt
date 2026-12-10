@@ -764,17 +764,22 @@ class MainActivity : Activity() {
         if (handle != 0L) globe.call("trim_memory")
     }
 
-    /** While the sheet is open, Back closes it (the system's back callback). */
-    private val closeSheet = android.window.OnBackInvokedCallback { sheet.hide() }
+    /**
+     * While the sheet is open, Back closes it (the system's back callback, Android 13+).
+     * Made only there: the class does not exist on Android 11 and 12.
+     */
+    private var closeSheet: Any? = null
     private var closingOnBack = false
 
     private fun backCloses(on: Boolean) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || on == closingOnBack) return
         closingOnBack = on
+        val callback = (closeSheet as? android.window.OnBackInvokedCallback)
+            ?: android.window.OnBackInvokedCallback { sheet.hide() }.also { closeSheet = it }
         if (on) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, closeSheet)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
         } else {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(closeSheet)
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
         }
     }
 
