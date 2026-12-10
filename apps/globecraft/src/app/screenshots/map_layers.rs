@@ -945,6 +945,45 @@ fn building_models_screenshots() {
         let geometry =
             globecraft_render::live_layers::LivePreparer::with_elevation(app.tiles.cache.clone())
                 .prepare(input);
+        // GLOBECRAFT_SHOT_CPU_PAINT=1: the same blocks painted on the CPU (as the phone
+        // draws them) over the frame, beside the picture above.
+        if std::env::var("GLOBECRAFT_SHOT_CPU_PAINT").is_ok_and(|v| v == "1")
+            && let Some(frame) = app.frame.image.as_ref()
+        {
+            let screen_rows = frame.screen_height();
+            let rect = egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(frame.width as f32, screen_rows as f32),
+            );
+            let aspect = f64::from(rect.width() / rect.height());
+            let input = app.live_layer_input(app.view_basis(aspect), rect, app.cam, 1.0);
+            let mesh = globecraft_render::live_layers::LivePreparer::with_elevation(
+                app.tiles.cache.clone(),
+            )
+            .prepare(input);
+            let mut pixels = frame.pixels.as_ref().clone();
+            let started = std::time::Instant::now();
+            globecraft_render::live_layers::paint_buildings(
+                &mesh.buildings,
+                rect,
+                globecraft_render::live_layers::FramePixels {
+                    pixels: &mut pixels,
+                    width: frame.width,
+                    height: frame.height,
+                },
+                frame.screen,
+            );
+            println!(
+                "{name}: painted {} triangles on the CPU in {:?}",
+                mesh.buildings.indices.len() / 3,
+                started.elapsed()
+            );
+            let image = image::RgbaImage::from_raw(frame.width as u32, frame.height as u32, pixels)
+                .expect("frame size");
+            image
+                .save(dir.join(format!("{name}-cpu.png")))
+                .expect("save the CPU painting");
+        }
         println!(
             "{name}: {tiles} model tiles, {buildings} buildings, {} triangles drawn, projected in {:?}",
             geometry.buildings.indices.len() / 3,
