@@ -1665,6 +1665,7 @@ mod march_tests {
             dem: Vec::new(),
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
+            polar_shift: Default::default(),
             now: std::time::Instant::now(),
         };
         let cfg = TerrainCfg::new(1.0, 1.0);
@@ -1715,6 +1716,7 @@ mod march_tests {
             dem: Vec::new(),
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
+            polar_shift: Default::default(),
             now: std::time::Instant::now(),
         };
         let (ray, hits) = ray_from(origin, direction, geometry);
@@ -1755,6 +1757,7 @@ mod march_tests {
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1828,6 +1831,7 @@ mod march_tests {
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1893,6 +1897,7 @@ mod march_tests {
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1952,6 +1957,7 @@ mod march_tests {
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now,
             };
             let side = up.cross(DVec3::Z).normalize();
@@ -1989,6 +1995,7 @@ mod march_tests {
             dem: Vec::new(),
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
+            polar_shift: Default::default(),
             now: std::time::Instant::now(),
         };
         let mut down_at = |lat: f64| {
@@ -2027,6 +2034,7 @@ mod march_tests {
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now: std::time::Instant::now(),
             };
             let up = globecraft_core::math::ll_to_v3(30.0, 80.0);

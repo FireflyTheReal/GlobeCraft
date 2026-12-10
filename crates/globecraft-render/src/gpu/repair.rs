@@ -31,6 +31,7 @@ pub(super) fn pixels(
                 dem: Vec::new(),
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
+                polar_shift: Default::default(),
                 now,
             };
             for (offset, row) in rows.chunks_mut(request.width * 4).enumerate() {

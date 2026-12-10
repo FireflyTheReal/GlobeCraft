@@ -699,6 +699,51 @@ fn polar_screenshot() {
     }
 }
 
+/// Where each polar cap meets the imagery, under Esri's and under an early Wayback
+/// release (`GLOBECRAFT_WAYBACK_DATE`, default its first, 2014), without sunlight: the
+/// cap follows the release's colours there. Manual: needs the network.
+#[test]
+#[ignore = "manual: renders the polar seams under Esri and a Wayback release"]
+fn polar_wayback_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let date = std::env::var("GLOBECRAFT_WAYBACK_DATE").unwrap_or_else(|_| "2014-02-20".into());
+    let mut h = harness(ThemePreference::Dark);
+    // The Arctic's winter night would hide its seam.
+    h.state_mut()
+        .run("layer.show", json!({"layer": "sunlight", "visible": false}))
+        .expect("sunlight");
+    for (basemap, label) in [("satellite", "esri"), ("wayback", "wayback")] {
+        h.state_mut()
+            .run("layer.basemap", json!({"basemap": basemap}))
+            .expect("basemap");
+        if basemap == "wayback" {
+            // The release list arrives from the network first.
+            for _ in 0..50 {
+                if h.state_mut()
+                    .run("layer.waybackRelease", json!({"date": date}))
+                    .is_ok()
+                {
+                    break;
+                }
+                settle(&mut h, 0.5);
+            }
+        }
+        for (pole, lat, lon) in [("north", 83.5, 20.0), ("south", -83.0, 60.0)] {
+            h.state_mut()
+                .run(
+                    "camera.set",
+                    json!({"lat": lat, "lon": lon, "altitude_km": 1_200.0, "heading_deg": 0.0}),
+                )
+                .expect("camera");
+            settle(&mut h, 8.0);
+            save(&mut h, &dir, &format!("31-polar-{pole}-seam-{label}"));
+        }
+    }
+}
+
 /// Buildings as blocks over a city, straight down and tilted, by day with the sun and
 /// without it: for judging their look by eye (roadmap 8.6). Manual.
 /// `GLOBECRAFT_SHOT_LAT` / `_LON` move it elsewhere (default: Munich's old town).

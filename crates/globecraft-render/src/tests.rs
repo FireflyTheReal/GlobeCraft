@@ -131,6 +131,7 @@ fn local_tile_lookup_is_deduplicated_and_keeps_the_nearest_miss() {
         dem: Vec::new(),
         dem_placed: Vec::new(),
         dem_index: HashMap::default(),
+        polar_shift: Default::default(),
         now: std::time::Instant::now(),
     };
     for dist in [100.0, 80.0, 40.0, 30.0, 50.0] {
