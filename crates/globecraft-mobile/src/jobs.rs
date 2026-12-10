@@ -3,7 +3,7 @@
 
 use globecraft_core::{
     language::Lang,
-    placemark::{PlaceItem, PlacePath, Placemark},
+    placemark::{GroundOverlay, PlaceItem, PlacePath, Placemark},
     tour::Tour,
 };
 use globecraft_data::runtime::ServiceRuntime;
@@ -59,6 +59,8 @@ pub(crate) struct KmlContent {
     pub(crate) markers: Vec<Placemark>,
     pub(crate) paths: Vec<PlacePath>,
     pub(crate) tours: Vec<Tour>,
+    /// Pictures on the ground, each with its picture (those that could be had).
+    pub(crate) overlays: Vec<(GroundOverlay, Arc<image::RgbaImage>)>,
 }
 
 /// A KML or KMZ file's content, read off the host's thread.
@@ -68,17 +70,35 @@ pub(crate) fn open_kml(
     lang: Lang,
     out: Slot<Result<KmlContent, String>>,
 ) {
-    runtime.handle().spawn_blocking(move || {
-        let read = globecraft_data::kml::load_kml(&path, lang)
-            .map(|places| KmlContent {
-                markers: places.markers(false).cloned().collect(),
-                paths: places.paths(false).map(|(_, path)| path.clone()).collect(),
-                tours: tours_in(&places.roots),
-            })
-            .map_err(|error| error.to_string());
-        out.put(read);
+    let handle = runtime.handle().clone();
+    runtime.handle().spawn(async move {
+        let read = handle
+            .spawn_blocking(move || globecraft_data::kml::load_kml(&path, lang))
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|read| read.map_err(|error| error.to_string()));
+        let places = match read {
+            Ok(places) => places,
+            Err(error) => return out.put(Err(error)),
+        };
+        let mut overlays = Vec::new();
+        for (_, overlay) in places.overlays(false).take(MAX_OVERLAYS) {
+            match globecraft_data::files::load_overlay_picture(&overlay.href).await {
+                Ok(picture) => overlays.push((overlay.clone(), picture)),
+                Err(error) => globecraft_data::log_line!("overlay {}: {error}", overlay.name),
+            }
+        }
+        out.put(Ok(KmlContent {
+            markers: places.markers(false).cloned().collect(),
+            paths: places.paths(false).map(|(_, path)| path.clone()).collect(),
+            tours: tours_in(&places.roots),
+            overlays,
+        }));
     });
 }
+
+/// Pictures on the ground read from one file at most (each up to 64 MiB decoded).
+const MAX_OVERLAYS: usize = 4;
 
 /// The tours in `nodes` and their folders, in order.
 fn tours_in(nodes: &[globecraft_core::placemark::PlaceNode]) -> Vec<Tour> {

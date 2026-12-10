@@ -112,6 +112,7 @@ struct PickedPlace {
     let lon: Double
     let country: String?
     let elevation: Double?
+    let localTime: String?
 }
 
 /// What the bottom sheet shows.
@@ -129,6 +130,7 @@ enum SheetContent: Identifiable {
     case catalogue
     case terrain
     case measure
+    case viewshed
     case settings
 
     var id: String {
@@ -145,6 +147,7 @@ enum SheetContent: Identifiable {
         case .catalogue: return "catalogue"
         case .terrain: return "terrain"
         case .measure: return "measure"
+        case .viewshed: return "viewshed"
         case .settings: return "settings"
         }
     }
@@ -404,7 +407,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         sheet = .place(PickedPlace(lat: place["lat"] as? Double ?? 0, lon: place["lon"] as? Double ?? 0,
                                    country: place["country"] as? String,
-                                   elevation: place["elevation_m"] as? Double))
+                                   elevation: place["elevation_m"] as? Double,
+                                   localTime: place["local_time"] as? String))
         detent = .height(80)
     }
 
@@ -582,6 +586,8 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func endMeasure() {
         measuring = false
+        sight = false
+        call("sight", ["on": false])
         call("measure_clear")
         refreshMarkers()
         sheet = nil
@@ -598,11 +604,49 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             ? NSLocalizedString("measure_help", comment: "")
             : parts.joined(separator: " · ")
         measureClosed = state["closed"] as? Bool ?? false
+        measurePoints = state["points"] as? Int ?? 0
         sheet = .measure
         detent = .height(80)
     }
 
     @Published var measureClosed = false
+    @Published var measurePoints = 0
+    /// Line of sight along the ruler's first line.
+    @Published var sight = false
+
+    func setSight(_ on: Bool) {
+        sight = on
+        call("sight", ["on": on])
+        refreshMarkers()
+    }
+
+    // MARK: Viewshed
+
+    @Published var viewshedText = ""
+
+    func viewshed(from place: PickedPlace) {
+        call("viewshed", ["lat": place.lat, "lon": place.lon])
+        wake?()
+        sheet = .viewshed
+        detent = .height(80)
+        pollViewshed()
+    }
+
+    private func pollViewshed() {
+        guard case .viewshed = sheet else { return }
+        if let share = (callObject("viewshed_state")?["seen_share"] as? NSNumber)?.doubleValue {
+            viewshedText = String(format: NSLocalizedString("viewshed_seen", comment: ""), Int((share * 100).rounded()))
+        } else {
+            viewshedText = NSLocalizedString("viewshed_working", comment: "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.pollViewshed() }
+        }
+    }
+
+    func clearViewshed() {
+        call("clear_viewshed")
+        wake?()
+        sheet = nil
+    }
 
     // MARK: My places
 

@@ -60,6 +60,15 @@ mod vectors;
 pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.
+/// Pictures on the ground with their pictures, and the sample that lays them.
+type GroundOverlays = (
+    Vec<(
+        globecraft_core::placemark::GroundOverlay,
+        Arc<image::RgbaImage>,
+    )>,
+    globecraft_render::screen_raster::Sample,
+);
+
 const SETTLE: Duration = Duration::from_millis(150);
 /// Raster size while a gesture moves the globe, relative to a still frame's, unless
 /// the host sets another (the phone's motion quality setting).
@@ -251,11 +260,21 @@ pub struct Globe {
     kml_out: jobs::Slot<Result<jobs::KmlContent, String>>,
     /// Paths and polygons, and tours, from KML files.
     kml_paths: Vec<globecraft_core::placemark::PlacePath>,
+    /// Pictures on the ground from opened KML files, and their sample.
+    ground_overlays: Option<GroundOverlays>,
     tours: Vec<globecraft_core::tour::Tour>,
     /// The tour playing.
     tour: Option<globecraft_core::tour::TourPlayer>,
     /// What the camera rides with.
     following: Option<Follow>,
+    /// The viewshed: where it is taken from, the sweep shown, the one under way.
+    viewshed_at: Option<(f64, f64)>,
+    viewshed_shown: Option<Arc<globecraft_render::sight::Viewshed>>,
+    viewshed_out: jobs::Slot<globecraft_render::sight::Viewshed>,
+    viewshed_sweeps: u8,
+    viewshed_generation: u64,
+    /// Line of sight along the ruler's first line.
+    sight: bool,
     /// Municipal lines and the land-sea border by day (Settings › Globe).
     municipal: bool,
     coastlines: bool,
@@ -433,9 +452,16 @@ impl Globe {
             search_out: jobs::Slot::default(),
             kml_out: jobs::Slot::default(),
             kml_paths: Vec::new(),
+            ground_overlays: None,
             tours: Vec::new(),
             tour: None,
             following: None,
+            viewshed_at: None,
+            viewshed_shown: None,
+            viewshed_out: jobs::Slot::default(),
+            viewshed_sweeps: 0,
+            viewshed_generation: 0,
+            sight: false,
             municipal: false,
             coastlines: false,
             messages: Vec::new(),
@@ -795,6 +821,26 @@ impl Globe {
                 height: height.div_ceil(2),
                 data,
                 sample: globecraft_render::weather::user_raster_sample(library),
+            });
+        }
+        if let Some((_, sample)) = &self.ground_overlays {
+            jobs.push(RasterJob {
+                name: "ground_overlays",
+                rect: self.rect(),
+                width: width.div_ceil(2),
+                height: height.div_ceil(2),
+                data: RasterData::default(),
+                sample: sample.clone(),
+            });
+        }
+        if let Some(viewshed) = &self.viewshed_shown {
+            jobs.push(RasterJob {
+                name: "viewshed",
+                rect: self.rect(),
+                width: width.div_ceil(2),
+                height: height.div_ceil(2),
+                data: RasterData::default().hold(viewshed.clone()),
+                sample: globecraft_render::sight::viewshed_sample(viewshed.clone()),
             });
         }
         if let Some(radar) = self.maps.radar().filter(|_| self.layers.radar) {
@@ -1170,6 +1216,17 @@ impl Globe {
                 self.places.extend(content.markers);
                 self.kml_paths.extend(content.paths);
                 self.tours.extend(content.tours);
+                if !content.overlays.is_empty() {
+                    let mut overlays = self
+                        .ground_overlays
+                        .as_ref()
+                        .map(|o| o.0.clone())
+                        .unwrap_or_default();
+                    overlays.extend(content.overlays);
+                    let sample =
+                        globecraft_render::ground_overlays::ground_overlay_sample(overlays.clone());
+                    self.ground_overlays = Some((overlays, sample));
+                }
                 let tours: Vec<_> = self.tours.iter().map(|tour| tour.name.clone()).collect();
                 self.messages
                     .push(serde_json::json!({ "places": list, "tours": tours }).to_string());
@@ -1242,6 +1299,7 @@ impl Globe {
             self.changed = true;
         }
         self.update_wayback();
+        self.update_viewshed();
         if self.station.take_arrival() {
             self.changed = true;
         }

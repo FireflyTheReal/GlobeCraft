@@ -95,4 +95,8 @@
     <string name="municipal">Municipal borders</string>
     <string name="coastlines">Coastlines</string>
     <string name="group_map">Map details (OpenStreetMap)</string>
+    <string name="viewshed">Viewshed</string>
+    <string name="viewshed_working">Working out what is seen…</string>
+    <string name="viewshed_seen">%1$d%% of the ground within 20 km is seen</string>
+    <string name="line_of_sight">Line of sight</string>
 </resources>

@@ -65,6 +65,9 @@ pub(crate) struct Path {
 const TEMPERATURE_ALPHA: f32 = 0.5;
 const PRESSURE_ALPHA: f32 = 0.45;
 const PRECIPITATION_ALPHA: f32 = 1.0;
+/// Sea names shown: at least this share of the camera's altitude across, at most so many.
+const MARINE_MIN_SHARE: f64 = 0.05;
+const MAX_MARINE_NAMES: usize = 300;
 /// Passes listed at most.
 const MAX_PASSES: usize = 5;
 /// Points of one layer drawn at most (the biggest values first).
@@ -94,6 +97,11 @@ pub(crate) struct Extras {
     fields: Fields,
     library: HashMap<&'static str, Stream>,
     vectors: crate::vectors::Vectors,
+    marine: globecraft_data::marine_names::LiveMarineNames,
+    /// Time zones: their outlines while the layer shows, and the local time of a
+    /// picked place (loaded at the first pick).
+    time_zones: globecraft_data::timezones::LiveTimeZones,
+    zones_wanted: bool,
 }
 
 #[derive(Default)]
@@ -112,7 +120,9 @@ enum Stream {
 }
 
 /// The built-in live layers: id, label key (the desktop's), group.
-const LIVE: [(&str, &str, &str); 19] = [
+const LIVE: [(&str, &str, &str); 21] = [
+    ("marine", "layers-sea-names-toggle", "map"),
+    ("time_zones", "layers-timezones-toggle", "map"),
     ("roads", "layers-roads-toggle", "map"),
     ("transport", "layers-railways-toggle", "map"),
     ("poi", "layers-poi-toggle", "map"),
@@ -246,6 +256,13 @@ impl Extras {
             photos: self.on.contains("photos"),
         };
         self.vectors.update(runtime, shown, view);
+        self.marine
+            .update(runtime, self.on.contains("marine"), || {});
+        self.time_zones.update(
+            runtime,
+            self.zones_wanted || self.on.contains("time_zones"),
+            || {},
+        );
         self.webcams.update(
             runtime,
             WebcamQuery {
@@ -379,6 +396,23 @@ impl Extras {
             .hash(&mut hash);
         self.aurora().as_ref().map(Arc::as_ptr).hash(&mut hash);
         hash.finish()
+    }
+
+    /// The local time at (`lat`, `lon`) at `unix` (`14:05 UTC+1 CET · Europe/Berlin`),
+    /// once the zones are loaded; asking starts their download.
+    pub(crate) fn local_time(&mut self, lat: f64, lon: f64, unix: f64) -> Option<String> {
+        self.zones_wanted = true;
+        let zones = self.time_zones.zones()?;
+        let zone = zones.zone_at(lat, lon)?;
+        let time = zone.local_time(unix)?;
+        let abbreviation = time
+            .abbreviation
+            .map(|a| format!(" {a}"))
+            .unwrap_or_default();
+        Some(format!(
+            "{} {}{abbreviation} · {}",
+            time.time, time.offset, zone.tzid
+        ))
     }
 
     /// Where the satellite `norad` is over the ground at `unix`.
@@ -615,12 +649,53 @@ impl Extras {
             marks.extend(feature_marks(&features, preset));
         }
         marks.extend(self.vectors.marks());
+        if self.is_on("marine")
+            && let Some(names) = self.marine.names()
+        {
+            // Names the size of a good part of the view, largest first.
+            let smallest_km = cam.alt * MARINE_MIN_SHARE;
+            for name in names
+                .names
+                .iter()
+                .filter(|n| n.size_km >= smallest_km)
+                .take(MAX_MARINE_NAMES)
+            {
+                if !near(cam, name.lat, name.lon) {
+                    continue;
+                }
+                marks.push(Mark {
+                    lat: name.lat,
+                    lon: name.lon,
+                    colour: [140, 200, 255],
+                    size: 0.0,
+                    label: Some(name.name.clone()),
+                    info: Info {
+                        title: name.name.clone(),
+                        ..Info::default()
+                    },
+                });
+            }
+        }
         marks
     }
 
     /// Every line to draw: storms' tracks, the library's lines.
     pub(crate) fn paths(&self, unix: f64) -> Vec<Path> {
         let mut paths = self.vectors.paths();
+        if self.is_on("time_zones")
+            && let Some(zones) = self.time_zones.zones()
+        {
+            for zone in &zones.zones {
+                for ring in zone.polygons.iter().flatten() {
+                    paths.push(Path {
+                        points: ring.clone(),
+                        colour: [255, 200, 120],
+                        width: 1.0,
+                        dashed: true,
+                    });
+                }
+            }
+        }
         if self.is_on("cyclones")
             && let Some(storms) = self.cyclones.storms()
         {
@@ -688,6 +763,8 @@ impl Extras {
             ("waters", "© OpenStreetMap contributors"),
             ("parks", "© OpenStreetMap contributors"),
             ("photos", "Photos: Panoramax (CC BY-SA), Mapillary"),
+            ("marine", "Sea names: Marine Regions"),
+            ("time_zones", "Time zones: timezone-boundary-builder"),
         ];
         for (id, credit) in live_credit {
             if self.is_on(id) {

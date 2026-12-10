@@ -93,3 +93,7 @@
 "municipal" = "Limites municipais";
 "coastlines" = "Linhas costeiras";
 "group_map" = "Detalhes do mapa (OpenStreetMap)";
+"viewshed" = "Área visível";
+"viewshed_working" = "Calculando o que se vê…";
+"viewshed_seen" = "%1$d%% do terreno em 20 km é visível";
+"line_of_sight" = "Linha de visada";

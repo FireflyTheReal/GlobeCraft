@@ -6,7 +6,7 @@ mod overlay;
 pub(crate) use overlay::{MAX_PICTURE_BYTES, is_web, read_local};
 pub mod poster;
 pub use link::LinkedPlaces;
-pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture};
+pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture, load as load_overlay_picture};
 mod screenshot;
 pub use export::{ExportContent, ExportFormat, ExportPath};
 pub use screenshot::ScreenshotStrips;

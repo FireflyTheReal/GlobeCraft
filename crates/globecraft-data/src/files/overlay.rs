@@ -47,7 +47,7 @@ fn decode(bytes: &[u8]) -> Result<image::RgbaImage, crate::Error> {
 
 /// The picture at `href`: read and decoded on the file service's CPU workers, a web
 /// address downloaded first.
-pub(super) async fn load(href: &str) -> OverlayPicture {
+pub async fn load(href: &str) -> OverlayPicture {
     let bytes = if is_web(href) {
         let client = crate::http::client(crate::http::Policy::UserData)?;
         crate::http::body(client.get(href), MAX_PICTURE_BYTES).await?

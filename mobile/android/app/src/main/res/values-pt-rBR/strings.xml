@@ -94,4 +94,8 @@
     <string name="municipal">Limites municipais</string>
     <string name="coastlines">Linhas costeiras</string>
     <string name="group_map">Detalhes do mapa (OpenStreetMap)</string>
+    <string name="viewshed">Área visível</string>
+    <string name="viewshed_working">Calculando o que se vê…</string>
+    <string name="viewshed_seen">%1$d%% do terreno em 20 km é visível</string>
+    <string name="line_of_sight">Linha de visada</string>
 </resources>

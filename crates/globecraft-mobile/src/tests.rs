@@ -371,3 +371,75 @@ fn kml_paths_and_tours_and_follow() {
     assert_eq!(follow["ok"], false);
     assert!(g.call("satellite_passes", r#"{"norad":"1"}"#).is_none());
 }
+
+/// A viewshed is swept from a place and cleared; a line of sight colours the ruler's
+/// first line; a KML ground overlay is read with its picture.
+#[test]
+fn viewshed_sight_and_ground_overlay() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false,"stars":false}"#,
+    );
+    first_frame(&mut g);
+    g.call("viewshed", r#"{"lat":47.0,"lon":8.0}"#);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let state = loop {
+        assert!(Instant::now() < deadline, "no viewshed");
+        g.tick();
+        if let Some(state) = g.call("viewshed_state", "") {
+            break state;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(state.contains("seen_share"), "{state}");
+    g.call("clear_viewshed", "");
+    assert!(g.call("viewshed_state", "").is_none());
+
+    g.call("measure_add", r#"{"x":100,"y":75}"#);
+    g.call("measure_add", r#"{"x":104,"y":78}"#);
+    let paths = g.call("sight", r#"{"on":true}"#).unwrap();
+    assert!(
+        paths.contains("#3cdc5a") || paths.contains("#d22828"),
+        "{paths}"
+    );
+
+    let dir =
+        std::env::temp_dir().join(format!("globecraft-mobile-overlay-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255]))
+        .save(dir.join("red.png"))
+        .unwrap();
+    let kml = dir.join("overlay.kml");
+    std::fs::write(
+        &kml,
+        format!(
+            r#"<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<GroundOverlay><name>Red</name><Icon><href>{}</href></Icon>
+<LatLonBox><north>48</north><south>46</south><east>9</east><west>7</west></LatLonBox></GroundOverlay>
+</Document></kml>"#,
+            dir.join("red.png").display()
+        ),
+    )
+    .unwrap();
+    g.call(
+        "open_kml",
+        &serde_json::json!({ "path": kml.to_str().unwrap() }).to_string(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let message = loop {
+        assert!(Instant::now() < deadline, "no answer");
+        g.tick();
+        if let Some(message) = g
+            .call("message", "")
+            .filter(|m| m.contains("places") || m.contains("kml_error"))
+        {
+            break message;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(
+        g.ground_overlays.is_some(),
+        "the overlay's picture is read: {message}"
+    );
+}

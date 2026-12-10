@@ -532,6 +532,7 @@ class MainActivity : Activity() {
         if (!place.isNull("elevation_m")) {
             content.addView(note(getString(R.string.elevation, place.getDouble("elevation_m").roundToInt().toString())))
         }
+        if (!place.isNull("local_time")) content.addView(note(place.getString("local_time")))
         content.addView(action(getString(R.string.zoom_here)) {
             val camera = globe.call("camera")?.let { JSONObject(it) }
             val alt = (camera?.optDouble("alt") ?: 1000.0) / 4
@@ -539,8 +540,27 @@ class MainActivity : Activity() {
             globeView?.resume()
         })
         content.addView(action(getString(R.string.save_place)) { askPlaceName(title, lat, lon) })
+        content.addView(action(getString(R.string.viewshed)) {
+            globe.call("viewshed", "lat" to lat, "lon" to lon)
+            globeView?.resume()
+            showViewshed()
+        })
         content.addView(action(getString(R.string.share_place)) {
             shareText(String.format(Locale.ROOT, "%.5f, %.5f\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f", lat, lon, lat, lon), title)
+        })
+    }
+
+    /** What is seen from a place: the share once swept, and a way to clear it. */
+    private fun showViewshed() {
+        val content = sheet.open(getString(R.string.viewshed), Sheet.Height.PEEK)
+        val state = globe.call("viewshed_state")?.let { JSONObject(it) }
+        val share = state?.optDouble("seen_share")
+        content.addView(note(if (share == null) getString(R.string.viewshed_working) else getString(R.string.viewshed_seen, (share * 100).roundToInt())))
+        if (share == null) globeView?.postDelayed({ if (sheet.title.text == getString(R.string.viewshed)) showViewshed() }, 1000)
+        content.addView(action(getString(R.string.clear)) {
+            globe.call("clear_viewshed")
+            globeView?.resume()
+            sheet.hide()
         })
     }
 
@@ -679,6 +699,7 @@ class MainActivity : Activity() {
 
     /** Measuring: each tap on the globe adds a point; the sheet shows the distance. */
     private var measuring = false
+    private var sight = false
 
     private fun startMeasure() {
         measuring = true
@@ -703,8 +724,17 @@ class MainActivity : Activity() {
             showMeasure(globe.call("measure_close", "closed" to !state.optBoolean("closed"))); refreshMarkers()
         })
         content.addView(row)
+        if (state.optInt("points") >= 2) {
+            content.addView(switch(getString(R.string.line_of_sight), sight) { on ->
+                sight = on
+                globe.call("sight", "on" to on)
+                refreshMarkers()
+            })
+        }
         content.addView(action(getString(R.string.done)) {
             measuring = false
+            sight = false
+            globe.call("sight", "on" to false)
             globe.call("measure_clear")
             refreshMarkers()
             sheet.hide()

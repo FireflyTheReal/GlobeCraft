@@ -355,7 +355,9 @@ struct SheetView: View {
                     if let elevation = place.elevation {
                         Text(String(format: NSLocalizedString("elevation", comment: ""), "\(Int(elevation.rounded()))"))
                     }
+                    if let localTime = place.localTime { Text(localTime) }
                     Button("zoom_here") { model.zoomIn(on: place) }
+                    Button("viewshed") { model.viewshed(from: place) }
                     Button("save_place") {
                         placeName = place.country ?? ""
                         placeToSave = place
@@ -419,7 +421,13 @@ struct SheetView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    if model.measurePoints >= 2 {
+                        Toggle("line_of_sight", isOn: Binding(get: { model.sight }, set: { model.setSight($0) }))
+                    }
                     Button("done") { model.endMeasure() }
+                case .viewshed:
+                    Text(model.viewshedText)
+                    Button("clear") { model.clearViewshed() }
                 case .myPlaces:
                     if model.myPlaces.isEmpty { Text("my_places_none") }
                     ForEach(model.myPlaces) { place in
@@ -467,6 +475,7 @@ struct SheetView: View {
         case .catalogue: return "more_layers"
         case .terrain: return "terrain_models"
         case .measure: return "measure"
+        case .viewshed: return "viewshed"
         case .settings: return "settings"
         }
     }

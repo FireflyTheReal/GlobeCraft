@@ -93,3 +93,7 @@
 "municipal" = "Municipal borders";
 "coastlines" = "Coastlines";
 "group_map" = "Map details (OpenStreetMap)";
+"viewshed" = "Viewshed";
+"viewshed_working" = "Working out what is seen…";
+"viewshed_seen" = "%1$d%% of the ground within 20 km is seen";
+"line_of_sight" = "Line of sight";

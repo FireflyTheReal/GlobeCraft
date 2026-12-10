@@ -4,6 +4,7 @@
 use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
 use emath::pos2;
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
+use std::sync::Arc;
 
 /// The user's places, in the app's folder.
 const MY_PLACES_FILE: &str = "my-places.kml";
@@ -27,6 +28,15 @@ pub(crate) fn read_my_places(
         }
     }
 }
+
+/// The eye of a line of sight or viewshed stands this high over the ground.
+const EYE_ABOVE_GROUND_M: f64 = 2.0;
+/// A viewshed reaches this far (the desktop's default).
+const VIEWSHED_RADIUS_KM: f64 = 20.0;
+/// A viewshed is swept again at most this often as elevation arrives.
+const MAX_VIEWSHED_SWEEPS: u8 = 4;
+/// Points a line of sight is judged at.
+const SIGHT_SAMPLES: usize = 400;
 
 /// A colour as `#rrggbb`.
 fn hex([r, g, b]: [u8; 3]) -> String {
@@ -150,17 +160,118 @@ impl Globe {
 
     /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
     /// or None off the globe.
-    pub fn pick(&self, x: f32, y: f32) -> Option<String> {
+    pub fn pick(&mut self, x: f32, y: f32) -> Option<String> {
         let shown = self.shown.as_ref()?;
         let (lat, lon) = shown.basis.pick(shown.rect, pos2(x, y))?;
         let country = self.boundaries.data.country_name_at(lat, lon, self.lang);
         let elevation = self.cache.loaded_elevation_m(lat, lon, 14);
+        let local_time = self.extras.local_time(lat, lon, self.scene_unix());
         Some(
             serde_json::json!({
                 "lat": lat, "lon": lon, "country": country, "elevation_m": elevation,
+                "local_time": local_time,
             })
             .to_string(),
         )
+    }
+
+    // --- Line of sight and viewshed (desktop E8) ---------------------------------
+
+    /// What an eye 2 m over (`lat`, `lon`) sees out to `VIEWSHED_RADIUS_KM`, tinted on
+    /// the ground; swept again as more elevation arrives.
+    pub fn viewshed(&mut self, lat: f64, lon: f64) {
+        self.viewshed_at = Some((lat, lon));
+        self.viewshed_sweeps = 0;
+        self.sweep_viewshed();
+    }
+
+    fn sweep_viewshed(&mut self) {
+        let Some(at) = self.viewshed_at else {
+            return;
+        };
+        self.viewshed_sweeps += 1;
+        self.viewshed_generation = self.cache.elevation_generation();
+        let out = self.viewshed_out.clone();
+        globecraft_render::sight::sweep_in_background(
+            at,
+            EYE_ABOVE_GROUND_M,
+            VIEWSHED_RADIUS_KM,
+            self.cache.clone(),
+            Vec::new(),
+            move |viewshed| out.put(viewshed),
+        );
+    }
+
+    /// Takes a finished sweep; sweeps again (a few times) while elevation arrives.
+    pub(crate) fn update_viewshed(&mut self) {
+        if let Some(viewshed) = self.viewshed_out.take()
+            && self.viewshed_at.is_some()
+        {
+            self.viewshed_shown = Some(Arc::new(viewshed));
+            self.changed = true;
+        }
+        if self.viewshed_at.is_some()
+            && self.viewshed_sweeps < MAX_VIEWSHED_SWEEPS
+            && self.cache.elevation_generation() != self.viewshed_generation
+        {
+            self.sweep_viewshed();
+        }
+    }
+
+    pub fn clear_viewshed(&mut self) {
+        self.viewshed_at = None;
+        self.viewshed_shown = None;
+        self.changed = true;
+    }
+
+    /// The viewshed's share seen, once swept: `{"seen_share"}` or nothing.
+    pub fn viewshed_json(&self) -> Option<String> {
+        let shown = self.viewshed_shown.as_ref()?;
+        Some(serde_json::json!({ "seen_share": shown.seen_share() }).to_string())
+    }
+
+    /// The ruler's first line as seen from an eye 2 m over its first point: green
+    /// where the ground is seen, red where hidden.
+    fn sight_paths(&self) -> Vec<crate::layers::Path> {
+        let points: Vec<(f64, f64)> = self.ruler.points().copied().collect();
+        if !self.sight || points.len() < 2 {
+            return Vec::new();
+        }
+        let distance_km = globecraft_core::math::haversine_km(points[0], points[1]);
+        let zoom = globecraft_render::sight::elevation_zoom(
+            distance_km * 1000.0 / SIGHT_SAMPLES as f64,
+            points[0].0,
+        );
+        let heights = globecraft_data::tiles::LoadedElevation::new(&self.cache, zoom);
+        let line = globecraft_render::sight::line_of_sight(
+            points[0],
+            points[1],
+            EYE_ABOVE_GROUND_M,
+            SIGHT_SAMPLES,
+            &|lat, lon| heights.height_m(lat, lon),
+        );
+        // Runs of the same verdict, each its own line.
+        let mut paths: Vec<crate::layers::Path> = Vec::new();
+        let mut last = points[0];
+        for (at, seen) in line {
+            let colour = if seen { [60, 220, 90] } else { [210, 40, 40] };
+            match paths.last_mut() {
+                Some(path) if path.colour == colour => path.points.push(at),
+                _ => paths.push(crate::layers::Path {
+                    points: vec![last, at],
+                    colour,
+                    width: 4.0,
+                    dashed: false,
+                }),
+            }
+            last = at;
+        }
+        paths
+    }
+
+    /// Line of sight along the ruler's first line on or off.
+    pub fn set_sight(&mut self, on: bool) {
+        self.sight = on;
     }
 
     /// Where (`lat`, `lon`) is on the frame shown, in points; None behind the globe.
@@ -258,7 +369,13 @@ impl Globe {
                 dashed: false,
             });
         }
-        for path in self.ruler.measured_paths() {
+        paths.extend(self.sight_paths());
+        for path in self
+            .ruler
+            .measured_paths()
+            .into_iter()
+            .filter(|_| !self.sight)
+        {
             paths.push(crate::layers::Path {
                 points: path,
                 colour: [255, 255, 255],

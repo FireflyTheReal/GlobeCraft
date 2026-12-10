@@ -240,6 +240,22 @@ impl Globe {
             }
             "follow" => json!({ "ok": self.follow(text(&args, "id")) }),
             "satellite_passes" => return self.satellite_passes(text(&args, "norad")),
+            "viewshed" => {
+                let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {
+                    return None;
+                };
+                self.viewshed(lat, lon);
+                return None;
+            }
+            "viewshed_state" => return self.viewshed_json(),
+            "clear_viewshed" => {
+                self.clear_viewshed();
+                return None;
+            }
+            "sight" => {
+                self.set_sight(flag(&args, "on", true));
+                return Some(self.paths_json());
+            }
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),
             _ => return None,
