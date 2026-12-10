@@ -40,6 +40,12 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   (the imagery and relief around the view, a few levels finer, kept in the disk cache);
   KML and KMZ files from Files, mail or a browser; `globecraft://view` links; sharing
   the view as a link or a picture; haptics; looking around by holding the phone up.
+- **Live and sky layers:** aircraft round the view (tap one for its flight), today's
+  clouds (loaded on Wi-Fi), the rain radar, the stars with the Moon and the planets
+  behind the globe; the timeline plays a day of sun.
+- **My places:** touch and hold, Save place; Layers › My places lists them (a long
+  press on Android or a swipe on the iPad removes one). Kept in `my-places.kml` in the
+  app's folder.
 - **Settings:** sharpness while moving (Julien's slider), look around with the phone,
   the renderer statistics line, share the run log.
 - **Phone budgets:** decoded tiles take 1/12 of the device's RAM (96–384 MB); the GPU's
@@ -47,8 +53,9 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   decoded tiles go (the disk keeps them). The startup overview and offline areas wait
   for an unmetered network.
 
-Not yet: aircraft, ships and the other live layers; stars behind the globe; the GPU's
-picture handed to the window directly (frames are still copied into it once).
+Not yet: ships (the worldwide feed is too large for a phone) and the desktop's other
+live layers; the GPU's picture handed to the window directly (frames are still copied
+into it once); AR.
 
 ## Android
 

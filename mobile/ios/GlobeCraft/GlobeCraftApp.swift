@@ -129,6 +129,13 @@ struct ContentView: View {
                 }
                 Slider(value: $model.timeOffsetHours, in: -24...24, step: 0.25)
                     .accessibilityLabel(Text("timeline_description"))
+                Button {
+                    model.playing.toggle()
+                } label: {
+                    Image(systemName: model.playing ? "pause.fill" : "play.fill")
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel(Text(LocalizedStringKey(model.playing ? "timeline_pause" : "timeline_play")))
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
@@ -292,6 +299,9 @@ struct LayerSwitch: Identifiable {
         LayerSwitch(id: "night_lights", label: "night_lights"),
         LayerSwitch(id: "station", label: "station"),
         LayerSwitch(id: "aircraft", label: "aircraft"),
+        LayerSwitch(id: "clouds", label: "clouds"),
+        LayerSwitch(id: "radar", label: "radar"),
+        LayerSwitch(id: "stars", label: "stars"),
     ]
 }
 
@@ -324,6 +334,10 @@ struct SheetView: View {
                         Text(String(format: NSLocalizedString("elevation", comment: ""), "\(Int(elevation.rounded()))"))
                     }
                     Button("zoom_here") { model.zoomIn(on: place) }
+                    Button("save_place") {
+                        placeName = place.country ?? ""
+                        placeToSave = place
+                    }
                     ShareLink(item: String(format: "%.5f, %.5f\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f",
                                            place.lat, place.lon, place.lat, place.lon)) {
                         Label("share_place", systemImage: "square.and.arrow.up")
@@ -344,6 +358,12 @@ struct SheetView: View {
                     ForEach(places) { place in
                         Button(place.name) { model.fly(to: place) }
                     }
+                case .myPlaces:
+                    if model.myPlaces.isEmpty { Text("my_places_none") }
+                    ForEach(model.myPlaces) { place in
+                        Button(place.name) { model.fly(to: place) }
+                    }
+                    .onDelete { model.removePlaces(at: $0) }
                 case .plane(let plane):
                     ForEach(plane.lines, id: \.self) { Text($0) }
                 case .settings:
@@ -352,8 +372,24 @@ struct SheetView: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .alert("save_place", isPresented: Binding(
+                get: { placeToSave != nil },
+                set: { if !$0 { placeToSave = nil } }
+            )) {
+                TextField("save_place", text: $placeName)
+                Button("save") {
+                    if let place = placeToSave {
+                        model.savePlace(name: placeName, lat: place.lat, lon: place.lon)
+                    }
+                    placeToSave = nil
+                }
+                Button("close", role: .cancel) { placeToSave = nil }
+            }
         }
     }
+
+    @State private var placeToSave: PickedPlace?
+    @State private var placeName = ""
 
     private var title: LocalizedStringKey {
         switch content {
@@ -364,6 +400,7 @@ struct SheetView: View {
         case .passesLoading, .passes: return "passes"
         case .places: return "places"
         case .plane(let plane): return LocalizedStringKey(plane.title)
+        case .myPlaces: return "my_places"
         case .settings: return "settings"
         }
     }
@@ -390,6 +427,10 @@ struct SheetView: View {
             }
         }
         Section {
+            Button("my_places") {
+                model.refreshMyPlaces()
+                model.sheet = .myPlaces
+            }
             Button("passes_button") { model.askPasses() }
             Button("open_kml") { importing = true }
             Button("offline_download") { model.downloadArea() }

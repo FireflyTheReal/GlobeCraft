@@ -55,4 +55,15 @@
     <string name="aircraft">Aircraft</string>
     <string name="plane_altitude">%1$,d ft (%2$,d m)</string>
     <string name="plane_speed">%1$d kt (%2$d km/h)</string>
+    <string name="clouds">Clouds (on Wi-Fi)</string>
+    <string name="stars">Stars, Moon and planets</string>
+    <string name="timeline_play">Play the day</string>
+    <string name="timeline_pause">Pause</string>
+    <string name="radar">Rain radar</string>
+    <string name="save_place">Save place</string>
+    <string name="save">Save</string>
+    <string name="my_places">My places</string>
+    <string name="my_places_none">No places yet. Touch and hold the globe, then Save place.</string>
+    <string name="remove_place">Remove “%1$s” from your places?</string>
+    <string name="remove">Remove</string>
 </resources>

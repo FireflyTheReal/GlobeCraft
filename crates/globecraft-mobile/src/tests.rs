@@ -205,3 +205,54 @@ fn kml_places_open() {
     };
     assert!(message.contains("kml_error"), "{message}");
 }
+
+/// A half-size picture (the radar) lies over the whole frame, by its alpha.
+#[test]
+fn pictures_are_laid_over_the_frame_stretched() {
+    let mut frame = [0, 0, 0, 255].repeat(4 * 2);
+    // 2 × 1: opaque red on the left, clear on the right.
+    let picture = [255, 0, 0, 255, 0, 255, 0, 0];
+    lay_over(&mut frame, 4, 2, &picture, 2, 1);
+    for y in 0..2 {
+        assert_eq!(
+            &frame[(y * 4) * 4..][..8],
+            &[255, 0, 0, 255, 255, 0, 0, 255]
+        );
+        assert_eq!(
+            &frame[(y * 4 + 2) * 4..][..8],
+            &[0, 0, 0, 255, 0, 0, 0, 255]
+        );
+    }
+}
+
+/// The user's places are kept in the app's folder and read again at the next start.
+#[test]
+fn my_places_are_kept() {
+    let dir = std::env::temp_dir().join(format!("globecraft-mobile-places-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("my-places.kml");
+    let _ = std::fs::remove_file(&file);
+    let mut g = Globe::new(dir.clone(), 0, "en").unwrap();
+    g.call("save_place", r#"{"name":"Home","lat":52.52,"lon":13.4}"#);
+    let list = g
+        .call("save_place", r#"{"name":"","lat":48.1,"lon":11.6}"#)
+        .unwrap();
+    assert!(
+        list.contains("Home") && list.contains("48.1000, 11.6000"),
+        "{list}"
+    );
+    // Nonsense indexes remove nothing.
+    assert_eq!(g.call("remove_place", r#"{"index":-1}"#).unwrap(), list);
+    let left = g.call("remove_place", r#"{"index":1}"#).unwrap();
+    assert!(left.contains("Home") && !left.contains("48.1"), "{left}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&file)
+        .is_ok_and(|kml| kml.contains("Home") && !kml.contains("48.1"))
+    {
+        assert!(Instant::now() < deadline, "not written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let places = places::read_my_places(&dir);
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0].name, "Home");
+}

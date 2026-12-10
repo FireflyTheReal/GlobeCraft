@@ -18,6 +18,9 @@ viewed (a tile's position).
 | Night lights | NASA GIBS | the tiles in view |
 | Search | Nominatim (OpenStreetMap) | the words you search for |
 | Space station orbit | CelesTrak | nothing but the request |
+| Aircraft | ADSB.lol, The OpenSky Network | the area in view |
+| Clouds | Matt Eason's Live Cloud Maps | nothing but the request |
+| Rain radar | RainViewer | nothing but the request |
 
 ## Your location
 
@@ -34,6 +37,7 @@ or "Look around with your phone" is on, and only on the device.
 ## Files
 
 KML and KMZ files you open are read on the device and kept in the app's cache. The
+places you save stay in the app's own folder. The
 run log (renderer, frame times, download errors) stays on the device until you share
 it yourself from Settings. Pictures and links you share go only where you send them.
 

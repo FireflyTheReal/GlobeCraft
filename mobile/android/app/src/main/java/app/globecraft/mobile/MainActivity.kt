@@ -265,7 +265,32 @@ class MainActivity : Activity() {
             })
         }
         bar.addView(timelineBar, LinearLayout.LayoutParams(0, dp(44f), 1f))
+        playButton = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_play)
+            background = null
+            contentDescription = getString(R.string.timeline_play)
+            setOnClickListener { setPlaying(!playing) }
+        }
+        bar.addView(playButton, LinearLayout.LayoutParams(dp(44f), dp(44f)))
         return bar
+    }
+
+    /** The timeline plays: an hour of sun a second, round the day it spans. */
+    private var playing = false
+    private lateinit var playButton: ImageButton
+    private val play = object : Runnable {
+        override fun run() {
+            timelineBar.progress = (timelineBar.progress + 1) % (TIMELINE_STEPS + 1)
+            main.postDelayed(this, PLAY_STEP_MS)
+        }
+    }
+
+    private fun setPlaying(on: Boolean) {
+        playing = on
+        main.removeCallbacks(play)
+        if (on) main.postDelayed(play, PLAY_STEP_MS)
+        playButton.setImageResource(if (on) R.drawable.ic_pause else R.drawable.ic_play)
+        playButton.contentDescription = getString(if (on) R.string.timeline_pause else R.string.timeline_play)
     }
 
     /** The buttons and the timeline ride on the sheet's top, or the screen's bottom. */
@@ -389,16 +414,16 @@ class MainActivity : Activity() {
         for ((key, label) in listOf(
             "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
             "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights, "station" to R.string.station,
-            "aircraft" to R.string.aircraft,
+            "aircraft" to R.string.aircraft, "clouds" to R.string.clouds, "radar" to R.string.radar, "stars" to R.string.stars,
         )) {
             content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
-                val now = setLayer(key, on)
-                keepLiveMoving(now.optBoolean("station"), now.optBoolean("aircraft"))
+                keepLiveMoving(setLayer(key, on))
             })
         }
         layers.optString("aircraft_error").takeIf { it.isNotEmpty() && it != "null" && layers.optBoolean("aircraft") }?.let {
             content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         }
+        content.addView(action(getString(R.string.my_places)) { showMyPlaces() })
         content.addView(action(getString(R.string.passes_button)) { askPasses() })
         content.addView(action(getString(R.string.open_kml)) { pickKml() })
         content.addView(action(getString(R.string.offline_download)) { downloadArea() })
@@ -413,7 +438,11 @@ class MainActivity : Activity() {
         return answer?.let { JSONObject(it) } ?: JSONObject()
     }
 
-    /** While planes or the station show, their markers move on (planes every second). */
+    /**
+     * While planes, the station or the clouds show, the globe is looked at again on a
+     * timer: planes move every second, the station every few seconds, and a cloud map
+     * that arrived is drawn.
+     */
     private var liveRefreshMs = 0L
     private val liveTick = object : Runnable {
         override fun run() {
@@ -423,10 +452,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun keepLiveMoving(station: Boolean, aircraft: Boolean) {
+    private fun keepLiveMoving(layers: JSONObject) {
         main.removeCallbacks(liveTick)
+        val aircraft = layers.optBoolean("aircraft")
         liveRefreshMs = if (aircraft) PLANE_REFRESH_MS else STATION_REFRESH_MS
-        if (station || aircraft) main.postDelayed(liveTick, liveRefreshMs)
+        if (aircraft || listOf("station", "clouds", "radar").any { layers.optBoolean(it) }) {
+            main.postDelayed(liveTick, liveRefreshMs)
+        }
     }
 
     /** A tap on a plane, the station or a place shows what it is. */
@@ -481,9 +513,61 @@ class MainActivity : Activity() {
             globe.call("fly_to", "lat" to lat, "lon" to lon, "alt" to alt)
             globeView?.resume()
         })
+        content.addView(action(getString(R.string.save_place)) { askPlaceName(title, lat, lon) })
         content.addView(action(getString(R.string.share_place)) {
             shareText(String.format(Locale.ROOT, "%.5f, %.5f\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f", lat, lon, lat, lon), title)
         })
+    }
+
+    // --- My places -------------------------------------------------------------------
+
+    private fun askPlaceName(suggested: String, lat: Double, lon: Double) {
+        val field = EditText(this).apply {
+            setText(suggested)
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.save_place)
+            .setView(FrameLayout(this).apply {
+                setPadding(dp(20f), dp(8f), dp(20f), 0)
+                addView(field)
+            })
+            .setPositiveButton(R.string.save) { _, _ ->
+                globe.call("save_place", "name" to field.text.toString(), "lat" to lat, "lon" to lon)
+                globeView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                refreshMarkers()
+                showMyPlaces()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showMyPlaces() {
+        val content = sheet.open(getString(R.string.my_places), Sheet.Height.HALF)
+        val places = JSONArray(globe.call("my_places") ?: "[]")
+        if (places.length() == 0) content.addView(note(getString(R.string.my_places_none)))
+        for (n in 0 until places.length()) {
+            val place = places.getJSONObject(n)
+            val row = row(place.optString("name")) {
+                globe.call("fly_to", "lat" to place.getDouble("lat"), "lon" to place.getDouble("lon"), "alt" to 3.0)
+                globeView?.resume()
+            }
+            // A long press removes it.
+            row.setOnLongClickListener {
+                android.app.AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.remove_place, place.optString("name")))
+                    .setPositiveButton(R.string.remove) { _, _ ->
+                        globe.call("remove_place", "index" to n)
+                        refreshMarkers()
+                        showMyPlaces()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+                true
+            }
+            content.addView(row)
+        }
     }
 
     // --- Space station ---------------------------------------------------------------
@@ -783,7 +867,7 @@ class MainActivity : Activity() {
         sensors.startNetwork()
         if (located) sensors.startLocation()
         if (compassFollow || lookAround) sensors.startOrientation()
-        globe.call("layers")?.let { JSONObject(it) }?.let { keepLiveMoving(it.optBoolean("station"), it.optBoolean("aircraft")) }
+        globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
         globeView?.resume()
     }
 
@@ -792,6 +876,7 @@ class MainActivity : Activity() {
         if (handle == 0L) return
         globeView?.pause()
         main.removeCallbacks(liveTick)
+        if (playing) setPlaying(false)
         sensors.stopLocation()
         sensors.stopOrientation()
         sensors.stopNetwork()
@@ -858,5 +943,7 @@ class MainActivity : Activity() {
         const val TIMELINE_STEP_MINUTES = 15
         const val STATION_REFRESH_MS = 3_000L
         const val PLANE_REFRESH_MS = 1_000L
+        /** A quarter hour of the timeline every quarter second: an hour a second. */
+        const val PLAY_STEP_MS = 250L
     }
 }

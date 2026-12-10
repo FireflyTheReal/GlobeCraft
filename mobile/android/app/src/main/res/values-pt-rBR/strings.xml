@@ -54,4 +54,15 @@
     <string name="aircraft">Aeronaves</string>
     <string name="plane_altitude">%1$,d pés (%2$,d m)</string>
     <string name="plane_speed">%1$d nós (%2$d km/h)</string>
+    <string name="clouds">Nuvens (no Wi-Fi)</string>
+    <string name="stars">Estrelas, Lua e planetas</string>
+    <string name="timeline_play">Reproduzir o dia</string>
+    <string name="timeline_pause">Pausar</string>
+    <string name="radar">Radar de chuva</string>
+    <string name="save_place">Salvar lugar</string>
+    <string name="save">Salvar</string>
+    <string name="my_places">Meus lugares</string>
+    <string name="my_places_none">Nenhum lugar ainda. Toque e segure o globo, depois Salvar lugar.</string>
+    <string name="remove_place">Remover “%1$s” dos seus lugares?</string>
+    <string name="remove">Remover</string>
 </resources>

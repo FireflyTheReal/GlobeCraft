@@ -189,8 +189,8 @@ fn light(magnitude: f32) -> f32 {
 /// Paints the sky behind rows `rows` of a `width` × `height` picture rendered with
 /// `RenderCfg::sky_behind` (premultiplied RGBA, the strip's rows only): the Milky
 /// Way or empty space, and the stars, under what the frame left open. Screenshots
-/// use it; on screen the app's sky layer does the same.
-pub(crate) fn paint_behind(
+/// and the phone apps use it; on the desktop's screen its sky layer does the same.
+pub fn paint_behind(
     pixels: &mut [u8],
     width: usize,
     height: usize,

@@ -28,6 +28,9 @@ impl Layers {
             "night_lights": self.night_lights,
             "station": self.station,
             "aircraft": self.aircraft,
+            "stars": self.stars,
+            "clouds": self.clouds,
+            "radar": self.radar,
         })
     }
 }
@@ -57,6 +60,9 @@ impl Globe {
                     night_lights: flag(&args, "night_lights", now.night_lights),
                     station: flag(&args, "station", now.station),
                     aircraft: flag(&args, "aircraft", now.aircraft),
+                    stars: flag(&args, "stars", now.stars),
+                    clouds: flag(&args, "clouds", now.clouds),
+                    radar: flag(&args, "radar", now.radar),
                     ..self.layers()
                 });
                 let mut layers = self.layers().to_json();
@@ -156,6 +162,17 @@ impl Globe {
                 return None;
             }
             "save_frame" => json!({ "ok": self.save_frame_png(text(&args, "path")) }),
+            "save_place" => {
+                let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {
+                    return None;
+                };
+                return Some(self.save_place(text(&args, "name"), lat, lon));
+            }
+            "remove_place" => {
+                let index = number(&args, "index").filter(|n| *n >= 0.0);
+                return Some(self.remove_place(index.map_or(usize::MAX, |n| n as usize)));
+            }
+            "my_places" => return Some(self.my_places_json()),
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),
             _ => return None,

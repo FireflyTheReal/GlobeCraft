@@ -374,6 +374,83 @@ pub(crate) fn from_below(
     Some((colour, opacity))
 }
 
+/// The cloud layer's density is worked out every this many pixels across and down
+/// by [`paint_from_above`], and held over the pixels between: clouds are soft, and
+/// the phone's CPU does a quarter of the work.
+const PAINT_STEP_PX: usize = 2;
+
+/// Lays the cloud layer seen from above over a finished frame on the CPU
+/// (premultiplied RGBA, `width` × `height`): for frontends without the app's textured
+/// mesh (the phone apps). The same layer, light, fade and horizon thinning as the mesh;
+/// nothing when the eye is too close to the layer (the renderer draws it from below).
+pub fn paint_from_above(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    basis: &Basis,
+    clouds: &CloudsCfg,
+) {
+    use rayon::prelude::*;
+    let eye_km = eye_height_km(basis);
+    let fade = above_fade(eye_km);
+    if fade <= 0.0 || width == 0 || height == 0 || clouds.map.levels.is_empty() {
+        return;
+    }
+    let layer = raised(basis.model.geometry(), CLOUD_LAYER_KM);
+    let picture = Rect::from_min_size(Pos2::ZERO, emath::vec2(width as f32, height as f32));
+    // The level whose texels match a pixel at the view's centre.
+    let pixel_km = (eye_km - CLOUD_LAYER_KM).max(0.1) * 2.0 * VERTICAL_FOV_HALF_TAN / height as f64;
+    let widths: Vec<u32> = clouds
+        .map
+        .levels
+        .iter()
+        .map(|level| level.width())
+        .collect();
+    let map = &clouds.map.levels[cloud_level(&widths, pixel_km)];
+    let strength = CLOUD_OPACITY * clouds.opacity * fade;
+    let rows = PAINT_STEP_PX * width * crate::RGBA_CHANNELS;
+    pixels
+        .par_chunks_mut(rows)
+        .enumerate()
+        .for_each(|(band, chunk)| {
+            let y0 = band * PAINT_STEP_PX;
+            let band_rows = chunk.len() / (width * crate::RGBA_CHANNELS);
+            for x0 in (0..width).step_by(PAINT_STEP_PX) {
+                let at = Pos2::new(
+                    (x0 as f32 + PAINT_STEP_PX as f32 * 0.5).min(width as f32),
+                    (y0 as f32 + PAINT_STEP_PX as f32 * 0.5).min(height as f32),
+                );
+                let ray = basis.ray(picture, at);
+                let Some(hit) = layer.intersect(basis.c, ray) else {
+                    continue;
+                };
+                let facing = -ray.dot(layer.normal(hit).normalize());
+                let horizon = smooth(
+                    (facing - CLOUD_HORIZON_COSINES.0)
+                        / (CLOUD_HORIZON_COSINES.1 - CLOUD_HORIZON_COSINES.0),
+                );
+                let (lat, lon) = layer.coordinates(hit);
+                let cover = sample(map, lat, lon) * strength * horizon;
+                if cover <= 1.0 / 255.0 {
+                    continue;
+                }
+                let colour = cloud_colour(clouds.light, ll_to_v3(lat, lon)) * cover * 255.0;
+                for dy in 0..band_rows {
+                    for x in x0..(x0 + PAINT_STEP_PX).min(width) {
+                        let i = (dy * width + x) * crate::RGBA_CHANNELS;
+                        let pixel = &mut chunk[i..i + crate::RGBA_CHANNELS];
+                        for (channel, value) in pixel[..3].iter_mut().zip(colour.to_array()) {
+                            *channel =
+                                (value + f32::from(*channel) * (1.0 - cover)).min(255.0) as u8;
+                        }
+                        pixel[3] =
+                            (cover * 255.0 + f32::from(pixel[3]) * (1.0 - cover)).min(255.0) as u8;
+                    }
+                }
+            }
+        });
+}
+
 /// How much of the clouds seen from above shows with the eye `height_km` up (0 to 1).
 fn above_fade(height_km: f64) -> f32 {
     smooth((height_km - CLOUD_FADE_KM.0) / (CLOUD_FADE_KM.1 - CLOUD_FADE_KM.0))
@@ -710,5 +787,44 @@ mod tests {
         assert_eq!(cloud_level(&widths, 12.0), 1);
         assert_eq!(cloud_level(&widths, 30.0), 2);
         assert_eq!(cloud_level(&widths, 1000.0), 2);
+    }
+
+    #[test]
+    fn clouds_are_painted_over_a_frame_seen_from_above() {
+        let clouds = CloudsCfg {
+            map: Arc::new(CloudMap {
+                levels: vec![image::GrayImage::from_pixel(64, 32, image::Luma([255]))],
+            }),
+            opacity: 1.0,
+            light: CloudLight::Even,
+        };
+        let (width, height) = (30, 20);
+        // Black ground everywhere, from 400 km: thick cloud covers it all.
+        let mut pixels = [0, 0, 0, 255].repeat(width * height);
+        paint_from_above(
+            &mut pixels,
+            width,
+            height,
+            &view(400.0, 0.0, EarthModel::Wgs84),
+            &clouds,
+        );
+        let grey = (CLOUD_OPACITY * 255.0) as u8;
+        assert!(
+            pixels
+                .chunks_exact(4)
+                .all(|p| p[0].abs_diff(grey) <= 1 && p[3] == 255),
+            "{:?}",
+            &pixels[..8]
+        );
+        // Too close to the layer: nothing from above.
+        let mut low = [0, 0, 0, 255].repeat(width * height);
+        paint_from_above(
+            &mut low,
+            width,
+            height,
+            &view(5.0, 0.0, EarthModel::Wgs84),
+            &clouds,
+        );
+        assert!(low.chunks_exact(4).all(|p| p == [0, 0, 0, 255]));
     }
 }

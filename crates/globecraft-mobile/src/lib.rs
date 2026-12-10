@@ -93,6 +93,11 @@ const NOT_ON_PHONE: [&str; 2] = ["streets", "wayback"];
 /// Where the borders and names come from.
 const BORDER_CREDIT: &str =
     "Borders and names: Natural Earth, © OpenStreetMap contributors (OpenFreeMap)";
+/// The widest cloud map kept on the phone (the desktop keeps 8192): 4096 × 2048 and
+/// its smaller levels, about 11 MB.
+const CLOUD_MAP_PX: u32 = 4096;
+/// The rain radar's opacity over the ground.
+const RADAR_OPACITY: f32 = 0.85;
 /// Where the planes come from.
 const AIRCRAFT_CREDIT: &str = "Aircraft: ADSB.lol (ODbL), The OpenSky Network";
 /// Where the space station's orbit comes from.
@@ -123,6 +128,12 @@ pub struct Layers {
     pub station: bool,
     /// Live aircraft round the view.
     pub aircraft: bool,
+    /// The stars, the Moon and the planets behind the globe.
+    pub stars: bool,
+    /// Today's clouds (loaded on Wi-Fi only: the map is a large download).
+    pub clouds: bool,
+    /// The rain radar (RainViewer, the last two hours).
+    pub radar: bool,
 }
 
 impl Default for Layers {
@@ -136,6 +147,9 @@ impl Default for Layers {
             night_lights: true,
             station: false,
             aircraft: false,
+            stars: true,
+            clouds: false,
+            radar: false,
         }
     }
 }
@@ -187,6 +201,9 @@ pub struct Globe {
     boundaries: overlays::Boundaries,
     station: sky::Station,
     planes: planes::Planes,
+    /// Today's clouds (the desktop's live cloud map).
+    maps: globecraft_data::live_maps::LiveMaps,
+    maps_generation: u64,
     offline: offline::Offline,
     /// The network costs money (mobile data): no prefetching or offline downloads.
     metered: bool,
@@ -196,8 +213,11 @@ pub struct Globe {
     location: Option<(f64, f64, f64)>,
     /// A dropped pin (search result or a tapped place).
     pin: Option<(f64, f64)>,
-    /// Places opened from KML files.
+    /// Places opened from KML files (this session only).
     places: Vec<Placemark>,
+    /// The user's own places, kept in `my-places.kml` in the app's folder.
+    my_places: Vec<Placemark>,
+    app_dir: std::path::PathBuf,
     search_out: jobs::Slot<String>,
     kml_out: jobs::Slot<Result<Vec<Placemark>, String>>,
     /// Answers waiting for the host: search results, passes, KML errors.
@@ -217,7 +237,8 @@ impl Globe {
         memory_bytes: u64,
         language: &str,
     ) -> std::io::Result<Self> {
-        globecraft_data::use_app_dir(app_dir);
+        globecraft_data::use_app_dir(app_dir.clone());
+        let my_places = places::read_my_places(&app_dir);
         globecraft_data::run_log::init();
         // Every relief frame's time split goes to the shared log.
         globecraft_render::backend::log_frame_times();
@@ -250,7 +271,47 @@ impl Globe {
         let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
-                let view = backend.render(request, &render_cache, buffer);
+                let mut view = backend.render(request, &render_cache, buffer);
+                let (width, height) = (request.width, request.height);
+                // The stars behind the frame, then the clouds over it: the desktop
+                // draws both in its own layers; the phones get them in the frame.
+                if request.cfg.stars.is_some() {
+                    globecraft_render::stars::paint_behind(
+                        &mut view.pixels,
+                        width,
+                        height,
+                        0..height,
+                        &request.basis,
+                        &request.cfg,
+                    );
+                }
+                // Pictures on the ground (the rain radar) under the clouds.
+                for job in &request.rasters {
+                    let picture = globecraft_render::screen_raster::project_screen_raster(
+                        &request.basis,
+                        job.rect,
+                        job.width,
+                        job.height,
+                        &*job.sample,
+                    );
+                    lay_over(
+                        &mut view.pixels,
+                        width,
+                        height,
+                        &picture,
+                        job.width,
+                        job.height,
+                    );
+                }
+                if let Some(clouds) = &request.cfg.clouds {
+                    globecraft_render::clouds::paint_from_above(
+                        &mut view.pixels,
+                        width,
+                        height,
+                        &request.basis,
+                        clouds,
+                    );
+                }
                 timing.store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
                 *depth.lock().unwrap_or_else(PoisonError::into_inner) = backend.take_depth();
                 view
@@ -310,12 +371,16 @@ impl Globe {
             boundaries,
             station: sky::Station::default(),
             planes,
+            maps: Default::default(),
+            maps_generation: 0,
             offline: offline::Offline::default(),
             metered: true,
             downloading: false,
             location: None,
             pin: None,
             places: Vec::new(),
+            my_places,
+            app_dir,
             search_out: jobs::Slot::default(),
             kml_out: jobs::Slot::default(),
             messages: Vec::new(),
@@ -510,6 +575,12 @@ impl Globe {
         if self.layers.aircraft {
             lines.push(AIRCRAFT_CREDIT.to_owned());
         }
+        if self.layers.clouds {
+            lines.push(self.lang.text("live-cloud-credit").to_owned());
+        }
+        if self.layers.radar {
+            lines.push(self.lang.text("sidebar-radar-source").to_owned());
+        }
         lines.retain(|line| !line.is_empty());
         lines.join("\n")
     }
@@ -590,19 +661,63 @@ impl Globe {
             fixed_level: None,
             night_lights: (self.layers.night_lights && self.layers.sunlight)
                 .then(|| Provider::NightLights.source().edition_for(&date)),
-            stars: None,
+            stars: self
+                .layers
+                .stars
+                .then(|| globecraft_core::celestial::CelestialFrame::at_unix(unix).ok())
+                .flatten(),
             // Sky pixels carry the air's glow over transparency, drawn over the hosts'
             // black (Android's surface, iOS's `backgroundColor`): the same picture,
             // but the GPU draws it. Without, the CPU drew every sky pixel after the
             // GPU's frame, 17–48 % of a tilted phone frame, 15–60 ms of a 135×301
             // one on a PowerVR phone (2026-11-26).
             sky_behind: true,
-            clouds: None,
+            clouds: self.cloud_cfg(unix),
             glint: None,
             aurora: None,
             map_texel_px: self.scale,
             ..RenderCfg::plain(self.layers.basemap)
         }
+    }
+
+    /// The rain radar laid on the ground of a `width` × `height` frame, at half its
+    /// size (the radar's own pixels are kilometres wide).
+    fn radar_job(
+        &self,
+        width: usize,
+        height: usize,
+    ) -> Vec<globecraft_render::screen_raster::RasterJob> {
+        use globecraft_render::screen_raster::{RasterData, RasterJob};
+        let Some(radar) = self.maps.radar().filter(|_| self.layers.radar) else {
+            return Vec::new();
+        };
+        vec![RasterJob {
+            name: "radar",
+            rect: self.rect(),
+            width: width.div_ceil(2),
+            height: height.div_ceil(2),
+            data: RasterData::default().hold(radar.clone()),
+            sample: globecraft_render::weather::radar_sample(radar.clone(), RADAR_OPACITY),
+        }]
+    }
+
+    /// Today's clouds for the frame, lit as the globe is, once their map has loaded.
+    fn cloud_cfg(&self, unix: f64) -> Option<globecraft_render::clouds::CloudsCfg> {
+        use globecraft_render::clouds::{CloudLight, CloudsCfg};
+        if !self.layers.clouds {
+            return None;
+        }
+        let light = if self.layers.sunlight {
+            let (lat, lon) = subsolar(unix);
+            CloudLight::Sun(ll_to_v3(lat, lon))
+        } else {
+            CloudLight::Even
+        };
+        Some(CloudsCfg {
+            map: self.maps.cloud()?.clone(),
+            opacity: 1.0,
+            light,
+        })
     }
 
     /// A still frame's size relative to the screen's pixels: all of them when the GPU
@@ -683,7 +798,7 @@ impl Globe {
             live_layers: None,
             compare: None,
             presentation: self.presentation,
-            rasters: Vec::new(),
+            rasters: self.radar_job(width, height),
         };
         // The first moving frame after a still one does not wait for it: a still
         // relief frame took the phone 250–450 ms, and a gesture begun meanwhile caught
@@ -695,6 +810,36 @@ impl Globe {
         }
         self.motion_frame = moving;
         self.changed = false;
+    }
+
+    /// Loads the cloud map while the clouds show (on Wi-Fi: it is a large download);
+    /// a new map draws a new frame. The hosts tick every few seconds while the clouds
+    /// show, so a map that arrives is seen.
+    fn update_clouds(&mut self) {
+        let shown = self.layers.clouds && !self.metered;
+        // The radar's tiles are small: on any network.
+        let offset = self.time_offset_secs != 0.0;
+        self.maps.update(
+            &self.runtime,
+            globecraft_data::live_maps::CloudWish {
+                shown,
+                time: offset.then(|| self.scene_unix()),
+                playing: 0.0,
+                max_px: CLOUD_MAP_PX,
+                loop_range: None,
+            },
+            globecraft_data::live_maps::RadarWish {
+                shown: self.layers.radar,
+                time: offset.then(|| self.scene_unix()),
+            },
+            false,
+            || {},
+        );
+        let generation = self.maps.generation();
+        if generation != self.maps_generation {
+            self.maps_generation = generation;
+            self.changed = true;
+        }
     }
 
     /// Collects background answers into `messages`.
@@ -752,6 +897,7 @@ impl Globe {
             self.changed = true;
         }
         self.planes.update(&self.cam, self.layers.aircraft);
+        self.update_clouds();
         if self.station.take_arrival() {
             self.changed = true;
         }
@@ -857,6 +1003,39 @@ impl Globe {
             self.cache.inflight(),
             self.cam.alt,
         )
+    }
+}
+
+/// Lays a straight-alpha picture `picture_width` × `picture_height` over a
+/// premultiplied frame `width` × `height`, stretched to it (nearest pixel).
+fn lay_over(
+    frame: &mut [u8],
+    width: usize,
+    height: usize,
+    picture: &[u8],
+    picture_width: usize,
+    picture_height: usize,
+) {
+    if picture_width == 0 || picture_height == 0 {
+        return;
+    }
+    for y in 0..height {
+        let py = (y * picture_height / height).min(picture_height - 1);
+        for x in 0..width {
+            let px = (x * picture_width / width).min(picture_width - 1);
+            let source = &picture[(py * picture_width + px) * 4..][..4];
+            let alpha = u32::from(source[3]);
+            if alpha == 0 {
+                continue;
+            }
+            let target = &mut frame[(y * width + x) * 4..][..4];
+            for channel in 0..3 {
+                target[channel] = ((u32::from(source[channel]) * alpha
+                    + u32::from(target[channel]) * (255 - alpha))
+                    / 255) as u8;
+            }
+            target[3] = (alpha + u32::from(target[3]) * (255 - alpha) / 255) as u8;
+        }
     }
 }
 

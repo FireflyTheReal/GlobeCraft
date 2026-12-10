@@ -5,6 +5,29 @@ use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
 use emath::pos2;
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
 
+/// The user's places, in the app's folder.
+const MY_PLACES_FILE: &str = "my-places.kml";
+
+/// The user's saved places, or none when the file is missing or unreadable (logged).
+pub(crate) fn read_my_places(
+    app_dir: &std::path::Path,
+) -> Vec<globecraft_core::placemark::Placemark> {
+    let path = app_dir.join(MY_PLACES_FILE);
+    if !path.exists() {
+        return Vec::new();
+    }
+    match globecraft_data::kml::load_kml(
+        &path.to_string_lossy(),
+        globecraft_core::language::Lang::En,
+    ) {
+        Ok(places) => places.markers(false).cloned().collect(),
+        Err(error) => {
+            globecraft_data::log_line!("Mobile: my places could not be read: {error}");
+            Vec::new()
+        }
+    }
+}
+
 /// A finger this close to a marker (points) picks it.
 const MARKER_REACH_POINTS: f32 = 24.0;
 
@@ -162,7 +185,7 @@ impl Globe {
         {
             out.push(serde_json::json!({ "x": x, "y": y, "k": "pin" }));
         }
-        for place in &self.places {
+        for place in self.places.iter().chain(&self.my_places) {
             if let Some((x, y)) = self.project(place.lat, place.lon) {
                 out.push(serde_json::json!({ "x": x, "y": y, "k": "place", "t": place.name }));
             }
@@ -216,6 +239,73 @@ impl Globe {
             .collect()
     }
 
+    /// Keeps the place (`lat`, `lon`) as `name` in the user's places; their list.
+    pub fn save_place(&mut self, name: &str, lat: f64, lon: f64) -> String {
+        if lat.is_finite() && lon.is_finite() {
+            let name = name.trim();
+            self.my_places.push(globecraft_core::placemark::Placemark {
+                name: if name.is_empty() {
+                    format!("{lat:.4}, {lon:.4}")
+                } else {
+                    name.to_owned()
+                },
+                desc: String::new(),
+                lat,
+                lon,
+                time: None,
+            });
+            self.write_my_places();
+        }
+        self.my_places_json()
+    }
+
+    /// Removes the user's place at `index`; their list.
+    pub fn remove_place(&mut self, index: usize) -> String {
+        if index < self.my_places.len() {
+            self.my_places.remove(index);
+            self.write_my_places();
+        }
+        self.my_places_json()
+    }
+
+    /// The user's places: `[{"name","lat","lon"}]`.
+    pub fn my_places_json(&self) -> String {
+        let list: Vec<_> = self
+            .my_places
+            .iter()
+            .map(|p| serde_json::json!({ "name": p.name, "lat": p.lat, "lon": p.lon }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Writes the user's places off the host's thread (failures go to the log).
+    fn write_my_places(&self) {
+        let mut places = globecraft_core::placemark::Places::default();
+        for place in &self.my_places {
+            places.push(place.clone());
+        }
+        let path = self
+            .app_dir
+            .join(MY_PLACES_FILE)
+            .to_string_lossy()
+            .into_owned();
+        // Writes may finish in any order: one at a time, and only the newest.
+        static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static NEWEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let this = NEWEST.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        self.runtime.handle().spawn_blocking(move || {
+            let _one_at_a_time = WRITING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if NEWEST.load(std::sync::atomic::Ordering::Acquire) != this {
+                return;
+            }
+            if let Err(error) = globecraft_data::kml::save_kml(&path, &places) {
+                globecraft_data::log_line!("Mobile: my places could not be saved: {error}");
+            }
+        });
+    }
+
     /// What is under the point (`x`, `y`) within a finger's reach: a plane (its
     /// details), the station, a place or the pin; None for the bare globe.
     pub fn marker_at(&self, x: f32, y: f32) -> Option<String> {
@@ -244,7 +334,7 @@ impl Globe {
                 serde_json::json!({ "k": "station", "lat": lat, "lon": lon }),
             );
         }
-        for place in &self.places {
+        for place in self.places.iter().chain(&self.my_places) {
             if let Some((px, py)) = self.project(place.lat, place.lon) {
                 offer(
                     near(px, py),

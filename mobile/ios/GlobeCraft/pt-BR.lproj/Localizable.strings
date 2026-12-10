@@ -53,3 +53,14 @@
 "aircraft" = "Aeronaves";
 "plane_altitude" = "%1$ld pés (%2$ld m)";
 "plane_speed" = "%1$d nós (%2$d km/h)";
+"clouds" = "Nuvens (no Wi-Fi)";
+"stars" = "Estrelas, Lua e planetas";
+"timeline_play" = "Reproduzir o dia";
+"timeline_pause" = "Pausar";
+"radar" = "Radar de chuva";
+"save_place" = "Salvar lugar";
+"save" = "Salvar";
+"my_places" = "Meus lugares";
+"my_places_none" = "Nenhum lugar ainda. Toque e segure o globo, depois Salvar lugar.";
+"remove_place" = "Remover “%1$@” dos seus lugares?";
+"remove" = "Remover";

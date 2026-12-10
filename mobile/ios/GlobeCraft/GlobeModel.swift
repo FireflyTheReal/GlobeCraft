@@ -76,6 +76,7 @@ enum SheetContent: Identifiable {
     case passes(name: String, passes: [Pass])
     case places([SearchResult])
     case plane(PlaneInfo)
+    case myPlaces
     case settings
 
     var id: String {
@@ -87,6 +88,7 @@ enum SheetContent: Identifiable {
         case .passesLoading, .passes: return "passes"
         case .places: return "places"
         case .plane: return "plane"
+        case .myPlaces: return "my_places"
         case .settings: return "settings"
         }
     }
@@ -123,6 +125,20 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
             if lookAround { startMotion() } else { stopMotion() }
         }
     }
+    /// The timeline plays: an hour of sun a second, round the day it spans.
+    @Published var playing = false {
+        didSet {
+            playTimer?.invalidate()
+            playTimer = nil
+            guard playing else { return }
+            playTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let next = self.timeOffsetHours + 0.25
+                self.timeOffsetHours = next > 24 ? -24 : next
+            }
+        }
+    }
+    private var playTimer: Timer?
     /// The map turns with the phone (a second tap on My Location).
     @Published var compassFollow = false
 
@@ -336,18 +352,49 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    /// While planes or the station show, their markers move on (planes every second).
+    /// While planes, the station or the clouds show, the globe is looked at again on a
+    /// timer: planes move every second, the station every few seconds.
     private var liveTimer: Timer?
 
     func keepLiveMoving() {
         liveTimer?.invalidate()
         liveTimer = nil
         let planes = layer("aircraft")
-        guard planes || layer("station") else { return }
+        // The clouds too: a cloud map that arrived is drawn on the next look.
+        guard planes || layer("station") || layer("clouds") || layer("radar") else { return }
         liveTimer = Timer.scheduledTimer(withTimeInterval: planes ? 1 : 3, repeats: true) { [weak self] _ in
             self?.refreshMarkers()
             self?.wake?()
         }
+    }
+
+    // MARK: My places
+
+    @Published var myPlaces: [SearchResult] = []
+
+    func refreshMyPlaces() {
+        myPlaces = callArray("my_places").map {
+            SearchResult(name: $0["name"] as? String ?? "", lat: $0["lat"] as? Double ?? 0,
+                         lon: $0["lon"] as? Double ?? 0, alt: 3)
+        }
+    }
+
+    func savePlace(name: String, lat: Double, lon: Double) {
+        call("save_place", ["name": name, "lat": lat, "lon": lon])
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        refreshMyPlaces()
+        refreshMarkers()
+        sheet = .myPlaces
+        detent = .medium
+    }
+
+    func removePlaces(at offsets: IndexSet) {
+        // From the last, so the indexes stay right.
+        for index in offsets.sorted(by: >) {
+            call("remove_place", ["index": index])
+        }
+        refreshMyPlaces()
+        refreshMarkers()
     }
 
     func zoomIn(on place: PickedPlace) {
@@ -542,6 +589,7 @@ final class GlobeModel: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// The app went to the background: decoded tiles go (the disk keeps them).
     func background() {
+        playing = false
         liveTimer?.invalidate()
         liveTimer = nil
         call("trim_memory")
