@@ -7,7 +7,9 @@
 //! to the window instead once Phase 0 shows the copy matters.
 
 use crate::Globe;
-use jni_sys::{JNIEnv, jboolean, jclass, jfloat, jint, jlong, jobject, jstring};
+use jni_sys::{
+    JNIEnv, jboolean, jclass, jfloat, jfloatArray, jint, jlong, jobject, jsize, jstring,
+};
 use ndk_sys::{
     ANativeWindow, ANativeWindow_Buffer, ANativeWindow_fromSurface, ANativeWindow_lock,
     ANativeWindow_release, ANativeWindow_setBuffersGeometry, ANativeWindow_unlockAndPost,
@@ -144,6 +146,8 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_create(
     _class: jclass,
     context: jobject,
     app_dir: jstring,
+    memory_bytes: jlong,
+    language: jstring,
 ) -> jlong {
     log_panics();
     // SAFETY: called by the JVM with its environment, a Context and a String argument.
@@ -155,7 +159,9 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_create(
     let Some(dir) = (unsafe { string(env, app_dir) }) else {
         return 0;
     };
-    match Globe::new(dir.into()) {
+    // SAFETY: as above.
+    let language = unsafe { string(env, language) }.unwrap_or_else(|| "en".to_owned());
+    match Globe::new(dir.into(), memory_bytes.max(0) as u64, &language) {
         Ok(globe) => Box::into_raw(Box::new(Host {
             globe,
             window: std::ptr::null_mut(),
@@ -286,22 +292,32 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_setRelief(
     }
 }
 
+/// `tick`'s answer: keep ticking.
+const TICK_BUSY: jint = 1;
+/// `tick`'s answer: a new frame is on screen (its overlays changed).
+const TICK_NEW_FRAME: jint = 2;
+
 /// One display refresh: asks for a frame if needed, shows a finished one. Returns
-/// whether to keep ticking.
+/// `TICK_BUSY` and `TICK_NEW_FRAME` as bits.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_tick(
     _env: *mut JNIEnv,
     _class: jclass,
     handle: jlong,
-) -> jboolean {
+) -> jint {
     // SAFETY: `handle` from `create`.
     let Some(host) = (unsafe { host(handle) }) else {
         return 0;
     };
+    let mut answer = 0;
     if host.globe.tick() {
         host.present();
+        answer |= TICK_NEW_FRAME;
     }
-    host.globe.busy() as jboolean
+    if host.globe.busy() {
+        answer |= TICK_BUSY;
+    }
+    answer
 }
 
 #[unsafe(no_mangle)]
@@ -315,13 +331,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_stats(
         let Some(host) = host(handle) else {
             return std::ptr::null_mut();
         };
-        let Ok(text) = CString::new(host.globe.stats()) else {
-            return std::ptr::null_mut();
-        };
-        match (**env).NewStringUTF {
-            Some(new) => new(env, text.as_ptr()),
-            None => std::ptr::null_mut(),
-        }
+        java_string(env, &host.globe.stats())
     }
 }
 
@@ -331,26 +341,74 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_log(
     env: *mut JNIEnv,
     _class: jclass,
 ) -> jstring {
-    // NewStringUTF reads modified UTF-8: no NUL bytes, and characters outside the
-    // basic plane (none expected in the log) replaced.
-    let text: String = Globe::log_tail()
-        .chars()
-        .map(|c| {
-            if c == '\0' || u32::from(c) > 0xFFFF {
-                '?'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let Ok(text) = CString::new(text) else {
-        return std::ptr::null_mut();
-    };
     // SAFETY: `env` is the calling thread's environment, given by the JVM.
+    unsafe { java_string(env, &Globe::log_tail()) }
+}
+
+/// A Java string of `text`, made from UTF-16 (names in every script, emoji too:
+/// `NewStringUTF` reads modified UTF-8 and cannot take them).
+///
+/// # Safety
+/// `env` is the calling thread's JNI environment.
+unsafe fn java_string(env: *mut JNIEnv, text: &str) -> jstring {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: the caller's contract; `units` outlives the call, which copies it.
     unsafe {
-        match (**env).NewStringUTF {
-            Some(new) => new(env, text.as_ptr()),
+        match (**env).NewString {
+            Some(new) => new(env, units.as_ptr(), units.len() as jsize),
             None => std::ptr::null_mut(),
         }
+    }
+}
+
+/// `Globe::call`: runs `name` with JSON `args`; its answer, or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_call(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    name: jstring,
+    args: jstring,
+) -> jstring {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment and
+    // `name`, `args` live strings or null.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let Some(name) = string(env, name) else {
+            return std::ptr::null_mut();
+        };
+        let args = string(env, args).unwrap_or_default();
+        match host.globe.call(&name, &args) {
+            Some(answer) => java_string(env, &answer),
+            None => std::ptr::null_mut(),
+        }
+    }
+}
+
+/// The frame's border segments (five floats each, `OverlayFrame::lines`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_lines(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let lines = &host.globe.overlays().lines;
+        let functions = &**env;
+        let (Some(new), Some(set)) = (functions.NewFloatArray, functions.SetFloatArrayRegion)
+        else {
+            return std::ptr::null_mut();
+        };
+        let array = new(env, lines.len() as jsize);
+        if !array.is_null() && !lines.is_empty() {
+            set(env, array, 0, lines.len() as jsize, lines.as_ptr());
+        }
+        array
     }
 }

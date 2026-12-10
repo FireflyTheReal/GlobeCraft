@@ -4,3 +4,6 @@ app/build/
 local.properties
 # Built by build-rust.sh from crates/globecraft-mobile.
 app/src/main/jniLibs/
+keystore.properties
+*.jks
+*.keystore

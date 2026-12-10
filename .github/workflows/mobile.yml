@@ -1,0 +1,90 @@
+name: mobile
+
+# The Android and iPadOS apps (mobile plan, Phase 4): the Rust globe built for each
+# device, the Android APK assembled and kept as an artifact, the iPad app compiled
+# without signing. Signing with a release key happens on a maintainer's machine.
+on:
+  push:
+    branches: ['mobile/**']
+    paths:
+      - 'mobile/**'
+      - 'crates/**'
+      - 'assets/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'crates/globecraft-mobile/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: '29.0.14206865'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97'
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build the Rust globe
+        run: mobile/android/build-rust.sh
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.9.2'
+      - name: Assemble the APK
+        working-directory: mobile/android
+        run: gradle assembleRelease
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GlobeCraft-android
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  ipad:
+    name: iPad app (unsigned)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97'
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios
+      - name: Generate the Xcode project
+        working-directory: mobile/ios
+        run: |
+          brew install xcodegen
+          xcodegen
+      - name: Build for the device without signing
+        working-directory: mobile/ios
+        run: |
+          xcodebuild -project GlobeCraft.xcodeproj -scheme GlobeCraft -sdk iphoneos \
+            -configuration Release CODE_SIGNING_ALLOWED=NO build

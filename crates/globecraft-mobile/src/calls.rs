@@ -1,0 +1,156 @@
+//! One string interface for everything but gestures and frames, so both hosts reach
+//! the same calls through a single JNI or C function: `call(name, args)` with `args`
+//! a JSON object, answered with JSON (or nothing). Unknown names answer nothing.
+
+use crate::{Globe, Layers};
+use serde_json::{Value, json};
+
+fn number(args: &Value, key: &str) -> Option<f64> {
+    args.get(key).and_then(Value::as_f64)
+}
+
+fn flag(args: &Value, key: &str, default: bool) -> bool {
+    args.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn text<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+impl Layers {
+    fn to_json(self) -> Value {
+        json!({
+            "basemap": self.basemap.code(),
+            "relief": self.relief,
+            "borders": self.borders,
+            "labels": self.labels,
+            "sunlight": self.sunlight,
+            "night_lights": self.night_lights,
+            "station": self.station,
+        })
+    }
+}
+
+impl Globe {
+    /// Runs the call `name` with `args` (a JSON object; empty or invalid counts as
+    /// `{}`). See the match below for the names and what they answer.
+    pub fn call(&mut self, name: &str, args: &str) -> Option<String> {
+        let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+        let answer = match name {
+            "layers" => {
+                let mut layers = self.layers().to_json();
+                layers["credits"] = json!(self.credits());
+                layers
+            }
+            "set_layers" => {
+                let now = self.layers();
+                if let Some(code) = args.get("basemap").and_then(Value::as_str) {
+                    self.set_basemap(code);
+                }
+                self.set_layers(Layers {
+                    relief: flag(&args, "relief", now.relief),
+                    borders: flag(&args, "borders", now.borders),
+                    labels: flag(&args, "labels", now.labels),
+                    sunlight: flag(&args, "sunlight", now.sunlight),
+                    night_lights: flag(&args, "night_lights", now.night_lights),
+                    station: flag(&args, "station", now.station),
+                    ..self.layers()
+                });
+                let mut layers = self.layers().to_json();
+                layers["credits"] = json!(self.credits());
+                layers
+            }
+            "basemaps" => return Some(self.basemaps_json()),
+            "search" => {
+                self.search(text(&args, "q"));
+                return None;
+            }
+            "fly_to" => {
+                let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {
+                    return None;
+                };
+                self.fly_to(lat, lon, number(&args, "alt").unwrap_or(self.cam.alt));
+                return None;
+            }
+            "clear_pin" => {
+                self.clear_pin();
+                return None;
+            }
+            "set_location" => {
+                self.set_location(
+                    number(&args, "lat").unwrap_or(f64::NAN),
+                    number(&args, "lon").unwrap_or(f64::NAN),
+                    number(&args, "accuracy").unwrap_or(0.0),
+                );
+                return None;
+            }
+            "locate" => json!({ "ok": self.locate() }),
+            "north_up" => {
+                self.north_up();
+                return None;
+            }
+            "camera" => json!({
+                "lat": self.cam.lat,
+                "lon": self.cam.lon,
+                "alt": self.cam.alt,
+                "heading": self.heading(),
+                "tilt": self.cam.view_tilt(),
+            }),
+            "look" => {
+                let (Some(heading), Some(pitch)) =
+                    (number(&args, "heading"), number(&args, "pitch"))
+                else {
+                    return None;
+                };
+                self.look(heading as f32, pitch as f32);
+                return None;
+            }
+            "motion_quality" => {
+                self.set_motion_quality(number(&args, "share").unwrap_or(0.5) as f32);
+                return None;
+            }
+            "time_offset" => {
+                self.set_time_offset(number(&args, "secs").unwrap_or(0.0));
+                return None;
+            }
+            "metered" => {
+                self.set_metered(flag(&args, "on", true));
+                return None;
+            }
+            "trim_memory" => {
+                self.trim_memory();
+                return None;
+            }
+            "pick" => {
+                let (Some(x), Some(y)) = (number(&args, "x"), number(&args, "y")) else {
+                    return None;
+                };
+                return self.pick(x as f32, y as f32);
+            }
+            "markers" => return Some(self.markers_json()),
+            "labels" => return Some(self.overlays().labels_json()),
+            "message" => return self.take_message(),
+            "station_passes" => {
+                self.station_passes();
+                return None;
+            }
+            "download_region" => json!({ "tiles": self.download_region() }),
+            "cancel_download" => {
+                self.cancel_download();
+                return None;
+            }
+            "download_status" => return self.download_status(),
+            "share_text" => return Some(self.share_text()),
+            "open_link" => json!({ "ok": self.open_link(text(&args, "text")) }),
+            "open_kml" => {
+                self.open_kml(text(&args, "path"));
+                return None;
+            }
+            "save_frame" => json!({ "ok": self.save_frame_png(text(&args, "path")) }),
+            "stats" => return Some(self.stats()),
+            "log" => return Some(Self::log_tail()),
+            _ => return None,
+        };
+        Some(answer.to_string())
+    }
+}

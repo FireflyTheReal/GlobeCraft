@@ -7,8 +7,10 @@
 
 typedef struct Globe Globe;
 
-// Starts the globe with caches and settings below app_dir (UTF-8). NULL on failure.
-Globe *gc_globe_new(const char *app_dir);
+// Starts the globe with caches and settings below app_dir (UTF-8), for a device with
+// memory_bytes of RAM (0: unknown), in language ("en", "pt-BR"; NULL: English).
+// NULL on failure.
+Globe *gc_globe_new(const char *app_dir, uint64_t memory_bytes, const char *language);
 void gc_globe_free(Globe *globe);
 
 // The view in pixels and the screen's pixels per point.
@@ -33,3 +35,16 @@ bool gc_busy(Globe *globe);
 const uint8_t *gc_frame(Globe *globe, uint32_t *width, uint32_t *height);
 // Copies the statistics line (NUL-terminated, cut to fit) into out; returns its length.
 size_t gc_stats(Globe *globe, char *out, size_t capacity);
+
+// Everything else: runs the call `name` with `args` (a JSON object, may be NULL) and
+// returns its JSON answer to free with gc_string_free, or NULL. Names: see
+// crates/globecraft-mobile/src/calls.rs (layers, set_layers, basemaps, search,
+// fly_to, set_location, locate, north_up, camera, look, motion_quality, time_offset,
+// metered, trim_memory, pick, markers, labels, message, station_passes,
+// download_region, cancel_download, download_status, share_text, open_link,
+// open_kml, save_frame, clear_pin, stats).
+char *gc_call(Globe *globe, const char *name, const char *args);
+void gc_string_free(char *s);
+// The frame's border segments: count floats, five per segment (x0, y0, x1, y1, kind:
+// 0 country, 1 state, 2 municipal, 3 disputed), in points. Valid until gc_tick.
+const float *gc_lines(Globe *globe, size_t *count);

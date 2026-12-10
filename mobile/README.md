@@ -1,35 +1,65 @@
-# GlobeCraft for Android and iPad (Phase 0)
+# GlobeCraft for Android and iPad
 
 Native apps around the Rust globe. The interface is native: Kotlin on Android, Swift and
 SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached through
 `crates/globecraft-mobile`:
 - [`src/lib.rs`](../crates/globecraft-mobile/src/lib.rs): the `Globe` (camera, tiles,
-  renderer).
+  renderer, layers, flights, markers, lifecycle).
+- [`src/calls.rs`](../crates/globecraft-mobile/src/calls.rs): one string interface
+  (`call(name, json)`) for everything but gestures and frames, shared by both apps.
+- [`src/overlays.rs`](../crates/globecraft-mobile/src/overlays.rs): borders and names,
+  prepared with each frame by the desktop's own overlay code and drawn by the apps.
+- [`src/offline.rs`](../crates/globecraft-mobile/src/offline.rs), [`src/sky.rs`](../crates/globecraft-mobile/src/sky.rs),
+  [`src/jobs.rs`](../crates/globecraft-mobile/src/jobs.rs), [`src/budgets.rs`](../crates/globecraft-mobile/src/budgets.rs):
+  offline regions, the space station, search and KML files, memory budgets.
 - [`src/android.rs`](../crates/globecraft-mobile/src/android.rs): JNI functions; draws
   into a `Surface`.
 - [`src/ffi.rs`](../crates/globecraft-mobile/src/ffi.rs) and
   [`include/globecraft_mobile.h`](../crates/globecraft-mobile/include/globecraft_mobile.h):
   the C functions for Swift.
 
-Phase 0 is a measuring build. It shows the globe full screen with a statistics line
-(renderer, frame size and time, downloads, altitude) and a Relief switch, and takes
-these gestures:
-- One finger turns the globe.
-- Two fingers pinch to zoom and twist to rotate.
-- Two fingers dragged up or down together tilt the view.
-- Double-tap zooms in; a two-finger tap zooms out.
+## What the apps do
 
-It does not have borders, names, live layers, search or settings yet.
+- **The globe** full screen: imagery, relief, the sun and the air, the GPU renderer
+  where the device passes its check (else the CPU).
+- **Gestures:** one finger turns the globe; two fingers pinch to zoom and twist to
+  rotate, or drag up or down together to tilt; double-tap zooms in, a two-finger tap
+  zooms out; touch and hold shows the place under the finger (coordinates, country,
+  elevation, share).
+- **Search** on top: places by name (Nominatim), or a pasted `globecraft://view` link.
+- **Borders and names**, drawn by the app over the frame with the system's fonts and
+  text size.
+- **Buttons:** Layers; the compass (turns with the map, a tap turns north up); My
+  Location (a second tap makes the map turn with the phone).
+- **The timeline:** a slim bar that moves the sun a day either way.
+- **The sheet**, at three heights: search results, layers (map, relief, borders, names,
+  sunlight, night lights, the space station), a place's details, the space station's
+  passes over you, places from a KML file, settings.
+- **Phone features:** your location; the compass; the space station's position and its
+  next passes over you (from CelesTrak's orbit, computed on the device); offline areas
+  (the imagery and relief around the view, a few levels finer, kept in the disk cache);
+  KML and KMZ files from Files, mail or a browser; `globecraft://view` links; sharing
+  the view as a link or a picture; haptics; looking around by holding the phone up.
+- **Settings:** sharpness while moving (Julien's slider), look around with the phone,
+  the renderer statistics line, share the run log.
+- **Phone budgets:** decoded tiles take 1/12 of the device's RAM (96–384 MB); the GPU's
+  tile atlas is 128 MB; the disk cache 2 GB. In the background or when memory is short,
+  decoded tiles go (the disk keeps them). The startup overview and offline areas wait
+  for an unmetered network.
+
+Not yet: aircraft, ships and the other live layers; stars behind the globe; the GPU's
+picture handed to the window directly (frames are still copied into it once).
 
 ## Android
 
-Install the APK the design session left in `~/Downloads/globe/mobile/`:
-1. Copy it to the phone.
-2. Allow installs from your file manager (Settings › Apps › Special access › Install
-   unknown apps).
+Install the APK:
+1. Copy it to the phone (or download it there).
+2. Allow installs from your file manager or browser (Settings › Apps › Special access ›
+   Install unknown apps).
 3. Open the APK.
 
-It needs Android 11 or later on a 64-bit ARM phone. Logs: `adb logcat -s GlobeCraft`.
+It needs Android 11 or later on a 64-bit ARM phone. Logs: `adb logcat -s GlobeCraft`, or
+Settings › Share run log in the app.
 
 Build it yourself:
 1. Install the Android SDK and NDK r29 (`ANDROID_HOME`, `ANDROID_NDK_HOME`).
@@ -42,8 +72,23 @@ cd mobile/android && gradle assembleRelease   # Gradle 9.9 (AGP 9.5)
 # → app/build/outputs/apk/release/app-release.apk
 ```
 
-The release APK is signed with the debug key, which is enough for sideloading. A Play
-Store release needs its own key (Phase 4).
+### Release key
+
+Without one, the release APK is signed with the debug key: enough for sideloading, but
+each machine's debug key differs, so an APK from another machine cannot update the
+installed one (uninstall first). For the Play Store, or to update from any machine:
+1. Make a key once and keep it safe (losing it means a new app on the Play Store):
+   `keytool -genkeypair -v -keystore globecraft-release.jks -alias globecraft -keyalg RSA -keysize 4096 -validity 10000`
+2. Put `keystore.properties` beside `settings.gradle.kts` (never in Git; ignored):
+
+```properties
+storeFile=globecraft-release.jks
+storePassword=…
+keyAlias=globecraft
+keyPassword=…
+```
+
+3. `gradle assembleRelease` signs with it.
 
 ## iPad
 
@@ -57,11 +102,12 @@ Store release needs its own key (Phase 4).
    - The first build takes a few minutes.
 5. With a free Apple ID, the iPad trusts the app for 7 days; then run it from Xcode again.
 
-## What to measure in Phase 0
+## CI
 
-Watch the statistics line, and check these:
-- Which renderer runs: the GPU adapter's name, or "CPU" with the reason.
-- Frame time while turning the globe, and at rest.
-- With Relief on and off, close to the ground.
-- Whether the phone gets warm after five minutes of turning.
-- Memory: Android Studio's profiler or `adb shell dumpsys meminfo app.globecraft.mobile`.
+`.github/workflows/mobile.yml` builds both apps on pushes to `mobile/**` branches: the
+APK (kept as the `GlobeCraft-android` artifact, signed with the runner's debug key) and
+the iPad app without signing.
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md).

@@ -1,33 +1,41 @@
-//! The globe for the native Android and iPadOS apps (mobile plan, Phase 0).
+//! The globe for the native Android and iPadOS apps.
 //!
 //! The host app (Kotlin or Swift) owns the window, the gestures and every control; this
-//! crate owns the camera, the tiles and the renderer, and hands back finished RGBA
-//! frames. The host calls [`Globe::tick`] once per display refresh while
-//! [`Globe::busy`] says there is work, and shows [`Globe::frame`] when it changed.
-//! Gestures are in points (the host's density-independent units).
+//! crate owns the camera, the tiles, the renderer and the data behind the controls
+//! (search, borders and names, the space station, offline regions). The host calls
+//! [`Globe::tick`] once per display refresh while [`Globe::busy`] says there is work,
+//! and shows [`Globe::frame`] with [`Globe::overlays`] drawn over it when it changed.
+//! Gestures and overlays are in points (the host's density-independent units).
 //!
 //! Android: `android.rs` (JNI, draws into a `Surface`). iOS: the C functions in `ffi.rs`
 //! (header `include/globecraft_mobile.h`).
 
 use emath::{Rect, pos2, vec2};
 use globecraft_core::{
-    camera::Cam,
+    camera::{Basis, Cam},
     earth_model::EarthModel,
+    flight::Flight,
+    language::{Lang, LanguagePreference},
     math::{ll_to_v3, subsolar, wrap_lon},
+    placemark::Placemark,
 };
 use globecraft_data::{
     runtime::ServiceRuntime,
-    tiles::{CacheBudgets, Provider, TileCache},
+    tiles::{Provider, TileCache},
 };
 use globecraft_render::{
     RenderCfg, TerrainCfg,
     backend::{BackendPreference, FrameRenderer},
+    overlays::{
+        BorderDashes, DepthMap, OverlayGeometry, OverlayGround, OverlayInput, OverlayLayers,
+        OverlayPreparer, OverlayView,
+    },
     view::{MOTION_STEPS, next_motion_step},
     worker::{RenderRequest, RenderWorker},
 };
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -36,25 +44,56 @@ use std::{
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android;
+pub mod budgets;
+mod calls;
 #[allow(unsafe_code)]
 mod ffi;
+mod jobs;
+pub mod offline;
+pub mod overlays;
+mod places;
+mod sky;
+
+pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.
 const SETTLE: Duration = Duration::from_millis(150);
-/// Raster size while a gesture moves the globe, relative to a still frame's.
-const MOTION_SCALE: f32 = 0.5;
+/// Raster size while a gesture moves the globe, relative to a still frame's, unless
+/// the host sets another (the phone's motion quality setting).
+const MOTION_SCALE_DEFAULT: f32 = 0.5;
+/// The motion quality the host may choose, as a share of a still frame's sides.
+const MOTION_SCALE_RANGE: (f32, f32) = (0.25, 1.0);
 /// Most pixels a still frame the CPU draws has; the host scales it to the screen.
 /// A phone's 1080 × 2404 (2.6 million) took the CPU 150–1,600 ms a frame on a
 /// PowerVR DXT-48-1536 phone, 540 × 1202 46–333 ms (2026-11-24).
 const MAX_CPU_FRAME_PIXELS: f32 = 650_000.0;
+/// A still relief frame the GPU draws shrinks a step when it took longer than this,
+/// and grows a step when it took less than `STILL_GROW_BELOW`: still frames as sharp
+/// as the phone keeps under half a second.
+const STILL_SHRINK_ABOVE: Duration = Duration::from_millis(450);
+const STILL_GROW_BELOW: Duration = Duration::from_millis(180);
+/// A still relief frame's sides change by this factor per step.
+const STILL_STEP: f32 = 0.85;
 /// The run log's last bytes the host can share ([`Globe::log_tail`]).
 const LOG_TAIL_BYTES: u64 = 64 * 1024;
-/// Phone budgets: decoded tiles in memory, and downloads kept on disk.
-/// shortcut: fixed numbers, until Phase 1 sizes them from the device's memory.
-const BUDGETS: CacheBudgets = CacheBudgets {
-    decoded_bytes: 384 * 1024 * 1024,
-    disk_bytes: 2 * 1024 * 1024 * 1024,
-};
+/// A flight to a search result or a place takes about this long.
+const FLIGHT_SECS: f64 = 2.5;
+/// Turning north up again takes this long.
+const NORTH_UP_SECS: f64 = 0.4;
+/// Altitude of a flight to the user's location, km.
+const LOCATE_ALTITUDE_KM: f64 = 4.0;
+/// Most degrees the view leans over the horizon when held up (look-around).
+const LOOK_MAX_TILT_DEG: f64 = 85.0;
+/// Seconds the timeline may move the sun from now: a year either way.
+const MAX_TIME_OFFSET_SECS: f64 = 366.0 * 86_400.0;
+
+/// Basemaps the phone does not offer (see [`Globe::basemaps_json`]).
+const NOT_ON_PHONE: [&str; 2] = ["streets", "wayback"];
+/// Where the borders and names come from.
+const BORDER_CREDIT: &str =
+    "Borders and names: Natural Earth, © OpenStreetMap contributors (OpenFreeMap)";
+/// Where the space station's orbit comes from.
+const STATION_CREDIT: &str = "Orbits: CelesTrak";
 
 /// A finished frame: premultiplied RGBA, `width` × `height` pixels, rows packed.
 #[derive(Default)]
@@ -64,70 +103,174 @@ pub struct Frame {
     pub pixels: Vec<u8>,
 }
 
+/// What the globe shows (the Layers sheet).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layers {
+    pub basemap: Provider,
+    pub relief: bool,
+    /// Country and state lines.
+    pub borders: bool,
+    /// Country, state and city names.
+    pub labels: bool,
+    /// The sun lights one side; off: evenly lit.
+    pub sunlight: bool,
+    /// City lights on the night side.
+    pub night_lights: bool,
+    /// The space station's marker and passes.
+    pub station: bool,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            basemap: Provider::Satellite,
+            relief: true,
+            borders: true,
+            labels: true,
+            sunlight: true,
+            night_lights: true,
+            station: false,
+        }
+    }
+}
+
+/// What the frame worker hands back with a frame: its overlays' screen geometry.
+type Prepared = Option<Arc<OverlayGeometry>>;
+
+/// The frame on screen: its camera, for projecting markers onto it.
+struct Shown {
+    basis: Basis,
+    rect: Rect,
+    alt_km: f64,
+}
+
 pub struct Globe {
     // Declared first, dropped first: the worker and the cache stop before the runtime.
-    worker: RenderWorker,
+    worker: RenderWorker<Prepared>,
     cache: Arc<TileCache>,
-    _runtime: ServiceRuntime,
+    runtime: ServiceRuntime,
     pub cam: Cam,
     /// The view in pixels, and pixels per point.
     width: usize,
     height: usize,
     scale: f32,
-    pub relief: bool,
+    layers: Layers,
+    lang: Lang,
     /// Set by the tile cache when tiles arrive: the frame shown may now be sharper.
     tiles_arrived: Arc<AtomicBool>,
     /// The camera, the size or a setting changed since the last request.
     changed: bool,
     last_gesture: Option<Instant>,
+    last_tick: Instant,
     /// The last request was a motion frame, so a full one follows once gestures stop.
     motion_frame: bool,
     /// Which of `view::MOTION_STEPS` moving relief frames are drawn at.
     motion_step: usize,
+    motion_scale: f32,
+    /// A still relief frame's sides relative to the screen's when the GPU draws.
+    still_gpu_scale: f32,
     presentation: u64,
     frame: Frame,
+    shown: Option<Shown>,
+    overlay_frame: OverlayFrame,
     /// Microseconds the last frame took to render.
     render_us: Arc<AtomicU64>,
+    flight: Option<Flight>,
+    /// Seconds the timeline moved the sun from now.
+    time_offset_secs: f64,
+    boundaries: overlays::Boundaries,
+    station: sky::Station,
+    offline: offline::Offline,
+    /// The network costs money (mobile data): no prefetching or offline downloads.
+    metered: bool,
+    /// An offline region is downloading over an unmetered network.
+    downloading: bool,
+    /// The user's position and its accuracy in metres, from the host.
+    location: Option<(f64, f64, f64)>,
+    /// A dropped pin (search result or a tapped place).
+    pin: Option<(f64, f64)>,
+    /// Places opened from KML files.
+    places: Vec<Placemark>,
+    search_out: jobs::Slot<String>,
+    kml_out: jobs::Slot<Result<Vec<Placemark>, String>>,
+    /// Answers waiting for the host: search results, passes, KML errors.
+    messages: Vec<String>,
+    /// A search is under way, and KML files are being read: the host keeps ticking
+    /// to collect their answers.
+    search_pending: bool,
+    kml_pending: bool,
 }
 
 impl Globe {
     /// Starts the network runtime, the tile cache and the renderer. `app_dir` is the
-    /// app's own writable folder (caches and settings go below it).
-    pub fn new(app_dir: std::path::PathBuf) -> std::io::Result<Self> {
+    /// app's own writable folder (caches and settings go below it); `memory_bytes` the
+    /// device's RAM (0: unknown); `language` a code such as `en` or `pt-BR`.
+    pub fn new(
+        app_dir: std::path::PathBuf,
+        memory_bytes: u64,
+        language: &str,
+    ) -> std::io::Result<Self> {
         globecraft_data::use_app_dir(app_dir);
         globecraft_data::run_log::init();
-        // Phase 0 measures: every relief frame's time split goes to the shared log.
+        // Every relief frame's time split goes to the shared log.
         globecraft_render::backend::log_frame_times();
         let runtime = ServiceRuntime::new()?;
         let tiles_arrived = Arc::new(AtomicBool::new(true));
         let arrived = tiles_arrived.clone();
+        let budgets = budgets::for_device(memory_bytes, 0);
+        globecraft_data::log_line!(
+            "Mobile: {} MB RAM, {} MB for decoded tiles",
+            memory_bytes >> 20,
+            budgets.decoded_bytes >> 20
+        );
         let cache = TileCache::with_budgets(
             move || arrived.store(true, Ordering::Release),
             runtime.handle(),
-            BUDGETS,
+            budgets,
         );
         let render_us = Arc::new(AtomicU64::new(0));
         let timing = render_us.clone();
         let render_cache = cache.clone();
         let admission_cache = cache.clone();
+        // The relief frame's drawn ground, from the render step to the prepare step
+        // (both on the frame worker, one after the other), so names behind ridges hide.
+        let depth: Arc<Mutex<Option<Arc<DepthMap>>>> = Arc::default();
+        let depth_out = depth.clone();
+        let mut preparer = OverlayPreparer::with_elevation(cache.clone());
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
-        let worker = RenderWorker::new(
+        let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
                 let view = backend.render(request, &render_cache, buffer);
                 timing.store(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+                *depth.lock().unwrap_or_else(PoisonError::into_inner) = backend.take_depth();
                 view
             },
             // The host polls once per display refresh; nothing to wake.
             || {},
             move |view| admission_cache.prioritize_view(&view.required_tiles()),
+            move |request, _pixels| {
+                let depth = depth_out
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                request.overlays.as_ref().map(|input| {
+                    preparer.prepare(OverlayInput {
+                        view: input.view,
+                        data: input.data.clone(),
+                        fading_out: None,
+                        depth,
+                    })
+                })
+            },
         )?;
+        let boundaries = overlays::Boundaries::start(&runtime)?;
         Ok(Self {
             worker,
             cache,
-            _runtime: runtime,
+            runtime,
             cam: Cam {
                 lat: 48.0,
                 lon: 10.0,
@@ -139,15 +282,36 @@ impl Globe {
             width: 1,
             height: 1,
             scale: 1.0,
-            relief: true,
+            layers: Layers::default(),
+            lang: LanguagePreference::System.resolve(language),
             tiles_arrived,
             changed: true,
             last_gesture: None,
+            last_tick: Instant::now(),
             motion_frame: false,
             motion_step: 0,
+            motion_scale: MOTION_SCALE_DEFAULT,
+            still_gpu_scale: 1.0,
             presentation: 0,
             frame: Frame::default(),
+            shown: None,
+            overlay_frame: OverlayFrame::default(),
             render_us,
+            flight: None,
+            time_offset_secs: 0.0,
+            boundaries,
+            station: sky::Station::default(),
+            offline: offline::Offline::default(),
+            metered: true,
+            downloading: false,
+            location: None,
+            pin: None,
+            places: Vec::new(),
+            search_out: jobs::Slot::default(),
+            kml_out: jobs::Slot::default(),
+            messages: Vec::new(),
+            search_pending: false,
+            kml_pending: false,
         })
     }
 
@@ -176,8 +340,11 @@ impl Globe {
 
     fn moved(&mut self) {
         self.last_gesture = Some(Instant::now());
+        self.flight = None;
         self.changed = true;
     }
+
+    // --- Gestures ---------------------------------------------------------------------
 
     /// A one-finger drag by (`dx`, `dy`) points: the ground follows the finger.
     pub fn pan(&mut self, dx: f32, dy: f32) {
@@ -216,33 +383,201 @@ impl Globe {
         self.moved();
     }
 
-    pub fn set_relief(&mut self, on: bool) {
-        self.relief = on;
+    /// Looks the way the phone is held (look-around with the motion sensors): compass
+    /// `heading_deg`, and `pitch_deg` above looking straight down.
+    pub fn look(&mut self, heading_deg: f32, pitch_deg: f32) {
+        if !(heading_deg.is_finite() && pitch_deg.is_finite()) {
+            return;
+        }
+        self.cam.heading = wrap_lon(heading_deg as f64);
+        self.cam
+            .tilt_view((pitch_deg as f64).clamp(0.0, LOOK_MAX_TILT_DEG));
+        self.moved();
+    }
+
+    /// The camera's compass heading, degrees (for the compass button).
+    pub fn heading(&self) -> f64 {
+        self.cam.heading
+    }
+
+    /// Turns north up and the view straight down again.
+    pub fn north_up(&mut self) {
+        let flight = Flight::new_for_model(
+            self.cam,
+            self.cam.lat,
+            self.cam.lon,
+            self.cam.alt,
+            EarthModel::default(),
+        )
+        .with_orientation(Some(0.0), Some(0.0))
+        .with_duration(NORTH_UP_SECS);
+        self.flight = Some(flight);
         self.changed = true;
     }
 
+    /// Flies to (`lat`, `lon`) at `alt_km` and drops a pin there.
+    pub fn fly_to(&mut self, lat: f64, lon: f64, alt_km: f64) {
+        if !(lat.is_finite() && lon.is_finite() && alt_km.is_finite()) {
+            return;
+        }
+        let flight = Flight::new_for_model(
+            self.cam,
+            lat.clamp(-90.0, 90.0),
+            wrap_lon(lon),
+            alt_km.max(0.2),
+            EarthModel::default(),
+        )
+        .with_duration(FLIGHT_SECS);
+        self.flight = Some(flight);
+        self.pin = Some((lat, lon));
+        self.changed = true;
+    }
+
+    pub fn clear_pin(&mut self) {
+        self.pin = None;
+    }
+
+    // --- Settings ---------------------------------------------------------------------
+
+    pub fn layers(&self) -> Layers {
+        self.layers
+    }
+
+    pub fn set_layers(&mut self, layers: Layers) {
+        if layers != self.layers {
+            self.station.show(layers.station);
+            self.layers = layers;
+            self.presentation += 1;
+            self.changed = true;
+        }
+    }
+
+    pub fn set_relief(&mut self, on: bool) {
+        self.set_layers(Layers {
+            relief: on,
+            ..self.layers
+        });
+    }
+
+    /// The basemap by its code (`satellite`, `streets`, `topo`…); false if unknown.
+    pub fn set_basemap(&mut self, code: &str) -> bool {
+        let Some(basemap) = Provider::from_code(code).filter(|p| !NOT_ON_PHONE.contains(&p.code()))
+        else {
+            return false;
+        };
+        self.set_layers(Layers {
+            basemap,
+            ..self.layers
+        });
+        true
+    }
+
+    /// The basemaps offered, as JSON `[{"code","name"}]`: the desktop's, but OSM's
+    /// own tile server (its policy rules out apps like this one) and Wayback (its
+    /// releases need the desktop's picker).
+    pub fn basemaps_json(&self) -> String {
+        let list: Vec<_> = Provider::basemaps()
+            .filter(|p| !NOT_ON_PHONE.contains(&p.code()))
+            .map(|p| serde_json::json!({ "code": p.code(), "name": p.name(self.lang) }))
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// The credits of what the globe shows, one source per line.
+    pub fn credits(&self) -> String {
+        let mut lines = vec![self.layers.basemap.source().attribution.clone()];
+        if self.layers.relief {
+            lines.push(Provider::TerrainDem.source().attribution.clone());
+        }
+        if self.layers.night_lights && self.layers.sunlight {
+            lines.push(Provider::NightLights.source().attribution.clone());
+        }
+        if self.layers.borders || self.layers.labels {
+            lines.push(BORDER_CREDIT.to_owned());
+        }
+        if self.layers.station {
+            lines.push(STATION_CREDIT.to_owned());
+        }
+        lines.retain(|line| !line.is_empty());
+        lines.join("\n")
+    }
+
+    /// Moving frames' sides as a share of a still frame's (0.25–1).
+    pub fn set_motion_quality(&mut self, share: f32) {
+        if share.is_finite() {
+            self.motion_scale = share.clamp(MOTION_SCALE_RANGE.0, MOTION_SCALE_RANGE.1);
+        }
+    }
+
+    /// Moves the sun `secs` from now (the timeline); 0 is now.
+    pub fn set_time_offset(&mut self, secs: f64) {
+        if secs.is_finite() {
+            self.time_offset_secs = secs.clamp(-MAX_TIME_OFFSET_SECS, MAX_TIME_OFFSET_SECS);
+            self.changed = true;
+        }
+    }
+
+    fn scene_unix(&self) -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_secs_f64())
+            + self.time_offset_secs
+    }
+
+    fn now_unix() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_secs_f64())
+    }
+
+    // --- Lifecycle --------------------------------------------------------------------
+
+    /// The network is metered (mobile data): overview prefetching and offline regions
+    /// wait for Wi-Fi.
+    pub fn set_metered(&mut self, metered: bool) {
+        self.metered = metered;
+    }
+
+    /// The app went to the background or the system is short of memory: decoded tiles
+    /// go (they come back from disk). The host stops ticking meanwhile.
+    pub fn trim_memory(&mut self) {
+        self.cache.drop_decoded();
+        self.worker.recycle(std::mem::take(&mut self.frame.pixels));
+        self.frame = Frame::default();
+        self.presentation += 1;
+        self.changed = true;
+        globecraft_data::log_line!("Mobile: decoded tiles dropped (memory trim)");
+    }
+
+    // --- Frames -----------------------------------------------------------------------
+
     fn moving(&self, now: Instant) -> bool {
-        self.last_gesture
-            .is_some_and(|at| now.duration_since(at) < SETTLE)
+        self.flight.is_some()
+            || self
+                .last_gesture
+                .is_some_and(|at| now.duration_since(at) < SETTLE)
     }
 
     fn config(&self, width: usize, height: usize, lod_scale: f32, unix: f64) -> RenderCfg {
         let (lat, lon) = subsolar(unix);
+        let date = globecraft_core::time::date_utc(unix);
         RenderCfg {
             sky: None,
-            provider: Provider::Satellite,
+            provider: self.layers.basemap,
             terrain: self
+                .layers
                 .relief
                 .then(|| TerrainCfg::new(1.0, globecraft_render::relief_fade(self.cam.alt, true))),
             rel: 0,
             grid: false,
             grid_step: globecraft_render::grid_step(self.cam.alt, width, height),
             atmo: true,
-            sun: Some(ll_to_v3(lat, lon)),
+            sun: self.layers.sunlight.then(|| ll_to_v3(lat, lon)),
             lod_scale,
             level_blend: true,
             fixed_level: None,
-            night_lights: None,
+            night_lights: (self.layers.night_lights && self.layers.sunlight)
+                .then(|| Provider::NightLights.source().edition_for(&date)),
             stars: None,
             // Sky pixels carry the air's glow over transparency, drawn over the hosts'
             // black (Android's surface, iOS's `backgroundColor`): the same picture,
@@ -253,25 +588,67 @@ impl Globe {
             clouds: None,
             glint: None,
             aurora: None,
-            ..RenderCfg::plain(Provider::Satellite)
+            map_texel_px: self.scale,
+            ..RenderCfg::plain(self.layers.basemap)
         }
     }
 
     /// A still frame's size relative to the screen's pixels: all of them when the GPU
-    /// draws, at most `MAX_CPU_FRAME_PIXELS` when the CPU does, and with relief (the
-    /// GPU's walk costs per pixel too, and its cost on a phone is not measured yet).
+    /// draws without relief; with relief as many as keep a still frame under half a
+    /// second; at most `MAX_CPU_FRAME_PIXELS` when the CPU draws.
     fn still_scale(&self) -> f32 {
-        if globecraft_render::backend::status().adapter.is_some() && !self.relief {
-            return 1.0;
-        }
         let pixels = (self.width * self.height) as f32;
-        (MAX_CPU_FRAME_PIXELS / pixels).sqrt().min(1.0)
+        let cpu_cap = (MAX_CPU_FRAME_PIXELS / pixels).sqrt().min(1.0);
+        if globecraft_render::backend::status().adapter.is_none() {
+            return cpu_cap;
+        }
+        if self.layers.relief {
+            self.still_gpu_scale.max(cpu_cap)
+        } else {
+            1.0
+        }
+    }
+
+    fn overlay_input(&self, basis: Basis, unix: f64) -> Option<OverlayInput> {
+        let layers = self.layers;
+        if !(layers.borders || layers.labels) {
+            return None;
+        }
+        let sun = subsolar(unix);
+        Some(OverlayInput {
+            view: OverlayView {
+                basis,
+                rect: self.rect(),
+                altitude_km: self.cam.alt,
+                state_visible_max_km: globecraft_data::settings::STATE_MAX_ALTITUDE_DEFAULT_KM,
+                grid_step_deg: None,
+                layers: OverlayLayers {
+                    countries: layers.borders,
+                    states: layers.borders,
+                    cities: false,
+                    labels: layers.labels,
+                    // To the minute, as the desktop: the sea outlines move with the sun.
+                    sun: layers
+                        .sunlight
+                        .then(|| ((sun.0 * 60.0).round() / 60.0, (sun.1 * 60.0).round() / 60.0)),
+                    coastlines: false,
+                },
+                dashes: BorderDashes::of(&globecraft_data::settings::map_style::MapStyle::default()),
+                ground: layers.relief.then(|| OverlayGround {
+                    exaggeration: 1.0,
+                    generation: self.cache.elevation_generation(),
+                }),
+            },
+            data: self.boundaries.data.clone(),
+            fading_out: None,
+            depth: None,
+        })
     }
 
     fn request(&mut self, now: Instant) {
         let moving = self.moving(now);
-        let motion = MOTION_SCALE
-            * if self.relief {
+        let motion = self.motion_scale
+            * if self.layers.relief {
                 MOTION_STEPS[self.motion_step]
             } else {
                 1.0
@@ -279,9 +656,7 @@ impl Globe {
         let lod_scale = self.still_scale() * if moving { motion } else { 1.0 };
         let size = |n: usize| ((n as f32 * lod_scale).round() as usize).max(1);
         let (width, height) = (size(self.width), size(self.height));
-        let unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0.0, |since| since.as_secs_f64());
+        let unix = self.scene_unix();
         let basis = self
             .cam
             .basis_for_model(self.aspect(), EarthModel::default());
@@ -291,7 +666,7 @@ impl Globe {
             cam: self.cam,
             basis,
             cfg: self.config(width, height, lod_scale, unix),
-            overlays: None,
+            overlays: self.overlay_input(basis, unix),
             aircraft: None,
             live_layers: None,
             compare: None,
@@ -310,10 +685,64 @@ impl Globe {
         self.changed = false;
     }
 
+    /// Collects background answers into `messages`.
+    fn collect_messages(&mut self) {
+        if let Some(answer) = self.search_out.take() {
+            self.messages.push(answer);
+            // Searches share one slot: a later answer replaces an earlier one.
+            self.search_pending = false;
+        }
+        let kml = self.kml_out.take();
+        if kml.is_some() {
+            // Files share one slot too: one answer stands for all opened so far.
+            self.kml_pending = false;
+        }
+        match kml {
+            Some(Ok(places)) => {
+                let list: Vec<_> = places
+                    .iter()
+                    .map(|p| serde_json::json!({ "name": p.name, "lat": p.lat, "lon": p.lon }))
+                    .collect();
+                self.messages
+                    .push(serde_json::json!({ "places": list }).to_string());
+                self.places.extend(places);
+                self.changed = true;
+            }
+            Some(Err(error)) => self
+                .messages
+                .push(serde_json::json!({ "kml_error": error }).to_string()),
+            None => {}
+        }
+        if let Some(passes) = self.station.poll(&self.runtime, Self::now_unix()) {
+            self.messages.push(passes);
+        }
+    }
+
     /// Asks for a frame if anything changed and collects a finished one. Returns true
     /// when [`Globe::frame`] holds a new frame to show.
     pub fn tick(&mut self) -> bool {
         let now = Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f64();
+        self.last_tick = now;
+        if let Some(flight) = &mut self.flight {
+            self.cam = flight.advance(dt);
+            if flight.is_finished() {
+                self.flight = None;
+                self.last_gesture = Some(now);
+            }
+            self.changed = true;
+        }
+        self.collect_messages();
+        if self
+            .boundaries
+            .update(&self.cam, self.layers.borders || self.layers.labels)
+        {
+            self.changed = true;
+        }
+        if self.station.take_arrival() {
+            self.changed = true;
+        }
+        self.downloading = self.offline.pump(&self.cache, self.metered) && !self.metered;
         let settled = self.motion_frame && !self.moving(now);
         if self.changed || settled || self.tiles_arrived.swap(false, Ordering::AcqRel) {
             self.request(now);
@@ -321,10 +750,30 @@ impl Globe {
         let Some(done) = self.worker.take_completed(self.presentation) else {
             return false;
         };
-        if self.relief && done.request.cfg.lod_scale < self.still_scale() * MOTION_SCALE * 1.01 {
-            let took = Duration::from_micros(self.render_us.load(Ordering::Relaxed));
+        let took = Duration::from_micros(self.render_us.load(Ordering::Relaxed));
+        let lod = done.request.cfg.lod_scale;
+        let was_motion = lod < self.still_scale() * 0.99;
+        let relief_frame = self.layers.relief && done.request.cfg.terrain.is_some();
+        if relief_frame && was_motion {
             self.motion_step = next_motion_step(self.motion_step, took);
+        } else if relief_frame && globecraft_render::backend::status().adapter.is_some() {
+            // A still relief frame: as sharp as the phone draws it in under half a second.
+            if took > STILL_SHRINK_ABOVE {
+                self.still_gpu_scale = (self.still_gpu_scale * STILL_STEP).max(0.3);
+            } else if took < STILL_GROW_BELOW && self.still_gpu_scale < 1.0 {
+                self.still_gpu_scale = (self.still_gpu_scale / STILL_STEP).min(1.0);
+                self.changed = true;
+            }
         }
+        self.overlay_frame = match &done.prepared {
+            Some(geometry) => overlays::frame_overlays(geometry, self.lang),
+            None => OverlayFrame::default(),
+        };
+        self.shown = Some(Shown {
+            basis: done.request.basis,
+            rect: self.rect(),
+            alt_km: done.request.cam.alt,
+        });
         let previous = std::mem::replace(
             &mut self.frame,
             Frame {
@@ -338,17 +787,29 @@ impl Globe {
     }
 
     /// Whether the host should keep calling [`Globe::tick`]: a frame is being drawn or
-    /// wanted, or tiles are still downloading.
+    /// wanted, tiles or data are still downloading, or a flight is under way.
     pub fn busy(&self) -> bool {
         self.changed
             || self.motion_frame
+            || self.flight.is_some()
             || !self.worker.is_idle()
             || self.tiles_arrived.load(Ordering::Acquire)
             || self.cache.inflight() > 0
+            || self.boundaries.is_loading()
+            || !self.messages.is_empty()
+            || self.search_pending
+            || self.kml_pending
+            || self.station.waiting()
+            || self.downloading
     }
 
     pub fn frame(&self) -> &Frame {
         &self.frame
+    }
+
+    /// The borders and names of the frame shown, in points.
+    pub fn overlays(&self) -> &OverlayFrame {
+        &self.overlay_frame
     }
 
     /// The run log's last part (`globecraft.log`), for the host to share.

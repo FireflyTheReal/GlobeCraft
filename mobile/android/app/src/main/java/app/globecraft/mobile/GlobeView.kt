@@ -21,6 +21,14 @@ class GlobeView(context: Context, private val handle: Long) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
 
     var onStats: ((String) -> Unit)? = null
+    /** A new frame is on screen: its borders, names and markers changed. */
+    var onFrame: (() -> Unit)? = null
+    /** A finger held still on the globe, at (x, y) dp. */
+    var onLongPress: ((Float, Float) -> Unit)? = null
+    /** Every display refresh while ticking (to collect the Rust side's answers). */
+    var onTick: (() -> Unit)? = null
+    /** Any gesture moved the globe (the compass and markers follow). */
+    var onMoved: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private var ticking = false
@@ -49,6 +57,14 @@ class GlobeView(context: Context, private val handle: Long) :
     private var startY0 = 0f
     private var startY1 = 0f
     private var twoDownTime = 0L
+
+    private val longPress = Runnable {
+        if (mode == Mode.ONE && downTime != 0L) {
+            downTime = 0 // not a tap any more
+            mode = Mode.NONE
+            onLongPress?.invoke(dp(downX), dp(downY))
+        }
+    }
 
     init {
         holder.addCallback(this)
@@ -94,7 +110,10 @@ class GlobeView(context: Context, private val handle: Long) :
             ticking = false
             return
         }
-        val busy = GlobeNative.tick(handle)
+        val answer = GlobeNative.tick(handle)
+        val busy = answer and GlobeNative.TICK_BUSY != 0
+        if (answer and GlobeNative.TICK_NEW_FRAME != 0) onFrame?.invoke()
+        onTick?.invoke()
         val now = System.currentTimeMillis()
         if (now - lastStats > 500) {
             lastStats = now
@@ -134,9 +153,11 @@ class GlobeView(context: Context, private val handle: Long) :
                 lastX = event.x; lastY = event.y
                 downX = event.x; downY = event.y
                 downTime = event.eventTime
+                postDelayed(longPress, LONG_PRESS_MS)
                 startTicking()
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2) {
+                removeCallbacks(longPress)
                 val (span, angle, cx, cy) = twoFinger(event)
                 mode = Mode.TWO_UNDECIDED
                 lastSpan = span; startSpan = span
@@ -147,8 +168,12 @@ class GlobeView(context: Context, private val handle: Long) :
             }
             MotionEvent.ACTION_MOVE -> when (mode) {
                 Mode.ONE -> {
+                    if (dp(hypot(event.x - downX, event.y - downY)) > TOUCH_SLOP_DP) {
+                        removeCallbacks(longPress)
+                    }
                     GlobeNative.pan(handle, dp(event.x - lastX), dp(event.y - lastY))
                     lastX = event.x; lastY = event.y
+                    onMoved?.invoke()
                 }
                 Mode.TWO_UNDECIDED, Mode.TWO_ZOOM_ROTATE, Mode.TWO_TILT -> if (event.pointerCount >= 2) {
                     val (span, angle, cx, cy) = twoFinger(event)
@@ -176,6 +201,7 @@ class GlobeView(context: Context, private val handle: Long) :
                         Mode.TWO_TILT -> GlobeNative.tilt(handle, -dp(cy - lastCy) * 0.3f)
                         else -> {}
                     }
+                    onMoved?.invoke()
                     lastSpan = span; lastAngle = angle; lastCx = cx; lastCy = cy
                 }
                 Mode.NONE -> {}
@@ -193,13 +219,15 @@ class GlobeView(context: Context, private val handle: Long) :
                 }
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
                 touching = false
                 val tap = mode == Mode.ONE && downTime != 0L &&
                     event.eventTime - downTime < 250 &&
-                    dp(hypot(event.x - downX, event.y - downY)) < 8
+                    dp(hypot(event.x - downX, event.y - downY)) < TOUCH_SLOP_DP
                 if (tap) {
                     if (event.eventTime - lastTapTime < 300 && dp(hypot(event.x - lastTapX, event.y - lastTapY)) < 30) {
                         GlobeNative.pinch(handle, 2f, dp(event.x), dp(event.y))
+                        onMoved?.invoke()
                         lastTapTime = 0
                     } else {
                         lastTapTime = event.eventTime; lastTapX = event.x; lastTapY = event.y
@@ -209,10 +237,18 @@ class GlobeView(context: Context, private val handle: Long) :
                 startTicking()
             }
             MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPress)
                 touching = false
                 mode = Mode.NONE
             }
         }
         return true
+    }
+
+    private companion object {
+        /** A finger held this long without moving picks the place under it. */
+        const val LONG_PRESS_MS = 450L
+        /** A finger that moved less than this is still a tap or a long press. */
+        const val TOUCH_SLOP_DP = 8f
     }
 }

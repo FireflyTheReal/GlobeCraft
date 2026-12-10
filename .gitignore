@@ -1,5 +1,8 @@
 # Rust build output
 target/
+# Cross builds for the mobile apps (mobile/README.md).
+target-android/
+target-ios/
 /dist/
 __pycache__/
 **/*.rs.bk

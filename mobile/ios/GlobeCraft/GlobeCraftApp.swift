@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct GlobeCraftApp: App {
@@ -9,58 +10,375 @@ struct GlobeCraftApp: App {
     }
 }
 
-/// Phase 0: the globe full screen, a statistics line (renderer, frame size and time,
-/// downloads) and a Relief switch, to measure the renderer on the iPad. The app's real
-/// screens (search, layers, details in a sheet) come in Phase 2.
+/// The screen (mobile plan, Phase 2): the globe full screen with its borders, names and
+/// markers; the search field on top; Layers, compass and My Location buttons; a slim
+/// timeline for the sun; and a sheet at three heights for results, layers, a place,
+/// the space station's passes, opened places and settings.
 struct ContentView: View {
     @StateObject private var model = GlobeModel()
+    @State private var query = ""
+    @State private var importing = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
             if let globe = model.globe {
-                GlobeRepresentable(globe: globe, stats: $model.stats)
+                GlobeRepresentable(globe: globe, model: model)
                     .ignoresSafeArea()
-                VStack(alignment: .leading) {
-                    Text(model.stats)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(6)
-                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Toggle("Relief", isOn: $model.relief)
-                            .fixedSize()
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-                }
-                .padding()
+                OverlayCanvas(model: model)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                controls
             } else {
-                Text("The globe could not start.")
+                Text("start_failed")
                     .foregroundStyle(.white)
             }
         }
         .background(.black)
+        .sheet(item: $model.sheet, onDismiss: {
+            model.call("clear_pin")
+            model.refreshMarkers()
+        }) { content in
+            SheetView(model: model, content: content, importing: $importing)
+                .presentationDetents([.height(80), .medium, .large], selection: $model.detent)
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .presentationBackground(.regularMaterial)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: kmlTypes) { result in
+            if case .success(let url) = result { model.openKML(at: url) }
+        }
+        .onOpenURL { model.open(url: $0) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.background() }
+            if phase == .active { model.foreground() }
+        }
+        .overlay(alignment: .top) {
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.callout)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 70)
+                    .task(id: toast) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        if !Task.isCancelled { model.toast = nil }
+                    }
+            }
+        }
+    }
+
+    private var kmlTypes: [UTType] {
+        [UTType(filenameExtension: "kml"), UTType(filenameExtension: "kmz")].compactMap { $0 }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("search_hint", text: $query)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .onSubmit { model.search(query) }
+                Button {
+                    model.sheet = .settings
+                    model.detent = .medium
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel(Text("settings"))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            .background(.regularMaterial, in: Capsule())
+            if model.showStats {
+                Text(model.stats)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(6)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Spacer()
+            HStack(alignment: .bottom) {
+                Spacer()
+                VStack(spacing: 12) {
+                    roundButton("square.3.layers.3d", "layers") {
+                        model.refreshLayers()
+                        model.sheet = .layers
+                        model.detent = .medium
+                    }
+                    roundButton("location.north.line.fill", "compass") { model.northUp() }
+                        .rotationEffect(.degrees(-model.heading))
+                        .opacity(model.tilted || abs(model.heading.remainder(dividingBy: 360)) > 1 || model.compassFollow ? 1 : 0.6)
+                    roundButton(model.compassFollow ? "location.north.circle.fill" : "location.fill", "locate") {
+                        model.locate()
+                    }
+                }
+            }
+            if let text = model.downloadText {
+                Text(text)
+                    .font(.footnote)
+                    .padding(8)
+                    .background(.regularMaterial, in: Capsule())
+            }
+            HStack(spacing: 10) {
+                Button {
+                    model.timeOffsetHours = 0
+                } label: {
+                    Text(timeLabel).font(.footnote.monospacedDigit()).frame(minWidth: 64)
+                }
+                Slider(value: $model.timeOffsetHours, in: -24...24, step: 0.25)
+                    .accessibilityLabel(Text("timeline_description"))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.trailing, 64)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var timeLabel: String {
+        if model.timeOffsetHours == 0 { return String(localized: "timeline_now") }
+        let date = Date().addingTimeInterval(model.timeOffsetHours * 3600)
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func roundButton(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .background(.regularMaterial, in: Circle())
+        }
+        .accessibilityLabel(Text(label))
     }
 }
 
-final class GlobeModel: ObservableObject {
-    let globe: OpaquePointer?
-    @Published var stats = ""
-    @Published var relief = true {
-        didSet { gc_set_relief(globe, relief) }
+/// Borders, names and markers over the globe, in points. Names come in priority order;
+/// one that would overlap a name already placed is left out. Text follows Dynamic Type.
+struct OverlayCanvas: View {
+    @ObservedObject var model: GlobeModel
+    @ScaledMetric private var countrySize: CGFloat = 14
+    @ScaledMetric private var nameSize: CGFloat = 12
+
+    var body: some View {
+        Canvas { context, _ in
+            drawLines(context)
+            var placed: [CGRect] = []
+            drawMarkers(context, &placed)
+            for label in model.labels.prefix(500) where !label.text.isEmpty {
+                let font: Font = label.kind == 0
+                    ? .system(size: countrySize, weight: .bold)
+                    : (label.kind == 1 ? .system(size: nameSize).italic() : .system(size: nameSize))
+                let text = Text(label.text).font(font).foregroundColor(.white)
+                let resolved = context.resolve(text)
+                let size = resolved.measure(in: CGSize(width: 400, height: 100))
+                let origin = label.kind == 2
+                    ? CGPoint(x: label.x + 5, y: label.y - size.height / 2)
+                    : CGPoint(x: label.x - size.width / 2, y: label.y - size.height / 2)
+                let box = CGRect(origin: origin, size: size).insetBy(dx: -3, dy: -3)
+                if placed.contains(where: { $0.intersects(box) }) { continue }
+                placed.append(box)
+                if label.kind == 2 {
+                    context.fill(Path(ellipseIn: CGRect(x: label.x - 3, y: label.y - 3, width: 6, height: 6)), with: .color(.white))
+                }
+                // A soft dark halo keeps names readable on bright ground.
+                var shadowed = context
+                shadowed.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.5))
+                shadowed.draw(resolved, at: origin, anchor: .topLeading)
+            }
+        }
     }
 
-    init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = support.appendingPathComponent("GlobeCraft", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        globe = gc_globe_new(dir.path)
+    private func drawLines(_ context: GraphicsContext) {
+        let lines = model.lines
+        guard lines.count >= 5 else { return }
+        var paths = [Path(), Path(), Path(), Path()]
+        var i = 0
+        while i + 4 < lines.count {
+            let kind = min(3, max(0, Int(lines[i + 4])))
+            paths[kind].move(to: CGPoint(x: CGFloat(lines[i]), y: CGFloat(lines[i + 1])))
+            paths[kind].addLine(to: CGPoint(x: CGFloat(lines[i + 2]), y: CGFloat(lines[i + 3])))
+            i += 5
+        }
+        context.stroke(paths[0], with: .color(.white.opacity(0.86)), lineWidth: 1.4)
+        context.stroke(paths[1], with: .color(Color(red: 1, green: 0.93, blue: 0.7).opacity(0.6)), lineWidth: 1)
+        context.stroke(paths[2], with: .color(.white.opacity(0.43)), lineWidth: 0.8)
+        context.stroke(paths[3], with: .color(Color(red: 1, green: 0.67, blue: 0.47).opacity(0.8)), lineWidth: 1.2)
     }
 
-    deinit {
-        gc_globe_free(globe)
+    private func drawMarkers(_ context: GraphicsContext, _ placed: inout [CGRect]) {
+        for marker in model.markers {
+            let p = CGPoint(x: marker.x, y: marker.y)
+            switch marker.kind {
+            case "me":
+                if marker.radius > 8 {
+                    context.fill(circle(p, marker.radius), with: .color(.blue.opacity(0.2)))
+                }
+                context.fill(circle(p, 9), with: .color(.white))
+                context.fill(circle(p, 6.5), with: .color(.blue))
+            case "pin":
+                let head = CGPoint(x: p.x, y: p.y - 14)
+                context.fill(Path(CGRect(x: p.x - 1.2, y: head.y, width: 2.4, height: 14)), with: .color(.red))
+                context.fill(circle(head, 8), with: .color(.red))
+                context.fill(circle(head, 3), with: .color(.white))
+            case "place", "station":
+                context.fill(circle(p, 6), with: .color(.black))
+                context.fill(circle(p, 4.5), with: .color(marker.kind == "place" ? .yellow : .cyan))
+                if !marker.text.isEmpty {
+                    let resolved = context.resolve(Text(marker.text).font(.system(size: nameSize, weight: .bold)).foregroundColor(.white))
+                    let size = resolved.measure(in: CGSize(width: 400, height: 100))
+                    let origin = CGPoint(x: p.x + 8, y: p.y - size.height / 2)
+                    placed.append(CGRect(origin: origin, size: size))
+                    var shadowed = context
+                    shadowed.addFilter(.shadow(color: .black.opacity(0.9), radius: 1.5))
+                    shadowed.draw(resolved, at: origin, anchor: .topLeading)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    private func circle(_ p: CGPoint, _ r: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
+    }
+}
+
+/// A layer's switch in the Layers sheet: its key in `set_layers` and its label.
+struct LayerSwitch: Identifiable {
+    let id: String
+    let label: String
+
+    static let all = [
+        LayerSwitch(id: "relief", label: "relief"),
+        LayerSwitch(id: "borders", label: "borders"),
+        LayerSwitch(id: "labels", label: "names"),
+        LayerSwitch(id: "sunlight", label: "sunlight"),
+        LayerSwitch(id: "night_lights", label: "night_lights"),
+        LayerSwitch(id: "station", label: "station"),
+    ]
+}
+
+/// The sheet's contents for each thing it shows.
+struct SheetView: View {
+    @ObservedObject var model: GlobeModel
+    let content: SheetContent
+    @Binding var importing: Bool
+
+    var body: some View {
+        NavigationStack {
+            List {
+                switch content {
+                case .searching:
+                    Text("searching")
+                case .results(let query, let results, let error):
+                    if let error {
+                        Text(String(format: NSLocalizedString("search_failed", comment: ""), error))
+                    } else if results.isEmpty {
+                        Text(String(format: NSLocalizedString("search_none", comment: ""), query))
+                    }
+                    ForEach(results) { result in
+                        Button(result.name) { model.fly(to: result) }
+                    }
+                case .layers:
+                    layers
+                case .place(let place):
+                    Text(String(format: "%.5f, %.5f", place.lat, place.lon)).textSelection(.enabled)
+                    if let elevation = place.elevation {
+                        Text(String(format: NSLocalizedString("elevation", comment: ""), "\(Int(elevation.rounded()))"))
+                    }
+                    Button("zoom_here") { model.zoomIn(on: place) }
+                    ShareLink(item: String(format: "%.5f, %.5f\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f",
+                                           place.lat, place.lon, place.lat, place.lon)) {
+                        Label("share_place", systemImage: "square.and.arrow.up")
+                    }
+                case .passesLoading:
+                    Text("passes_loading")
+                case .passes(_, let passes):
+                    if passes.isEmpty { Text("passes_none") }
+                    ForEach(passes) { pass in
+                        VStack(alignment: .leading) {
+                            Text("\(pass.rise.formatted(date: .abbreviated, time: .shortened)) – \(pass.set.formatted(date: .omitted, time: .shortened)) · \(pass.peakDegrees)°")
+                            if pass.visible {
+                                Label("pass_visible", systemImage: "star.fill").font(.footnote)
+                            }
+                        }
+                    }
+                case .places(let places):
+                    ForEach(places) { place in
+                        Button(place.name) { model.fly(to: place) }
+                    }
+                case .settings:
+                    settings
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch content {
+        case .searching: return "searching"
+        case .results: return "results"
+        case .layers: return "layers"
+        case .place(let place): return LocalizedStringKey(place.country ?? NSLocalizedString("place", comment: ""))
+        case .passesLoading, .passes: return "passes"
+        case .places: return "places"
+        case .settings: return "settings"
+        }
+    }
+
+    @ViewBuilder private var layers: some View {
+        Section("basemap") {
+            Picker("basemap", selection: Binding(
+                get: { model.layers["basemap"] as? String ?? "satellite" },
+                set: { model.setLayer("basemap", $0) }
+            )) {
+                ForEach(model.basemaps) { map in
+                    Text(map.name).tag(map.code)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Section("layers") {
+            ForEach(LayerSwitch.all) { layer in
+                Toggle(LocalizedStringKey(layer.label), isOn: Binding(
+                    get: { model.layer(layer.id) },
+                    set: { model.setLayer(layer.id, $0) }
+                ))
+            }
+        }
+        Section {
+            Button("passes_button") { model.askPasses() }
+            Button("open_kml") { importing = true }
+            Button("offline_download") { model.downloadArea() }
+            if model.downloadText != nil {
+                Button("offline_cancel", role: .destructive) { model.call("cancel_download") }
+            }
+        } footer: {
+            Text(model.layers["credits"] as? String ?? "")
+        }
+    }
+
+    @ViewBuilder private var settings: some View {
+        Section("motion_quality") {
+            Slider(value: $model.motionQuality, in: 0.25...1, step: 0.25)
+        }
+        Section {
+            Toggle("look_around", isOn: $model.lookAround)
+            Toggle("statistics", isOn: $model.showStats)
+        }
+        Section {
+            ShareLink(item: model.shareText()) { Label("share_view", systemImage: "link") }
+            if let picture = model.pictureURL() {
+                ShareLink(item: picture) { Label("share_picture", systemImage: "photo") }
+            }
+            ShareLink(item: model.logText()) { Label("share_log", systemImage: "doc.text") }
+        }
     }
 }

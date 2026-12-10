@@ -3,6 +3,7 @@
 name: GlobeCraft
 options:
   bundleIdPrefix: app.globecraft
+  developmentLanguage: en
   deploymentTarget:
     iOS: "17.0"
 targets:
@@ -11,6 +12,31 @@ targets:
     platform: iOS
     sources:
       - GlobeCraft
+    # Merged with the generated Info.plist: what the INFOPLIST_KEY_ settings cannot say.
+    info:
+      path: GlobeCraft/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: app.globecraft.view
+            CFBundleURLSchemes: [globecraft]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: KML
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.google.earth.kml, com.google.earth.kmz]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.google.earth.kml
+            UTTypeDescription: KML
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [kml]
+              public.mime-type: [application/vnd.google-earth.kml+xml]
+          - UTTypeIdentifier: com.google.earth.kmz
+            UTTypeDescription: KMZ
+            UTTypeConformsTo: [public.zip-archive]
+            UTTypeTagSpecification:
+              public.filename-extension: [kmz]
+              public.mime-type: [application/vnd.google-earth.kmz]
+        LSSupportsOpeningDocumentsInPlace: false
     dependencies:
       - sdk: Metal.framework
       - sdk: QuartzCore.framework
@@ -24,13 +50,14 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.globecraft.mobile
         PRODUCT_NAME: GlobeCraft
-        MARKETING_VERSION: 0.4.0
-        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.7.0
+        CURRENT_PROJECT_VERSION: 2
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: GlobeCraft
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "GlobeCraft shows where you are on the globe and when the space station passes over you."
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

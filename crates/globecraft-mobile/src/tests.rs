@@ -2,7 +2,7 @@ use super::*;
 
 fn globe() -> Globe {
     let dir = std::env::temp_dir().join(format!("globecraft-mobile-test-{}", std::process::id()));
-    let mut globe = Globe::new(dir).expect("start the globe");
+    let mut globe = Globe::new(dir, 4 << 30, "en").expect("start the globe");
     globe.set_size(400, 300, 2.0);
     globe
 }
@@ -40,7 +40,10 @@ fn gestures_move_the_camera() {
 #[test]
 fn frames_arrive_at_full_and_motion_size() {
     let mut g = globe();
-    g.set_relief(false);
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false}"#,
+    );
     let deadline = Instant::now() + Duration::from_secs(20);
     while !g.tick() {
         assert!(Instant::now() < deadline, "no frame");
@@ -66,4 +69,139 @@ fn frames_arrive_at_full_and_motion_size() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(g.stats().contains("400×300"), "{}", g.stats());
+}
+
+fn first_frame(g: &mut Globe) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !g.tick() {
+        assert!(Instant::now() < deadline, "no frame");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The bundled borders and names reach a frame as host geometry without network.
+#[test]
+fn borders_and_names_arrive_with_frames() {
+    let mut g = globe();
+    g.call("set_layers", r#"{"relief":false}"#);
+    // Europe from 12,000 km: country lines and names.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(Instant::now() < deadline, "no overlays");
+        if g.tick() && !g.overlays().lines.is_empty() && !g.overlays().labels.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let lines = &g.overlays().lines;
+    assert_eq!(lines.len() % 5, 0);
+    let labels: serde_json::Value = serde_json::from_str(&g.call("labels", "").unwrap()).unwrap();
+    assert!(labels.as_array().is_some_and(|l| !l.is_empty()), "{labels}");
+    // Turned off, the next frame has none.
+    g.call("set_layers", r#"{"borders":false,"labels":false}"#);
+    loop {
+        assert!(Instant::now() < deadline, "overlays stayed");
+        if g.tick() && g.overlays().lines.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Calls from the hosts: layers, flights, markers, picking, links and bad input.
+#[test]
+fn calls_answer_the_hosts() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false}"#,
+    );
+    let layers: serde_json::Value = serde_json::from_str(&g.call("layers", "").unwrap()).unwrap();
+    assert_eq!(layers["relief"], false);
+    assert_eq!(layers["basemap"], "satellite");
+    assert!(g.call("basemaps", "").unwrap().contains("satellite"));
+    assert!(g.call("nonsense", "{").is_none());
+    first_frame(&mut g);
+    // The view's centre (in points: 400 × 300 pixels at 2 per point) is picked.
+    let pick: serde_json::Value =
+        serde_json::from_str(&g.call("pick", r#"{"x":100,"y":75}"#).unwrap()).unwrap();
+    assert!((pick["lat"].as_f64().unwrap() - 48.0).abs() < 1.0, "{pick}");
+    // A location and a pin show as markers once a frame of the new view is shown.
+    g.call("set_location", r#"{"lat":48.1,"lon":10.1,"accuracy":30}"#);
+    g.call("fly_to", r#"{"lat":48.2,"lon":10.2,"alt":500}"#);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while g.busy() {
+        assert!(Instant::now() < deadline, "flight did not end");
+        g.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!((g.cam.alt - 500.0).abs() < 1.0, "{}", g.cam.alt);
+    let markers = g.call("markers", "").unwrap();
+    assert!(
+        markers.contains("\"me\"") && markers.contains("\"pin\""),
+        "{markers}"
+    );
+    // A shared view opens again.
+    let link = g.share_text();
+    let link = link.lines().last().unwrap().to_owned();
+    g.fly_to(0.0, 0.0, 10_000.0);
+    let opened: serde_json::Value = serde_json::from_str(
+        &g.call(
+            "open_link",
+            &serde_json::json!({ "text": link }).to_string(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(opened["ok"], true);
+    // Nonsense numbers are ignored.
+    g.call("look", r#"{"heading":"north"}"#);
+    g.set_time_offset(f64::NAN);
+    g.set_motion_quality(9.0);
+    assert_eq!(g.motion_scale, 1.0);
+}
+
+/// A KML file's placemarks arrive as a message and as markers.
+#[test]
+fn kml_places_open() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false}"#,
+    );
+    let path = std::env::temp_dir().join(format!("globecraft-mobile-{}.kml", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<Placemark><name>Ulm</name><Point><coordinates>9.99,48.4,0</coordinates></Point></Placemark>
+</Document></kml>"#,
+    )
+    .unwrap();
+    g.call(
+        "open_kml",
+        &serde_json::json!({ "path": path.to_str().unwrap() }).to_string(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let message = loop {
+        assert!(Instant::now() < deadline, "no answer");
+        g.tick();
+        if let Some(message) = g.call("message", "") {
+            break message;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(message.contains("Ulm"), "{message}");
+    first_frame(&mut g);
+    assert!(g.call("markers", "").unwrap().contains("Ulm"));
+    // A missing file answers with its error.
+    g.call("open_kml", r#"{"path":"/nonexistent/x.kml"}"#);
+    let message = loop {
+        assert!(Instant::now() < deadline, "no error");
+        g.tick();
+        if let Some(message) = g.call("message", "") {
+            break message;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(message.contains("kml_error"), "{message}");
 }

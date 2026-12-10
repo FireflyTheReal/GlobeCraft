@@ -3,18 +3,21 @@ import UIKit
 
 struct GlobeRepresentable: UIViewRepresentable {
     let globe: OpaquePointer
-    @Binding var stats: String
+    let model: GlobeModel
 
     func makeUIView(context: Context) -> GlobeUIView {
         let view = GlobeUIView(globe: globe)
-        view.onStats = { text in
-            DispatchQueue.main.async { stats = text }
-        }
+        view.onStats = { [weak model] text in model?.stats = text }
+        view.onFrame = { [weak model] in model?.frameShown() }
+        view.onTick = { [weak model] time in model?.poll(at: time) }
+        view.onLongPress = { [weak model] point in model?.pick(x: point.x, y: point.y) }
+        view.onMoved = { [weak model] in model?.globeMoved() }
+        model.wake = { [weak view] in view?.start() }
         return view
     }
 
     func updateUIView(_ view: GlobeUIView, context: Context) {
-        // Settings (Relief) change through the model; make sure a frame follows.
+        // Settings change through the model; make sure a frame follows.
         view.start()
     }
 }
@@ -26,6 +29,14 @@ struct GlobeRepresentable: UIViewRepresentable {
 final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
     let globe: OpaquePointer
     var onStats: ((String) -> Void)?
+    /// A new frame is on screen: its borders, names and markers changed.
+    var onFrame: (() -> Void)?
+    /// Every display refresh while ticking, with its time.
+    var onTick: ((CFTimeInterval) -> Void)?
+    /// A finger held still on the globe, in points.
+    var onLongPress: ((CGPoint) -> Void)?
+    /// A gesture moved the globe.
+    var onMoved: (() -> Void)?
 
     private var link: CADisplayLink?
     private var lastStats: CFTimeInterval = 0
@@ -52,7 +63,7 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         layer.magnificationFilter = .linear
         isAccessibilityElement = true
         accessibilityLabel = "Globe"
-        accessibilityHint = "Drag to turn, pinch to zoom, twist to rotate, drag up or down with two fingers to tilt."
+        accessibilityHint = NSLocalizedString("globe_description", comment: "")
         accessibilityTraits = .allowsDirectInteraction
 
         onePan.maximumNumberOfTouches = 1
@@ -66,7 +77,9 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         doubleTap.numberOfTapsRequired = 2
         let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap))
         twoFingerTap.numberOfTouchesRequired = 2
-        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap] {
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress))
+        hold.minimumPressDuration = 0.45
+        for recognizer in [onePan, twoPan, pinch, rotation, doubleTap, twoFingerTap, hold] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -111,7 +124,11 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        if gc_tick(globe) { show() }
+        if gc_tick(globe) {
+            show()
+            onFrame?()
+        }
+        onTick?(link.timestamp)
         if link.timestamp - lastStats > 0.5 {
             lastStats = link.timestamp
             let count = statsBuffer.count
@@ -148,7 +165,12 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
         let t = g.translation(in: self)
         gc_pan(globe, Float(t.x), Float(t.y))
         g.setTranslation(.zero, in: self)
+        onMoved?()
         start()
+    }
+
+    @objc private func handleLongPress(_ g: UILongPressGestureRecognizer) {
+        if g.state == .began { onLongPress?(g.location(in: self)) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -195,6 +217,7 @@ final class GlobeUIView: UIView, UIGestureRecognizerDelegate {
             case .zoomRotate: gc_pan(globe, Float(dx), Float(dy))
             case .undecided: decide()
             }
+            onMoved?()
         default:
             lastMove = .zero
         }

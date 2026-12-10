@@ -50,6 +50,10 @@ impl TileWarmup {
         }
         false
     }
+    /// Tiles not yet requested (or found cached).
+    pub fn remaining(&self) -> usize {
+        self.remaining.len()
+    }
     /// Stop speculative requests after the user explicitly clears the disk cache.
     pub fn cancel(&mut self) {
         self.remaining.clear();

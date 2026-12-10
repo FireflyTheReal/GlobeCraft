@@ -1,0 +1,242 @@
+//! The user's places on the globe: their position, search, KML files, the space
+//! station's passes, offline areas, picking, markers, sharing and links.
+
+use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
+use emath::pos2;
+use globecraft_core::{earth_model::EarthModel, flight::Flight};
+
+impl Globe {
+    /// The user's position from the device, with its accuracy in metres; NaN clears it.
+    pub fn set_location(&mut self, lat: f64, lon: f64, accuracy_m: f64) {
+        self.location =
+            (lat.is_finite() && lon.is_finite()).then(|| (lat, lon, accuracy_m.max(0.0)));
+    }
+
+    /// Flies to the user's position, if known.
+    pub fn locate(&mut self) -> bool {
+        let Some((lat, lon, _)) = self.location else {
+            return false;
+        };
+        let alt = self.cam.alt.min(LOCATE_ALTITUDE_KM);
+        self.fly_to(lat, lon, alt);
+        self.pin = None;
+        true
+    }
+
+    /// Searches places by name; the answer arrives as a message (`{"query",…}`).
+    pub fn search(&mut self, query: &str) {
+        let query = query.trim();
+        if !query.is_empty() {
+            jobs::search(
+                &self.runtime,
+                query.to_owned(),
+                self.lang,
+                self.search_out.clone(),
+            );
+            self.search_pending = true;
+        }
+    }
+
+    /// Opens the placemarks of a KML or KMZ file at `path`; an answer arrives as a
+    /// message (`{"places":[…]}` or `{"kml_error"}`).
+    pub fn open_kml(&mut self, path: &str) {
+        jobs::open_kml(
+            &self.runtime,
+            path.to_owned(),
+            self.lang,
+            self.kml_out.clone(),
+        );
+        self.kml_pending = true;
+    }
+
+    /// Asks for the space station's passes over the user (or the view's centre);
+    /// they arrive as a message (`{"name","passes"}`).
+    pub fn station_passes(&mut self) {
+        let (lat, lon) = self
+            .location
+            .map_or((self.cam.lat, self.cam.lon), |(lat, lon, _)| (lat, lon));
+        self.station.want_passes(lat, lon);
+        self.changed = true;
+    }
+
+    /// Fetches the imagery and elevation around the view for use offline; returns the
+    /// tiles it takes (0 when the view shows no ground).
+    pub fn download_region(&mut self) -> usize {
+        let Some(shown) = &self.shown else {
+            return 0;
+        };
+        let rect = shown.rect;
+        let corners = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.left_bottom(),
+            rect.right_bottom(),
+            rect.center(),
+        ];
+        let points: Vec<_> = corners
+            .iter()
+            .filter_map(|&p| shown.basis.pick(rect, p))
+            .collect();
+        if points.is_empty() {
+            return 0;
+        }
+        let (mut south, mut north) = (90.0_f64, -90.0_f64);
+        let (mut west, mut east) = (180.0_f64, -180.0_f64);
+        for &(lat, lon) in &points {
+            south = south.min(lat);
+            north = north.max(lat);
+            west = west.min(lon);
+            east = east.max(lon);
+        }
+        // A view over the antimeridian: the box runs east from the western points.
+        if east - west > 180.0 {
+            let lons = points.iter().map(|p| p.1);
+            west = lons.clone().filter(|&l| l > 0.0).fold(180.0, f64::min);
+            east = lons.filter(|&l| l < 0.0).fold(-180.0, f64::max);
+        }
+        let view_km = (north - south).max(0.01) * 111.0;
+        let region = offline::Region {
+            south,
+            west,
+            north,
+            east,
+        };
+        self.offline.start(region, view_km.max(shown.alt_km))
+    }
+
+    pub fn cancel_download(&mut self) {
+        self.offline.cancel();
+    }
+
+    /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
+    /// or None off the globe.
+    pub fn pick(&self, x: f32, y: f32) -> Option<String> {
+        let shown = self.shown.as_ref()?;
+        let (lat, lon) = shown.basis.pick(shown.rect, pos2(x, y))?;
+        let country = self.boundaries.data.country_name_at(lat, lon, self.lang);
+        let elevation = self.cache.loaded_elevation_m(lat, lon, 14);
+        Some(
+            serde_json::json!({
+                "lat": lat, "lon": lon, "country": country, "elevation_m": elevation,
+            })
+            .to_string(),
+        )
+    }
+
+    /// Where (`lat`, `lon`) is on the frame shown, in points; None behind the globe.
+    pub fn project(&self, lat: f64, lon: f64) -> Option<(f32, f32)> {
+        let shown = self.shown.as_ref()?;
+        let p = shown
+            .basis
+            .project(shown.basis.surface_position(lat, lon), shown.rect)?;
+        shown.rect.contains(p).then_some((p.x, p.y))
+    }
+
+    /// Markers on the frame shown, as JSON `[{"x","y","k","t"}]`: `k` is `me` (with
+    /// `r`, the accuracy radius in points), `pin`, `place` or `station`.
+    pub fn markers_json(&self) -> String {
+        let mut out = Vec::new();
+        if let Some((lat, lon, accuracy)) = self.location
+            && let Some((x, y)) = self.project(lat, lon)
+        {
+            let points_per_km = self.shown.as_ref().map_or(0.0, |s| {
+                f64::from(s.rect.height()) / (s.alt_km.max(0.01) * 1.15)
+            });
+            let r = accuracy / 1000.0 * points_per_km;
+            out.push(serde_json::json!({ "x": x, "y": y, "k": "me", "r": r }));
+        }
+        if let Some((lat, lon)) = self.pin
+            && let Some((x, y)) = self.project(lat, lon)
+        {
+            out.push(serde_json::json!({ "x": x, "y": y, "k": "pin" }));
+        }
+        for place in &self.places {
+            if let Some((x, y)) = self.project(place.lat, place.lon) {
+                out.push(serde_json::json!({ "x": x, "y": y, "k": "place", "t": place.name }));
+            }
+        }
+        if let Some((lat, lon)) = self.station.position(Self::now_unix())
+            && let Some((x, y)) = self.project(lat, lon)
+        {
+            out.push(serde_json::json!({ "x": x, "y": y, "k": "station", "t": "ISS" }));
+        }
+        serde_json::Value::Array(out).to_string()
+    }
+
+    /// The next answer for the host (search results, passes, places, errors), oldest
+    /// first.
+    pub fn take_message(&mut self) -> Option<String> {
+        (!self.messages.is_empty()).then(|| self.messages.remove(0))
+    }
+
+    /// The offline download's progress, while one runs.
+    pub fn download_status(&self) -> Option<String> {
+        self.offline.status(self.metered)
+    }
+
+    /// A link to the view (`globecraft://view?…`) with the place in words, to share.
+    pub fn share_text(&self) -> String {
+        let link = globecraft_core::view_link::ViewLink {
+            lat: self.cam.lat,
+            lon: self.cam.lon,
+            altitude_km: Some(self.cam.alt),
+            heading_deg: Some(self.cam.heading),
+            tilt_deg: Some(self.cam.tilt),
+            basemap: Some(self.layers.basemap.code().to_owned()),
+            ..Default::default()
+        };
+        let place = self
+            .boundaries
+            .data
+            .country_name_at(self.cam.lat, self.cam.lon, self.lang)
+            .map(|name| format!("{name} · "))
+            .unwrap_or_default();
+        format!(
+            "{place}{:.5}, {:.5}\n{}",
+            self.cam.lat,
+            self.cam.lon,
+            link.to_link()
+        )
+    }
+
+    /// Opens a `globecraft://view` link; false if it is not one.
+    pub fn open_link(&mut self, text: &str) -> bool {
+        let Ok(link) = globecraft_core::view_link::ViewLink::parse(text) else {
+            return false;
+        };
+        if let Some(code) = &link.basemap {
+            self.set_basemap(code);
+        }
+        let alt = link.altitude_km.unwrap_or(self.cam.alt);
+        let flight =
+            Flight::new_for_model(self.cam, link.lat, link.lon, alt, EarthModel::default())
+                .with_orientation(link.heading_deg, link.tilt_deg)
+                .with_duration(FLIGHT_SECS);
+        self.flight = Some(flight);
+        self.changed = true;
+        true
+    }
+
+    /// Writes the frame shown as a PNG (for the share sheet); false if it failed.
+    pub fn save_frame_png(&self, path: &str) -> bool {
+        let frame = &self.frame;
+        if frame.pixels.is_empty() {
+            return false;
+        }
+        // Sky pixels are premultiplied glow over the hosts' black: put it under them.
+        let mut opaque = frame.pixels.clone();
+        for pixel in opaque.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+        let saved = image::RgbaImage::from_raw(frame.width as u32, frame.height as u32, opaque)
+            .map(|picture| picture.save_with_format(path, image::ImageFormat::Png));
+        match saved {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                globecraft_data::log_line!("Mobile: could not save the frame: {error}");
+                false
+            }
+            None => false,
+        }
+    }
+}

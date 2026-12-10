@@ -925,6 +925,17 @@ impl TileCache {
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.elevation_generation.fetch_add(1, Ordering::Relaxed);
     }
+    /// Lets go of every decoded tile (downloads under way go on): for a phone app sent
+    /// to the background or told memory is short. The view's tiles come back from the
+    /// disk cache when it is drawn again.
+    pub fn drop_decoded(&self) {
+        self.ready.invalidate_all();
+        self.requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, state| state.is_pending());
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
     /// Puts an elevation tile made again (with regional terrain) in place of the one
     /// held under `key`; it grows in from it as a new tile does.
     fn replace_elevation(&self, key: TileKey, tile: Tile) {

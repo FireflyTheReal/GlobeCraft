@@ -24,6 +24,8 @@ globecraft-core.workspace = true
 globecraft-data.workspace = true
 globecraft-render = { workspace = true, features = ["gpu"] }
 emath.workspace = true
+image.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Raw NDK bindings (the version wgpu already uses): the Surface is drawn with

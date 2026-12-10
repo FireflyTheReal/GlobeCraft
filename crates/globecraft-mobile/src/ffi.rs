@@ -14,21 +14,33 @@ unsafe fn globe<'a>(globe: *mut Globe) -> Option<&'a mut Globe> {
     unsafe { globe.as_mut() }
 }
 
-/// Starts the globe with caches and settings below `app_dir` (a UTF-8 path).
+/// # Safety
+/// `s` is null or a NUL-terminated string.
+unsafe fn utf8<'a>(s: *const c_char) -> Option<&'a str> {
+    if s.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's contract.
+    unsafe { CStr::from_ptr(s) }.to_str().ok()
+}
+
+/// Starts the globe with caches and settings below `app_dir` (a UTF-8 path), for a
+/// device with `memory_bytes` of RAM (0: unknown) in `language` (`en`, `pt-BR`…).
 /// Returns null if `app_dir` is not valid UTF-8 or the network runtime cannot start.
 ///
 /// # Safety
-/// `app_dir` is a NUL-terminated string.
+/// `app_dir` and `language` are NUL-terminated strings (`language` may be null).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gc_globe_new(app_dir: *const c_char) -> *mut Globe {
-    if app_dir.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: the caller passes a NUL-terminated string.
-    let Ok(dir) = unsafe { CStr::from_ptr(app_dir) }.to_str() else {
+pub unsafe extern "C" fn gc_globe_new(
+    app_dir: *const c_char,
+    memory_bytes: u64,
+    language: *const c_char,
+) -> *mut Globe {
+    // SAFETY: the caller passes NUL-terminated strings or null.
+    let (Some(dir), language) = (unsafe { utf8(app_dir) }, unsafe { utf8(language) }) else {
         return std::ptr::null_mut();
     };
-    match Globe::new(dir.into()) {
+    match Globe::new(dir.into(), memory_bytes, language.unwrap_or("en")) {
         Ok(globe) => Box::into_raw(Box::new(globe)),
         Err(_) => std::ptr::null_mut(),
     }
@@ -160,4 +172,55 @@ pub unsafe extern "C" fn gc_stats(g: *mut Globe, out: *mut c_char, capacity: usi
         }
     }
     text.len()
+}
+
+/// Runs `Globe::call` (`name` with JSON `args`). Returns its answer as a new
+/// NUL-terminated UTF-8 string to free with `gc_string_free`, or null.
+///
+/// # Safety
+/// `g` is null or a live globe; `name` and `args` are NUL-terminated strings (`args`
+/// may be null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gc_call(
+    g: *mut Globe,
+    name: *const c_char,
+    args: *const c_char,
+) -> *mut c_char {
+    let Some(g) = (unsafe { globe(g) }) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: the caller passes NUL-terminated strings or null.
+    let (Some(name), args) = (unsafe { utf8(name) }, unsafe { utf8(args) }) else {
+        return std::ptr::null_mut();
+    };
+    g.call(name, args.unwrap_or("{}"))
+        .and_then(|answer| std::ffi::CString::new(answer).ok())
+        .map_or(std::ptr::null_mut(), std::ffi::CString::into_raw)
+}
+
+/// # Safety
+/// `s` is null or a string `gc_call` returned, freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gc_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        // SAFETY: from `CString::into_raw` in `gc_call`.
+        drop(unsafe { std::ffi::CString::from_raw(s) });
+    }
+}
+
+/// The frame's border segments: `count` floats, five per segment (x0, y0, x1, y1,
+/// kind), in points. Valid until the next `gc_tick`.
+///
+/// # Safety
+/// `g` is null or a live globe; `count` is valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gc_lines(g: *mut Globe, count: *mut usize) -> *const f32 {
+    let lines = unsafe { globe(g) }.map(|g| g.overlays().lines.as_slice());
+    let (n, pointer) = match lines {
+        Some(lines) if !lines.is_empty() => (lines.len(), lines.as_ptr()),
+        _ => (0, std::ptr::null()),
+    };
+    // SAFETY: the caller passes a writable pointer.
+    unsafe { *count = n };
+    pointer
 }
