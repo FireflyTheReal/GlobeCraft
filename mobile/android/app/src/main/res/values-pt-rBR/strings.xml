@@ -110,4 +110,12 @@
     <string name="icon_globe">Globo</string>
     <string name="icon_flower">Flor</string>
     <string name="icon_mac">Mac</string>
+    <string name="trees">Árvores</string>
+    <string name="on_the_globe">No globo</string>
+    <string name="close_up">3D de perto</string>
+    <string name="tools">Ferramentas</string>
+    <string name="in_app">No GlobeCraft</string>
+    <string name="map_named">Mapa: %1$s</string>
+    <string name="globe_section">Globo</string>
+    <string name="share_section">Compartilhar</string>
 </resources>

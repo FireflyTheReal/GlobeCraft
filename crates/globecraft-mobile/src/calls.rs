@@ -32,6 +32,7 @@ impl Layers {
             "clouds": self.clouds,
             "radar": self.radar,
             "buildings": self.buildings,
+            "trees": self.trees,
         })
     }
 }
@@ -65,6 +66,7 @@ impl Globe {
                     clouds: flag(&args, "clouds", now.clouds),
                     radar: flag(&args, "radar", now.radar),
                     buildings: flag(&args, "buildings", now.buildings),
+                    trees: flag(&args, "trees", now.trees),
                     ..self.layers()
                 });
                 let mut layers = self.layers().to_json();

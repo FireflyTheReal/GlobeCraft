@@ -8,7 +8,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -37,6 +39,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.DateFormat
+import java.text.Normalizer
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -103,10 +106,20 @@ class MainActivity : Activity() {
         }
         globe = Globe(handle)
         // The layers as they were last time.
-        prefs().getString("layers", null)?.let { GlobeNative.call(handle, "set_layers", it) }
+        prefs().getString("layers", null)?.let { saved ->
+            // Layers saved before trees had their own switch: trees came with buildings.
+            val layers = JSONObject(saved)
+            if (!layers.has("trees")) layers.put("trees", layers.optBoolean("buildings"))
+            GlobeNative.call(handle, "set_layers", layers.toString())
+        }
         prefs().getStringSet("extras", emptySet())?.forEach { globe.call("set_extra", "id" to it, "on" to true) }
         prefs().getString("wayback", null)?.toIntOrNull()?.let { globe.call("set_wayback", "index" to it) }
         prefs().getString("globe", null)?.let { GlobeNative.call(handle, "set_globe_options", it) }
+        // Terrain models, the seafloor and surface models as switched last time.
+        prefs().getString("terrain", null)?.let { saved ->
+            val terrain = JSONObject(saved)
+            for (code in terrain.keys()) globe.call("set_terrain", "code" to code, "on" to terrain.getBoolean(code))
+        }
         sensors = Sensors(this)
         val view = GlobeView(this, handle)
         globeView = view
@@ -384,6 +397,12 @@ class MainActivity : Activity() {
 
     // --- Search ----------------------------------------------------------------------
 
+    /**
+     * The search box finds the app's own switches and tools by name too (Command
+     * Search), shown at once above the places, which come when the search answers.
+     */
+    private var placesBox: LinearLayout? = null
+
     private fun runSearch() {
         val query = search.text.toString().trim()
         if (query.isEmpty()) return
@@ -393,29 +412,128 @@ class MainActivity : Activity() {
             if (opened) { globeView?.resume(); return }
         }
         globe.call("search", "q" to query)
-        sheet.open(getString(R.string.searching), Sheet.Height.PEEK)
+        val found = commands().filter { matches(it.label, query) }.take(MAX_COMMANDS_FOUND)
+        val content = sheet.open(getString(R.string.results), if (found.isEmpty()) Sheet.Height.PEEK else Sheet.Height.HALF)
+        if (found.isNotEmpty()) {
+            content.addView(section(getString(R.string.in_app)))
+            for (command in found) content.addView(command.view())
+            content.addView(section(getString(R.string.places)))
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(note(getString(R.string.searching)))
+        content.addView(box)
+        placesBox = box
         globeView?.resume()
     }
 
     private fun showResults(answer: JSONObject) {
-        val content = sheet.open(getString(R.string.results), Sheet.Height.HALF)
+        // The places go under the app's own matches when that search is still shown.
+        val box = placesBox?.takeIf { it.parent === sheet.content && sheet.height != Sheet.Height.HIDDEN }
+            ?: sheet.open(getString(R.string.results), Sheet.Height.HALF)
+        placesBox = null
+        box.removeAllViews()
+        // A search with none of the app's own matches waited at the peek.
+        if (sheet.height == Sheet.Height.PEEK) sheet.moveTo(Sheet.Height.HALF)
         if (answer.has("error")) {
-            content.addView(note(getString(R.string.search_failed, answer.getString("error"))))
+            box.addView(note(getString(R.string.search_failed, answer.getString("error"))))
             return
         }
         val results = answer.optJSONArray("results") ?: JSONArray()
         if (results.length() == 0) {
-            content.addView(note(getString(R.string.search_none, answer.optString("query"))))
+            box.addView(note(getString(R.string.search_none, answer.optString("query"))))
             return
         }
         for (n in 0 until results.length()) {
             val result = results.getJSONObject(n)
-            content.addView(row(result.getString("name")) {
+            box.addView(row(result.getString("name")) {
                 globe.call("fly_to", "lat" to result.getDouble("lat"), "lon" to result.getDouble("lon"), "alt" to result.getDouble("alt"))
                 sheet.open(result.getString("name").substringBefore(','), Sheet.Height.PEEK)
                 globeView?.resume()
             })
         }
+    }
+
+    /** Something the app does, found by its name: a switch, or a tool that opens. */
+    private inner class Command(
+        val label: String,
+        val icon: Int = 0,
+        val state: (() -> Boolean)? = null,
+        val run: (Boolean) -> Unit,
+    ) {
+        fun view(): View = if (state != null) switch(label, state.invoke()) { run(it) } else toolRow(icon, label) { run(true) }
+    }
+
+    /** Everything Command Search can find, in the app's language. */
+    private fun commands(): List<Command> {
+        val list = mutableListOf<Command>()
+        val layers = globe.call("layers")?.let { JSONObject(it) } ?: JSONObject()
+        for ((key, label) in GLOBE_LAYERS + LIVE_LAYERS + CLOSE_UP_LAYERS) {
+            list += Command(getString(label), state = { layers.optBoolean(key) }) { on -> keepLiveMoving(setLayer(key, on)) }
+        }
+        val basemaps = JSONArray(globe.call("basemaps") ?: "[]")
+        for (n in 0 until basemaps.length()) {
+            val map = basemaps.getJSONObject(n)
+            list += Command(getString(R.string.map_named, map.getString("name")), R.drawable.ic_layers) {
+                setLayer("basemap", map.getString("code")); showLayers()
+            }
+        }
+        val catalogue = JSONArray(globe.call("catalogue") ?: "[]")
+        for (n in 0 until catalogue.length()) {
+            val entry = catalogue.getJSONObject(n)
+            list += Command(entry.optString("name"), state = { entry.optBoolean("on") }) { on -> setExtra(entry.getString("id"), on) }
+        }
+        val options = JSONObject(globe.call("globe_options") ?: "{}")
+        for ((key, label) in GLOBE_OPTIONS) {
+            list += Command(getString(label), state = { options.optBoolean(key, key == "atmosphere") }) { on -> setGlobeOption(key, on) }
+        }
+        for ((code, label) in listOf("seafloor" to R.string.seafloor, "surface" to R.string.surface_models)) {
+            list += Command(getString(label), state = { options.optBoolean(code) }) { on -> setTerrain(code, on) }
+        }
+        val terrain = JSONArray(globe.call("terrain_sources") ?: "[]")
+        for (n in 0 until terrain.length()) {
+            val source = terrain.getJSONObject(n)
+            list += Command(source.optString("name"), state = { source.optBoolean("on") }) { on -> setTerrain(source.getString("code"), on) }
+        }
+        list += Command(getString(R.string.look_around), state = { lookAround }) { on -> setLookAround(on) }
+        list += Command(getString(R.string.statistics), state = { stats.visibility == View.VISIBLE }) { on ->
+            stats.visibility = if (on) View.VISIBLE else View.GONE
+        }
+        for (tool in tools() + listOf(
+            Command(getString(R.string.settings), R.drawable.ic_settings) { showSettings() },
+            Command(getString(R.string.terrain_models), R.drawable.ic_terrain) { showTerrainModels() },
+            Command(getString(R.string.locate), R.drawable.ic_my_location) { sheet.hide(); locate() },
+            Command(getString(R.string.compass), R.drawable.ic_compass) { sheet.hide(); northUp() },
+            Command(getString(R.string.timeline_play), R.drawable.ic_play) { sheet.hide(); setPlaying(true) },
+        ) + shares()) list += tool
+        return list
+    }
+
+    /** The Layers sheet's tools. */
+    private fun tools() = listOf(
+        Command(getString(R.string.more_layers), R.drawable.ic_more) { showCatalogue() },
+        Command(getString(R.string.measure), R.drawable.ic_ruler) { startMeasure() },
+        Command(getString(R.string.my_places), R.drawable.ic_bookmark) { showMyPlaces() },
+        Command(getString(R.string.passes_button), R.drawable.ic_orbit) { askPasses() },
+        Command(getString(R.string.open_kml), R.drawable.ic_file) { pickKml() },
+        Command(getString(R.string.offline_download), R.drawable.ic_download) { downloadArea() },
+    )
+
+    /** Settings' ways to share. */
+    private fun shares() = listOf(
+        Command(getString(R.string.share_view), R.drawable.ic_share) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } },
+        Command(getString(R.string.share_picture), R.drawable.ic_picture) { sharePicture() },
+        Command(getString(R.string.share_log), R.drawable.ic_log) { shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log") },
+    )
+
+    /** Text without case or accents ("Árvores" finds with "arv"). */
+    private fun fold(text: String) =
+        Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+
+    /** Each word typed starts a word of [label]. */
+    private fun matches(label: String, query: String): Boolean {
+        val words = fold(label).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val typed = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return typed.isNotEmpty() && typed.all { t -> words.any { it.startsWith(t) } }
     }
 
     // --- Layers ----------------------------------------------------------------------
@@ -432,34 +550,31 @@ class MainActivity : Activity() {
                 id = View.generateViewId()
                 text = map.getString("name")
                 setTextColor(Color.WHITE)
-                minHeight = dp(44f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                buttonTintList = ColorStateList.valueOf(ACCENT)
+                minHeight = dp(48f)
                 isChecked = map.getString("code") == layers.getString("basemap")
                 setOnClickListener { setLayer("basemap", map.getString("code")) }
             })
         }
         content.addView(group)
         if (layers.getString("basemap") == "wayback") content.addView(waybackSlider())
-        content.addView(section(getString(R.string.layers)))
-        for ((key, label) in listOf(
-            "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
-            "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights, "station" to R.string.station,
-            "aircraft" to R.string.aircraft, "clouds" to R.string.clouds, "radar" to R.string.radar, "stars" to R.string.stars,
-            "buildings" to R.string.buildings,
+        for ((heading, keys) in listOf(
+            R.string.on_the_globe to GLOBE_LAYERS, R.string.group_live to LIVE_LAYERS, R.string.close_up to CLOSE_UP_LAYERS,
         )) {
-            content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
-                keepLiveMoving(setLayer(key, on))
-            })
+            content.addView(section(getString(heading)))
+            for ((key, label) in keys) {
+                content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
+                    keepLiveMoving(setLayer(key, on))
+                })
+            }
         }
         layers.optString("aircraft_error").takeIf { it.isNotEmpty() && it != "null" && layers.optBoolean("aircraft") }?.let {
             content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         }
-        content.addView(action(getString(R.string.more_layers)) { showCatalogue() })
-        content.addView(action(getString(R.string.measure)) { startMeasure() })
-        content.addView(action(getString(R.string.my_places)) { showMyPlaces() })
-        content.addView(action(getString(R.string.passes_button)) { askPasses() })
-        content.addView(action(getString(R.string.open_kml)) { pickKml() })
-        content.addView(action(getString(R.string.offline_download)) { downloadArea() })
-        content.addView(note(layers.optString("credits")).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
+        content.addView(section(getString(R.string.tools)))
+        for (tool in tools()) content.addView(tool.view())
+        content.addView(note(layers.optString("credits")).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); alpha = 0.7f })
     }
 
     /** Sets one layer, keeps the layers for next time; the layers as they are now. */
@@ -501,7 +616,7 @@ class MainActivity : Activity() {
         val live = globe.call("live")?.let { JSONObject(it) }
         val extras = live?.optBoolean("live") == true
         if (live?.optBoolean("wind") == true) main.post(windTick) else overlay.updateWind(null)
-        if (aircraft || extras || listOf("station", "clouds", "radar", "buildings").any { layers.optBoolean(it) }) {
+        if (aircraft || extras || listOf("station", "clouds", "radar", "buildings", "trees").any { layers.optBoolean(it) }) {
             main.postDelayed(liveTick, liveRefreshMs)
         }
     }
@@ -608,14 +723,7 @@ class MainActivity : Activity() {
                 content.addView(section(groupName(group)))
             }
             val id = entry.getString("id")
-            content.addView(switch(entry.optString("name"), entry.optBoolean("on")) { on ->
-                globe.call("set_extra", "id" to id, "on" to on)
-                val kept = prefs().getStringSet("extras", emptySet())!!.toMutableSet()
-                if (on) kept.add(id) else kept.remove(id)
-                prefs().edit().putStringSet("extras", kept).apply()
-                globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
-                globeView?.resume()
-            })
+            content.addView(switch(entry.optString("name"), entry.optBoolean("on")) { on -> setExtra(id, on) })
             entry.optString("help").takeIf { it.isNotEmpty() && it != "null" }?.let {
                 content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); alpha = 0.7f })
             }
@@ -623,8 +731,35 @@ class MainActivity : Activity() {
         content.addView(section(getString(R.string.keys)))
         content.addView(note(getString(R.string.keys_help)).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
         for ((id, name) in listOf("openaq" to "OpenAQ", "windy" to "Windy Webcams", "mapillary" to "Mapillary")) {
-            content.addView(action(name) { askKey(id, name) })
+            content.addView(toolRow(R.drawable.ic_key, name) { askKey(id, name) })
         }
+    }
+
+    /** Turns a live feed or library layer on or off, kept for next time. */
+    private fun setExtra(id: String, on: Boolean) {
+        globe.call("set_extra", "id" to id, "on" to on)
+        val kept = prefs().getStringSet("extras", emptySet())!!.toMutableSet()
+        if (on) kept.add(id) else kept.remove(id)
+        prefs().edit().putStringSet("extras", kept).apply()
+        globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
+        globeView?.resume()
+    }
+
+    /** A globe option (grid, air, borders and coasts), kept for next time. */
+    private fun setGlobeOption(key: String, value: Any) {
+        globe.call("set_globe_options", key to value)?.let { prefs().edit().putString("globe", it).apply() }
+        globeView?.resume()
+    }
+
+    /**
+     * A terrain model, the seafloor or surface models on or off, kept for next time
+     * (they started over at each launch until 11 Dec).
+     */
+    private fun setTerrain(code: String, on: Boolean) {
+        globe.call("set_terrain", "code" to code, "on" to on)
+        val kept = JSONObject(prefs().getString("terrain", null) ?: "{}").put(code, on)
+        prefs().edit().putString("terrain", kept.toString()).apply()
+        globeView?.resume()
     }
 
     private fun groupName(group: String) = getString(when (group) {
@@ -686,33 +821,24 @@ class MainActivity : Activity() {
     /** Relief exaggeration, grid, air, seafloor, surface models and terrain models. */
     private fun globeSettings(content: LinearLayout) {
         val options = JSONObject(globe.call("globe_options") ?: "{}")
-        fun set(key: String, value: Any) {
-            globe.call("set_globe_options", key to value)?.let { prefs().edit().putString("globe", it).apply() }
-            globeView?.resume()
-        }
         content.addView(section(getString(R.string.exaggeration)))
         content.addView(SeekBar(this).apply {
             max = 9 // 0.5 to 5 in halves
             progress = ((options.optDouble("exaggeration", 1.0) - 0.5) * 2).roundToInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
-                    if (fromUser) set("exaggeration", 0.5 + value / 2.0)
+                    if (fromUser) setGlobeOption("exaggeration", 0.5 + value / 2.0)
                 }
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
         }, LinearLayout.LayoutParams(-1, dp(48f)))
-        content.addView(switch(getString(R.string.grid), options.optBoolean("grid")) { set("grid", it) })
-        content.addView(switch(getString(R.string.atmosphere), options.optBoolean("atmosphere", true)) { set("atmosphere", it) })
-        content.addView(switch(getString(R.string.municipal), options.optBoolean("municipal")) { set("municipal", it) })
-        content.addView(switch(getString(R.string.coastlines), options.optBoolean("coastlines")) { set("coastlines", it) })
-        content.addView(switch(getString(R.string.seafloor), options.optBoolean("seafloor")) {
-            globe.call("set_terrain", "code" to "seafloor", "on" to it); globeView?.resume()
-        })
-        content.addView(switch(getString(R.string.surface_models), options.optBoolean("surface")) {
-            globe.call("set_terrain", "code" to "surface", "on" to it); globeView?.resume()
-        })
-        content.addView(action(getString(R.string.terrain_models)) { showTerrainModels() })
+        for ((key, label) in GLOBE_OPTIONS) {
+            content.addView(switch(getString(label), options.optBoolean(key, key == "atmosphere")) { setGlobeOption(key, it) })
+        }
+        content.addView(switch(getString(R.string.seafloor), options.optBoolean("seafloor")) { setTerrain("seafloor", it) })
+        content.addView(switch(getString(R.string.surface_models), options.optBoolean("surface")) { setTerrain("surface", it) })
+        content.addView(toolRow(R.drawable.ic_terrain, getString(R.string.terrain_models)) { showTerrainModels() })
     }
 
     private fun showTerrainModels() {
@@ -720,10 +846,7 @@ class MainActivity : Activity() {
         val list = JSONArray(globe.call("terrain_sources") ?: "[]")
         for (n in 0 until list.length()) {
             val source = list.getJSONObject(n)
-            content.addView(switch(source.optString("name"), source.optBoolean("on")) {
-                globe.call("set_terrain", "code" to source.getString("code"), "on" to it)
-                globeView?.resume()
-            })
+            content.addView(switch(source.optString("name"), source.optBoolean("on")) { setTerrain(source.getString("code"), it) })
         }
     }
 
@@ -1028,19 +1151,28 @@ class MainActivity : Activity() {
             })
         }, LinearLayout.LayoutParams(-1, dp(48f)))
         content.addView(switch(getString(R.string.look_around), lookAround) { on -> setLookAround(on) })
+        content.addView(section(getString(R.string.globe_section)))
         globeSettings(content)
+        content.addView(section(getString(R.string.app_icon)))
+        val icons = RadioGroup(this)
+        for ((alias, label) in listOf("IconGlobe" to R.string.icon_globe, "IconFlower" to R.string.icon_flower, "IconMac" to R.string.icon_mac)) {
+            icons.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = getString(label)
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                buttonTintList = ColorStateList.valueOf(ACCENT)
+                minHeight = dp(48f)
+                isChecked = alias == currentIcon()
+                setOnClickListener { setIcon(alias) }
+            })
+        }
+        content.addView(icons)
+        content.addView(section(getString(R.string.share_section)))
+        for (share in shares()) content.addView(share.view())
         content.addView(switch(getString(R.string.statistics), stats.visibility == View.VISIBLE) { on ->
             stats.visibility = if (on) View.VISIBLE else View.GONE
         })
-        content.addView(section(getString(R.string.app_icon)))
-        val iconRow = LinearLayout(this)
-        for ((alias, label) in listOf("IconGlobe" to R.string.icon_globe, "IconFlower" to R.string.icon_flower, "IconMac" to R.string.icon_mac)) {
-            iconRow.addView(action(getString(label) + if (alias == currentIcon()) " ✓" else "") { setIcon(alias); showSettings() })
-        }
-        content.addView(iconRow)
-        content.addView(action(getString(R.string.share_view)) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } })
-        content.addView(action(getString(R.string.share_picture)) { sharePicture() })
-        content.addView(action(getString(R.string.share_log)) { shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log") })
     }
 
     private fun prefs() = getSharedPreferences("globecraft", MODE_PRIVATE)
@@ -1194,10 +1326,39 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
+    /** Touch feedback over [shape] (a ripple), as the system's own controls give. */
+    private fun pressable(shape: GradientDrawable?) =
+        RippleDrawable(ColorStateList.valueOf(Color.argb(60, 255, 255, 255)), shape, shape ?: GradientDrawable().apply { setColor(Color.WHITE) })
+
+    /** A button in a sheet: a rounded pill, not the system's grey one. */
     private fun action(text: String, action: () -> Unit) = Button(this).apply {
         this.text = text
         isAllCaps = false
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        stateListAnimator = null
+        background = pressable(GradientDrawable().apply {
+            setColor(Color.argb(255, 52, 54, 61)); cornerRadius = 24 * density
+        })
         minHeight = dp(48f)
+        minimumHeight = dp(48f)
+        setPadding(dp(18f), 0, dp(18f), 0)
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, dp(4f), dp(8f), dp(4f)) }
+        setOnClickListener { action() }
+    }
+
+    /** A tool in a list: its icon, its name, and a chevron; 52 dp tall. */
+    private fun toolRow(icon: Int, text: String, action: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(52f)
+        compoundDrawablePadding = dp(16f)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(if (icon != 0) icon else R.drawable.ic_more, 0, R.drawable.ic_chevron, 0)
+        background = pressable(null)
+        isClickable = true
+        isFocusable = true
         setOnClickListener { action() }
     }
 
@@ -1207,6 +1368,8 @@ class MainActivity : Activity() {
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         minHeight = dp(48f)
+        thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(ACCENT, Color.rgb(190, 190, 196)))
+        trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.argb(140, 94, 207, 192), Color.argb(90, 255, 255, 255)))
         setOnCheckedChangeListener { _, value -> changed(value) }
     }
 
@@ -1298,6 +1461,23 @@ class MainActivity : Activity() {
     private companion object {
         const val REQUEST_LOCATION = 1
         const val REQUEST_KML = 2
+        /** Command Search shows at most this many of the app's own matches. */
+        const val MAX_COMMANDS_FOUND = 8
+        /** The sheets' accent: the timeline's teal. */
+        val ACCENT = Color.rgb(94, 207, 192)
+        /** The Layers sheet's switches, by section (the layer's key and its name). */
+        val GLOBE_LAYERS = listOf(
+            "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
+            "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights,
+            "clouds" to R.string.clouds, "stars" to R.string.stars,
+        )
+        val LIVE_LAYERS = listOf("aircraft" to R.string.aircraft, "station" to R.string.station, "radar" to R.string.radar)
+        val CLOSE_UP_LAYERS = listOf("buildings" to R.string.buildings, "trees" to R.string.trees)
+        /** Settings' globe switches (the option's key and its name). */
+        val GLOBE_OPTIONS = listOf(
+            "grid" to R.string.grid, "atmosphere" to R.string.atmosphere,
+            "municipal" to R.string.municipal, "coastlines" to R.string.coastlines,
+        )
         /** The timeline's steps: a day either way in quarter hours. */
         const val TIMELINE_STEPS = 192
         const val TIMELINE_STEP_MINUTES = 15

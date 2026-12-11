@@ -485,6 +485,12 @@ fn the_buildings_layer_is_a_layer_switch() {
     assert!(g.layers().buildings);
     g.call("set_layers", r#"{"buildings":false}"#);
     assert!(!g.layers().buildings);
+    // Trees on their own switch, off at first too.
+    assert!(!g.layers().trees && !g.layers().three_d());
+    let answer: serde_json::Value =
+        serde_json::from_str(&g.call("set_layers", r#"{"trees":true}"#).unwrap()).unwrap();
+    assert_eq!(answer["trees"], true);
+    assert!(g.layers().three_d() && !g.layers().buildings);
 }
 
 /// Live check (`cargo test -p globecraft-mobile live_buildings -- --ignored
@@ -523,7 +529,7 @@ fn live_buildings_are_painted_into_the_phone_s_frames() {
         };
         g.call(
             "set_layers",
-            r#"{"borders":false,"labels":false,"buildings":true}"#,
+            r#"{"borders":false,"labels":false,"buildings":true,"trees":true}"#,
         );
         // Midday at both (11:30 UTC) of the day the test runs.
         let now = Globe::now_unix();
@@ -578,7 +584,7 @@ fn live_buildings_are_painted_into_the_phone_s_frames() {
             .unwrap()
             .save(dir.join(format!("phone-{name}-buildings-moving.png")))
             .unwrap();
-        g.call("set_layers", r#"{"buildings":false}"#);
+        g.call("set_layers", r#"{"buildings":false,"trees":false}"#);
         let (other_width, other_height, without) = moving_frame(&mut g, 0.0);
         // The two may be drawn at different sizes: compared in 32 × 64 cells.
         let cells = |pixels: &[u8], width: usize, height: usize| {

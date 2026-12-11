@@ -184,8 +184,18 @@ pub struct Layers {
     pub clouds: bool,
     /// The rain radar (RainViewer, the last two hours).
     pub radar: bool,
-    /// 3D buildings and trees close up (the desktop's blocks and national models).
+    /// 3D buildings close up (the desktop's blocks and national models).
     pub buildings: bool,
+    /// Trees close up, on their own switch since 11 Dec (they came with the buildings
+    /// before: the phone keeps them so for layers saved then). Off at first.
+    pub trees: bool,
+}
+
+impl Layers {
+    /// Anything in 3D close up: buildings or trees.
+    pub fn three_d(&self) -> bool {
+        self.buildings || self.trees
+    }
 }
 
 impl Default for Layers {
@@ -203,6 +213,7 @@ impl Default for Layers {
             clouds: false,
             radar: false,
             buildings: false,
+            trees: false,
         }
     }
 }
@@ -1144,7 +1155,7 @@ impl Globe {
             // Buildings made in still frames only: projecting a city takes longer
             // than a moving frame may (Delft: a third of a second on the phone).
             // Moving frames show the last still frame's again (`moving_buildings`).
-            live_layers: (self.layers.buildings && !moving)
+            live_layers: (self.layers.three_d() && !moving)
                 .then(|| {
                     self.buildings.input(buildings::FrameLook {
                         basis,
@@ -1173,7 +1184,7 @@ impl Globe {
         // relief frame took the phone 250–450 ms, and a gesture begun meanwhile caught
         // up only after it (Julien, 2026-11-26).
         self.moving_buildings
-            .store(self.layers.buildings && moving, Ordering::Relaxed);
+            .store(self.layers.three_d() && moving, Ordering::Relaxed);
         if moving && !self.motion_frame {
             self.worker.submit_preempting(request);
         } else {
@@ -1575,10 +1586,12 @@ impl Globe {
             self.changed = true;
         }
         self.planes.update(&self.cam, self.layers.aircraft);
-        if self
-            .buildings
-            .update(&self.runtime, self.layers.buildings, &self.cam)
-        {
+        if self.buildings.update(
+            &self.runtime,
+            self.layers.buildings,
+            self.layers.trees,
+            &self.cam,
+        ) {
             self.changed = true;
         }
         self.update_clouds();

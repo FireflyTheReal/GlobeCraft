@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -20,7 +21,9 @@ import kotlin.math.abs
 /**
  * The bottom sheet: search results, layers, a place's details, passes, places and
  * settings, at three heights (a peek with its title, half the screen, nearly all of
- * it). Drag its top to move it; it settles at the nearest height. Hidden when closed.
+ * it). Drag its top to move it, or its list as Google Maps' (up below the top
+ * height raises it, down at the list's top lowers it); it settles at the nearest
+ * height. Hidden when closed.
  */
 @SuppressLint("ViewConstructor")
 class Sheet(context: Context, private val onClosed: () -> Unit) : LinearLayout(context) {
@@ -154,31 +157,91 @@ class Sheet(context: Context, private val onClosed: () -> Unit) : LinearLayout(c
         if (changed && animator?.isRunning != true) setTop(topAt(height))
     }
 
+    // --- Dragging -----------------------------------------------------------------
+
+    private var startY = 0f
+    private var startTop = 0f
+    /** The list's drag was taken over: it moves the sheet now. */
+    private var draggingList = false
+    /** Where a touch on the sheet began, and whether on the list. */
+    private var inList = false
+    private var listX = 0f
+    private var listY = 0f
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+
+    private fun dragStart(rawY: Float) {
+        animator?.cancel(); startY = rawY; startTop = translationY
+    }
+
+    private fun dragTo(rawY: Float) =
+        setTop((startTop + rawY - startY).coerceIn(topAt(Height.FULL), topAt(Height.HIDDEN)))
+
+    /** Let go: settles at the nearest height; dragged well below the peek, closes. */
+    private fun dragEnd() {
+        val nearest = listOf(Height.PEEK, Height.HALF, Height.FULL).minBy { abs(topAt(it) - translationY) }
+        if (translationY > topAt(Height.PEEK) + dp(40f)) hide() else moveTo(nearest)
+    }
+
     private inner class DragListener : OnTouchListener {
-        private var startY = 0f
-        private var startTop = 0f
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    animator?.cancel(); startY = event.rawY; startTop = translationY
-                }
-                MotionEvent.ACTION_MOVE -> setTop((startTop + event.rawY - startY).coerceIn(topAt(Height.FULL), topAt(Height.HIDDEN)))
+                MotionEvent.ACTION_DOWN -> dragStart(event.rawY)
+                MotionEvent.ACTION_MOVE -> dragTo(event.rawY)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val moved = event.rawY - startY
-                    if (abs(moved) < dp(6f)) {
+                    if (abs(event.rawY - startY) < dp(6f)) {
                         // A tap on the title cycles peek → half → full.
                         moveTo(when (height) { Height.PEEK -> Height.HALF; Height.HALF -> Height.FULL; else -> Height.HALF })
                     } else {
-                        // Settle at the nearest height; a fast fling down past peek closes.
-                        val nearest = listOf(Height.PEEK, Height.HALF, Height.FULL)
-                            .minBy { abs(topAt(it) - translationY) }
-                        if (translationY > topAt(Height.PEEK) + dp(40f)) hide() else moveTo(nearest)
+                        dragEnd()
                     }
                 }
             }
             return true
         }
+    }
+
+    /**
+     * A drag on the list that goes up while the sheet is below its top height, or down
+     * while the list is at its top, moves the sheet instead of scrolling; sideways ones
+     * (sliders) and taps stay with the list.
+     */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // Only drags that start on the list: the handle and title drag themselves.
+                draggingList = false
+                inList = event.y >= scroll.top
+                listX = event.rawX
+                listY = event.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = event.rawY - listY
+                val dx = event.rawX - listX
+                if (inList && !draggingList && abs(dy) > slop && abs(dy) > abs(dx) * 1.5f) {
+                    val raise = dy < 0 && height != Height.FULL
+                    val lower = dy > 0 && !scroll.canScrollVertically(-1)
+                    if (raise || lower) {
+                        draggingList = true
+                        dragStart(event.rawY) // from here: no jump by the slop
+                    }
+                }
+            }
+        }
+        return draggingList
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!draggingList) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> dragTo(event.rawY)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                draggingList = false
+                dragEnd()
+            }
+        }
+        return true
     }
 
     companion object {

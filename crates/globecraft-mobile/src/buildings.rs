@@ -43,9 +43,10 @@ pub(crate) struct FrameLook {
 }
 
 impl Buildings {
-    /// Loads the tiles round `cam` while `on` (on the Earth); true when the drawn
-    /// buildings changed (new tiles arrived, or the layer went on or off).
-    pub fn update(&mut self, runtime: &ServiceRuntime, on: bool, cam: &Cam) -> bool {
+    /// Loads the buildings round `cam` while `on`, and the trees while `trees` (on the
+    /// Earth); true when what is drawn changed (new tiles arrived, or a layer went on
+    /// or off).
+    pub fn update(&mut self, runtime: &ServiceRuntime, on: bool, trees: bool, cam: &Cam) -> bool {
         let view = globecraft_data::ViewQuery::from(*cam);
         let arrived = self.arrived.clone();
         let wake = move || arrived.store(true, Ordering::Release);
@@ -53,7 +54,7 @@ impl Buildings {
         // Every national model the desktop has, as its Data Sources default.
         self.models
             .update(runtime, on, [true; SOURCES.len()], view, wake.clone());
-        self.trees.update(runtime, on, view, wake);
+        self.trees.update(runtime, trees, view, wake);
         let before = (
             self.blocks.clone(),
             self.model_tiles.clone(),
@@ -61,7 +62,7 @@ impl Buildings {
         );
         self.blocks = on.then(|| self.tiles.shared_snapshot()).flatten();
         self.model_tiles = on.then(|| self.models.snapshot()).flatten();
-        self.tree_tiles = on.then(|| self.trees.shared_snapshot()).flatten();
+        self.tree_tiles = trees.then(|| self.trees.shared_snapshot()).flatten();
         let now = std::time::Instant::now();
         let fading = self.blocks.as_ref().is_some_and(|s| s.fading(now))
             || self.tree_tiles.as_ref().is_some_and(|s| s.fading(now));
