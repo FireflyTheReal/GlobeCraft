@@ -482,6 +482,29 @@
       "notes": "PGC's ArcticDEM mosaic ImageServer (EPSG:3413, projected by the server), a surface model over the ellipsoid: the geoid (PGC's EGM2008 service) is taken off. Only treeless land Mapterhorn has at 30 m or so: Greenland, Iceland, Svalbard, the Canadian and Russian Arctic; not Alaska, where USGS 3DEP already gives a bare-earth model (ArcticDEM's public Alaska mosaics, from 2007-2021 images, are CC BY 4.0 too; only data from June 2022 on is restricted and not public)."
     },
     {
+      "id": 27,
+      "code": "regional_arcticdem_alaska",
+      "name": "Alaska 2 m surface (ArcticDEM)",
+      "name_key": "terrain-regional-arcticdem-alaska",
+      "kind": "regional_elevation",
+      "basemap": false,
+      "opt_in": true,
+      "access": {
+        "type": "bbox",
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+      },
+      "min_zoom": 13,
+      "max_zoom": 17,
+      "tile_px": 512,
+      "cache_dir": "regional_arcticdem_alaska",
+      "attribution": "ArcticDEM, Polar Geospatial Center, NSF (CC BY 4.0)",
+      "prefetch": "allowed",
+      "max_parallel": 2,
+      "coverage": [[-169.0, 54.0, -141.0, 71.6], [-180.0, 51.0, -169.0, 64.0], [172.0, 51.0, 180.0, 53.5], [-141.0, 54.4, -129.9, 60.0]],
+      "geoid": "https://di-pgc.img.arcgis.com/arcgis/rest/services/egm08/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "notes": "Julien, 11 Dec 2026: \"Make a switch for alaska bare earth or 2m surface entirely\". Off by default (opt_in): Alaska keeps USGS 3DEP's bare earth (5-10 m outside lidar). Switched on, PGC's ArcticDEM mosaic (2 m, a surface model: treetops and roofs count as ground) is laid over 3DEP across all of Alaska: the mainland west of 141 W, the islands west to the Aleutians across 180, and the panhandle (north of 60 N the box would reach into the Yukon, so it stops there). Same server, geoid and licence as regional_arcticdem: the public mosaics over Alaska come from 2007-2021 images (CC BY 4.0); data from June 2022 on is restricted and not public."
+    },
+    {
       "id": 20,
       "code": "regional_rema",
       "name": "Antarctic 2 m terrain (REMA)",
