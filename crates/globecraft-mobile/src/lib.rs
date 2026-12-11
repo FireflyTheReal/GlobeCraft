@@ -45,6 +45,7 @@ use std::{
 #[allow(unsafe_code)]
 mod android;
 pub mod budgets;
+mod buildings;
 mod calls;
 #[allow(unsafe_code)]
 mod ffi;
@@ -178,6 +179,8 @@ pub struct Layers {
     pub clouds: bool,
     /// The rain radar (RainViewer, the last two hours).
     pub radar: bool,
+    /// 3D buildings and trees close up (the desktop's blocks and national models).
+    pub buildings: bool,
 }
 
 impl Default for Layers {
@@ -194,6 +197,7 @@ impl Default for Layers {
             stars: true,
             clouds: false,
             radar: false,
+            buildings: false,
         }
     }
 }
@@ -267,6 +271,8 @@ pub struct Globe {
     wayback_asked: bool,
     /// The relief's vertical exaggeration (1: true heights).
     exaggeration: f32,
+    /// 3D buildings round the camera, painted into each frame.
+    buildings: buildings::Buildings,
     /// Latitude and longitude lines; the air's glow.
     grid: bool,
     atmosphere: bool,
@@ -357,6 +363,7 @@ impl Globe {
         let depth: Arc<Mutex<Option<Arc<DepthMap>>>> = Arc::default();
         let depth_out = depth.clone();
         let mut preparer = OverlayPreparer::with_elevation(cache.clone());
+        let mut live = globecraft_render::live_layers::LivePreparer::with_elevation(cache.clone());
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
@@ -394,6 +401,29 @@ impl Globe {
                         &picture,
                         job.width,
                         job.height,
+                    );
+                }
+                // The buildings over the ground and the radar, under the clouds.
+                if let Some(input) = request.live_layers.clone() {
+                    let rect = input.view.rect;
+                    let began = Instant::now();
+                    let geometry = live.prepare(input);
+                    let projected = began.elapsed();
+                    globecraft_render::live_layers::paint_buildings(
+                        &geometry.buildings,
+                        rect,
+                        globecraft_render::live_layers::FramePixels {
+                            pixels: &mut view.pixels,
+                            width,
+                            height,
+                        },
+                        1.0,
+                    );
+                    globecraft_data::log_line!(
+                        "BUILDINGS {width}x{height}: {} triangles, projected in {:.0} ms, painted in {:.0} ms",
+                        geometry.buildings.indices.len() / 3,
+                        projected.as_secs_f64() * 1e3,
+                        (began.elapsed() - projected).as_secs_f64() * 1e3
                     );
                 }
                 if let Some(clouds) = &request.cfg.clouds {
@@ -473,6 +503,7 @@ impl Globe {
             wayback_out: jobs::Slot::default(),
             wayback_asked: false,
             exaggeration: 1.0,
+            buildings: buildings::Buildings::default(),
             grid: false,
             atmosphere: true,
             maps: Default::default(),
@@ -1047,7 +1078,29 @@ impl Globe {
             cfg: self.config(width, height, lod_scale, unix),
             overlays: self.overlay_input(basis, unix),
             aircraft: None,
-            live_layers: None,
+            // Buildings in still frames only: projecting and painting a city takes
+            // longer than a moving frame may (Delft: seconds on a 2-core machine).
+            live_layers: (self.layers.buildings && !moving)
+                .then(|| {
+                    self.buildings.input(buildings::FrameLook {
+                        basis,
+                        width,
+                        height,
+                        cam: self.cam,
+                        sunlight: self.layers.sunlight,
+                        imagery: buildings::imagery(
+                            self.layers.basemap,
+                            self.release(),
+                            &self.cache,
+                        ),
+                        ground: self.layers.relief.then(|| OverlayGround {
+                            exaggeration: self.exaggeration,
+                            generation: self.cache.elevation_generation(),
+                        }),
+                        unix_secs: unix,
+                    })
+                })
+                .flatten(),
             compare: None,
             presentation: self.presentation,
             rasters: self.radar_job(width, height),
@@ -1444,6 +1497,12 @@ impl Globe {
             self.changed = true;
         }
         self.planes.update(&self.cam, self.layers.aircraft);
+        if self
+            .buildings
+            .update(&self.runtime, self.layers.buildings, &self.cam)
+        {
+            self.changed = true;
+        }
         self.update_clouds();
         let date = globecraft_data::user_data::day_before(self.scene_unix());
         let unix = self.scene_unix();

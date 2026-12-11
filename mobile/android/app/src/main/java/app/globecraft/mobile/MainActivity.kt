@@ -444,6 +444,7 @@ class MainActivity : Activity() {
             "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
             "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights, "station" to R.string.station,
             "aircraft" to R.string.aircraft, "clouds" to R.string.clouds, "radar" to R.string.radar, "stars" to R.string.stars,
+            "buildings" to R.string.buildings,
         )) {
             content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
                 keepLiveMoving(setLayer(key, on))
@@ -500,7 +501,7 @@ class MainActivity : Activity() {
         val live = globe.call("live")?.let { JSONObject(it) }
         val extras = live?.optBoolean("live") == true
         if (live?.optBoolean("wind") == true) main.post(windTick) else overlay.updateWind(null)
-        if (aircraft || extras || listOf("station", "clouds", "radar").any { layers.optBoolean(it) }) {
+        if (aircraft || extras || listOf("station", "clouds", "radar", "buildings").any { layers.optBoolean(it) }) {
             main.postDelayed(liveTick, liveRefreshMs)
         }
     }
