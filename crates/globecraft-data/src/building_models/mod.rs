@@ -945,6 +945,7 @@ mod tests {
             ("Nobeoka", 32.5823, 131.6650),
             ("Tallinn", 59.4372, 24.7454),
             ("Davos", 46.8027, 9.8360),
+            ("Erfurt", 50.9727, 11.0386),
         ]
         .into_iter()
         .filter(|(name, ..)| only.is_empty() || only == *name)
@@ -991,6 +992,17 @@ mod tests {
                 snapshot.covers(lat, lon),
                 models.errors().collect::<Vec<_>>()
             );
+            // Nothing in Erfurt stands 100 m tall (its cathedral: 83 m); basemap.de's
+            // building by the main station hung 137 m up on a spike (11 Dec).
+            if name == "Erfurt" {
+                let tallest = snapshot
+                    .tiles
+                    .iter()
+                    .flat_map(|t| &t.buildings)
+                    .map(|b| b.height_m)
+                    .fold(0.0, f32::max);
+                assert!(tallest < 100.0, "{tallest}");
+            }
             assert!(buildings > 500, "{name}");
             assert!(snapshot.covers(lat, lon), "{name}");
         }

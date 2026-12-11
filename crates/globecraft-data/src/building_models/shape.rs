@@ -49,7 +49,98 @@ fn group(triangles: &Triangles) -> Vec<Vec<u32>> {
     by_feature
         .into_values()
         .flat_map(|members| parts(triangles, &members, &ground))
+        .map(|members| unhung(triangles, members, &ground))
         .collect()
+}
+
+/// A building at least this tall may hang on a spike (metres; see `unhung`).
+const SPIKE_MIN_HEIGHT_M: f64 = 30.0;
+/// Its points in this lowest share of its height are what it stands on.
+const SPIKE_LOW_SHARE: f64 = 0.25;
+/// Those standing on a box of at most this share of the building's box on the
+/// ground (a water tower's shaft under its tank: about 4 %),
+const SPIKE_FOOT_SHARE: f64 = 0.025;
+/// with triangles reaching out from them farther than this many times their box's
+/// width, are a spike: a column or a tower's shaft rises straight above its foot,
+/// and its triangles stay within it.
+const SPIKE_REACH: f64 = 1.1;
+/// A spike is cut at most this many times, and never from more than this share of
+/// the building's triangles.
+const SPIKE_ROUNDS: usize = 3;
+const SPIKE_MAX_CUT_SHARE: f64 = 0.5;
+
+/// `members` without a spike: triangles from a few corners far down to a building
+/// far above them. basemap.de has a building by Erfurt's main station 137 m tall
+/// whose 107 of 128 corners lie 130 to 137 m up over 155 by 34 m, and 10 on a spot
+/// 4.5 by 17 m on the ground, joined to it by triangles leaning out: drawn, a tower
+/// upside down (Julien's screenshot, 11 Dec). Without them it stands on the ground.
+fn unhung(triangles: &Triangles, members: Vec<u32>, ground: &Level) -> Vec<u32> {
+    let up = ground.east.cross(ground.north);
+    let place = |corner: u32| {
+        let point = triangles.points[corner as usize];
+        DVec3::new(
+            point.dot(ground.east),
+            point.dot(ground.north),
+            point.dot(up),
+        )
+    };
+    let span = |points: &mut dyn Iterator<Item = DVec3>| {
+        points.fold([f64::MAX, f64::MIN, f64::MAX, f64::MIN], |b, p| {
+            [b[0].min(p.x), b[1].max(p.x), b[2].min(p.y), b[3].max(p.y)]
+        })
+    };
+    let mut kept = members.clone();
+    for _ in 0..SPIKE_ROUNDS {
+        let corners = || {
+            kept.iter()
+                .flat_map(|&index| triangles.triangles[index as usize])
+                .map(place)
+        };
+        let (low, high) = corners().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.z), hi.max(p.z))
+        });
+        if high - low < SPIKE_MIN_HEIGHT_M {
+            break;
+        }
+        let foot_top = low + (high - low) * SPIKE_LOW_SHARE;
+        let all = span(&mut corners());
+        let foot = span(&mut corners().filter(|p| p.z < foot_top));
+        let area = |b: [f64; 4]| (b[1] - b[0]).max(1.0) * (b[3] - b[2]).max(1.0);
+        if area(foot) > area(all) * SPIKE_FOOT_SHARE {
+            break;
+        }
+        let foot_width = (foot[1] - foot[0]).hypot(foot[3] - foot[2]).max(1.0);
+        // How far the triangles standing on the foot reach out from it.
+        let reach = kept
+            .iter()
+            .map(|&index| triangles.triangles[index as usize].map(place))
+            .filter(|corners| corners.iter().any(|p| p.z < foot_top))
+            .flat_map(|corners| {
+                corners
+                    .into_iter()
+                    .filter(|p| p.z < foot_top)
+                    .flat_map(move |a| {
+                        corners
+                            .into_iter()
+                            .map(move |b| (b - a).truncate().length())
+                    })
+            })
+            .fold(0.0, f64::max);
+        if reach < foot_width * SPIKE_REACH {
+            break;
+        }
+        kept.retain(|&index| {
+            triangles.triangles[index as usize]
+                .iter()
+                .all(|&corner| place(corner).z >= foot_top)
+        });
+    }
+    if kept.len() == members.len()
+        || ((members.len() - kept.len()) as f64) > members.len() as f64 * SPIKE_MAX_CUT_SHARE
+    {
+        return members;
+    }
+    kept
 }
 
 /// Corners this near are one when parts are joined (metres): Draco and the nodes'
@@ -425,6 +516,59 @@ mod tests {
                 "{:?}",
                 face.normal
             );
+        }
+    }
+
+    #[test]
+    fn a_building_hung_on_a_spike_stands_on_the_ground() {
+        // A block 150 by 30 m and 7 m tall, 130 m up, on triangles leaning out from
+        // a spot on the ground (basemap.de by Erfurt's main station).
+        let mut content = Content::new();
+        let spot = [
+            content.at(-22.0, -6.0, 0.0),
+            content.at(-20.0, -6.0, 0.0),
+            content.at(-22.0, 10.0, 0.0),
+        ];
+        for e in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+            content.walls((e, 0.0), 30.0, 7.0, 1);
+        }
+        let lift = content.origin.normalize() * 130.0;
+        for point in &mut content.triangles.points {
+            *point += lift;
+        }
+        let first = content.triangles.triangles.len();
+        for (e, n) in [(-15.0, -15.0), (15.0, -15.0), (15.0, 15.0), (-15.0, 15.0)] {
+            let top = content.at(e, n, 137.0);
+            let top2 = content.at(e * 0.5, n, 130.0);
+            content.triangle([spot[0], spot[1], top], 1);
+            content.triangle([spot[2], top2, top], 1);
+        }
+        assert!(content.triangles.triangles.len() > first);
+        let found = buildings(&content.triangles);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].height_m < 10.0, "{}", found[0].height_m);
+    }
+
+    #[test]
+    fn a_tower_on_a_shaft_keeps_its_shaft() {
+        // A water tower: a shaft 6 m wide and 30 m tall under a tank 30 m wide (its
+        // foot 4 % of its box, but its walls rise straight).
+        let mut content = Content::new();
+        content.walls((0.0, 0.0), 6.0, 30.0, 1);
+        content.walls((0.0, 0.0), 30.0, 10.0, 1);
+        // And a slenderer one: 1.5 % (its share alone would cut it).
+        content.walls((300.0, 0.0), 4.0, 30.0, 2);
+        content.walls((300.0, 0.0), 32.0, 10.0, 2);
+        let lift = content.origin.normalize() * 30.0;
+        // Each tower's second eight triangles are its tank's walls.
+        let triangles = content.triangles.triangles.clone();
+        for corner in triangles[8..16].iter().chain(&triangles[24..32]).flatten() {
+            content.triangles.points[*corner as usize] += lift;
+        }
+        let found = buildings(&content.triangles);
+        assert_eq!(found.len(), 2);
+        for tower in &found {
+            assert!(tower.height_m > 39.0, "{}", tower.height_m);
         }
     }
 
