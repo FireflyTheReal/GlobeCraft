@@ -155,8 +155,10 @@ impl BuildingMesh {
                     at.x.is_finite() && at.y.is_finite()
                 })
             })
-            .flatten()
-            .copied()
+            // One sequential piece per triangle: `flatten` made each a parallel
+            // iterator of its own, collected apart (Julien's phone: 10,000 triangles
+            // seen again in 15 to 46 ms, painted in 1 to 2).
+            .flat_map_iter(|triangle| triangle.iter().copied())
             .collect();
         let nearest = vertices
             .par_iter()
