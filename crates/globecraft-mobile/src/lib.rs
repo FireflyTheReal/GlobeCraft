@@ -77,6 +77,10 @@ impl Momentum {
     }
 }
 
+/// A moving frame shows the last still frame's blocks while its shape is within this
+/// share of theirs (the screen has not turned).
+const KEPT_BUILDINGS_ASPECT_SLACK: f32 = 0.02;
+
 /// Momentum fades by e in this time (seconds), as Google Maps' feels.
 const MOMENTUM_TIME_S: f32 = 0.33;
 /// Flings slower than these stop; faster than these are held to them.
@@ -224,6 +228,8 @@ struct Shown {
 pub struct Globe {
     // Declared first, dropped first: the worker and the cache stop before the runtime.
     worker: RenderWorker<Prepared>,
+    /// The frame worker draws the last still frame's blocks into moving frames.
+    moving_buildings: Arc<AtomicBool>,
     cache: Arc<TileCache>,
     runtime: ServiceRuntime,
     pub cam: Cam,
@@ -366,7 +372,16 @@ impl Globe {
         let depth: Arc<Mutex<Option<Arc<DepthMap>>>> = Arc::default();
         let depth_out = depth.clone();
         let mut preparer = OverlayPreparer::with_elevation(cache.clone());
-        let mut live = globecraft_render::live_layers::LivePreparer::with_elevation(cache.clone());
+        // The blocks keep their places in the world: a moving frame shows the last
+        // still frame's again from where the camera is (`BuildingMesh::reprojected`).
+        let mut live = globecraft_render::live_layers::LivePreparer::with_elevation(cache.clone())
+            .keeping_world();
+        let mut kept_buildings: Option<(
+            Arc<globecraft_render::live_layers::BuildingMesh>,
+            emath::Rect,
+        )> = None;
+        let moving_buildings = Arc::new(AtomicBool::new(false));
+        let buildings_moving = moving_buildings.clone();
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
@@ -428,6 +443,37 @@ impl Globe {
                         projected.as_secs_f64() * 1e3,
                         (began.elapsed() - projected).as_secs_f64() * 1e3
                     );
+                    kept_buildings = Some((geometry.buildings.clone(), rect));
+                } else if buildings_moving.load(Ordering::Relaxed) {
+                    // A moving frame: the last still frame's blocks seen again from
+                    // here (they had gone while the map moved: Julien, 11 Dec), unless
+                    // the screen turned since.
+                    if let Some((mesh, rect)) = &kept_buildings
+                        && ((rect.aspect_ratio() * height as f32 / width.max(1) as f32) - 1.0).abs()
+                            < KEPT_BUILDINGS_ASPECT_SLACK
+                    {
+                        let began = Instant::now();
+                        let seen = mesh.reprojected(&request.basis, *rect);
+                        let reprojected = began.elapsed();
+                        globecraft_render::live_layers::paint_buildings(
+                            &seen,
+                            *rect,
+                            globecraft_render::live_layers::FramePixels {
+                                pixels: &mut view.pixels,
+                                width,
+                                height,
+                            },
+                            1.0,
+                        );
+                        globecraft_data::log_line!(
+                            "BUILDINGS moving {width}x{height}: {} triangles, seen again in {:.0} ms, painted in {:.0} ms",
+                            seen.indices.len() / 3,
+                            reprojected.as_secs_f64() * 1e3,
+                            (began.elapsed() - reprojected).as_secs_f64() * 1e3
+                        );
+                    }
+                } else {
+                    kept_buildings = None;
                 }
                 if let Some(clouds) = &request.cfg.clouds {
                     globecraft_render::clouds::paint_from_above(
@@ -464,6 +510,7 @@ impl Globe {
         let planes = planes::Planes::new(&runtime);
         Ok(Self {
             worker,
+            moving_buildings,
             cache,
             runtime,
             cam: Cam {
@@ -622,6 +669,19 @@ impl Globe {
             at: (x, y),
         };
         self.momentum = (!momentum.stopped()).then_some(momentum);
+        // How each let-go went, for the phone's log (a pinch's glide did not show on
+        // Julien's phone and nothing said why: 11 Dec).
+        globecraft_data::log_line!(
+            "FLING {:.0} {:.0} points a second, zoom {:.2} a second (ln){}",
+            momentum.pan.0,
+            momentum.pan.1,
+            momentum.zoom,
+            if self.momentum.is_some() {
+                ""
+            } else {
+                ": too slow, stopped"
+            }
+        );
         self.changed = true;
     }
 
@@ -1081,8 +1141,9 @@ impl Globe {
             cfg: self.config(width, height, lod_scale, unix),
             overlays: self.overlay_input(basis, unix),
             aircraft: None,
-            // Buildings in still frames only: projecting and painting a city takes
-            // longer than a moving frame may (Delft: seconds on a 2-core machine).
+            // Buildings made in still frames only: projecting a city takes longer
+            // than a moving frame may (Delft: a third of a second on the phone).
+            // Moving frames show the last still frame's again (`moving_buildings`).
             live_layers: (self.layers.buildings && !moving)
                 .then(|| {
                     self.buildings.input(buildings::FrameLook {
@@ -1111,6 +1172,8 @@ impl Globe {
         // The first moving frame after a still one does not wait for it: a still
         // relief frame took the phone 250–450 ms, and a gesture begun meanwhile caught
         // up only after it (Julien, 2026-11-26).
+        self.moving_buildings
+            .store(self.layers.buildings && moving, Ordering::Relaxed);
         if moving && !self.motion_frame {
             self.worker.submit_preempting(request);
         } else {

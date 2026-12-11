@@ -559,6 +559,54 @@ fn live_buildings_are_painted_into_the_phone_s_frames() {
         let first = &frame.pixels[..4];
         let varied = frame.pixels.chunks_exact(4).filter(|p| p != &first).count();
         assert!(varied > frame.pixels.len() / 4 / 2, "{name}: a blank frame");
+        // Moving, the buildings stay (the last still frame's, seen again): a moving
+        // frame with them against one from the same place without them.
+        let moving_frame = |g: &mut Globe, dx: f32| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                g.pan(dx, 0.0);
+                if g.tick() && g.frame().width < 1080 {
+                    let frame = g.frame();
+                    return (frame.width, frame.height, frame.pixels.to_vec());
+                }
+                assert!(Instant::now() < deadline, "{name}: no moving frame");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let (width, height, with) = moving_frame(&mut g, 0.0);
+        image::RgbaImage::from_raw(width as u32, height as u32, with.clone())
+            .unwrap()
+            .save(dir.join(format!("phone-{name}-buildings-moving.png")))
+            .unwrap();
+        g.call("set_layers", r#"{"buildings":false}"#);
+        let (other_width, other_height, without) = moving_frame(&mut g, 0.0);
+        // The two may be drawn at different sizes: compared in 32 × 64 cells.
+        let cells = |pixels: &[u8], width: usize, height: usize| {
+            let mut cells = vec![[0u64; 4]; 32 * 64];
+            for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+                let (x, y) = (i % width * 32 / width, i / width * 64 / height);
+                let cell = &mut cells[y * 32 + x];
+                for k in 0..3 {
+                    cell[k] += u64::from(pixel[k]);
+                }
+                cell[3] += 1;
+            }
+            cells
+                .into_iter()
+                .map(|c| [0, 1, 2].map(|k| c[k] / c[3].max(1)))
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (
+            cells(&with, width, height),
+            cells(&without, other_width, other_height),
+        );
+        let differ = a
+            .iter()
+            .zip(&b)
+            .filter(|(a, b)| (0..3).map(|k| a[k].abs_diff(b[k])).sum::<u64>() > 30)
+            .count();
+        println!("{name}: moving {width}x{height}, {differ} of 2048 cells show buildings");
+        assert!(differ > 2048 / 20, "{name}: moving without buildings");
     }
 }
 

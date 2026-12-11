@@ -160,22 +160,32 @@ class GlobeView(context: Context, private val handle: Long) :
     private var rotating = false
     private var quickMoved = false
 
-    /** Recent zoom samples (time ms, ln of the zoom so far, centre x, y in px). */
+    /**
+     * Recent zoom samples (ms since the gesture began, ln of the zoom so far, centre x,
+     * y in px). The times count from the gesture's start: event times count from the
+     * phone's start, and as a Float they are whole 32 or 64 ms apart once it has run a
+     * few days, so a pinch's last moments measured no time and no speed (preview12 on
+     * Julien's phone: "still no zoom momentum", 11 Dec).
+     */
     private val zoomSamples = ArrayDeque<FloatArray>()
     private var zoomLog = 0f
+    private var zoomStart = 0L
 
     private fun sampleZoom(time: Long, cx: Float, cy: Float) {
-        zoomSamples.addLast(floatArrayOf(time.toFloat(), zoomLog, cx, cy))
-        while (zoomSamples.size > 2 && time - zoomSamples.first()[0] > VELOCITY_WINDOW_MS) zoomSamples.removeFirst()
+        if (zoomSamples.isEmpty()) zoomStart = time
+        val at = (time - zoomStart).toFloat()
+        zoomSamples.addLast(floatArrayOf(at, zoomLog, cx, cy))
+        while (zoomSamples.size > 2 && at - zoomSamples.first()[0] > VELOCITY_WINDOW_MS) zoomSamples.removeFirst()
     }
 
     /** Carries on the zoom at the rate of the last moment, about where it was. */
     private fun flingZoom(time: Long) {
         val first = zoomSamples.firstOrNull() ?: return
         val last = zoomSamples.last()
-        val seconds = (time - first[0]) / 1000f
+        val at = (time - zoomStart).toFloat()
+        val seconds = (at - first[0]) / 1000f
         zoomSamples.clear()
-        if (seconds <= 0f || time - last[0] > VELOCITY_WINDOW_MS) return
+        if (seconds <= 0f || at - last[0] > VELOCITY_WINDOW_MS) return
         fling(0f, 0f, (last[1] - first[1]) / seconds, dp(last[2]), dp(last[3]))
     }
 
@@ -251,14 +261,23 @@ class GlobeView(context: Context, private val handle: Long) :
                             // Until the gesture is decided nothing is applied; once it is,
                             // everything since the fingers came down is (nothing is lost).
                             lastSpan = startSpan; lastAngle = startAngle; lastCx = startCx; lastCy = startCy
+                            // Both fingers up or down together, about as far, tilt; spread,
+                            // pinched or twisted, zoom. Two fingers sliding together do
+                            // nothing until one of those shows: a moving centre counted as
+                            // a pinch, and it was always past 16 dp before a tilt's 20 dp
+                            // rise (Julien, 11 Dec: "2 finger tilt is often read as zoom").
+                            val dy0 = dp(event.getY(0) - startY0)
+                            val dy1 = dp(event.getY(1) - startY1)
                             val rise = dp(abs(cy - startCy))
+                            val across = dp(abs(cx - startCx))
                             val stretch = dp(abs(span - startSpan))
                             val twist = abs(turn(startAngle, angle))
-                            val moved = dp(hypot(cx - startCx, cy - startCy))
-                            val sameWay = (event.getY(0) - startY0) * (event.getY(1) - startY1) > 0
+                            val together = dy0 * dy1 > 0 &&
+                                minOf(abs(dy0), abs(dy1)) > maxOf(abs(dy0), abs(dy1)) * TILT_EVEN_SHARE
                             mode = when {
-                                rise > 20 && stretch < rise * 0.5f && twist < 10 && sameWay -> Mode.TWO_TILT
-                                stretch > 12 || twist > 6 || moved > 16 -> Mode.TWO_ZOOM
+                                together && rise > TILT_START_DP && across < rise &&
+                                    stretch < rise * 0.5f && twist < 10 -> Mode.TWO_TILT
+                                stretch > PINCH_START_DP || twist > 8 -> Mode.TWO_ZOOM
                                 else -> Mode.TWO_UNDECIDED
                             }
                         }
@@ -284,7 +303,10 @@ class GlobeView(context: Context, private val handle: Long) :
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
-                if (mode == Mode.TWO_UNDECIDED && event.eventTime - twoDownTime < 250) {
+                // A two-finger tap zooms out; two fingers slid and let go quickly do not.
+                if (mode == Mode.TWO_UNDECIDED && event.eventTime - twoDownTime < 250 &&
+                    dp(hypot(lastCx - startCx, lastCy - startCy)) < TOUCH_SLOP_DP
+                ) {
                     GlobeNative.pinch(handle, 0.5f, dp(lastCx), dp(lastCy))
                 } else if (mode == Mode.TWO_ZOOM) {
                     flingZoom(event.eventTime)
@@ -355,6 +377,11 @@ class GlobeView(context: Context, private val handle: Long) :
         const val ROTATE_START_DEG = 15f
         /** A one-finger drag zoom: e times closer per this many dp down (1/120). */
         const val QUICK_ZOOM_PER_DP = 1f / 120f
+        /** Two fingers moved up or down together this far, as evenly as this, tilt. */
+        const val TILT_START_DP = 12f
+        const val TILT_EVEN_SHARE = 0.4f
+        /** Two fingers spread or pinched this far zoom. */
+        const val PINCH_START_DP = 14f
         /** Speeds measured over this last stretch of a gesture. */
         const val VELOCITY_WINDOW_MS = 100L
         /** A drag let go slower than this stops where it is. */
