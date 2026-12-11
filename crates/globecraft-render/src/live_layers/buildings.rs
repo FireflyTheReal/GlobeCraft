@@ -58,6 +58,8 @@ use rayon::prelude::*;
 mod faces;
 mod light;
 mod models;
+mod painter;
+pub use painter::{FramePixels, paint_buildings};
 mod points;
 mod shadow;
 #[cfg(test)]
