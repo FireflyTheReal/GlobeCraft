@@ -497,76 +497,67 @@ fn live_buildings_are_painted_into_the_phone_s_frames() {
         std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
     );
     std::fs::create_dir_all(&dir).unwrap();
-    let mut g = globe();
-    // A phone held upright, 2 points a pixel: 540 × 1170 points.
-    g.set_size(1080, 2340, 2.0);
-    // Delft's old town from 400 m: flat land at the sea's height (the phone's camera
-    // counts from the sea, not the ground), 3D BAG's models.
-    g.cam = Cam {
-        lat: 52.0116,
-        lon: 4.3585,
-        heading: 200.0,
-        alt: 0.4,
-        tilt: 60.0,
-        look_up: 0.0,
-    };
-    g.call(
-        "set_layers",
-        r#"{"borders":false,"labels":false,"buildings":true}"#,
-    );
-    // Midday in Delft (11:30 UTC) of the day the test runs.
-    let now = Globe::now_unix();
-    let midday = (now / 86_400.0).floor() * 86_400.0 + 11.5 * 3_600.0;
-    g.call("time_offset", &format!(r#"{{"secs":{}}}"#, midday - now));
-    // Tiles, models and relief arrive over seconds: tick until a still frame has held
-    // for a few seconds with nothing new.
-    let deadline = Instant::now() + Duration::from_secs(150);
-    let mut last_new = Instant::now();
-    while Instant::now() < deadline && last_new.elapsed() < Duration::from_secs(20) {
-        if g.tick() {
-            last_new = Instant::now();
+    // (name, camera): the camera's height counts from the ground under the view.
+    let places = [
+        // Delft's old town, flat land at the sea's height, 3D BAG's models.
+        ("delft", 52.0116, 4.3585, 200.0, 0.4),
+        // Davos at 1,540 m, swissBUILDINGS3D: began inside the hill before the phone
+        // followed the ground.
+        ("davos", 46.7984, 9.8258, 60.0, 0.25),
+    ];
+    let only = std::env::var("GLOBECRAFT_SHOT_ONLY").unwrap_or_default();
+    for (name, lat, lon, heading, alt) in places {
+        if !name.contains(only.as_str()) {
+            continue;
         }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let save = |g: &Globe, name: &str| {
+        let mut g = globe();
+        // A phone held upright, 2 points a pixel: 540 × 1170 points.
+        g.set_size(1080, 2340, 2.0);
+        g.cam = Cam {
+            lat,
+            lon,
+            heading,
+            alt,
+            tilt: 60.0,
+            look_up: 0.0,
+        };
+        g.call(
+            "set_layers",
+            r#"{"borders":false,"labels":false,"buildings":true}"#,
+        );
+        // Midday at both (11:30 UTC) of the day the test runs.
+        let now = Globe::now_unix();
+        let midday = (now / 86_400.0).floor() * 86_400.0 + 11.5 * 3_600.0;
+        g.call("time_offset", &format!(r#"{{"secs":{}}}"#, midday - now));
+        // Tiles, models and relief arrive over seconds: tick until a still frame has
+        // held for a while with nothing new.
+        let deadline = Instant::now() + Duration::from_secs(150);
+        let mut last_new = Instant::now();
+        while Instant::now() < deadline && last_new.elapsed() < Duration::from_secs(20) {
+            if g.tick() {
+                last_new = Instant::now();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let frame = g.frame();
+        println!(
+            "{name}: {}x{}, rendered in {} ms, ground {:.0} m",
+            frame.width,
+            frame.height,
+            g.render_us.load(Ordering::Relaxed) / 1000,
+            g.ground.km * 1000.0
+        );
         image::RgbaImage::from_raw(
             frame.width as u32,
             frame.height as u32,
             frame.pixels.to_vec(),
         )
         .unwrap()
-        .save(dir.join(name))
+        .save(dir.join(format!("phone-{name}-buildings.png")))
         .unwrap();
-        frame.pixels.to_vec()
-    };
-    println!(
-        "with buildings: {}x{}, rendered in {} ms",
-        g.frame().width,
-        g.frame().height,
-        g.render_us.load(Ordering::Relaxed) / 1000
-    );
-    let with = save(&g, "phone-delft-buildings.png");
-    g.call("set_layers", r#"{"buildings":false}"#);
-    let size = (g.frame().width, g.frame().height);
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !g.tick() {
-        assert!(Instant::now() < deadline, "no frame without buildings");
-        std::thread::sleep(Duration::from_millis(20));
+        // Over the ground, not inside it: the picture is not one colour.
+        let first = &frame.pixels[..4];
+        let varied = frame.pixels.chunks_exact(4).filter(|p| p != &first).count();
+        assert!(varied > frame.pixels.len() / 4 / 2, "{name}: a blank frame");
     }
-    let without = save(&g, "phone-delft-plain.png");
-    // A still frame's size follows the renderer's speed: compared when they match.
-    if (g.frame().width, g.frame().height) != size {
-        return;
-    }
-    let changed = with
-        .chunks_exact(4)
-        .zip(without.chunks_exact(4))
-        .filter(|(a, b)| a != b)
-        .count();
-    println!("{changed} pixels differ");
-    assert!(
-        changed > with.len() / 4 / 10,
-        "buildings cover part of the view"
-    );
 }

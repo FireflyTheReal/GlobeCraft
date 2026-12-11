@@ -49,6 +49,7 @@ mod buildings;
 mod calls;
 #[allow(unsafe_code)]
 mod ffi;
+mod ground;
 mod jobs;
 mod layers;
 pub mod offline;
@@ -273,6 +274,8 @@ pub struct Globe {
     exaggeration: f32,
     /// 3D buildings round the camera, painted into each frame.
     buildings: buildings::Buildings,
+    /// The relief under the looked-at point: the camera's height counts from it.
+    ground: ground::Ground,
     /// Latitude and longitude lines; the air's glow.
     grid: bool,
     atmosphere: bool,
@@ -504,6 +507,7 @@ impl Globe {
             wayback_asked: false,
             exaggeration: 1.0,
             buildings: buildings::Buildings::default(),
+            ground: ground::Ground::default(),
             grid: false,
             atmosphere: true,
             maps: Default::default(),
@@ -587,12 +591,13 @@ impl Globe {
             return;
         }
         let (rect, aspect) = (self.rect(), self.aspect());
-        self.cam.zoom_at_for_model(
+        self.cam.zoom_at_over_ground(
             1.0 / scale as f64,
             Some(pos2(x, y)),
             rect,
             aspect,
             EarthModel::default(),
+            self.ground.km,
         );
         self.moved();
     }
@@ -1067,9 +1072,7 @@ impl Globe {
         let size = |n: usize| ((n as f32 * lod_scale).round() as usize).max(1);
         let (width, height) = (size(self.width), size(self.height));
         let unix = self.scene_unix();
-        let basis = self
-            .cam
-            .basis_for_model(self.aspect(), EarthModel::default());
+        let basis = self.ground.basis(&self.cam, self.aspect());
         let request = RenderRequest {
             width,
             height,
@@ -1487,6 +1490,18 @@ impl Globe {
                 self.flight = None;
                 self.last_gesture = Some(now);
             }
+            self.changed = true;
+        }
+        // The camera over the relief, unless a flight or tour is moving it.
+        if self.flight.is_none()
+            && self.tour.is_none()
+            && self.ground.follow(
+                &mut self.cam,
+                &self.cache,
+                self.layers.relief,
+                f64::from(self.exaggeration),
+            )
+        {
             self.changed = true;
         }
         self.collect_messages();
