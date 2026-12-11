@@ -132,10 +132,13 @@ class GlobeView(context: Context, private val handle: Long) :
 
     // --- Gestures (all distances in dp) -----------------------------------------------
     //
-    // As Google Maps: one finger drags, two pinch and move (turning only once they have
-    // twisted past ROTATE_START_DEG), or drag up and down together to tilt. Double-tap
-    // zooms in, a two-finger tap out; double-tap, hold and drag zooms (down in, up out).
-    // A drag or pinch let go while moving carries on and slows (the Rust side coasts).
+    // As Google Maps: one finger drags, two pinch (turning only once they have twisted
+    // past ROTATE_START_DEG), or drag up and down together to tilt. Double-tap zooms
+    // in, a two-finger tap out; double-tap, hold and drag zooms (down in, up out). A
+    // drag let go while moving carries on and slows, and so does a pinch's zoom (the
+    // Rust side coasts). A pinch zooms about the fingers without moving the map with
+    // them, and the finger left after it does nothing until it is lifted (Julien,
+    // 11 Dec: "no moving while zooming, zooming needs momentum too").
 
     private fun dp(px: Float) = px / density
 
@@ -166,17 +169,14 @@ class GlobeView(context: Context, private val handle: Long) :
         while (zoomSamples.size > 2 && time - zoomSamples.first()[0] > VELOCITY_WINDOW_MS) zoomSamples.removeFirst()
     }
 
-    /** Carries on the zoom (and the centre's drag) at the rate of the last moment. */
+    /** Carries on the zoom at the rate of the last moment, about where it was. */
     private fun flingZoom(time: Long) {
         val first = zoomSamples.firstOrNull() ?: return
         val last = zoomSamples.last()
         val seconds = (time - first[0]) / 1000f
         zoomSamples.clear()
         if (seconds <= 0f || time - last[0] > VELOCITY_WINDOW_MS) return
-        fling(
-            dp(last[2] - first[2]) / seconds, dp(last[3] - first[3]) / seconds,
-            (last[1] - first[1]) / seconds, dp(last[2]), dp(last[3]),
-        )
+        fling(0f, 0f, (last[1] - first[1]) / seconds, dp(last[2]), dp(last[3]))
     }
 
     private fun fling(vx: Float, vy: Float, zoom: Float, x: Float, y: Float) {
@@ -271,7 +271,6 @@ class GlobeView(context: Context, private val handle: Long) :
                                     lastAngle = angle
                                 }
                                 if (rotating) GlobeNative.rotate(handle, turn(lastAngle, angle))
-                                GlobeNative.pan(handle, dp(cx - lastCx), dp(cy - lastCy))
                                 sampleZoom(event.eventTime, cx, cy)
                             }
                             // Fingers moving up lean the view toward the horizon.
@@ -290,12 +289,10 @@ class GlobeView(context: Context, private val handle: Long) :
                 } else if (mode == Mode.TWO_ZOOM) {
                     flingZoom(event.eventTime)
                 }
-                // Carry on with the finger that stays, from where it is; it is not a
-                // tap any more, and its drag is not flung (it was a pinch).
-                val stays = if (event.actionIndex == 0) 1 else 0
+                // The finger that stays does nothing until it is lifted: it would drag
+                // the map after the pinch, and its fling replaced the zoom's glide.
                 if (event.pointerCount == 2) {
-                    mode = Mode.ONE
-                    lastX = event.getX(stays); lastY = event.getY(stays)
+                    mode = Mode.NONE
                     downTime = 0
                     velocity?.clear()
                 }

@@ -561,3 +561,30 @@ fn live_buildings_are_painted_into_the_phone_s_frames() {
         assert!(varied > frame.pixels.len() / 4 / 2, "{name}: a blank frame");
     }
 }
+
+/// A pinch let go while zooming glides on, closer, and does not move the map: zooming
+/// about the middle of the view keeps the looked-at place (Julien, 11 Dec 2026).
+#[test]
+fn a_pinch_let_go_keeps_zooming_without_moving() {
+    let mut g = globe();
+    g.call("set_layers", r#"{"relief":false}"#);
+    let (lat, lon, alt) = (g.cam.lat, g.cam.lon, g.cam.alt);
+    let middle = (g.rect().center().x, g.rect().center().y);
+    g.call(
+        "fling",
+        &format!(
+            r#"{{"vx":0,"vy":0,"zoom":3.0,"x":{},"y":{}}}"#,
+            middle.0, middle.1
+        ),
+    );
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(10));
+        g.tick();
+    }
+    assert!(
+        g.cam.alt < alt * 0.8,
+        "it zoomed on: {} from {alt}",
+        g.cam.alt
+    );
+    assert!((g.cam.lat - lat).abs() < 1e-6 && (g.cam.lon - lon).abs() < 1e-6);
+}
