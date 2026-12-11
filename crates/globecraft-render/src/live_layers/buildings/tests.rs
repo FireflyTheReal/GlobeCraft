@@ -876,3 +876,58 @@ fn lidar_points_are_squares_in_the_mesh_with_their_own_colours() {
     let expected = [[0.0, 2.0, 0.0], [20.0, 5.0, 0.0]].map(|c: [f32; 3]| c.map(f32::to_bits));
     assert_eq!(study, expected.into_iter().collect());
 }
+
+/// The blocks' box on screen: left, top, right, bottom.
+fn screen_box(mesh: &BuildingMesh) -> [f32; 4] {
+    mesh.indices
+        .iter()
+        .map(|&i| mesh.vertices[i as usize].at)
+        .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, at| {
+            [
+                b[0].min(at.x),
+                b[1].min(at.y),
+                b[2].max(at.x),
+                b[3].max(at.y),
+            ]
+        })
+}
+
+#[test]
+fn a_mesh_kept_with_its_places_is_seen_again_from_a_moved_camera() {
+    let still = view(50.0, 30.0);
+    let kept = project_keeping(&still, None, None, true);
+    assert!(!kept.indices.is_empty());
+    // From where it was made: as it was.
+    let again = kept.reprojected(&still.view.basis, still.view.rect);
+    assert_eq!(again.indices, kept.indices);
+    for (a, b) in again.vertices.iter().zip(&kept.vertices) {
+        assert!((a.at - b.at).length() < 0.01, "{:?} {:?}", a.at, b.at);
+        assert!((a.nearness - b.nearness).abs() < 1e-4);
+    }
+    // From a camera moved 30 m north and turned a little: where projecting the
+    // blocks from there puts them.
+    let mut moved = view(50.0, 34.0);
+    let camera = Cam {
+        lat: 48.000_27,
+        lon: 11.0,
+        heading: 34.0,
+        alt: 0.6,
+        tilt: 50.0,
+        look_up: 0.0,
+    };
+    moved.view.basis = camera.basis_for_model(1.0, Default::default());
+    let fresh = project(&moved, None, None);
+    let seen = kept.reprojected(&moved.view.basis, moved.view.rect);
+    let (a, b) = (screen_box(&seen), screen_box(&fresh));
+    for side in 0..4 {
+        assert!((a[side] - b[side]).abs() < 0.5, "{a:?} {b:?}");
+    }
+    // A mesh made without its places has nothing to show from elsewhere.
+    let plain = project(&still, None, None);
+    assert!(
+        plain
+            .reprojected(&moved.view.basis, moved.view.rect)
+            .indices
+            .is_empty()
+    );
+}
