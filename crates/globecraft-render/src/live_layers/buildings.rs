@@ -88,6 +88,9 @@ pub const LIDAR_LEGEND_CLASSES: [u8; 9] = [2, 3, 4, 5, 6, 9, 17, 64, 1];
 pub struct BuildingMesh {
     pub vertices: Vec<BuildingVertex>,
     pub indices: Vec<u32>,
+    /// Each corner's place in the world, when the mesh was made to be seen again from
+    /// elsewhere (`LivePreparer::keeping_world`, `reprojected`); empty otherwise.
+    world: Vec<WorldCorner>,
     /// The corners as a GPU draws them, laid out with the mesh off the interface's
     /// thread (500,000 corners of a dense city took it milliseconds a frame).
     gpu: Vec<GpuCorner>,
@@ -107,6 +110,70 @@ struct GpuCorner {
 }
 
 impl BuildingMesh {
+    /// The mesh as seen by `basis` in a view `rect` wide, from its corners' places in
+    /// the world: for the frames drawn while the view moves, when projecting the
+    /// blocks again would take too long (a city took the phone a third of a second).
+    /// Its faces are those seen when it was made: one turned away then stays out, one
+    /// beyond its margin is not there, and a triangle reaching behind the camera is
+    /// left out. Empty unless it kept its places (`LivePreparer::keeping_world`).
+    pub fn reprojected(&self, basis: &globecraft_core::camera::Basis, rect: Rect) -> Self {
+        if self.world.len() != self.vertices.len() {
+            return Self::default();
+        }
+        let mut vertices: Vec<BuildingVertex> = self
+            .vertices
+            .par_iter()
+            .zip(&self.world)
+            .map(|(vertex, world)| {
+                let depth = basis.view_depth(world.at);
+                let at = (depth > REPROJECT_NEAR_RADII)
+                    .then(|| basis.project_precise(world.at, rect))
+                    .flatten();
+                let mut vertex = *vertex;
+                match at {
+                    Some(at) => {
+                        vertex.at = Pos2::new(at.x as f32, at.y as f32);
+                        vertex.nearness = (1.0 / depth) as f32 * world.nearer;
+                        if vertex.roof == FRAME_PHOTO {
+                            vertex.roof_at = basis
+                                .view_share_homogeneous(world.ground)
+                                .as_vec3()
+                                .to_array();
+                        }
+                    }
+                    None => vertex.at = Pos2::new(f32::NAN, f32::NAN),
+                }
+                vertex
+            })
+            .collect();
+        let indices: Vec<u32> = self
+            .indices
+            .par_chunks_exact(3)
+            .filter(|triangle| {
+                triangle.iter().all(|&i| {
+                    let at = vertices[i as usize].at;
+                    at.x.is_finite() && at.y.is_finite()
+                })
+            })
+            .flatten()
+            .copied()
+            .collect();
+        let nearest = vertices
+            .par_iter()
+            .filter(|vertex| vertex.at.x.is_finite())
+            .map(|vertex| vertex.nearness)
+            .reduce(|| f32::MIN_POSITIVE, f32::max);
+        vertices
+            .par_iter_mut()
+            .for_each(|vertex| vertex.nearness /= nearest);
+        Self {
+            vertices,
+            indices,
+            world: Vec::new(),
+            gpu: Vec::new(),
+        }
+    }
+
     /// The corners' bytes for a vertex buffer (`GpuCorner`: three `f32`, four colour
     /// bytes, four tint bytes, three `f32` of the place, the kind as a `u32`).
     pub fn gpu_vertex_bytes(&self) -> &[u8] {
@@ -148,6 +215,33 @@ pub struct BuildingVertex {
 
 /// A projected corner: where it is on screen and the inverse of its depth.
 type Corner = (Pos2, f32);
+
+/// A corner's place in the world (radii, Earth-centred), the ground a photographed
+/// roof's corner shows there, and how much nearer its block counts
+/// (`Faces::bias`): what `BuildingMesh::reprojected` projects again. Not a number
+/// where a corner has none (a LiDAR point's square is drawn round its point).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct WorldCorner {
+    at: DVec3,
+    ground: DVec3,
+    nearer: f32,
+}
+
+impl WorldCorner {
+    const NONE: Self = Self {
+        at: DVec3::NAN,
+        ground: DVec3::NAN,
+        nearer: 1.0,
+    };
+}
+
+/// A corner nearer the camera than this is left out of a reprojected mesh (radii).
+const REPROJECT_NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
+/// A mesh made to be seen again from elsewhere takes the blocks this share of the
+/// view's size beyond its sides and its foot too, so a drag or a zoom out shows some
+/// of them; not beyond its top, which in a tilted view reaches toward the horizon
+/// (all round, Delft's blocks doubled: 80,000 triangles to 160,000).
+const KEEP_WORLD_MARGIN_SHARE: f32 = 0.15;
 
 /// Walls in the default colour: light stone. Roofs: a little darker.
 const WALL: [f32; 3] = [0.86, 0.83, 0.78];
@@ -202,10 +296,35 @@ struct Face {
 
 /// The blocks of `input` on screen; with `imagery`, roofs and walls take the colours
 /// of its loaded tiles of `input.imagery`.
+/// `project_keeping` without the places; every test's view is also made keeping
+/// them, and seen again from where it was made must be as it was.
+#[cfg(test)]
 pub(super) fn project(
     input: &LiveInput,
     ground: Option<&dyn Ground>,
     imagery: Option<&TileCache>,
+) -> BuildingMesh {
+    let kept = project_keeping(input, ground, imagery, true);
+    assert_eq!(kept.world.len(), kept.vertices.len());
+    let again = kept.reprojected(&input.view.basis, input.view.rect);
+    for &i in &again.indices {
+        let (a, b) = (&again.vertices[i as usize], &kept.vertices[i as usize]);
+        assert!((a.at - b.at).length() < 0.05, "{:?} {:?}", a.at, b.at);
+        if a.roof == FRAME_PHOTO {
+            let (x, y) = (a.roof_at, b.roof_at);
+            assert!((0..3).all(|k| (x[k] - y[k]).abs() <= 1e-4 * y[k].abs().max(1.0)));
+        }
+    }
+    project_keeping(input, ground, imagery, false)
+}
+
+/// `project`; with `keep_world`, the corners' places in the world kept too, and the
+/// blocks a little past the view's edges taken (`BuildingMesh::reprojected`).
+pub(super) fn project_keeping(
+    input: &LiveInput,
+    ground: Option<&dyn Ground>,
+    imagery: Option<&TileCache>,
+    keep_world: bool,
 ) -> BuildingMesh {
     let imagery = imagery.zip(input.imagery);
     let view = &input.view;
@@ -220,7 +339,16 @@ pub(super) fn project(
     }
     let visibility = TerrainVisibility::new(&view.basis, ground)
         .map(|visibility| visibility.with_depth(input.depth.as_deref(), view.rect));
-    let reach = view.rect.expand(VIEW_MARGIN_POINTS);
+    let reach = if keep_world {
+        let margin = view.rect.size() * KEEP_WORLD_MARGIN_SHARE;
+        Rect::from_min_max(
+            view.rect.min - emath::vec2(margin.x, 0.0),
+            view.rect.max + margin,
+        )
+        .expand(VIEW_MARGIN_POINTS)
+    } else {
+        view.rect.expand(VIEW_MARGIN_POINTS)
+    };
     // Which part of each wall and roof the sun reaches past the other blocks (C3b).
     let no_tiles = Vec::new();
     let building_tiles = snapshot.map_or(&no_tiles, |snapshot| &snapshot.tiles);
@@ -242,7 +370,7 @@ pub(super) fn project(
                 .map(move |run| (run, fade))
         })
         .map(|(run, fade)| {
-            let (mut faces, mut scratch) = (Faces::default(), Scratch::default());
+            let (mut faces, mut scratch) = (Faces::keeping(keep_world), Scratch::default());
             for building in run {
                 block(
                     building,
@@ -270,6 +398,7 @@ pub(super) fn project(
             visibility.as_ref(),
             reach,
             opacity,
+            keep_world,
         ));
     }
     // The LiDAR points, among the blocks in the depth test.
@@ -285,6 +414,7 @@ pub(super) fn project(
             visibility.as_ref(),
             reach,
             tree_opacity,
+            keep_world,
         ));
     }
     // Every face with the run it is in; the nearest faces, then far to near. The runs
@@ -340,9 +470,32 @@ pub(super) fn project(
                 .map(move |&index| first + index)
         })
         .collect();
+    // Each corner's place in the world, in the vertices' order (none for a run that
+    // keeps none: the LiDAR points).
+    debug_assert!(
+        runs.iter()
+            .all(|run| run.world.is_empty() || run.world.len() == run.points.len())
+    );
+    let world = if keep_world {
+        faces
+            .par_iter()
+            .flat_map_iter(|&(run, face)| {
+                let run = &runs[run as usize];
+                (face.points.start..face.points.end).map(|i| {
+                    run.world
+                        .get(i as usize)
+                        .copied()
+                        .unwrap_or(WorldCorner::NONE)
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut mesh = BuildingMesh {
         vertices,
         indices,
+        world,
         gpu: Vec::new(),
     };
     let nearest = mesh
@@ -387,6 +540,19 @@ pub(super) struct Faces {
     kept: FaceScratch,
     /// The block's share nearer its faces count (`footprint_bias`).
     bias: f32,
+    /// Each point's place in the world, when kept (`keep_world`).
+    world: Vec<WorldCorner>,
+    keep_world: bool,
+}
+
+impl Faces {
+    /// A run that keeps its points' places in the world when `keep_world`.
+    pub(super) fn keeping(keep_world: bool) -> Self {
+        Self {
+            keep_world,
+            ..Self::default()
+        }
+    }
 }
 
 /// Per-block buffers, kept between blocks.

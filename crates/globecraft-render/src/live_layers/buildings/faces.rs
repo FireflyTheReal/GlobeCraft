@@ -25,8 +25,10 @@ pub(in crate::live_layers) fn face(
         corners,
         on_wall,
         ground,
+        places,
     } = &mut kept;
     corners.clear();
+    places.clear();
     // Each corner kept: its place on its wall, or the ground under it on a roof.
     on_wall.clear();
     ground.clear();
@@ -40,6 +42,7 @@ pub(in crate::live_layers) fn face(
     };
     if seen.iter().all(Option::is_some) {
         corners.extend(seen.iter().flatten());
+        places.extend_from_slice(world);
         for index in 0..world.len() {
             keep(index, index, 0.0);
         }
@@ -62,12 +65,15 @@ pub(in crate::live_layers) fn face(
                 && let Some(corner) = project(from)
             {
                 corners.push(corner);
+                places.push(from);
                 keep(index, index, 0.0);
             }
             if (ahead_from >= 0.0) != (ahead_to >= 0.0) {
                 let share = ahead_from / (ahead_from - ahead_to);
-                if let Some(corner) = project(from.lerp(to, share)) {
+                let cut = from.lerp(to, share);
+                if let Some(corner) = project(cut) {
                     corners.push(corner);
+                    places.push(cut);
                     keep(index, next, share);
                 }
             }
@@ -97,6 +103,15 @@ pub(in crate::live_layers) fn face(
                 .extend(std::iter::repeat_n(([0.0; 3], NO_ROOF), corners.len())),
         }
         push(out, depth, corners, colour, tint);
+        if out.keep_world {
+            let nearer = 1.0 + out.bias;
+            out.world
+                .extend(places.iter().enumerate().map(|(i, &at)| WorldCorner {
+                    at,
+                    ground: ground.get(i).copied().unwrap_or(DVec3::NAN),
+                    nearer,
+                }));
+        }
     }
     out.kept = kept;
 }
@@ -107,6 +122,8 @@ pub(in crate::live_layers) struct FaceScratch {
     corners: Vec<Corner>,
     on_wall: Vec<[f64; 2]>,
     ground: Vec<DVec3>,
+    /// Each corner's place in the world (`WorldCorner`).
+    places: Vec<DVec3>,
 }
 
 /// A face's colour, and for a roof drawn as the frame's photograph or a wall with

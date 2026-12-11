@@ -276,6 +276,8 @@ pub struct LivePreparer {
     /// Where the relief heights come from when the view asks for them, and the
     /// imagery the blocks take their colours from.
     tiles: Option<Arc<TileCache>>,
+    /// The blocks keep their corners' places in the world (`keeping_world`).
+    keep_world: bool,
 }
 impl LivePreparer {
     /// A preparer that can raise live layers onto the relief from `cache`'s
@@ -284,6 +286,14 @@ impl LivePreparer {
         Self {
             tiles: Some(cache),
             ..Self::default()
+        }
+    }
+    /// The blocks made to be seen again from elsewhere (`BuildingMesh::reprojected`),
+    /// and taken a little past the view's edges: the phone draws its moving frames so.
+    pub fn keeping_world(self) -> Self {
+        Self {
+            keep_world: true,
+            ..self
         }
     }
     pub fn prepare(&mut self, input: LiveInput) -> Arc<LiveGeometry> {
@@ -314,7 +324,14 @@ impl LivePreparer {
         let buildings = on_ground
             .filter(|old| old.input.same_buildings(&input))
             .map(|old| old.buildings.clone())
-            .unwrap_or_else(|| Arc::new(buildings::project(&input, ground, self.tiles.as_deref())));
+            .unwrap_or_else(|| {
+                Arc::new(buildings::project_keeping(
+                    &input,
+                    ground,
+                    self.tiles.as_deref(),
+                    self.keep_world,
+                ))
+            });
         let vessels = previous
             .filter(|old| {
                 same(&old.input.vessels, &input.vessels) && old.input.same_vessel_time(&input)

@@ -14,6 +14,7 @@ const AXIS_STEP_DEG: f64 = 1e-5;
 /// triangle with one nearer is cut by `face` (Earth radii: two metres).
 const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
 /// The models' faces, in runs as the blocks' are.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::live_layers) fn runs(
     input: &LiveInput,
     snapshot: &ModelSnapshot,
@@ -22,6 +23,7 @@ pub(in crate::live_layers) fn runs(
     visibility: Option<&TerrainVisibility<'_>>,
     reach: Rect,
     opacity: f32,
+    keep_world: bool,
 ) -> Vec<Faces> {
     let alpha = (opacity * 255.0) as u8;
     let runs: Vec<Faces> = snapshot
@@ -29,7 +31,7 @@ pub(in crate::live_layers) fn runs(
         .par_iter()
         .flat_map(|tile| tile.buildings.par_chunks(MODEL_BUILDINGS_PER_JOB))
         .map(|run| {
-            let (mut faces, mut scratch) = (Faces::default(), ModelScratch::default());
+            let (mut faces, mut scratch) = (Faces::keeping(keep_world), ModelScratch::default());
             for building in run {
                 model(
                     building,
@@ -62,6 +64,8 @@ struct ModelScratch {
     stamp: u32,
     corners: Vec<Corner>,
     places: Vec<([f32; 3], u32)>,
+    /// The face's corners in the world, and the ground under each (`WorldCorner`).
+    corners_world: Vec<(DVec3, DVec3)>,
     triangles: Vec<u32>,
 }
 
@@ -235,6 +239,7 @@ fn model(
         let stamp = scratch.stamp;
         scratch.corners.clear();
         scratch.places.clear();
+        scratch.corners_world.clear();
         scratch.triangles.clear();
         let mut middle = DVec3::ZERO;
         for &[a, b, c] in triangles {
@@ -254,6 +259,9 @@ fn model(
                             basis,
                             under(i),
                         ));
+                        if out.keep_world {
+                            scratch.corners_world.push((scratch.world[i], under(i)));
+                        }
                         middle += scratch.world[i];
                     }
                     scratch.triangles.push(scratch.taken[i].1);
@@ -306,6 +314,14 @@ fn model(
                 .map(|&(at, nearness)| (at, nearness * nearer)),
         );
         out.roof.extend(scratch.places.iter().copied());
+        if out.keep_world {
+            out.world.extend(
+                scratch
+                    .corners_world
+                    .iter()
+                    .map(|&(at, ground)| WorldCorner { at, ground, nearer }),
+            );
+        }
         out.triangles.extend(scratch.triangles.iter().copied());
         out.faces.push(Face {
             depth: (middle - camera).length_squared(),

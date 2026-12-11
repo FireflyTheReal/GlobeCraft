@@ -46,6 +46,7 @@ pub(super) fn runs(
     visibility: Option<&TerrainVisibility<'_>>,
     reach: Rect,
     opacity: f32,
+    keep_world: bool,
 ) -> Vec<Faces> {
     snapshot
         .tiles
@@ -61,7 +62,7 @@ pub(super) fn runs(
                 .map(move |run| (run, fade))
         })
         .map(|(run, fade)| {
-            let mut faces = Faces::default();
+            let mut faces = Faces::keeping(keep_world);
             for tree in run {
                 draw(
                     tree,
