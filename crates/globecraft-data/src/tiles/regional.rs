@@ -41,8 +41,9 @@ const TERRARIUM_OFFSET_M: f32 = 32_768.0;
 /// Fractions of a metre a stored height keeps (Terrarium's blue channel).
 const TERRARIUM_STEPS_PER_M: f32 = 256.0;
 
-/// Regional sources switched off (Data Sources), one bit per source id.
-static SWITCHED_OFF: AtomicU32 = AtomicU32::new(0);
+/// Regional sources switched away from their default (Data Sources), one bit per
+/// source id: off for most, on for an opt-in one (`Source::opt_in`).
+static SWITCHED: AtomicU32 = AtomicU32::new(0);
 /// Whether the regional sources with a surface model use it (`set_surface`).
 static SURFACE: AtomicBool = AtomicBool::new(false);
 /// Whether the sea's depths are shown (`set_seafloor`).
@@ -60,20 +61,24 @@ pub fn sources() -> impl Iterator<Item = Provider> {
     Provider::all().filter(|provider| provider.source().kind == SourceKind::RegionalElevation)
 }
 
-/// Whether a regional source is used. All are, until switched off.
+/// Whether a regional source is used. All are until switched off, but an opt-in one
+/// is not until switched on.
 pub fn is_on(provider: Provider) -> bool {
-    SWITCHED_OFF.load(Ordering::Relaxed) & bit(provider) == 0
+    let switched = SWITCHED.load(Ordering::Relaxed) & bit(provider) != 0;
+    switched == provider.source().opt_in
 }
 
 /// Switches a regional source on or off for the tiles made from now on; returns whether
 /// that changed anything (the caller then drops the elevation tiles already made).
 pub fn set_on(provider: Provider, on: bool) -> bool {
-    let before = if on {
-        SWITCHED_OFF.fetch_and(!bit(provider), Ordering::Relaxed)
+    let switched = on == provider.source().opt_in;
+    let before = if switched {
+        SWITCHED.fetch_or(bit(provider), Ordering::Relaxed)
     } else {
-        SWITCHED_OFF.fetch_or(bit(provider), Ordering::Relaxed)
+        SWITCHED.fetch_and(!bit(provider), Ordering::Relaxed)
     };
-    (before & bit(provider) == 0) != on
+    let was_on = (before & bit(provider) != 0) == provider.source().opt_in;
+    was_on != on
 }
 
 /// Shows the surface models (DSM: roofs, trees and bridges as measured) of the
@@ -806,6 +811,31 @@ mod tests {
             )
         );
         assert_ne!(ground, surface);
+    }
+
+    #[test]
+    fn the_alaska_surface_is_off_until_switched_on_and_then_laid_over_3dep() {
+        let alaska = sources()
+            .find(|s| s.code() == "regional_arcticdem_alaska")
+            .unwrap();
+        // Denali's massif at zoom 14.
+        let (z, lat, lon) = (14u8, 63.07f64, -151.0f64);
+        let n = f64::from(1u32 << z);
+        let x = ((lon + 180.0) / 360.0 * n) as u32;
+        let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n) as u32;
+        assert!(!is_on(alaska));
+        assert!(!covering(z, x, y).contains(&alaska));
+        assert!(set_on(alaska, true), "a change");
+        assert!(!set_on(alaska, true), "no change");
+        let laid = covering(z, x, y);
+        let codes: Vec<&str> = laid.iter().map(|p| p.code()).collect();
+        let (dep, surface) = (
+            codes.iter().position(|c| *c == "regional_usgs_3dep"),
+            codes.iter().position(|c| *c == "regional_arcticdem_alaska"),
+        );
+        assert!(dep.is_some() && surface > dep, "{codes:?}");
+        assert!(set_on(alaska, false));
+        assert!(!is_on(alaska));
     }
 
     #[test]

@@ -65,21 +65,25 @@ pub struct LayerPreferences {
     pub seafloor: bool,
 }
 
-/// Regional terrain models left out, one bit per tile source id; saved as their codes.
+/// Regional terrain models switched away from their default, one bit per tile source
+/// id; saved as their codes. For most that means left out; for an opt-in model
+/// (`Source::opt_in`, such as ArcticDEM's surface over Alaska) switched on. The saved
+/// name `regional_terrain_off` dates from before opt-in models.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RegionalTerrainOff(u32);
 
 impl RegionalTerrainOff {
     /// Whether `source` is used.
     pub fn on(self, source: Provider) -> bool {
-        self.0 & (1 << source.id()) == 0
+        let switched = self.0 & (1 << source.id()) != 0;
+        switched == source.source().opt_in
     }
 
     pub fn set(&mut self, source: Provider, on: bool) {
-        if on {
-            self.0 &= !(1 << source.id());
-        } else {
+        if on == source.source().opt_in {
             self.0 |= 1 << source.id();
+        } else {
+            self.0 &= !(1 << source.id());
         }
     }
 }
@@ -90,7 +94,7 @@ fn serialize_regional<S: Serializer>(
 ) -> Result<S::Ok, S::Error> {
     serializer.collect_seq(
         crate::tiles::regional::sources()
-            .filter(|source| !off.on(*source))
+            .filter(|source| off.on(*source) == source.source().opt_in)
             .map(Provider::code),
     )
 }
@@ -98,7 +102,7 @@ fn serialize_regional<S: Serializer>(
 fn deserialize_regional<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<RegionalTerrainOff, D::Error> {
-    // Unknown or broken entries are passed over: those models stay in use.
+    // Unknown or broken entries are passed over: those models keep their default.
     let value = serde_json::Value::deserialize(deserializer)?;
     let mut off = RegionalTerrainOff::default();
     for code in value
@@ -108,7 +112,7 @@ fn deserialize_regional<'de, D: Deserializer<'de>>(
         .filter_map(|c| c.as_str())
     {
         if let Some(source) = crate::tiles::regional::sources().find(|s| s.code() == code) {
-            off.set(source, false);
+            off.set(source, source.source().opt_in);
         }
     }
     Ok(off)
@@ -155,7 +159,7 @@ fn serialize_models<S: Serializer>(
 fn deserialize_models<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BuildingModelsOff, D::Error> {
-    // Unknown or broken entries are passed over: those models stay in use.
+    // Unknown or broken entries are passed over: those models keep their default.
     let value = serde_json::Value::deserialize(deserializer)?;
     let mut off = BuildingModelsOff::default();
     for code in value
@@ -359,6 +363,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_opt_in_terrain_model_is_off_until_switched_on_and_kept_on_by_code() {
+        let alaska = crate::tiles::regional::sources()
+            .find(|s| s.code() == "regional_arcticdem_alaska")
+            .unwrap();
+        let mut prefs = LayerPreferences::default();
+        assert!(!prefs.regional_terrain_off.on(alaska), "off at first");
+        assert!(
+            serde_json::to_value(prefs).unwrap()["regional_terrain_off"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "nothing switched yet"
+        );
+        prefs.regional_terrain_off.set(alaska, true);
+        assert!(prefs.regional_terrain_off.on(alaska));
+        let json = serde_json::to_value(prefs).unwrap();
+        assert_eq!(
+            json["regional_terrain_off"],
+            serde_json::json!(["regional_arcticdem_alaska"])
+        );
+        let mut back = LayerPreferences::default();
+        back.apply(&json);
+        assert!(back.regional_terrain_off.on(alaska));
+        // Settings saved before it existed leave it off.
+        let mut old = LayerPreferences::default();
+        old.apply(&serde_json::json!({"regional_terrain_off": ["regional_ahn"]}));
+        assert!(!old.regional_terrain_off.on(alaska));
+    }
+
+    #[test]
     fn regional_terrain_left_out_is_kept_by_code() {
         let ahn = crate::tiles::regional::sources()
             .find(|s| s.code() == "regional_ahn")
@@ -390,7 +424,7 @@ mod tests {
         assert!(!loaded.regional_terrain_off.on(ahn));
         assert_eq!(
             crate::tiles::regional::sources()
-                .filter(|s| !loaded.regional_terrain_off.on(*s))
+                .filter(|s| !s.source().opt_in && !loaded.regional_terrain_off.on(*s))
                 .count(),
             1
         );

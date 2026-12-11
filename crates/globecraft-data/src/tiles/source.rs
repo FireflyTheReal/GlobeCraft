@@ -87,6 +87,11 @@ pub struct TileSource {
     /// Downloads from this source at once.
     #[serde(default = "default_max_parallel")]
     pub max_parallel: u8,
+    /// A regional terrain model left off until switched on (Data Sources): an
+    /// alternative to the default model there, such as a surface model over a
+    /// bare-earth one.
+    #[serde(default)]
+    pub opt_in: bool,
     /// Tiles kept on disk longer than this are shown and asked for again in the
     /// background, with their `ETag` or date so an unchanged tile costs no download
     /// (roadmap 1.3). None for sources whose tiles never change (dated editions,
@@ -461,6 +466,7 @@ mod tests {
             attribution_key: None,
             prefetch: Prefetch::Allowed,
             max_parallel: 4,
+            opt_in: false,
             revalidate_days: None,
             editions: Vec::new(),
             daily: false,
