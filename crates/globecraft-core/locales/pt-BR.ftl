@@ -195,6 +195,7 @@ legend-points-bridges = Pontes
 legend-points-structures = Outras estruturas
 legend-points-other = Não classificados
 legend-points-height = Mais escuro em baixo, mais claro em cima.
+legend-points-coverage = Contorno tracejado: onde os pontos podem carregar (IGN LiDAR HD, França)
 legend-earthquakes = Terremotos: profundidade do foco
 legend-earthquakes-help = Maior é mais forte; os mais antigos esmaecem; inclinada a vista, uma haste desce até o foco.
 legend-lightning = Raios (GOES GLM): idade

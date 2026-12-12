@@ -538,6 +538,11 @@ impl App {
                         swatch(ui, Color32::from_rgb(r, g, b), lang.text(key));
                     });
                     ui.label(lang.text("legend-points-height"));
+                    swatch(
+                        ui,
+                        Color32::from_rgb(120, 230, 255),
+                        lang.text("legend-points-coverage"),
+                    );
                 }
                 LegendKind::Earthquakes => {
                     use super::user_layers::{DEPTH_BANDS_KM, depth_colour};

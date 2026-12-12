@@ -195,6 +195,7 @@ legend-points-bridges = Bridges
 legend-points-structures = Other structures
 legend-points-other = Unclassified
 legend-points-height = Darker low, brighter high.
+legend-points-coverage = Dashed outline: where points can load (IGN LiDAR HD, France)
 legend-earthquakes = Earthquakes: depth of the focus
 legend-earthquakes-help = Larger is stronger; older ones fade; tilted, a stem reaches down to the focus.
 legend-lightning = Lightning (GOES GLM): age
