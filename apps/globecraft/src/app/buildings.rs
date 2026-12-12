@@ -158,10 +158,7 @@ impl BuildingOverlay {
         frame: Option<ShownFrame>,
         lidar: Option<(LidarView, LidarRelief)>,
     ) {
-        let lidar_side = lidar.map(|(lidar, _)| {
-            let x = view.rect.left() + view.rect.width() * lidar.split;
-            egui::Rect::from_min_max(egui::pos2(x, view.rect.top()), view.rect.max)
-        });
+        let lidar_side = lidar.map(|(lidar, _)| lidar.side(view.rect));
         if mesh.indices.is_empty() {
             self.release();
             return;
@@ -374,8 +371,8 @@ fn render(
         shading: None,
     });
     // The LiDAR view's split in the picture's pixels; past its right edge while off.
-    let split_px = lidar.map_or(f32::MAX, |(lidar, _)| {
-        view.rect.width() * lidar.split * view.pixels_per_point
+    let (split_px, left) = lidar.map_or((f32::MAX, false), |(lidar, _)| {
+        lidar.split_px(view.rect.width() * view.pixels_per_point)
     });
     let settings = pass_settings(rows, split_px, lidar);
     let shading = lidar.map(|_| {
@@ -391,7 +388,7 @@ fn render(
                 split_px,
                 LIDAR_SHADING_STRENGTH,
                 LIDAR_SHADING_REACH_POINTS * view.pixels_per_point,
-                0.0,
+                f32::from(u8::from(left)),
             ],
         );
         (shading, group)
@@ -442,18 +439,20 @@ fn photograph(
 /// Four `f32`s as a uniform buffer.
 /// The pass's settings (`buildings_depth.wgsl` `Settings`): the frame's rows on
 /// screen, the LiDAR view's split (pixels), its colours (0 height, 1 grey) and ground
-/// only; then the heights its colours span.
+/// only; then the heights its colours span and whether it is left of the split.
 fn pass_settings(rows: f32, split_px: f32, lidar: Option<(LidarView, LidarRelief)>) -> [f32; 8] {
     let flag = |on: bool| f32::from(u8::from(on));
-    let (grey, ground, low, high) = lidar.map_or((0.0, 0.0, 0.0, 1.0), |(view, span)| {
-        (
-            flag(view.colours == LidarColours::Relief),
-            flag(view.ground_only),
-            span.low_m,
-            span.high_m,
-        )
-    });
-    [rows, split_px, grey, ground, low, high, 0.0, 0.0]
+    let (grey, ground, low, high, left) =
+        lidar.map_or((0.0, 0.0, 0.0, 1.0, 0.0), |(view, span)| {
+            (
+                flag(view.colours == LidarColours::Relief),
+                flag(view.ground_only),
+                span.low_m,
+                span.high_m,
+                flag(view.left && !view.full),
+            )
+        });
+    [rows, split_px, grey, ground, low, high, left, 0.0]
 }
 
 /// `values` as a uniform buffer.
@@ -1149,7 +1148,7 @@ mod tests {
         let pipeline = pipeline(device);
         let black = one_colour(device, queue, 1, [0, 0, 0, 255]);
         let (frame, rows) = frame.unwrap_or((&black, 1.0));
-        let split_px = lidar.map_or(f32::MAX, |(lidar, _)| size as f32 * lidar.split);
+        let split_px = lidar.map_or(f32::MAX, |(lidar, _)| lidar.split_px(size as f32).0);
         let settings = pass_settings(rows, split_px, lidar);
         let roofs = photograph(device, &pipeline, frame, &photo_sampler(device), settings);
         let quads = corners.len() as u32 / (4 * VERTEX_BYTES as u32);
@@ -1175,7 +1174,12 @@ mod tests {
                 device,
                 &shading,
                 &depth,
-                [split_px, LIDAR_SHADING_STRENGTH, 1.0, 0.0],
+                [
+                    split_px,
+                    LIDAR_SHADING_STRENGTH,
+                    1.0,
+                    lidar.map_or(0.0, |(lidar, _)| f32::from(u8::from(lidar.split_px(1.0).1))),
+                ],
             );
             (shading, group)
         });
@@ -1332,6 +1336,20 @@ mod tests {
         for x in [9, 11, 14] {
             assert!(near(pixel(x, 10), &ground), "{x}: {:?}", pixel(x, 10));
         }
+        // Moved left of the split: the points alone there, the view as always right.
+        let left = LidarView { left: true, ..view };
+        let picture = drawn_alone_on(&device, &queue, &corners, SIZE, None, Some((left, span)));
+        let pixel = |x: u32, y: u32| picture[(y * SIZE + x) as usize];
+        assert!(near(pixel(2, 10), &low), "{:?}", pixel(2, 10));
+        assert_eq!(pixel(14, 10), white);
+        assert_eq!(pixel(9, 2), [200, 0, 0, 255]);
+        // Over the whole view: points alone everywhere, the block nowhere.
+        let full = LidarView { full: true, ..view };
+        let picture = drawn_alone_on(&device, &queue, &corners, SIZE, None, Some((full, span)));
+        let pixel = |x: u32, y: u32| picture[(y * SIZE + x) as usize];
+        assert!(near(pixel(2, 10), &low), "{:?}", pixel(2, 10));
+        assert!(near(pixel(7, 2), &low), "{:?}", pixel(7, 2));
+        assert!(near(pixel(14, 10), &high), "{:?}", pixel(14, 10));
     }
 
     #[test]

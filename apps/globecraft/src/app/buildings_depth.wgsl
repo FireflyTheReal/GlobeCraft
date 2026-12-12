@@ -65,7 +65,8 @@ const DUSK_LIGHT: vec2<f32> = vec2<f32>(0.06, 0.28);
 // zero while the frame's picture is not on the GPU: roofs in their colours.
 // `frame.y`: the LiDAR view's split (pixels from the picture's left; past its right
 // edge while off). z: its colours (0 height, 1 relief, grey). w: 1 for ground points
-// only. `span.xy`: the heights its colours span (metres).
+// only. `span.xy`: the heights its colours span (metres); z: 1 when the LiDAR view is
+// left of the split, not right of it.
 struct Settings {
     frame: vec4<f32>,
     span: vec4<f32>,
@@ -152,7 +153,10 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let bays = fwidth(metres / vec2<f32>(BAY_M, STOREY_M));
     let detail = 1.0 - smoothstep(WINDOW_FADE.x, WINDOW_FADE.y, max(bays.x, bays.y));
     // The LiDAR view: points alone (the ground's only, when asked), opaque.
-    if (corner.position.x > settings.frame.y) {
+    let right_of_split = corner.position.x > settings.frame.y;
+    let left_of_split = settings.frame.y > corner.position.x;
+    let lidar_side = select(right_of_split, left_of_split, settings.span.z > 0.5);
+    if (lidar_side) {
         let asprs = u32(corner.roof_at.y + 0.5);
         if (corner.roof != LIDAR_POINT || (settings.frame.w > 0.5 && asprs != GROUND_CLASS)) {
             discard;

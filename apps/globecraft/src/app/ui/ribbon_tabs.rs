@@ -225,13 +225,10 @@ impl App {
             "map.nature",
             lang.text("ribbon-group-earth"),
             |ui, app| {
-                app.layer_big(ui, MapLayer::Terrain);
+                app.terrain_big(ui);
                 if cfg!(feature = "live") {
                     app.layer_big(ui, MapLayer::PointClouds);
                 }
-                col(ui, |ui| {
-                    small(ui, app, "layer.lidarView", Value::Null);
-                });
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Waters);
                     app.layer_small(ui, MapLayer::Parks);
@@ -488,6 +485,75 @@ impl App {
                 );
             },
         );
+    }
+
+    /// The 3D Terrain layer's button: a click shows or hides the relief, its label
+    /// opens the LiDAR view, which only the relief can show (Julien, 12 Dec 2026: "drop
+    /// down like for clouds").
+    fn terrain_big(&mut self, ui: &mut Ui) {
+        let layer = MapLayer::Terrain;
+        if !Self::offers(layer) {
+            return;
+        }
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "layer.show",
+            json!({"layer": layer.code()}),
+            Look {
+                icon: Some(layer.icon()),
+                label: Some(short_layer_label(lang, layer)),
+                help: Some(lang.text(layer.label_key())),
+                ..Look::default()
+            },
+            |ui, app| app.lidar_view_menu(ui),
+        );
+    }
+
+    /// The LiDAR view's settings in a menu: on, colours, ground only, whole view; off
+    /// while 3D Terrain is.
+    pub(super) fn lidar_view_menu(&mut self, ui: &mut Ui) {
+        use crate::app::lidar_view::LidarColours;
+        let lang = self.lang;
+        let enabled = self.command_state("layer.lidarView", &Value::Null).enabled;
+        let prefs = self.settings.layers.lidar_view;
+        ui.add_enabled_ui(enabled, |ui| {
+            let mut on = prefs.on;
+            if ui
+                .checkbox(&mut on, lang.text("lidar-view-label"))
+                .on_hover_text(lang.text("lidar-view-tooltip"))
+                .on_disabled_hover_text(lang.text("lidar-view-needs-terrain"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"enabled": on}));
+            }
+            ui.separator();
+            ui.label(egui::RichText::new(lang.text("lidar-view-colours-label")).strong());
+            for colours in [LidarColours::Height, LidarColours::Relief] {
+                let checked = (colours == LidarColours::Relief) == prefs.relief;
+                if ui.radio(checked, lang.text(colours.label_key())).clicked() {
+                    self.run_reporting("layer.lidarView", json!({"colours": colours.code()}));
+                }
+            }
+            ui.separator();
+            let mut ground = prefs.ground_only;
+            if ui
+                .checkbox(&mut ground, lang.text("lidar-view-ground-only"))
+                .on_hover_text(lang.text("lidar-view-ground-only-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"ground_only": ground}));
+            }
+            let mut full = prefs.full;
+            if ui
+                .checkbox(&mut full, lang.text("lidar-view-full"))
+                .on_hover_text(lang.text("lidar-view-full-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"full": full}));
+            }
+        });
     }
 
     /// The Clouds layer's button: a click shows or hides them, its label opens the

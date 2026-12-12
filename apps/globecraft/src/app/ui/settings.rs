@@ -169,6 +169,8 @@ pub(in crate::app) const VIEWPORT: &str = "settings-window";
 pub(in crate::app) struct SettingsUi {
     category: Category,
     query: String,
+    /// The query the page last scrolled to the first match of.
+    scrolled_to: String,
     confirm_reset: bool,
     confirm_cache: bool,
 }
@@ -336,6 +338,7 @@ impl App {
                                 &[("query", state.query.as_str().into())],
                             ));
                         }
+                        let start = painted_count(ui);
                         for category in categories {
                             ui.push_id(category as u8, |ui| {
                                 ui.heading(lang.text(category.name_id()));
@@ -343,6 +346,15 @@ impl App {
                                 self.settings_page(ui, category, state, language_preference);
                                 ui.add_space(ui.spacing().item_spacing.y);
                             });
+                        }
+                        // The found words marked where they stand, and the first in
+                        // sight once per search (Julien, 12 Dec 2026).
+                        let first = highlight_matches(ui, start, &query);
+                        if let Some(first) = first
+                            && state.scrolled_to != query
+                        {
+                            ui.scroll_to_rect(first, Some(egui::Align::Center));
+                            state.scrolled_to.clone_from(&query);
                         }
                     });
                 ui.separator();
@@ -371,6 +383,85 @@ impl App {
                 }
             });
     }
+}
+
+/// How many shapes `ui`'s layer holds so far.
+fn painted_count(ui: &egui::Ui) -> usize {
+    ui.ctx()
+        .graphics(|g| g.get(ui.layer_id()).map_or(0, |list| list.next_idx().0))
+}
+
+/// The highlight behind found words, and its edge.
+const MATCH_FILL: egui::Color32 = egui::Color32::from_rgba_premultiplied(120, 96, 0, 110);
+const MATCH_EDGE: egui::Color32 = egui::Color32::from_rgb(255, 205, 40);
+
+/// Marks every occurrence of `query` (folded, as the search compares) in the text
+/// painted on `ui`'s layer since shape `start`: a highlight round the words. The first
+/// one's place, in painting order.
+fn highlight_matches(ui: &egui::Ui, start: usize, query: &str) -> Option<egui::Rect> {
+    if query.is_empty() {
+        return None;
+    }
+    let mut found = Vec::new();
+    ui.ctx().graphics(|g| {
+        if let Some(list) = g.get(ui.layer_id()) {
+            for clipped in list.all_entries().skip(start) {
+                text_matches(&clipped.shape, query, &mut found);
+            }
+        }
+    });
+    let painter = ui.painter();
+    for rect in &found {
+        painter.rect(
+            rect.expand(1.0),
+            3.0,
+            MATCH_FILL,
+            egui::Stroke::new(1.0, MATCH_EDGE),
+            egui::StrokeKind::Outside,
+        );
+    }
+    found.first().copied()
+}
+
+fn text_matches(shape: &egui::Shape, query: &str, found: &mut Vec<egui::Rect>) {
+    match shape {
+        egui::Shape::Text(text) => {
+            if let Some((first, last)) = folded_match(text.galley.text(), query) {
+                let galley = &text.galley;
+                let from = galley.pos_from_cursor(egui::text::CCursor::new(first));
+                let to = galley.pos_from_cursor(egui::text::CCursor::new(last + 1));
+                // Across a line break: the whole text.
+                let rect = if (from.top() - to.top()).abs() < 1.0 {
+                    egui::Rect::from_min_max(from.left_top(), to.left_bottom())
+                } else {
+                    galley.rect
+                };
+                found.push(rect.translate(text.pos.to_vec2()));
+            }
+        }
+        egui::Shape::Vec(shapes) => {
+            for shape in shapes {
+                text_matches(shape, query, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Where `query` (folded with `fold_name`) occurs in `text`: the indices of its first
+/// and last characters.
+fn folded_match(text: &str, query: &str) -> Option<(usize, usize)> {
+    let mut folded = String::new();
+    let mut owner = Vec::new();
+    for (index, c) in text.chars().enumerate() {
+        let mut buffer = [0; 4];
+        for f in fold_name(c.encode_utf8(&mut buffer)).chars() {
+            folded.push(f);
+            owner.extend(std::iter::repeat_n(index, f.len_utf8()));
+        }
+    }
+    let at = folded.find(query)?;
+    Some((owner[at], owner[at + query.len() - 1]))
 }
 
 impl App {
@@ -429,6 +520,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_found_word_is_placed_among_the_characters_as_typed() {
+        // Accents, capitals and spaces fold away; the match is in the text's own
+        // characters.
+        assert_eq!(folded_match("Cache on disk", "ondisk"), Some((6, 12)));
+        assert_eq!(folded_match("Exibição do Céu", "ceu"), Some((12, 14)));
+        assert_eq!(folded_match("Language", "zzz"), None);
+    }
+
     #[test]
     fn search_matches_localized_labels_and_help() {
         assert!(Category::General.matches(&fold_name("MGRS"), Lang::En));

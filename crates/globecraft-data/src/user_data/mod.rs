@@ -188,8 +188,24 @@ pub fn wms_template(base: &str, layers: &str) -> String {
     )
 }
 
+/// NASA's daily true colour layer of a day (`YYYY-MM-DD`): MODIS on Terra until the
+/// satellite stopped observing on 1 December 2026, VIIRS on NOAA-20 from then on
+/// (both at GIBS, in the same tile grids; checked 2026-12-12).
+pub fn true_colour_layer(date: &str) -> &'static str {
+    // Dates as `YYYY-MM-DD` sort as text.
+    if date < TERRA_LAST_DAY_AFTER {
+        "MODIS_Terra_CorrectedReflectance_TrueColor"
+    } else {
+        "VIIRS_NOAA20_CorrectedReflectance_TrueColor"
+    }
+}
+
+/// The first day without Terra observations (NASA Earthdata, issued 2026-11-17).
+const TERRA_LAST_DAY_AFTER: &str = "2026-12-01";
+
 /// The address of tile `z/x/y` of a template (see [`UserSource::Tiles`]), with
-/// `{date}` standing for `date` (`YYYY-MM-DD`).
+/// `{date}` standing for `date` (`YYYY-MM-DD`) and `{true_colour}` for NASA's true
+/// colour layer of that day (`true_colour_layer`).
 pub fn tile_url(template: &str, z: u8, x: u32, y: u32, date: &str) -> String {
     let mut url = template
         .replace("{z}", &z.to_string())
@@ -202,6 +218,9 @@ pub fn tile_url(template: &str, z: u8, x: u32, y: u32, date: &str) -> String {
             "{bbox}",
             &format!("{west:.2},{south:.2},{east:.2},{north:.2}"),
         );
+    }
+    if url.contains("{true_colour}") {
+        url = url.replace("{true_colour}", true_colour_layer(date));
     }
     if url.contains("{date}") {
         url = url.replace("{date}", date);

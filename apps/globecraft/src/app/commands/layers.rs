@@ -75,7 +75,7 @@ impl App {
                     self.set_wayback_compare(true);
                 }
                 // One split at a time: the LiDAR view's would cover this one.
-                self.live.lidar_view = None;
+                self.settings.layers.lidar_view.on = false;
                 let mut compare = self.wayback.compare.ok_or("nothing to compare")?;
                 if let Some(date) = &p.date {
                     compare.index = self

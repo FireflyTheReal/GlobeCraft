@@ -297,7 +297,10 @@ impl TileSource {
                 if self.daily {
                     let unix = (DAILY_EPOCH_DAYS + i64::from(edition)) as f64
                         * globecraft_core::time::DAY_SECS;
-                    url = url.replace("{date}", &globecraft_core::time::date_utc(unix));
+                    let date = globecraft_core::time::date_utc(unix);
+                    url = url
+                        .replace("{true_colour}", crate::user_data::true_colour_layer(&date))
+                        .replace("{date}", &date);
                 } else if let Some(date) = self.editions.get(usize::from(edition)) {
                     url = url.replace("{date}", date);
                 }
@@ -359,6 +362,13 @@ mod tests {
         assert_eq!(
             north.tile_url(3, 7, 6, edition).unwrap(),
             "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-11-12/250m/3/6/7.jpeg"
+        );
+        // Terra stopped observing on 1 December 2026: VIIRS on NOAA-20 from then on.
+        let december = globecraft_core::time::days_from_civil(2026, 12, 10) as f64
+            * globecraft_core::time::DAY_SECS;
+        assert_eq!(
+            north.tile_url(3, 7, 6, daily_edition(december)).unwrap(),
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/2026-12-10/250m/3/6/7.jpeg"
         );
     }
 

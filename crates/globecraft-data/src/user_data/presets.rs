@@ -151,7 +151,7 @@ fn sea_areas() -> UserSource {
 fn gibs_true_colour() -> UserSource {
     UserSource::Tiles {
         template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
-                   MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/\
+                   {true_colour}/default/{date}/\
                    GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"
             .into(),
         min_zoom: 0,
@@ -434,7 +434,7 @@ pub static PRESETS: &[Preset] = &[
         licence: "NASA open data",
         commercial_use: true,
         longevity: Longevity::Institutional,
-        attribution: "NASA EOSDIS GIBS, MODIS Terra",
+        attribution: "NASA EOSDIS GIBS, MODIS Terra and VIIRS NOAA-20",
         opacity: 1.0,
         key: None,
         color: "#ffffff",
