@@ -1144,6 +1144,7 @@ async fn fetch_tile(
     // The global height map: on disk or asked for once, the first time relief is.
     super::global_heights::ensure();
     let fetched = offline_relief(fetched, (zoom, x, y));
+    let fetched = past_base(fetched, (zoom, x, y));
     let fetched = if super::regional::seafloor() {
         with_seafloor(fetched, (zoom, x, y), disk, ahead).await
     } else {
@@ -1178,6 +1179,45 @@ fn offline_relief(
     })
 }
 
+/// A tile reaching past where the base source's heights end (85° north and
+/// south) with the global height map's there, when it is on disk.
+fn past_base(
+    fetched: Result<FetchedTile, TileFailure>,
+    (zoom, x, y): (u8, u32, u32),
+) -> Result<FetchedTile, TileFailure> {
+    let n = 1u32 << zoom;
+    if y != 0 && y + 1 != n {
+        return fetched;
+    }
+    let Ok(base) = fetched else {
+        return fetched;
+    };
+    let Some(grid) = super::global_heights::grid() else {
+        return Ok(base);
+    };
+    let side = super::regional::SIDE;
+    let Some(mut heights) = base
+        .tile
+        .elevation()
+        .filter(|elevation| elevation.size() == side)
+        .map(|elevation| elevation.heights().to_vec())
+    else {
+        return Ok(base);
+    };
+    if !grid.fill_past_base(
+        (zoom, x, y),
+        side,
+        super::regional::seafloor(),
+        &mut heights,
+    ) {
+        return Ok(base);
+    }
+    Ok(FetchedTile {
+        tile: Tile::from_elevation(super::Elevation::from_heights(side, heights)),
+        ..base
+    })
+}
+
 /// An elevation tile with the regional terrain models covering it laid over it
 /// (`regional.rs`): those on disk, and with `download` the others too. Where the
 /// base source has no tile this fine, the finest coarser one it has stands in under
@@ -1196,7 +1236,13 @@ async fn with_regional_terrain(
     let mut later = false;
     for &layer in layers {
         match super::regional::heights(layer, (zoom, x, y), disk, download).await {
-            Layer::Heights(heights) => found.push(heights),
+            Layer::Heights(mut heights) => {
+                // Only inside the country it measures (IGN's coarse fill beyond France).
+                if let Some(name) = &layer.source().outline {
+                    super::outline::keep_inside(name, (zoom, x, y), SIDE, &mut heights);
+                }
+                found.push(heights);
+            }
             Layer::NotStored => later = true,
             Layer::Missing => {}
         }

@@ -125,6 +125,11 @@ pub struct TileSource {
     /// (`regional::set_surface`).
     #[serde(default)]
     pub surface: Option<String>,
+    /// For a regional source that answers beyond the country it measures with a fill
+    /// of its own (IGN outside France): the country outline (`tiles/outlines/`) its
+    /// heights are kept inside.
+    #[serde(default)]
+    pub outline: Option<String>,
 }
 
 /// 2000-01-01 in days since 1970: the first day a daily source's release index counts.
@@ -484,6 +489,7 @@ mod tests {
             nodata: None,
             geoid: None,
             surface: None,
+            outline: None,
         };
         assert_eq!(
             source.tile_url(3, 5, 2, 0).as_deref(),

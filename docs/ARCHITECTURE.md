@@ -205,6 +205,14 @@ finest coarser one stands in under the model. A tile whose models are on disk is
 once; otherwise it is shown from Mapterhorn and replaced in the cache when the models arrive
 (`upgrade_with_regional_terrain`), so slow national servers never hold a base download
 slot. Everything reading elevation sees the merged tile under the `TerrainDem` key.
+ArcGIS image servers are asked with `noData=-9999`: without it they write 0 m where a
+block is only partly covered (the walls along the Czech border). A source with an
+`outline` (`tiles/outlines/`, IGN's France) is kept inside it, because the server answers
+beyond its country with a coarse fill.
+
+Mapterhorn's heights end at 85° north and south and its tiles hold zeros from there to the
+map's limit; the global height map fills that band (`global_heights::fill_past_base`), so
+the relief meets the polar caps without a sunken strip.
 
 The Seafloor (`layer.seafloor`, `regional::set_seafloor`) lays the bathymetry source's depths
 (Open Waters Terrarium, `kind: bathymetry`) into the elevation tiles where they stand at the
