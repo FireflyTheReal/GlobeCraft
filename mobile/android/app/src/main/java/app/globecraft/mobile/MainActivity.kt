@@ -1,7 +1,6 @@
 package app.globecraft.mobile
 
 import android.Manifest
-import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
@@ -35,6 +34,9 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.ui.platform.ComposeView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,26 +48,24 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The phone's screen (mobile plan, Phase 2): the globe full screen with its borders,
- * names and markers; the search box on top; Layers, compass and My Location buttons;
- * a slim timeline for the sun; and a bottom sheet for results, layers, a place's
- * details, the space station's passes, opened places and settings.
+ * The phone's screen: the globe full screen with its borders, names and markers, and
+ * over it the controls drawn with Compose (`Chrome.kt`, the redesign of 13 Dec 2026):
+ * a search pill, the compass and My Location, and a sheet of pages swiped up from the
+ * bottom. Details (a place, a plane, a tool's results, settings) open in the classic
+ * sheet (`Sheet`), which hides the controls while it shows.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity(), ChromeHost {
     private var handle = 0L
     private lateinit var globe: Globe
     private var globeView: GlobeView? = null
     private lateinit var overlay: OverlayView
     private lateinit var sheet: Sheet
-    private lateinit var search: EditText
-    private lateinit var searchCard: FrameLayout
-    private lateinit var buttons: LinearLayout
-    private lateinit var compass: ImageButton
-    private lateinit var locateButton: ImageButton
-    private lateinit var timeline: LinearLayout
-    private lateinit var timelineLabel: TextView
-    private lateinit var timelineBar: SeekBar
     private lateinit var stats: TextView
+    private val ui = ChromeState()
+    /** Back closes the classic sheet while it shows (the controls' own come later). */
+    private val closeDetail = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = sheet.hide()
+    }
     private lateinit var sensors: Sensors
     private val main = Handler(Looper.getMainLooper())
     private val density get() = resources.displayMetrics.density
@@ -143,12 +143,8 @@ class MainActivity : Activity() {
         view.onStats = { stats.text = it }
         root.addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
 
-        searchCard = buildSearch()
-        root.addView(searchCard, FrameLayout.LayoutParams(-1, dp(52f), Gravity.TOP))
-        buttons = buildButtons()
-        root.addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
-        timeline = buildTimeline()
-        root.addView(timeline, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        prefs().getString("recent", null)?.split('\n')?.filter { it.isNotBlank() }?.let { ui.recent.addAll(it) }
+        root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity) } })
 
         sheet = Sheet(this) {
             globe.call("clear_pin")
@@ -159,21 +155,22 @@ class MainActivity : Activity() {
             }
             refreshMarkers()
         }
-        sheet.onMoved = { placeFloating() }
-        sheet.onHeight = { h -> backCloses(h != Sheet.Height.HIDDEN) }
+        sheet.onHeight = { h ->
+            val open = h != Sheet.Height.HIDDEN
+            closeDetail.isEnabled = open
+            ui.detailOpen = open
+            if (open) ui.sheetOpen = false
+        }
         root.addView(sheet, FrameLayout.LayoutParams(-1, -1))
+        onBackPressedDispatcher.addCallback(this, closeDetail)
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             insetTop = bars.top
             insetBottom = bars.bottom
-            (searchCard.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left + dp(12f), bars.top + dp(8f), bars.right + dp(12f), 0)
             (stats.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left + dp(12f), bars.top + dp(64f), 0, 0)
-            (buttons.layoutParams as FrameLayout.LayoutParams).rightMargin = bars.right + dp(12f)
-            (timeline.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left + dp(12f), 0, bars.right + dp(84f), 0)
             sheet.bottomInset = bars.bottom
-            searchCard.requestLayout(); stats.requestLayout()
-            placeFloating()
+            stats.requestLayout()
             insets
         }
         setContentView(root)
@@ -214,137 +211,30 @@ class MainActivity : Activity() {
 
     // --- Building the screen -------------------------------------------------------
 
-    private fun card(radius: Float = 26f) = GradientDrawable().apply {
-        setColor(Color.argb(235, 32, 33, 38)); cornerRadius = radius * density
+    // --- The timeline --------------------------------------------------------------
+
+    /** The time the sun, the lights and the live layers show: `minutes` from now. */
+    override fun setMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(-TIMELINE_REACH_MINUTES, TIMELINE_REACH_MINUTES)
+        if (clamped == ui.minutes && clamped != 0) return
+        ui.minutes = clamped
+        globe.call("time_offset", "secs" to clamped * 60.0)
+        globeView?.resume()
     }
 
-    private fun buildSearch(): FrameLayout {
-        val box = FrameLayout(this).apply { background = card(); elevation = 6 * density }
-        val icon = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_search); background = null
-            contentDescription = getString(R.string.search_hint)
-            setOnClickListener { runSearch() }
-        }
-        box.addView(icon, FrameLayout.LayoutParams(dp(48f), -1, Gravity.START))
-        search = EditText(this).apply {
-            hint = getString(R.string.search_hint)
-            setHintTextColor(Color.argb(150, 255, 255, 255))
-            setTextColor(Color.WHITE)
-            background = null
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setOnEditorActionListener { _, action, event ->
-                if (action == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
-                    runSearch(); true
-                } else false
-            }
-        }
-        box.addView(search, FrameLayout.LayoutParams(-1, -1).apply { marginStart = dp(48f); marginEnd = dp(52f) })
-        val settings = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_settings); background = null
-            contentDescription = getString(R.string.settings)
-            setOnClickListener { showSettings() }
-        }
-        box.addView(settings, FrameLayout.LayoutParams(dp(48f), -1, Gravity.END))
-        return box
-    }
-
-    private fun roundButton(icon: Int, description: Int, action: () -> Unit) = ImageButton(this).apply {
-        setImageResource(icon)
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(235, 32, 33, 38)) }
-        elevation = 6 * density
-        contentDescription = getString(description)
-        setOnClickListener { action() }
-    }
-
-    private fun buildButtons(): LinearLayout {
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val size = dp(52f)
-        val gap = dp(12f)
-        val layers = roundButton(R.drawable.ic_layers, R.string.layers) { showLayers() }
-        compass = roundButton(R.drawable.ic_compass, R.string.compass) { northUp() }
-        locateButton = roundButton(R.drawable.ic_my_location, R.string.locate) { locate() }
-        for (button in listOf(layers, compass, locateButton)) {
-            column.addView(button, LinearLayout.LayoutParams(size, size).apply { bottomMargin = gap })
-        }
-        return column
-    }
-
-    private fun buildTimeline(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = card(20f)
-            elevation = 6 * density
-            setPadding(dp(14f), 0, dp(6f), 0)
-            contentDescription = getString(R.string.timeline_description)
-        }
-        timelineLabel = TextView(this).apply {
-            setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            text = getString(R.string.timeline_now)
-            minWidth = dp(64f)
-            setOnClickListener { timelineBar.progress = TIMELINE_STEPS / 2 }
-        }
-        bar.addView(timelineLabel)
-        timelineBar = SeekBar(this).apply {
-            max = TIMELINE_STEPS
-            progress = TIMELINE_STEPS / 2
-            contentDescription = getString(R.string.timeline_description)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
-                    val minutes = (value - TIMELINE_STEPS / 2) * TIMELINE_STEP_MINUTES
-                    globe.call("time_offset", "secs" to minutes * 60.0)
-                    timelineLabel.text = if (minutes == 0) getString(R.string.timeline_now) else
-                        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + minutes * 60_000L))
-                    if (minutes == 0 && fromUser) s.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    globeView?.resume()
-                }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
-        }
-        bar.addView(timelineBar, LinearLayout.LayoutParams(0, dp(44f), 1f))
-        playButton = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_play)
-            background = null
-            contentDescription = getString(R.string.timeline_play)
-            setOnClickListener { setPlaying(!playing) }
-        }
-        bar.addView(playButton, LinearLayout.LayoutParams(dp(44f), dp(44f)))
-        return bar
-    }
-
-    /** The timeline plays: an hour of sun a second, round the day it spans. */
-    private var playing = false
-    private lateinit var playButton: ImageButton
+    /** The timeline plays: an hour of sun a second, round the day either way. */
     private val play = object : Runnable {
         override fun run() {
-            timelineBar.progress = (timelineBar.progress + 1) % (TIMELINE_STEPS + 1)
+            val next = ui.minutes + TIMELINE_STEP_MINUTES
+            setMinutes(if (next > TIMELINE_REACH_MINUTES) -TIMELINE_REACH_MINUTES else next)
             main.postDelayed(this, PLAY_STEP_MS)
         }
     }
 
-    private fun setPlaying(on: Boolean) {
-        playing = on
+    override fun setPlaying(on: Boolean) {
+        ui.playing = on
         main.removeCallbacks(play)
         if (on) main.postDelayed(play, PLAY_STEP_MS)
-        playButton.setImageResource(if (on) R.drawable.ic_pause else R.drawable.ic_play)
-        playButton.contentDescription = getString(if (on) R.string.timeline_pause else R.string.timeline_play)
-    }
-
-    /** The buttons and the timeline ride on the sheet's top, or the screen's bottom. */
-    private fun placeFloating() {
-        val parentHeight = (sheet.parent as? View)?.height ?: return
-        val sheetTop = if (sheet.height == Sheet.Height.HIDDEN) parentHeight.toFloat() else sheet.translationY
-        val floor = minOf(sheetTop, parentHeight.toFloat() - insetBottom)
-        val lift = parentHeight - floor + dp(12f)
-        timeline.translationY = -lift
-        buttons.translationY = -(lift + dp(56f)) // above the timeline
-        // Keep the buttons below the search box when the sheet is high.
-        val visible = floor > insetTop + dp(260f)
-        buttons.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-        timeline.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
     // --- The globe's events --------------------------------------------------------
@@ -369,10 +259,10 @@ class MainActivity : Activity() {
 
     private fun updateCompass() {
         val camera = globe.call("camera")?.let { JSONObject(it) } ?: return
-        compass.rotation = -camera.optDouble("heading").toFloat()
+        ui.heading = camera.optDouble("heading").toFloat()
         val tilted = camera.optDouble("tilt") > 1
         val turned = abs(((camera.optDouble("heading") + 180) % 360) - 180) > 1
-        compass.alpha = if (tilted || turned || compassFollow) 1f else 0.6f
+        ui.turned = tilted || turned || compassFollow
     }
 
     /** Collects the Rust side's answers (search, passes, places) and progress. */
@@ -397,192 +287,135 @@ class MainActivity : Activity() {
 
     // --- Search ----------------------------------------------------------------------
 
-    /**
-     * The search box finds the app's own switches and tools by name too (Command
-     * Search), shown at once above the places, which come when the search answers.
-     */
-    private var placesBox: LinearLayout? = null
-
-    private fun runSearch() {
-        val query = search.text.toString().trim()
-        if (query.isEmpty()) return
-        hideKeyboard()
+    /** Searches for places (a GlobeCraft link opens at once); kept among the recent. */
+    override fun search(query: String) {
         if (query.startsWith("globecraft://")) {
             val opened = globe.call("open_link", "text" to query)?.let { JSONObject(it).optBoolean("ok") } == true
-            if (opened) { globeView?.resume(); return }
+            if (opened) { ui.searchOpen = false; globeView?.resume(); return }
         }
+        ui.searching = true
+        ui.found = null
+        ui.searchError = null
         globe.call("search", "q" to query)
-        val found = commands().filter { matches(it.label, query) }.take(MAX_COMMANDS_FOUND)
-        val content = sheet.open(getString(R.string.results), if (found.isEmpty()) Sheet.Height.PEEK else Sheet.Height.HALF)
-        if (found.isNotEmpty()) {
-            content.addView(section(getString(R.string.in_app)))
-            for (command in found) content.addView(command.view())
-            content.addView(section(getString(R.string.places)))
-        }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(note(getString(R.string.searching)))
-        content.addView(box)
-        placesBox = box
+        ui.recent.remove(query)
+        ui.recent.add(0, query)
+        while (ui.recent.size > MAX_RECENT) ui.recent.removeAt(ui.recent.size - 1)
+        prefs().edit().putString("recent", ui.recent.joinToString("\n")).apply()
         globeView?.resume()
     }
 
     private fun showResults(answer: JSONObject) {
-        // The places go under the app's own matches when that search is still shown.
-        val box = placesBox?.takeIf { it.parent === sheet.content && sheet.height != Sheet.Height.HIDDEN }
-            ?: sheet.open(getString(R.string.results), Sheet.Height.HALF)
-        placesBox = null
-        box.removeAllViews()
-        // A search with none of the app's own matches waited at the peek.
-        if (sheet.height == Sheet.Height.PEEK) sheet.moveTo(Sheet.Height.HALF)
+        ui.searching = false
         if (answer.has("error")) {
-            box.addView(note(getString(R.string.search_failed, answer.getString("error"))))
+            ui.searchError = answer.getString("error")
             return
         }
         val results = answer.optJSONArray("results") ?: JSONArray()
-        if (results.length() == 0) {
-            box.addView(note(getString(R.string.search_none, answer.optString("query"))))
-            return
-        }
-        for (n in 0 until results.length()) {
-            val result = results.getJSONObject(n)
-            box.addView(row(result.getString("name")) {
-                globe.call("fly_to", "lat" to result.getDouble("lat"), "lon" to result.getDouble("lon"), "alt" to result.getDouble("alt"))
-                sheet.open(result.getString("name").substringBefore(','), Sheet.Height.PEEK)
-                globeView?.resume()
-            })
+        ui.found = (0 until results.length()).map { n ->
+            val r = results.getJSONObject(n)
+            Found(r.getString("name"), r.getDouble("lat"), r.getDouble("lon"), r.getDouble("alt"))
         }
     }
 
-    /** Something the app does, found by its name: a switch, or a tool that opens. */
-    private inner class Command(
-        val label: String,
-        val icon: Int = 0,
-        val state: (() -> Boolean)? = null,
-        val run: (Boolean) -> Unit,
-    ) {
-        fun view(): View = if (state != null) switch(label, state.invoke()) { run(it) } else toolRow(icon, label) { run(true) }
+    /** A place found: flown to, its name in the classic sheet's peek. */
+    override fun show(found: Found) {
+        globe.call("fly_to", "lat" to found.lat, "lon" to found.lon, "alt" to found.alt)
+        sheet.open(found.name.substringBefore(','), Sheet.Height.PEEK)
+        globeView?.resume()
     }
+
+    /** Opens the sheet at `page`. */
+    private fun openPage(page: Page) {
+        ui.searchOpen = false
+        ui.page = page.ordinal
+        ui.revision++
+        ui.sheetOpen = true
+    }
+
+    /** A command as a classic sheet's row: its switch, or its tool row. */
+    private fun AppCommand.view(): View =
+        state?.let { on -> switch(label, on()) { run(it) } } ?: toolRow(icon, label) { run(true) }
 
     /** Everything Command Search can find, in the app's language. */
-    private fun commands(): List<Command> {
-        val list = mutableListOf<Command>()
+    override fun commands(): List<AppCommand> {
+        val list = mutableListOf<AppCommand>()
         val layers = globe.call("layers")?.let { JSONObject(it) } ?: JSONObject()
         for ((key, label) in GLOBE_LAYERS + LIVE_LAYERS + CLOSE_UP_LAYERS) {
-            list += Command(getString(label), state = { layers.optBoolean(key) }) { on -> keepLiveMoving(setLayer(key, on)) }
+            list += AppCommand(getString(label), state = { layers.optBoolean(key) }) { on -> setLayer(key, on); ui.revision++ }
         }
         val basemaps = JSONArray(globe.call("basemaps") ?: "[]")
         for (n in 0 until basemaps.length()) {
             val map = basemaps.getJSONObject(n)
-            list += Command(getString(R.string.map_named, map.getString("name")), R.drawable.ic_layers) {
-                setLayer("basemap", map.getString("code")); showLayers()
+            list += AppCommand(getString(R.string.map_named, map.getString("name")), R.drawable.ic_layers) {
+                setLayer("basemap", map.getString("code")); openPage(Page.Layers)
             }
         }
         val catalogue = JSONArray(globe.call("catalogue") ?: "[]")
         for (n in 0 until catalogue.length()) {
             val entry = catalogue.getJSONObject(n)
-            list += Command(entry.optString("name"), state = { entry.optBoolean("on") }) { on -> setExtra(entry.getString("id"), on) }
+            list += AppCommand(entry.optString("name"), state = { entry.optBoolean("on") }) { on -> setExtra(entry.getString("id"), on) }
         }
         val options = JSONObject(globe.call("globe_options") ?: "{}")
         for ((key, label) in GLOBE_OPTIONS) {
-            list += Command(getString(label), state = { options.optBoolean(key, key == "atmosphere") }) { on -> setGlobeOption(key, on) }
+            list += AppCommand(getString(label), state = { options.optBoolean(key, key == "atmosphere") }) { on -> setGlobeOption(key, on) }
         }
         for ((code, label) in listOf("seafloor" to R.string.seafloor, "surface" to R.string.surface_models)) {
-            list += Command(getString(label), state = { options.optBoolean(code) }) { on -> setTerrain(code, on) }
+            list += AppCommand(getString(label), state = { options.optBoolean(code) }) { on -> setTerrain(code, on) }
         }
         val terrain = JSONArray(globe.call("terrain_sources") ?: "[]")
         for (n in 0 until terrain.length()) {
             val source = terrain.getJSONObject(n)
-            list += Command(source.optString("name"), state = { source.optBoolean("on") }) { on -> setTerrain(source.getString("code"), on) }
-        }
-        list += Command(getString(R.string.look_around), state = { lookAround }) { on -> setLookAround(on) }
-        list += Command(getString(R.string.statistics), state = { stats.visibility == View.VISIBLE }) { on ->
-            stats.visibility = if (on) View.VISIBLE else View.GONE
+            list += AppCommand(source.optString("name"), state = { source.optBoolean("on") }) { on -> setTerrain(source.getString("code"), on) }
         }
         for (tool in tools() + listOf(
-            Command(getString(R.string.settings), R.drawable.ic_settings) { showSettings() },
-            Command(getString(R.string.terrain_models), R.drawable.ic_terrain) { showTerrainModels() },
-            Command(getString(R.string.locate), R.drawable.ic_my_location) { sheet.hide(); locate() },
-            Command(getString(R.string.compass), R.drawable.ic_compass) { sheet.hide(); northUp() },
-            Command(getString(R.string.timeline_play), R.drawable.ic_play) { sheet.hide(); setPlaying(true) },
-        ) + shares()) list += tool
+            AppCommand(getString(R.string.my_places), R.drawable.ic_bookmark) { openPage(Page.Places) },
+            AppCommand(getString(R.string.locate), R.drawable.ic_my_location) { sheet.hide(); locate() },
+            AppCommand(getString(R.string.compass), R.drawable.ic_compass) { sheet.hide(); northUp() },
+            AppCommand(getString(R.string.timeline_play), R.drawable.ic_play) { sheet.hide(); setPlaying(true) },
+        )) list += tool
         return list
     }
 
-    /** The Layers sheet's tools. */
-    private fun tools() = listOf(
-        Command(getString(R.string.more_layers), R.drawable.ic_more) { showCatalogue() },
-        Command(getString(R.string.measure), R.drawable.ic_ruler) { startMeasure() },
-        Command(getString(R.string.my_places), R.drawable.ic_bookmark) { showMyPlaces() },
-        Command(getString(R.string.passes_button), R.drawable.ic_orbit) { askPasses() },
-        Command(getString(R.string.open_kml), R.drawable.ic_file) { pickKml() },
-        Command(getString(R.string.offline_download), R.drawable.ic_download) { downloadArea() },
-    )
+    /** The Tools page's tiles (More layers first: the Layers page links it). */
+    override fun tools() = listOf(
+        AppCommand(getString(R.string.more_layers), R.drawable.ic_more) { showCatalogue() },
+        AppCommand(getString(R.string.measure), R.drawable.ic_ruler) { startMeasure() },
+        AppCommand(getString(R.string.passes_button), R.drawable.ic_orbit) { askPasses() },
+        AppCommand(getString(R.string.open_kml), R.drawable.ic_file) { pickKml() },
+        AppCommand(getString(R.string.offline_download), R.drawable.ic_download) { downloadArea() },
+        AppCommand(getString(R.string.terrain_models), R.drawable.ic_terrain) { showTerrainModels() },
+        AppCommand(getString(R.string.settings), R.drawable.ic_settings) { showSettings() },
+        AppCommand(getString(R.string.look_around), R.drawable.ic_compass, state = { lookAround }) { on -> setLookAround(on) },
+        AppCommand(getString(R.string.statistics), R.drawable.ic_log, state = { stats.visibility == View.VISIBLE }) { on ->
+            stats.visibility = if (on) View.VISIBLE else View.GONE
+        },
+    ) + shares()
 
     /** Settings' ways to share. */
     private fun shares() = listOf(
-        Command(getString(R.string.share_view), R.drawable.ic_share) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } },
-        Command(getString(R.string.share_picture), R.drawable.ic_picture) { sharePicture() },
-        Command(getString(R.string.share_log), R.drawable.ic_log) { shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log") },
+        AppCommand(getString(R.string.share_view), R.drawable.ic_share) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } },
+        AppCommand(getString(R.string.share_picture), R.drawable.ic_picture) { sharePicture() },
+        AppCommand(getString(R.string.share_log), R.drawable.ic_log) { shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log") },
     )
-
-    /** Text without case or accents ("Árvores" finds with "arv"). */
-    private fun fold(text: String) =
-        Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
-
-    /** Each word typed starts a word of [label]. */
-    private fun matches(label: String, query: String): Boolean {
-        val words = fold(label).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-        val typed = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return typed.isNotEmpty() && typed.all { t -> words.any { it.startsWith(t) } }
-    }
 
     // --- Layers ----------------------------------------------------------------------
 
-    private fun showLayers() {
-        val content = sheet.open(getString(R.string.layers), Sheet.Height.HALF)
-        val layers = globe.call("layers")?.let { JSONObject(it) } ?: return
-        content.addView(section(getString(R.string.basemap)))
-        val group = RadioGroup(this)
-        val basemaps = JSONArray(globe.call("basemaps") ?: "[]")
-        for (n in 0 until basemaps.length()) {
-            val map = basemaps.getJSONObject(n)
-            group.addView(RadioButton(this).apply {
-                id = View.generateViewId()
-                text = map.getString("name")
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                buttonTintList = ColorStateList.valueOf(ACCENT)
-                minHeight = dp(48f)
-                isChecked = map.getString("code") == layers.getString("basemap")
-                setOnClickListener { setLayer("basemap", map.getString("code")) }
-            })
-        }
-        content.addView(group)
-        if (layers.getString("basemap") == "wayback") content.addView(waybackSlider())
-        for ((heading, keys) in listOf(
-            R.string.on_the_globe to GLOBE_LAYERS, R.string.group_live to LIVE_LAYERS, R.string.close_up to CLOSE_UP_LAYERS,
-        )) {
-            content.addView(section(getString(heading)))
-            for ((key, label) in keys) {
-                content.addView(switch(getString(label), layers.optBoolean(key)) { on ->
-                    keepLiveMoving(setLayer(key, on))
-                })
-            }
-        }
-        layers.optString("aircraft_error").takeIf { it.isNotEmpty() && it != "null" && layers.optBoolean("aircraft") }?.let {
-            content.addView(note(it).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
-        }
-        content.addView(section(getString(R.string.tools)))
-        for (tool in tools()) content.addView(tool.view())
-        content.addView(note(layers.optString("credits")).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); alpha = 0.7f })
-    }
+    override fun layers(): JSONObject = globe.call("layers")?.let { JSONObject(it) } ?: JSONObject()
+    override fun basemaps(): JSONArray = JSONArray(globe.call("basemaps") ?: "[]")
+    override fun wayback(): JSONObject = JSONObject(globe.call("wayback") ?: "{}")
 
-    /** Sets one layer, keeps the layers for next time; the layers as they are now. */
-    private fun setLayer(key: String, value: Any): JSONObject {
+    /** Sets one layer, kept for next time; the live layers' timers follow. */
+    override fun setLayer(key: String, value: Any) {
         val answer = globe.call("set_layers", key to value)
         answer?.let { prefs().edit().putString("layers", it).apply() }
+        keepLiveMoving(answer?.let { JSONObject(it) } ?: JSONObject())
         globeView?.resume()
-        return answer?.let { JSONObject(it) } ?: JSONObject()
+    }
+
+    override fun setWayback(index: Int) {
+        globe.call("set_wayback", "index" to index)
+        prefs().edit().putString("wayback", index.toString()).apply()
+        globeView?.resume()
     }
 
     /**
@@ -785,39 +618,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /** Wayback's releases on a slider, newest on the right. */
-    private fun waybackSlider(): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val wayback = JSONObject(globe.call("wayback") ?: "{}")
-        val dates = wayback.optJSONArray("dates") ?: JSONArray()
-        val label = note(if (dates.length() == 0) getString(R.string.wayback_loading) else dates.optString(wayback.optInt("index")))
-        box.addView(label)
-        if (dates.length() > 1) {
-            box.addView(SeekBar(this).apply {
-                max = dates.length() - 1
-                // Newest first in the list: the slider runs old (left) to new (right).
-                progress = max - wayback.optInt("index")
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
-                        val index = s.max - value
-                        label.text = dates.optString(index)
-                        if (fromUser) {
-                            globe.call("set_wayback", "index" to index)
-                            prefs().edit().putString("wayback", index.toString()).apply()
-                            globeView?.resume()
-                        }
-                    }
-                    override fun onStartTrackingTouch(s: SeekBar) {}
-                    override fun onStopTrackingTouch(s: SeekBar) {}
-                })
-            }, LinearLayout.LayoutParams(-1, dp(48f)))
-        } else {
-            // The list loads after Wayback is chosen: look again shortly.
-            main.postDelayed({ if (sheet.height != Sheet.Height.HIDDEN) showLayers() }, 2_000)
-        }
-        return box
-    }
-
     /** Relief exaggeration, grid, air, seafloor, surface models and terrain models. */
     private fun globeSettings(content: LinearLayout) {
         val options = JSONObject(globe.call("globe_options") ?: "{}")
@@ -983,37 +783,32 @@ class MainActivity : Activity() {
                 globe.call("save_place", "name" to field.text.toString(), "lat" to lat, "lon" to lon)
                 globeView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 refreshMarkers()
-                showMyPlaces()
+                openPage(Page.Places)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun showMyPlaces() {
-        val content = sheet.open(getString(R.string.my_places), Sheet.Height.HALF)
-        val places = JSONArray(globe.call("my_places") ?: "[]")
-        if (places.length() == 0) content.addView(note(getString(R.string.my_places_none)))
-        for (n in 0 until places.length()) {
-            val place = places.getJSONObject(n)
-            val row = row(place.optString("name")) {
-                globe.call("fly_to", "lat" to place.getDouble("lat"), "lon" to place.getDouble("lon"), "alt" to 3.0)
-                globeView?.resume()
+    override fun myPlaces(): JSONArray = JSONArray(globe.call("my_places") ?: "[]")
+
+    override fun showMyPlace(index: Int) {
+        val place = myPlaces().optJSONObject(index) ?: return
+        ui.sheetOpen = false
+        globe.call("fly_to", "lat" to place.getDouble("lat"), "lon" to place.getDouble("lon"), "alt" to 3.0)
+        globeView?.resume()
+    }
+
+    /** A long press on one of my places: removed once confirmed. */
+    override fun removeMyPlace(index: Int, name: String) {
+        android.app.AlertDialog.Builder(this)
+            .setMessage(getString(R.string.remove_place, name))
+            .setPositiveButton(R.string.remove) { _, _ ->
+                globe.call("remove_place", "index" to index)
+                refreshMarkers()
+                ui.revision++
             }
-            // A long press removes it.
-            row.setOnLongClickListener {
-                android.app.AlertDialog.Builder(this)
-                    .setMessage(getString(R.string.remove_place, place.optString("name")))
-                    .setPositiveButton(R.string.remove) { _, _ ->
-                        globe.call("remove_place", "index" to n)
-                        refreshMarkers()
-                        showMyPlaces()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-                true
-            }
-            content.addView(row)
-        }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // --- Space station ---------------------------------------------------------------
@@ -1206,7 +1001,7 @@ class MainActivity : Activity() {
 
     // --- Location and compass --------------------------------------------------------
 
-    private fun locate() {
+    override fun locate() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -1219,7 +1014,7 @@ class MainActivity : Activity() {
             compassFollow = sensors.startOrientation()
             followTilt = globe.call("camera")?.let { JSONObject(it).optDouble("tilt").toFloat() } ?: 0f
             if (compassFollow) {
-                locateButton.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                globeView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 toast(getString(R.string.compass_follow_on))
             }
             return
@@ -1234,18 +1029,18 @@ class MainActivity : Activity() {
         globeView?.resume()
     }
 
-    private fun northUp() {
+    override fun northUp() {
         if (compassFollow) {
             compassFollow = false
             if (!lookAround) sensors.stopOrientation()
             toast(getString(R.string.compass_follow_off))
         }
         globe.call("north_up")
-        compass.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        globeView?.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         globeView?.resume()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode != REQUEST_LOCATION) return
         if (results.any { it == PackageManager.PERMISSION_GRANTED }) locate()
@@ -1375,11 +1170,6 @@ class MainActivity : Activity() {
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
-    private fun hideKeyboard() {
-        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(search.windowToken, 0)
-        search.clearFocus()
-    }
-
     // --- Lifecycle -------------------------------------------------------------------
 
     override fun onResume() {
@@ -1399,7 +1189,7 @@ class MainActivity : Activity() {
         globeView?.pause()
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
-        if (playing) setPlaying(false)
+        if (ui.playing) setPlaying(false)
         sensors.stopLocation()
         sensors.stopOrientation()
         sensors.stopNetwork()
@@ -1419,35 +1209,6 @@ class MainActivity : Activity() {
         if (handle != 0L) globe.call("trim_memory")
     }
 
-    /**
-     * While the sheet is open, Back closes it (the system's back callback, Android 13+).
-     * Made only there: the class does not exist on Android 11 and 12.
-     */
-    private var closeSheet: Any? = null
-    private var closingOnBack = false
-
-    private fun backCloses(on: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || on == closingOnBack) return
-        closingOnBack = on
-        val callback = (closeSheet as? android.window.OnBackInvokedCallback)
-            ?: android.window.OnBackInvokedCallback { sheet.hide() }.also { closeSheet = it }
-        if (on) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-        } else {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
-        }
-    }
-
-    @Deprecated("Back on Android 11 and 12")
-    override fun onBackPressed() {
-        if (sheet.height != Sheet.Height.HIDDEN) {
-            sheet.hide()
-            return
-        }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
-    }
-
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         globeView = null
@@ -1461,11 +1222,11 @@ class MainActivity : Activity() {
     private companion object {
         const val REQUEST_LOCATION = 1
         const val REQUEST_KML = 2
-        /** Command Search shows at most this many of the app's own matches. */
-        const val MAX_COMMANDS_FOUND = 8
+        /** Recent searches kept. */
+        const val MAX_RECENT = 8
         /** The sheets' accent: the timeline's teal. */
         val ACCENT = Color.rgb(94, 207, 192)
-        /** The Layers sheet's switches, by section (the layer's key and its name). */
+        /** The layers Command Search finds (the layer's key and its name). */
         val GLOBE_LAYERS = listOf(
             "relief" to R.string.relief, "borders" to R.string.borders, "labels" to R.string.names,
             "sunlight" to R.string.sunlight, "night_lights" to R.string.night_lights,
@@ -1478,9 +1239,6 @@ class MainActivity : Activity() {
             "grid" to R.string.grid, "atmosphere" to R.string.atmosphere,
             "municipal" to R.string.municipal, "coastlines" to R.string.coastlines,
         )
-        /** The timeline's steps: a day either way in quarter hours. */
-        const val TIMELINE_STEPS = 192
-        const val TIMELINE_STEP_MINUTES = 15
         const val STATION_REFRESH_MS = 3_000L
         const val PLANE_REFRESH_MS = 1_000L
         const val WIND_STEP_MS = 33L

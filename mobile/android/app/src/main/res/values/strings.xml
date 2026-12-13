@@ -119,4 +119,7 @@
     <string name="map_named">Map: %1$s</string>
     <string name="globe_section">Globe</string>
     <string name="share_section">Share</string>
+    <string name="tab_time">Time</string>
+    <string name="search_recent">Recent</string>
+    <string name="search_places_for">Search places for “%1$s”</string>
 </resources>
