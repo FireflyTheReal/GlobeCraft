@@ -112,6 +112,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [ADSB.lol](https://www.adsb.lol/) | Aircraft positions near you | ODbL |
 | [CelesTrak](https://celestrak.org/) | Satellite orbital elements (stations, GNSS, weather and brightest groups) | Free to use with attribution |
 | [OpenSeaFeed](https://openseafeed.com/) | Ship (AIS) positions | Service terms |
+| [AISStream.io](https://aisstream.io/) | Ship (AIS) positions when OpenSeaFeed fails, with the user's own key | Service terms |
 | [Fintraffic Digitraffic](https://www.digitraffic.fi/) | Finnish ship positions (fallback) | CC BY 4.0 |
 | [RainViewer](https://www.rainviewer.com/) | Precipitation radar | Free for personal, educational and small community use; attribution |
 | [Matt Eason's cloud map](https://clouds.matteason.co.uk/) (from EUMETSAT and other satellite data) | Global clouds | Attribution |

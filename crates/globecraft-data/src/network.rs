@@ -239,6 +239,16 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(120),
     },
     Service {
+        id: "aisstream",
+        name: "AISStream.io",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["stream.aisstream.io"],
+        user_agent: None,
+        // One WebSocket, kept open while the ships show and the worldwide feed fails.
+        limit: RequestLimit::Parallel(1),
+    },
+    Service {
         id: "digitraffic",
         name: "Digitraffic AIS",
         name_key: None,

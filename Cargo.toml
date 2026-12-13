@@ -72,6 +72,12 @@ geo-index = "0.4.0"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "net", "time", "sync", "fs", "io-util", "macros"] }
 url = "2.5.9"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "gzip", "query", "form"] }
+# AISStream.io's ships over a WebSocket (Julien, 12 Dec 2026), on rustls with the crypto
+# provider and roots named in `vessels::aisstream` (rustls already comes with reqwest).
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+webpki-roots = "1.0.12"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 rusqlite = { version = "0.42.0", features = ["bundled"] }

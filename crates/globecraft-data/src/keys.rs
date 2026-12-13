@@ -40,6 +40,7 @@ pub const OTTAWA: &str = "ottawa_opendata";
 pub const NPS: &str = "nps";
 pub const ONTHESNOW: &str = "onthesnow_partner";
 pub const OPENAQ: &str = "openaq";
+pub const AISSTREAM: &str = "aisstream";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -343,6 +344,14 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://explore.openaq.org/register",
         // Sent in the `X-API-Key` header of its v3 API only.
         hosts: &["api.openaq.org"],
+    },
+    KeyedService {
+        id: AISSTREAM,
+        name_key: "keys-aisstream",
+        help_key: "keys-aisstream-help",
+        signup_url: "https://aisstream.io/authenticate",
+        // Sent in the WebSocket's subscription message only.
+        hosts: &["stream.aisstream.io"],
     },
 ];
 

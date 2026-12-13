@@ -116,8 +116,12 @@ impl LiveState {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        self.vessels
-            .update(runtime, query.earth && query.vessels, wake());
+        self.vessels.update(
+            runtime,
+            query.earth && query.vessels,
+            globecraft_data::ViewQuery::from(*query.cam),
+            wake(),
+        );
         self.satellites
             .update(runtime, query.earth && query.satellites, wake());
         self.aurora
