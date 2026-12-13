@@ -182,7 +182,8 @@ impl App {
                 checked: false,
             },
             "layer.lidarView" => CommandState {
-                enabled: earth,
+                // Drawn from the relief: only with 3D Terrain on (Julien, 12 Dec 2026).
+                enabled: earth && self.layer(MapLayer::Terrain),
                 checked: self.active_lidar_view().is_some(),
             },
             "layer.waybackCompare" => CommandState {

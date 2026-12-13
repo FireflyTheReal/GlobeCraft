@@ -1,7 +1,11 @@
 //! Worldwide vessel positions from OpenSeaFeed's public full-fleet AIS snapshot.
 //! The network's real AIS reception is incomplete (especially far offshore).
-//! A custom licensed GeoJSON URL overrides this source; Finnish AIS is a fallback
-//! only when the public worldwide provider cannot be reached.
+//! A custom licensed GeoJSON URL overrides this source. When the worldwide provider
+//! cannot be reached, Open Waters AIS gives the view's ships without an account
+//! (`openwaters`); failing that AISStream.io streams them with the user's key
+//! (`aisstream`, until it closes on 31 Dec 2026), else Finnish AIS stands in.
+mod aisstream;
+mod openwaters;
 use globecraft_core::math::now_unix;
 use std::{
     sync::Arc,
@@ -12,7 +16,13 @@ const FINNISH_URL: &str = "https://meri.digitraffic.fi/api/ais/v1/locations";
 const REFRESH: Duration = Duration::from_secs(120);
 const RETRY: Duration = Duration::from_secs(90);
 const MAX_CACHE_AGE: Duration = Duration::from_secs(15 * 60);
+/// The streamed ships are taken for drawing this often.
+const STREAM_SNAPSHOT_EVERY: Duration = Duration::from_secs(3);
 const MAX_REPORT_AGE_SECS: f64 = 90.0 * 60.0;
+/// A worldwide snapshot not here after this long, its ships not shown yet, counts as
+/// failing: OpenSeaFeed took connections and never answered (13 Dec 2026), and its
+/// 90 s timeout left the layer empty that long.
+const SLOW_FEED: Duration = Duration::from_secs(15);
 /// A feed's largest answer: the worldwide snapshot runs to tens of megabytes, and a
 /// hard cap protects the application.
 const MAX_FEED_BYTES: u64 = 150_000_000;
@@ -37,12 +47,14 @@ pub struct Vessel {
     pub beam_m: Option<f64>,
     pub observed_unix: f64,
 }
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Source {
     #[default]
     World,
     Custom,
     FinlandFallback,
+    AisStream,
+    OpenWaters,
 }
 struct VesselBatch {
     vessels: Arc<[Vessel]>,
@@ -54,26 +66,120 @@ pub struct LiveVessels {
     source: Source,
     loaded: Option<Instant>,
     fetch: crate::live::Fetch<VesselBatch>,
+    /// Where the last download came from: the worldwide feed or the user's own, or a
+    /// fallback (the stream then takes over, with a key).
+    downloaded: Option<Source>,
+    stream: Option<aisstream::AisStream>,
+    streamed: Option<Instant>,
+    open_waters: openwaters::OpenWaters,
+    /// The attributions of the sources of the ships Open Waters gave.
+    open_waters_credit: Vec<String>,
 }
 impl LiveVessels {
     pub fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
         enabled: bool,
-        repaint: impl Fn() + Send + Sync + 'static,
+        view: crate::ViewQuery,
+        repaint: impl Fn() + Clone + Send + Sync + 'static,
     ) {
         if let Some(value) = self.fetch.receive("AIS") {
-            self.current = value.vessels;
-            self.source = value.source;
-            self.loaded = Some(Instant::now());
+            self.downloaded = Some(value.source);
+            let backup_shown = matches!(self.source, Source::AisStream | Source::OpenWaters)
+                && self.loaded.is_some();
+            if !backup_shown || matches!(value.source, Source::World | Source::Custom) {
+                self.current = value.vessels;
+                self.source = value.source;
+                self.loaded = Some(Instant::now());
+            }
         }
+        let enabled = crate::live::ENABLED && enabled;
         self.fetch.start_when_due(
             runtime,
-            crate::live::ENABLED && enabled,
+            enabled,
             (Some(REFRESH), RETRY),
-            repaint,
+            repaint.clone(),
             download,
         );
+        // Slow before it ever answered (a slow refresh of shown ships is not failing).
+        let world_shown =
+            self.loaded.is_some() && matches!(self.source, Source::World | Source::Custom);
+        let slow = !world_shown && self.fetch.waiting().is_some_and(|w| w >= SLOW_FEED);
+        let feed_fails = self.fetch.error().is_some()
+            || self.downloaded == Some(Source::FinlandFallback)
+            || slow;
+        self.update_open_waters(runtime, enabled && feed_fails, view, repaint.clone());
+        // AISStream only while Open Waters fails too.
+        let backup_fails = self.open_waters.error().is_some();
+        self.update_stream(
+            runtime,
+            enabled && feed_fails && backup_fails,
+            view,
+            repaint,
+        );
+    }
+
+    /// Open Waters while the worldwide feed fails: asked as the view moves, its ships
+    /// shown; stopped when the feed answers again.
+    fn update_open_waters(
+        &mut self,
+        runtime: &crate::runtime::ServiceRuntime,
+        wanted: bool,
+        view: crate::ViewQuery,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) {
+        if !wanted {
+            self.open_waters.stop();
+            if self.source == Source::OpenWaters {
+                self.current = Arc::from([]);
+                self.loaded = None;
+            }
+            return;
+        }
+        if let Some(answer) = self.open_waters.update(runtime, view, repaint) {
+            self.current = answer.vessels.into();
+            self.open_waters_credit = answer.attributions;
+            self.source = Source::OpenWaters;
+            self.loaded = Some(Instant::now());
+        }
+    }
+
+    /// AISStream while the worldwide feed and Open Waters fail and a key is set:
+    /// started, moved with the view, its ships shown; stopped when either answers.
+    fn update_stream(
+        &mut self,
+        runtime: &crate::runtime::ServiceRuntime,
+        wanted: bool,
+        view: crate::ViewQuery,
+        repaint: impl Fn() + Send + Sync + 'static,
+    ) {
+        let key = crate::keys::get(crate::keys::AISSTREAM).filter(|_| wanted);
+        let Some(key) = key else {
+            if self.stream.take().is_some() && self.source == Source::AisStream {
+                self.current = Arc::from([]);
+                self.loaded = None;
+            }
+            return;
+        };
+        match &self.stream {
+            Some(stream) if stream.key() == key => stream.follow(view),
+            _ => {
+                self.stream = Some(aisstream::AisStream::start(runtime, key, view, repaint));
+            }
+        }
+        if self
+            .streamed
+            .is_none_or(|t| t.elapsed() >= STREAM_SNAPSHOT_EVERY)
+            && let Some(stream) = &self.stream
+        {
+            self.streamed = Some(Instant::now());
+            let ships = stream.ships();
+            if !ships.is_empty() {
+                self.current = ships.into();
+                self.source = Source::AisStream;
+                self.loaded = Some(Instant::now());
+            }
+        }
     }
     /// Shows recorded ships as if just downloaded, for screenshots and offline
     /// demonstrations; the next download is due as after a real one.
@@ -93,21 +199,44 @@ impl LiveVessels {
     pub fn shared_snapshot(&self) -> Option<Arc<[Vessel]>> {
         (!self.snapshot().is_empty()).then(|| self.current.clone())
     }
-    /// The message key of the credit the shown ships ask for: none while none are
-    /// loaded, or for the user's own feed.
-    pub fn credit_key(&self) -> Option<&'static str> {
+    /// The credits the shown ships ask for: none while none are loaded, or for the
+    /// user's own feed. Open Waters' are the network's and then each source's the
+    /// ships came from, one credit each so the line wraps between them.
+    pub fn credits(&self, lang: globecraft_core::language::Lang) -> Vec<String> {
         if self.current.is_empty() {
-            return None;
+            return Vec::new();
         }
-        match self.source {
-            Source::World => Some("vessels-credit"),
-            Source::Custom => None,
-            Source::FinlandFallback => Some("vessels-fallback-credit"),
-        }
+        let key = match self.source {
+            Source::World => "vessels-credit",
+            Source::Custom => return Vec::new(),
+            Source::FinlandFallback => "vessels-fallback-credit",
+            Source::AisStream => "vessels-aisstream-credit",
+            Source::OpenWaters => {
+                let mut credits = self.open_waters_credit.clone();
+                if let Some(network) = credits.first_mut() {
+                    *network = lang.format(
+                        "vessels-openwaters-credit",
+                        &[("network", network.as_str().into())],
+                    );
+                }
+                return credits;
+            }
+        };
+        vec![lang.text(key).to_owned()]
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
-        if let Some(error) = self.fetch.error() {
+        if let Some(error) = self.stream.as_ref().and_then(|s| s.error()) {
+            return format!("AISStream: {error}");
+        }
+        if let Some(error) = self
+            .open_waters
+            .error()
+            .filter(|_| self.source != Source::OpenWaters || self.loaded.is_none())
+        {
+            return format!("Open Waters AIS: {error}");
+        }
+        if let Some(error) = self.fetch.error().filter(|_| self.stream.is_none()) {
             return format!("AIS: {error}");
         }
         if self.loaded.is_none() {
@@ -117,6 +246,8 @@ impl LiveVessels {
             Source::World => "vessels-world-status",
             Source::Custom => "vessels-custom-status",
             Source::FinlandFallback => "vessels-fallback-status",
+            Source::AisStream => "vessels-aisstream-status",
+            Source::OpenWaters => "vessels-openwaters-status",
         };
         lang.format(id, &[("count", self.snapshot().len().into())])
     }

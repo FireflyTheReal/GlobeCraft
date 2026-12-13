@@ -49,6 +49,10 @@ pub(crate) const AIRCRAFT_USER_AGENT: &str =
     user_agent!("live aircraft viewer; OpenSky / ADSB.lol");
 pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
+/// Open Waters asks every request to name the app, its version and a URL.
+pub(crate) const OPEN_WATERS_USER_AGENT: &str = user_agent!(
+    "live vessel viewer; Open Waters AIS; +https://github.com/FireflyTheReal/GlobeCraft"
+);
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDACS");
 pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES GLM");
@@ -165,6 +169,16 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::OnDemand,
     },
     Service {
+        id: "etopo-global-heights",
+        name: "NOAA ETOPO 2022 global heights (ERDDAP)",
+        name_key: None,
+        category: Category::MapData,
+        hosts: &["oceanwatch.pifsc.noaa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        // About 37 MB, kept on disk: asked once, again 10 min after a failure.
+        limit: RequestLimit::Every(600),
+    },
+    Service {
         id: "overture-buildings",
         name: "Overture Maps buildings",
         name_key: None,
@@ -237,6 +251,36 @@ pub static SERVICES: &[Service] = &[
         hosts: &["api.openseafeed.com"],
         user_agent: Some(VESSELS_USER_AGENT),
         limit: RequestLimit::Every(120),
+    },
+    Service {
+        id: "eumetsat-data-store",
+        name: "EUMETSAT Data Store (MTG lightning)",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["api.eumetsat.int"],
+        user_agent: Some(LIGHTNING_USER_AGENT),
+        limit: RequestLimit::Every(150),
+    },
+    Service {
+        id: "openwaters-ais",
+        name: "Open Waters AIS",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["ais.openwaters.io"],
+        user_agent: Some(OPEN_WATERS_USER_AGENT),
+        // The view's area while the worldwide feed fails: every 60 s, and when the
+        // view leaves the area asked (5 s apart at least; 120 a minute allowed).
+        limit: RequestLimit::Every(60),
+    },
+    Service {
+        id: "aisstream",
+        name: "AISStream.io",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["stream.aisstream.io"],
+        user_agent: None,
+        // One WebSocket, kept open while the ships show and the worldwide feed fails.
+        limit: RequestLimit::Parallel(1),
     },
     Service {
         id: "digitraffic",
@@ -736,6 +780,14 @@ mod tests {
         assert_eq!(
             host_of_url(crate::updater::RELEASES_URL),
             Some("github.com")
+        );
+        let heights = SERVICES
+            .iter()
+            .find(|service| service.id == "etopo-global-heights")
+            .unwrap();
+        assert_eq!(
+            host_of_url(crate::tiles::global_heights::URL),
+            Some(heights.hosts[0])
         );
     }
 

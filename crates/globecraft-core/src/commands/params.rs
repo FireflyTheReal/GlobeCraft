@@ -477,6 +477,8 @@ params! {
         pub colours: Option<String>,
         pub ground_only: Option<bool>,
         pub split: Option<f64>,
+        pub full: Option<bool>,
+        pub swap: Option<bool>,
     }
 
     /// `layer.show`

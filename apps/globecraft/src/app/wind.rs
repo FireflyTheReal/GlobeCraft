@@ -1,5 +1,7 @@
-//! The wind (D6): particles carried by NOAA GFS's 10 m wind over the globe, their
-//! trails coloured by its speed (`globecraft_render::wind` moves them; this draws).
+//! The wind (D6): particles carried by NOAA GFS's 10 m wind over the globe, as
+//! earth.nullschool.net draws it (Julien, 12 Dec 2026): thin light trails over the
+//! wind's speed in colour on the ground (`screen_rasters`; `globecraft_render::wind`
+//! moves them; this draws).
 use super::App;
 use eframe::egui::{self, Color32, Rect};
 use globecraft_core::layers::MapLayer;
@@ -8,9 +10,12 @@ use std::time::{Duration, Instant};
 
 /// How often the particles move while the wind shows: thirty times a second.
 const STEP_INTERVAL: Duration = Duration::from_millis(33);
-/// A trail's width (points) and its most opacity.
-const TRAIL_WIDTH_POINTS: f32 = 2.0;
-const TRAIL_ALPHA: f32 = 0.95;
+/// A trail's width (points), its colour and its most opacity.
+const TRAIL_WIDTH_POINTS: f32 = 1.2;
+const TRAIL_RGB: [u8; 3] = [255, 255, 255];
+const TRAIL_ALPHA: f32 = 0.8;
+/// The speed's colours on the ground under the trails.
+pub(super) const SPEED_MAP_ALPHA: f32 = 0.55;
 /// The colour scale: calm to storm (m/s and colour), as the legend shows it.
 pub(super) const WIND_SCALE: [(f32, [u8; 3]); 5] = [
     (0.0, [120, 175, 255]),
@@ -54,7 +59,7 @@ fn trails(strokes: &[WindStroke], width: f32) -> egui::Mesh {
             continue;
         }
         let side = egui::vec2(-along.y, along.x) / length * (width / 2.0);
-        let [r, g, b] = wind_colour(stroke.speed_mps);
+        let [r, g, b] = TRAIL_RGB;
         let alpha = (stroke.fade * TRAIL_ALPHA * 255.0).round() as u8;
         let colour = Color32::from_rgba_unmultiplied(r, g, b, alpha);
         let first = mesh.vertices.len() as u32;

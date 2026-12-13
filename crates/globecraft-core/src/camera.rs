@@ -267,6 +267,28 @@ impl Basis {
         let t = -b - disc.sqrt();
         Some(v3_to_ll(self.c + d * t))
     }
+    /// `pick` on the Earth's surface raised by `ground_km` (below the sea when
+    /// negative): where a view over the seafloor looks, the camera itself under sea
+    /// level. Picked on the sea's surface from there, the ray left the globe on its
+    /// far side and a zoom jumped to that land (Julien, 12 Dec 2026).
+    pub fn pick_raised(&self, rect: Rect, pos: Pos2, ground_km: f64) -> Option<(f64, f64)> {
+        if ground_km == 0.0 {
+            return self.pick(rect, pos);
+        }
+        // The raised surface is the surface scaled about the centre: the ray from the
+        // camera scaled the other way meets the surface itself, at the same latitude
+        // and longitude.
+        let scale = 1.0 + ground_km / EARTH_RADIUS_KM;
+        if scale <= 0.0 {
+            return None;
+        }
+        let d = self.ray(rect, pos);
+        let origin = self.c / scale;
+        let geometry = self.model.geometry();
+        geometry
+            .intersect(origin, d)
+            .map(|p| geometry.coordinates(p))
+    }
     /// The box (west, south, east, north in degrees) around the ground seen in
     /// `rect`, from a grid of picks; `None` when no ground shows. A box across the
     /// antimeridian has its west east of its east; one seeing all longitudes (over a
@@ -620,7 +642,7 @@ impl Cam {
         }
         let pick = |cam: &Self, cursor| {
             cam.basis_over_ground(aspect, model, ground_km)
-                .pick(rect, cursor)
+                .pick_raised(rect, cursor, ground_km)
         };
         let before = cursor.and_then(|c| pick(self, c));
         self.zoom(factor);
@@ -769,6 +791,41 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
     use emath::Vec2;
+
+    /// Over the seafloor, 5.6 km down, with the camera 2 km above it (under the sea's
+    /// surface): a zoom toward the cursor stays where it looks.
+    #[test]
+    fn a_zoom_over_the_seafloor_stays_where_it_looks() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
+        for model in [EarthModel::Wgs84, EarthModel::PerfectSphere] {
+            let mut cam = Cam {
+                lat: 22.43,
+                lon: 151.71,
+                heading: 279.0,
+                alt: 2.0,
+                tilt: 60.0,
+                look_up: 0.0,
+            };
+            let start = (cam.lat, cam.lon);
+            for _ in 0..10 {
+                cam.zoom_at_over_ground(
+                    1.2,
+                    Some(Pos2::new(500.0, 400.0)),
+                    rect,
+                    4.0 / 3.0,
+                    model,
+                    -5.6,
+                );
+            }
+            let moved = haversine_km(start, (cam.lat, cam.lon));
+            assert!(
+                moved < 5.0,
+                "{model:?} moved {moved} km to {} {}",
+                cam.lat,
+                cam.lon
+            );
+        }
+    }
 
     #[test]
     fn the_view_box_holds_the_ground_seen_across_the_antimeridian_too() {

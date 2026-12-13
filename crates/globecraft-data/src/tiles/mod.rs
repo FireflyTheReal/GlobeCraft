@@ -467,6 +467,7 @@ mod downloads;
 pub mod source;
 pub use source::{Access, Prefetch, SourceKind, TileSource};
 mod elevation;
+pub mod global_heights;
 pub mod regional;
 mod sheets;
 pub use cache::{

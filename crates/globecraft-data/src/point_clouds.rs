@@ -61,6 +61,8 @@ pub struct Block {
     pub south: f64,
     pub east: f64,
     pub north: f64,
+    /// Its outline as the index gives it (longitude, latitude).
+    pub ring: Vec<(f64, f64)>,
 }
 
 /// The blocks of IGN's index (a STAC-like collection; each feature's polygon is in
@@ -96,6 +98,7 @@ pub fn parse_index(json: &serde_json::Value) -> Vec<Block> {
                 south: fold(|p| p.1, true),
                 east: fold(|p| p.0, false),
                 north: fold(|p| p.1, false),
+                ring: points,
             };
             (block.west.is_finite() && block.north.is_finite()).then_some(block)
         })
@@ -103,6 +106,94 @@ pub fn parse_index(json: &serde_json::Value) -> Vec<Block> {
 }
 
 /// The block holding `(lat, lon)`, if any.
+/// The outline of where points can be loaded: the blocks' edges, less the parts
+/// inside or along another block, so neighbours merge into one area (Julien, 12 Dec
+/// 2026: "mark/outline the region where they can appear"). The index's blocks are
+/// rectangles in longitude and latitude that overlap their neighbours a little.
+pub fn coverage_outline(blocks: &[Block]) -> Vec<Edge> {
+    let mut out = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        let others = || {
+            blocks
+                .iter()
+                .enumerate()
+                .filter(move |(other, _)| *other != index)
+                .map(|(_, b)| b)
+        };
+        for (&a, &b) in block.ring.iter().zip(block.ring.iter().skip(1)) {
+            let vertical = (a.0 - b.0).abs() <= EDGE_SLACK_DEG;
+            let horizontal = (a.1 - b.1).abs() <= EDGE_SLACK_DEG;
+            if vertical == horizontal {
+                // A point, or a slanted edge: kept whole.
+                if !vertical {
+                    out.push([a, b]);
+                }
+                continue;
+            }
+            // The edge as an interval along its axis, at its place across it.
+            let (across, from, to) = if vertical {
+                (a.0, a.1, b.1)
+            } else {
+                (a.1, a.0, b.0)
+            };
+            let (low, high) = (from.min(to), from.max(to));
+            // Just outside the block across the edge: where another block must reach
+            // for the edge to lie inside the area.
+            let (own_low, own_high) = if vertical {
+                (block.west, block.east)
+            } else {
+                (block.south, block.north)
+            };
+            let outside = if (across - own_low).abs() <= (across - own_high).abs() {
+                across - EDGE_PROBE_DEG
+            } else {
+                across + EDGE_PROBE_DEG
+            };
+            let mut gaps = vec![(low, high)];
+            for other in others() {
+                let (lo_across, hi_across, lo_along, hi_along) = if vertical {
+                    (other.west, other.east, other.south, other.north)
+                } else {
+                    (other.south, other.north, other.west, other.east)
+                };
+                if outside <= lo_across || outside >= hi_across {
+                    continue;
+                }
+                gaps = gaps
+                    .into_iter()
+                    .flat_map(|(l, h)| {
+                        let mut kept = Vec::new();
+                        if lo_along > l {
+                            kept.push((l, lo_along.min(h)));
+                        }
+                        if hi_along < h {
+                            kept.push((hi_along.max(l), h));
+                        }
+                        kept
+                    })
+                    .filter(|(l, h)| h - l > EDGE_SLACK_DEG)
+                    .collect();
+            }
+            for (l, h) in gaps {
+                out.push(if vertical {
+                    [(across, l), (across, h)]
+                } else {
+                    [(l, across), (h, across)]
+                });
+            }
+        }
+    }
+    out
+}
+
+/// A block's edge: from and to, as longitude and latitude.
+pub type Edge = [(f64, f64); 2];
+
+/// Coordinates closer than this (degrees) are the same.
+const EDGE_SLACK_DEG: f64 = 1e-6;
+/// How far outside an edge another block is looked for (degrees, about 10 m).
+const EDGE_PROBE_DEG: f64 = 1e-4;
+
 pub fn block_at(blocks: &[Block], lat: f64, lon: f64) -> Option<&Block> {
     blocks
         .iter()
@@ -468,6 +559,7 @@ fn still_serves(had: (f64, f64, f64), wanted: (f64, f64, f64)) -> bool {
 #[derive(Default)]
 pub struct LivePointClouds {
     blocks: Option<Arc<Vec<Block>>>,
+    outline: Option<Arc<Vec<Edge>>>,
     index: crate::live::Fetch<Arc<Vec<Block>>>,
     cloud: Option<Arc<Cloud>>,
     fetch: crate::live::Fetch<Cloud>,
@@ -487,15 +579,18 @@ impl LivePointClouds {
         repaint: impl Fn() + Clone + Send + Sync + 'static,
     ) {
         if let Some(blocks) = self.index.receive("IGN LiDAR HD") {
+            self.outline = Some(Arc::new(coverage_outline(&blocks)));
             self.blocks = Some(blocks);
         }
         if let Some(cloud) = self.fetch.receive("IGN LiDAR HD") {
             self.cloud = Some(Arc::new(cloud));
             self.generation += 1;
         }
-        let wanted = crate::live::ENABLED && enabled && view.altitude_km <= MAX_ALTITUDE_KM;
+        // The index from any height: its outline shows where to zoom in.
+        let layer = crate::live::ENABLED && enabled;
         self.index
-            .start_when_due(runtime, wanted, (None, RETRY), repaint.clone(), index);
+            .start_when_due(runtime, layer, (None, RETRY), repaint.clone(), index);
+        let wanted = layer && view.altitude_km <= MAX_ALTITUDE_KM;
         let Some(blocks) = self.blocks.clone().filter(|_| wanted) else {
             return;
         };
@@ -518,6 +613,12 @@ impl LivePointClouds {
             .start_when_due(runtime, true, (None, RETRY), repaint, move || {
                 load(block, lat, lon, radius)
             });
+    }
+
+    /// Where points can be loaded, outlined (`coverage_outline`), once the index is
+    /// read.
+    pub fn outline(&self) -> Option<Arc<Vec<Edge>>> {
+        self.outline.clone()
     }
 
     /// The points loaded last, wherever the camera is now.
@@ -583,11 +684,31 @@ mod tests {
         ]});
         let blocks = parse_index(&json);
         assert_eq!(blocks.len(), 1);
+        // One block alone: its whole outline.
+        assert_eq!(coverage_outline(&blocks).len(), blocks[0].ring.len() - 1);
         assert_eq!(
             block_at(&blocks, 48.25, -2.24).map(|b| b.id.as_str()),
             Some("DF_EPT")
         );
         assert!(block_at(&blocks, 45.0, 5.0).is_none());
+        // Two neighbours: the edge they share is left out of the outline.
+        let square = |west: f64| Block {
+            id: String::new(),
+            west,
+            south: 0.0,
+            east: west + 1.0,
+            north: 1.0,
+            ring: vec![
+                (west, 0.0),
+                (west, 1.0),
+                (west + 1.0, 1.0),
+                (west + 1.0, 0.0),
+                (west, 0.0),
+            ],
+        };
+        let outline = coverage_outline(&[square(0.0), square(1.0)]);
+        assert_eq!(outline.len(), 6);
+        assert!(!outline.iter().any(|[a, b]| a.0 == 1.0 && b.0 == 1.0));
     }
 
     #[test]

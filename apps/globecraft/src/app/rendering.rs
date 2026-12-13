@@ -140,13 +140,14 @@ impl Renderer {
                             basis: request.basis,
                             cfg: match compare.lidar {
                                 // The LiDAR view: the relief without imagery, sun, air,
-                                // clouds or lights, in its colours and hillshade.
+                                // clouds or lights, in its colours and hillshade; above
+                                // the relief, the global height map's (`terrain: None`).
                                 Some((lidar, terrain)) => RenderCfg {
                                     provider: globecraft_data::tiles::Provider::from_code(
                                         super::lidar_view::PLAIN_BASEMAP_CODE,
                                     )
                                     .unwrap_or(request.cfg.provider),
-                                    terrain: Some(terrain),
+                                    terrain: (!terrain.faded_out()).then_some(terrain),
                                     rel: 0,
                                     atmo: false,
                                     sun: None,
@@ -453,6 +454,10 @@ impl App {
         } else {
             1.0
         };
+        // From afar the LiDAR view shows the global height map: on disk or asked for.
+        if self.active_lidar_view().is_some() {
+            globecraft_data::tiles::global_heights::ensure_on(self.runtime.handle());
+        }
         let compare = match (self.lidar_relief(), self.active_compare()) {
             (Some(lidar), _) => Some(globecraft_render::worker::CompareRelease {
                 rel: globecraft_render::worker::CompareRelease::LIDAR_REL,

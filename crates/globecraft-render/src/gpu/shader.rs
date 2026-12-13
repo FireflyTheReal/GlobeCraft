@@ -38,6 +38,8 @@ pub(super) fn source() -> String {
             u32::from_le_bytes(super::overview::UNDRAWN) as usize,
         ),
         ("MAP_ZOOM", usize::from(super::overview::MAX_TRACKED_ZOOM)),
+        ("FAR_COLS", crate::terrain::far::FAR_COLS),
+        ("FAR_ROWS", crate::terrain::far::FAR_ROWS),
         (
             "GLOBAL_MAX_LEVEL",
             usize::from(super::overview::GLOBAL_MAX_LEVEL),
@@ -67,6 +69,7 @@ pub(super) fn source() -> String {
         ("GLINT_SHININESS", crate::sun::GLINT_SHININESS),
         ("GLINT_MIN_HIGHLIGHT", crate::sun::GLINT_MIN_HIGHLIGHT),
         ("GLINT_SUNSET_COSINE", crate::sun::GLINT_SUNSET_COSINE),
+        ("FAR_MIN_RUN_COSINE", crate::terrain::far::MIN_RUN_COSINE),
         ("AURORA_LOW_KM", crate::aurora::AURORA_LOW_KM),
         ("AURORA_HIGH_KM", crate::aurora::AURORA_HIGH_KM),
         ("AURORA_MIN_CHANCE", crate::aurora::MIN_CHANCE),

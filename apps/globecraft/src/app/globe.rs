@@ -3,9 +3,7 @@ use super::render_wake;
 use super::render_wake::WakeOutcome;
 use super::rendering::RenderSize;
 use super::{OVERVIEW_WARMUP_ALTITUDE_KM, PAN_SPEED_POINTS_PER_SECOND};
-use eframe::egui::{
-    self, Align2, Color32, FontId, Key, PointerButton, Pos2, Rect, Sense, Stroke, Vec2,
-};
+use eframe::egui::{self, Align2, Color32, FontId, Key, PointerButton, Pos2, Rect, Sense, Stroke};
 use globecraft_core::camera::{Basis, Cam};
 use globecraft_core::layers::MapLayer;
 use globecraft_core::math::{now_unix, wrap_lon};
@@ -52,6 +50,9 @@ const AUTO_ROTATE_DEG_PER_SECOND: f64 = 6.0;
 // after a turn over the Alps stopped on an M1 (250 + 230 ms to draw it); 150
 // (2026-11-26).
 const IDLE_RENDER_DELAY: Duration = Duration::from_millis(150);
+/// Relief growing in renders at the lighter size this long after the view last moved
+/// (the tiles of a new view), at full size after.
+const LIGHT_RELIEF_GROWTH_AFTER_MOVE: Duration = Duration::from_secs(2);
 const OVERVIEW_WARMUP_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 impl App {
@@ -175,10 +176,15 @@ impl App {
         // one late jump (seen on a probe and reported by the user, 2026-11-16).
         // A playing time moves the sun every frame: it too renders like a moving
         // camera.
-        let idle = self.frame.last_interact.elapsed() > IDLE_RENDER_DELAY
+        // Only soon after the view moved, though: in a view left still, tile after
+        // tile growing in made every other frame the lighter one, and the relief
+        // flashed coarse and sharp for as long as tiles came (Julien's recording of
+        // 12 Dec 2026, Greenland): there they grow in at full size.
+        let still_for = self.frame.last_interact.elapsed();
+        let idle = still_for > IDLE_RENDER_DELAY
             && !resp.dragged()
             && self.time.speed() == 0.0
-            && relief_step == 0;
+            && (relief_step == 0 || still_for > LIGHT_RELIEF_GROWTH_AFTER_MOVE);
         let render_aspect = (render_rect.width() / render_rect.height()) as f64;
         // Without a setting, moving relief frames shrink while slow, as on the phone.
         let motion_scale = if relief {
@@ -535,18 +541,16 @@ impl App {
         } else if let Some(tex) = &self.frame.texture {
             painter.image(tex.id(), rect, shown, Color32::WHITE);
         }
-        // The swipe compare: the compare release's frame, or the LiDAR view's, right
-        // of the split.
-        if let (Some(split), Some((texture, _))) = (
-            self.split_share(),
+        // The swipe compare: the compare release's frame right of the split, or the
+        // LiDAR view's on its side.
+        if let (Some(side), Some((texture, _))) = (
+            self.second_frame_side(rect),
             self.wayback
                 .compare_texture
                 .as_ref()
                 .filter(|(_, shown)| *shown == compare_release(self)),
         ) {
-            let x = rect.left() + rect.width() * split;
-            let right =
-                painter.with_clip_rect(Rect::from_min_max(Pos2::new(x, rect.top()), rect.max));
+            let right = painter.with_clip_rect(side);
             // Its sky is left to the sky layer too: drawn straight over the main
             // frame, the air's glow of both added up right of the split.
             if let Some(sky) = &self.frame.renderer.displayed_sky_behind {
@@ -998,6 +1002,7 @@ impl App {
         };
         self.paint_time_zones(&faded(MapLayer::TimeZones), &display_basis, rect);
         self.paint_antarctic_claims(painter, &display_basis, rect);
+        self.paint_point_cloud_coverage(painter, &display_basis, rect);
         // All map names share one screen, placed in priority order, each layer
         // where the ones before it left room (painting keeps its own order):
         // the markers of the user's data (always drawn), the room of place
@@ -1291,7 +1296,6 @@ const SPLIT_MENU_WIDTH_POINTS: f32 = 170.0;
 const SPLIT_MENU_HEIGHT_POINTS: f32 = 24.0;
 const SPLIT_MENU_GAP_POINTS: f32 = 14.0;
 const SPLIT_MENU_MARGIN_POINTS: f32 = 6.0;
-const SPLIT_SWAP_SIZE_POINTS: f32 = 22.0;
 
 impl App {
     /// The Wayback swipe compare's split: a vertical line with a knob that drags left and
@@ -1301,22 +1305,26 @@ impl App {
         let Some(mut compare) = self.active_compare() else {
             return;
         };
-        let split = super::lidar_view::split_handle(
+        let help = self.lang.text("wayback-compare-swap-tooltip");
+        let input = super::lidar_view::split_handle(
             ui,
             painter,
             rect,
             compare.split,
             "wayback_compare_split",
+            help,
         );
-        if split != compare.split {
-            compare.split = split;
+        if input.split != compare.split {
+            compare.split = input.split;
             // Only the cut between the two finished frames moves: no new raster,
             // and no switch to the lower-resolution frames of a moving camera.
             self.wayback.compare = Some(compare);
         }
+        if input.swap {
+            self.run_reporting("layer.waybackCompare", serde_json::json!({ "swap": true }));
+        }
         let x = rect.left() + rect.width() * compare.split;
-        let knob = Pos2::new(x, rect.center().y);
-        // Each side's date, as a drop-down at the top, and a swap button under the knob.
+        // Each side's date, as a drop-down at the top; the knob exchanges them.
         let top = rect.top() + SPLIT_MENU_MARGIN_POINTS;
         let sides = [
             (
@@ -1349,21 +1357,6 @@ impl App {
                 let date = self.wayback.releases[index].date.clone();
                 self.run_reporting("layer.waybackCompare", serde_json::json!({ param: date }));
             }
-        }
-        let swap = Rect::from_center_size(
-            knob + Vec2::new(
-                0.0,
-                super::lidar_view::SPLIT_KNOB_RADIUS_POINTS + SPLIT_SWAP_SIZE_POINTS,
-            ),
-            Vec2::splat(SPLIT_SWAP_SIZE_POINTS),
-        );
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(swap));
-        if child
-            .add(egui::Button::new("⇄").small())
-            .on_hover_text(self.lang.text("wayback-compare-swap-tooltip"))
-            .clicked()
-        {
-            self.run_reporting("layer.waybackCompare", serde_json::json!({ "swap": true }));
         }
     }
 }

@@ -5,7 +5,6 @@
 use super::App;
 use eframe::egui::{self, Color32, Rect, Stroke};
 use globecraft_core::{camera::Basis, layers::MapLayer};
-use globecraft_data::lightning::WINDOW_SECS;
 
 /// A flash's dot: radius by its energy (points), between these.
 const MIN_RADIUS_POINTS: f32 = 1.5;
@@ -41,14 +40,15 @@ impl App {
         let scale = self.settings.map_scale;
         for flash in &flashes.flashes {
             let age = now - flash.unix;
-            if !(0.0..WINDOW_SECS).contains(&age) {
+            let window = f64::from(flash.window_secs);
+            if !(0.0..window).contains(&age) {
                 continue;
             }
             let surface = basis.surface_position(f64::from(flash.lat), f64::from(flash.lon));
             let Some(at) = basis.project(surface, rect) else {
                 continue;
             };
-            let share = (age / WINDOW_SECS) as f32;
+            let share = (age / window) as f32;
             let radius = (MIN_RADIUS_POINTS
                 + RADIUS_POINTS_PER_DECADE * flash.energy_fj.max(1.0).log10())
             .clamp(MIN_RADIUS_POINTS, MAX_RADIUS_POINTS)

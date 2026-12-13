@@ -63,6 +63,40 @@ pub struct LayerPreferences {
     pub terrain_surface: bool,
     /// The sea's depths as relief under the water's colour (`layer.seafloor`).
     pub seafloor: bool,
+    /// The LiDAR view (`layer.lidarView`): shown while 3D Terrain is.
+    pub lidar_view: LidarViewPreferences,
+}
+
+/// The LiDAR view's settings, kept across launches (Julien, 12 Dec 2026: "remember
+/// setting").
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LidarViewPreferences {
+    /// Shown whenever 3D Terrain is.
+    pub on: bool,
+    /// Grey, the hillshade alone, instead of coloured by height.
+    pub relief: bool,
+    /// Of the Point clouds layer, only the points classed as ground.
+    pub ground_only: bool,
+    /// Over the whole view instead of beside a split.
+    pub full: bool,
+    /// Left of the split instead of right of it.
+    pub left: bool,
+    /// Where the split runs, as a share of the view's width.
+    pub split: f32,
+}
+
+impl Default for LidarViewPreferences {
+    fn default() -> Self {
+        Self {
+            on: false,
+            relief: false,
+            ground_only: false,
+            full: false,
+            left: false,
+            split: 0.5,
+        }
+    }
 }
 
 /// Regional terrain models switched away from their default, one bit per tile source
@@ -309,6 +343,7 @@ impl Default for LayerPreferences {
             building_models_off: BuildingModelsOff::default(),
             terrain_surface: false,
             seafloor: false,
+            lidar_view: LidarViewPreferences::default(),
         }
     }
 }

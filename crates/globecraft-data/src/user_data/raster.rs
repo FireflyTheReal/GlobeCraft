@@ -250,7 +250,7 @@ impl RasterTiles {
             return;
         }
         self.date = date;
-        if self.template.contains("{date}") {
+        if self.template.contains("{date}") || self.template.contains("{slot}") {
             if let Ok(mut shared) = self.shared.lock() {
                 let shared = &mut *shared;
                 shared.day += 1;

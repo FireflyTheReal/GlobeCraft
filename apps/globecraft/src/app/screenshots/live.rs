@@ -588,6 +588,48 @@ fn aircraft_are_replayed_from_the_session() {
     assert!(h.state().time_dim(MapLayer::Flights) < 1.0);
 }
 
+/// The ships layer as it loads from the network: OpenSeaFeed's worldwide snapshot,
+/// or while it fails (it has hung since 13 Dec 2026) Open Waters AIS for the view's
+/// area. Prints the credit shown. Manual: needs the network.
+#[test]
+#[ignore = "manual: loads live ships from the network"]
+fn live_ships_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut settings = Settings::default();
+    settings.set_layer_visible(globecraft_core::layers::MapLayer::Vessels, true);
+    let mut h = harness_with(settings);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 53.8, "lon": 8.6, "altitude_km": 250.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
+        )
+        .unwrap();
+    let started = std::time::Instant::now();
+    // Until the worldwide feed's ships or Open Waters' show (Finland's come first).
+    let settled = |app: &App| {
+        let credit = app.live.vessels.credits(app.lang).join(" ");
+        !app.live.vessels.snapshot().is_empty() && !credit.contains("Fintraffic")
+    };
+    while !settled(h.state()) && started.elapsed().as_secs() < 150 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let lang = h.state().lang;
+    println!(
+        "ships after {:.0} s: {}; {}; credit {:?}",
+        started.elapsed().as_secs_f64(),
+        h.state().live.vessels.snapshot().len(),
+        h.state().live.vessels.status(lang),
+        h.state().live.vessels.credits(lang)
+    );
+    assert!(!h.state().live.vessels.snapshot().is_empty(), "no ships");
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "35-live-ships");
+}
+
 /// F1: a ship picked (here by its command), its Ship tab, and followed from behind
 /// and from its bridge. Manual.
 #[test]

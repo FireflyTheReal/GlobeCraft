@@ -99,6 +99,8 @@ struct View {
     /// The LiDAR view (`RenderCfg::lidar`): on (1), the heights its colours span, and
     /// grey (1).
     lidar: [f32; 4],
+    /// The global height map for the LiDAR view from afar (`terrain::far`): held (1).
+    far: [f32; 4],
 }
 pub(super) struct Context<'a> {
     pub device: &'a wgpu::Device,
@@ -145,6 +147,10 @@ pub(super) struct Overview {
     aerial_for: Option<std::sync::Arc<crate::atmosphere::aerial::Aerial>>,
     /// Bound for the walk without the relief.
     no_walk: wgpu::Buffer,
+    /// The global height map's grid (`terrain::far`, whole metres), once it is on
+    /// disk: a texel until then.
+    far: (wgpu::Texture, wgpu::TextureView),
+    far_held: bool,
     staging: wgpu::Buffer,
     pixels: usize,
     dependency_count: usize,
@@ -162,6 +168,29 @@ pub(super) fn buffer(
         usage,
         mapped_at_creation: false,
     })
+}
+/// The far heights' texture (`terrain::far`): whole metres, one per texel.
+fn far_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("GlobeCraft far heights"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R16Sint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    (texture, view)
 }
 /// A read-only table for the shader.
 /// The air buffer (`Overview::air`), its tables in place.
@@ -227,6 +256,8 @@ impl Overview {
                 16,
                 wgpu::BufferUsages::STORAGE,
             ),
+            far: far_texture(device, 1, 1),
+            far_held: false,
             staging: buffer(
                 device,
                 "GlobeCraft overview readback",
@@ -325,6 +356,38 @@ impl Overview {
                 usage: wgpu::BufferUsages::STORAGE,
             });
             self.water_for = Some(water.clone());
+        }
+        // The LiDAR view from afar: the height map, sent once it is on disk.
+        let far = request
+            .cfg
+            .lidar
+            .and_then(|_| crate::terrain::far::shared());
+        if let Some(far) = far
+            && !self.far_held
+        {
+            use crate::terrain::far::{FAR_COLS, FAR_ROWS};
+            let texture = far_texture(device, FAR_COLS as u32, FAR_ROWS as u32);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture.0,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(far.heights()),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some((FAR_COLS * 2) as u32),
+                    rows_per_image: Some(FAR_ROWS as u32),
+                },
+                wgpu::Extent3d {
+                    width: FAR_COLS as u32,
+                    height: FAR_ROWS as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.far = texture;
+            self.far_held = true;
         }
         let aurora = request.cfg.aurora.as_ref();
         if let Some(aurora) = aurora
@@ -494,6 +557,16 @@ impl Overview {
                     f32::from(u8::from(lidar.grey)),
                 ]
             }),
+            far: [
+                if far.is_some() && self.far_held {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+                0.0,
+                0.0,
+            ],
         };
         let mut table = vec![[u32::MAX; 4]; TILE_TABLE_SIZE];
         for (&key, &layer) in slots {
@@ -565,6 +638,10 @@ impl Overview {
                 wgpu::BindGroupEntry {
                     binding: 9,
                     resource: means.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::TextureView(&self.far.1),
                 },
             ],
         });
@@ -843,7 +920,7 @@ mod tests {
             .filter(|(_, global)| matches!(global.space, naga::AddressSpace::Storage { .. }))
             .count();
         assert!(storage <= 8, "{storage} storage buffers");
-        assert_eq!(std::mem::size_of::<View>(), 512);
+        assert_eq!(std::mem::size_of::<View>(), 528);
         assert_eq!(std::mem::offset_of!(View, lidar), 496);
         assert_eq!(std::mem::offset_of!(View, lights), 160);
         assert_eq!(std::mem::offset_of!(View, origin), 176);

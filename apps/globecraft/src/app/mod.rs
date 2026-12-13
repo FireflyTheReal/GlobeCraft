@@ -70,6 +70,7 @@ mod panes;
 mod picked;
 mod place_paths;
 mod places;
+mod point_cloud_coverage;
 mod pointer;
 mod poster;
 mod poster_large;

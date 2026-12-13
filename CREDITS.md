@@ -37,6 +37,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [3DEP](https://www.usgs.gov/3d-elevation-program), U.S. Geological Survey (The National Map) | USA terrain, up to 1 m, over Mapterhorn | Public domain |
 | [RGE ALTI](https://geoservices.ign.fr/rgealti), IGN, via the Géoplateforme | France 1 m terrain over Mapterhorn | Licence Ouverte 2.0 |
 | [Open Waters Seascape](https://openwaters.io/charts/seascape#license) — © Open Water Software, LLC (EMODnet, GEBCO and lake surveys) | The Seafloor (sea depths under the water's colour) | CC BY 4.0; not for navigation |
+| [ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model), NOAA National Centers for Environmental Information, via the NOAA PIFSC ERDDAP | Coarse global heights (5′ grid, to both poles) for 3D terrain while offline or when the terrain server fails | Public domain (U.S. Government work) |
 | [ArcticDEM](https://www.pgc.umn.edu/data/arcticdem/) and [REMA](https://www.pgc.umn.edu/data/rema/), Polar Geospatial Center (NSF-OPP awards 1043681, 1559691, 1542736 and 1810976); EGM2008 geoid via PGC | Arctic (outside Alaska) and Antarctic 2 m terrain over Mapterhorn | CC BY 4.0 |
 | [HRDEM Mosaic](https://open.canada.ca/data/en/dataset/0fe65119-e96e-4a57-8bfe-9d9245fba06b), Natural Resources Canada | Canada 1–2 m terrain and surface over Mapterhorn | Open Government Licence – Canada |
 | [New Zealand LiDAR 1 m DEM and DSM](https://github.com/linz/elevation), Toitū Te Whenua Land Information New Zealand | New Zealand 1 m terrain and surface over Mapterhorn | CC BY 4.0 |
@@ -112,6 +113,9 @@ the app shows the matching attribution on screen while a source is in use.
 | [ADSB.lol](https://www.adsb.lol/) | Aircraft positions near you | ODbL |
 | [CelesTrak](https://celestrak.org/) | Satellite orbital elements (stations, GNSS, weather and brightest groups) | Free to use with attribution |
 | [OpenSeaFeed](https://openseafeed.com/) | Ship (AIS) positions | Service terms |
+| [EUMETSAT](https://www.eumetsat.int/) | Meteosat (MTG) lightning flashes with the user's own key, and live MTG GeoColour pictures (EUMETView) | EUMETSAT data policy |
+| [Open Waters AIS](https://openwaters.io/ais/) (Open Water Software, LLC) | Ship (AIS) positions in and around the view when OpenSeaFeed fails, without an account; each source's attribution (AISHub, aisstream.io, BarentsWatch under NLOD, …) is shown with its ships | Per source; personal use free |
+| [AISStream.io](https://aisstream.io/) | Ship (AIS) positions when OpenSeaFeed and Open Waters fail, with the user's own key (closes 31 Dec 2026) | Service terms |
 | [Fintraffic Digitraffic](https://www.digitraffic.fi/) | Finnish ship positions (fallback) | CC BY 4.0 |
 | [RainViewer](https://www.rainviewer.com/) | Precipitation radar | Free for personal, educational and small community use; attribution |
 | [Matt Eason's cloud map](https://clouds.matteason.co.uk/) (from EUMETSAT and other satellite data) | Global clouds | Attribution |

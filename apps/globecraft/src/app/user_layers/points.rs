@@ -44,6 +44,8 @@ const PULSE_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 /// The library's earthquake feed (USGS): its points' third coordinate is the depth of
 /// the focus in kilometres (F5).
 pub(in crate::app) const EARTHQUAKES_PRESET: &str = "earthquakes";
+/// Library sources whose points are drawn one by one, however close.
+const UNCLUSTERED_PRESETS: [&str; 2] = [EARTHQUAKES_PRESET, "active_fires"];
 /// Earthquakes by the depth of their focus (km), shallow to deep, as USGS colours them:
 /// the deepest band past the last limit.
 pub(in crate::app) const DEPTH_BANDS_KM: [f64; 5] = [35.0, 70.0, 150.0, 300.0, 500.0];
@@ -194,7 +196,26 @@ pub(super) fn layer_points(
     let mut pulses: Vec<(f64, Pulse)> = Vec::new();
     let quakes = layer.preset.as_deref() == Some(EARTHQUAKES_PRESET);
     let span = time.time.window_secs().unwrap_or(QUAKE_FEED_SPAN_SECS);
-    for group in cluster(&inputs, CLUSTER_RADIUS_POINTS * scale) {
+    // Earthquakes and fires each stand alone, never in a count (Julien, 12 Dec 2026).
+    let groups = if layer
+        .preset
+        .as_deref()
+        .is_some_and(|p| UNCLUSTERED_PRESETS.contains(&p))
+    {
+        // The strongest drawn last, on top.
+        let mut order: Vec<usize> = (0..inputs.len()).collect();
+        order.sort_by(|&a, &b| inputs[a].weight.total_cmp(&inputs[b].weight));
+        order
+            .into_iter()
+            .map(|i| globecraft_render::overlays::clusters::Cluster {
+                leader: i,
+                members: vec![i],
+            })
+            .collect()
+    } else {
+        cluster(&inputs, CLUSTER_RADIUS_POINTS * scale)
+    };
+    for group in groups {
         let (leader, at) = on_screen[group.leader];
         let members: Vec<usize> = group.members.iter().map(|&m| on_screen[m].0).collect();
         let radius = if members.len() == 1 {

@@ -758,12 +758,17 @@ impl App {
         use crate::app::lidar_view::LidarColours;
         let lang = self.lang;
         let view = self.active_lidar_view();
+        let enabled = self.command_state("layer.lidarView", &json!(null)).enabled;
         ui.horizontal(|ui| {
             ui.add_space(INDENT + 46.0);
             let mut on = view.is_some();
             if ui
-                .checkbox(&mut on, lang.text("lidar-view-label"))
+                .add_enabled(
+                    enabled,
+                    egui::Checkbox::new(&mut on, lang.text("lidar-view-label")),
+                )
                 .on_hover_text(lang.text("lidar-view-tooltip"))
+                .on_disabled_hover_text(lang.text("lidar-view-needs-terrain"))
                 .changed()
             {
                 self.run_reporting("layer.lidarView", json!({"enabled": on}));
@@ -793,6 +798,17 @@ impl App {
                 .changed()
             {
                 self.run_reporting("layer.lidarView", json!({"ground_only": ground}));
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(INDENT + 70.0);
+            let mut full = view.full;
+            if ui
+                .checkbox(&mut full, lang.text("lidar-view-full"))
+                .on_hover_text(lang.text("lidar-view-full-tooltip"))
+                .changed()
+            {
+                self.run_reporting("layer.lidarView", json!({"full": full}));
             }
         });
         note(ui, t, lang.text("lidar-view-legend"));

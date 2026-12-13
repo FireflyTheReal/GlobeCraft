@@ -8,6 +8,7 @@
 use super::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use globecraft_core::layers::MapLayer;
+use globecraft_data::settings::layers::LidarViewPreferences;
 
 /// How the LiDAR view colours its points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,19 +46,56 @@ impl LidarColours {
 /// The LiDAR view's split and how it draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LidarView {
-    /// Where the split runs, as a share of the view's width: the LiDAR view is right
-    /// of it.
+    /// Where the split runs, as a share of the view's width.
     pub(super) split: f32,
     pub(super) colours: LidarColours,
     pub(super) ground_only: bool,
+    /// Over the whole view: no split.
+    pub(super) full: bool,
+    /// Left of the split instead of right of it.
+    pub(super) left: bool,
 }
 
 impl Default for LidarView {
     fn default() -> Self {
+        Self::from_preferences(LidarViewPreferences::default())
+    }
+}
+
+impl LidarView {
+    fn from_preferences(p: LidarViewPreferences) -> Self {
         Self {
-            split: 0.5,
-            colours: LidarColours::Height,
-            ground_only: false,
+            split: p.split,
+            colours: if p.relief {
+                LidarColours::Relief
+            } else {
+                LidarColours::Height
+            },
+            ground_only: p.ground_only,
+            full: p.full,
+            left: p.left,
+        }
+    }
+
+    /// Where it is drawn in `rect`: the whole of it, or one side of the split.
+    pub(super) fn side(&self, rect: Rect) -> Rect {
+        let x = rect.left() + rect.width() * self.split;
+        if self.full {
+            rect
+        } else if self.left {
+            Rect::from_min_max(rect.min, Pos2::new(x, rect.bottom()))
+        } else {
+            Rect::from_min_max(Pos2::new(x, rect.top()), rect.max)
+        }
+    }
+
+    /// The split in `width_px` pixels, and whether the LiDAR view is left of it, as
+    /// the GPU passes test a pixel (`buildings_depth.wgsl`, `lidar_shading.wgsl`).
+    pub(super) fn split_px(&self, width_px: f32) -> (f32, bool) {
+        if self.full {
+            (f32::MIN, false)
+        } else {
+            (width_px * self.split, self.left)
         }
     }
 }
@@ -75,6 +113,9 @@ const MIN_SPAN_M: f64 = 10.0;
 const MAX_SPAN_M: f64 = 4_000.0;
 const SPAN_BELOW_SHARE: f64 = 0.35;
 const SPAN_ABOVE_SHARE: f64 = 0.65;
+/// Above the relief the view shows the whole globe's heights (`terrain::far`): from the
+/// sea (deep blue) to the high mountains (red).
+const FAR_SPAN_HIGH_M: f32 = 5_000.0;
 
 /// Width of the grab area round a split, and its knob (points).
 const SPLIT_GRAB_POINTS: f32 = 24.0;
@@ -83,29 +124,51 @@ pub(super) const SPLIT_KNOB_RADIUS_POINTS: f32 = 13.0;
 const TITLE_GAP_POINTS: f32 = 14.0;
 const TITLE_MARGIN_POINTS: f32 = 8.0;
 
-/// A swipe split across `rect` at `split` (share of its width): a vertical line with
-/// a knob that drags left and right. The split where it was dragged to. Registered
-/// after the globe's own input, so a drag that starts on it moves it, not the globe.
+/// What a swipe split was asked: where it was dragged to, and whether its knob was
+/// clicked (exchange the sides).
+pub(super) struct SplitInput {
+    pub(super) split: f32,
+    pub(super) swap: bool,
+}
+
+/// A swipe split across `rect` at `split` (share of its width): a vertical line that
+/// drags left and right anywhere along it, with a knob that also exchanges the sides
+/// when clicked (Julien, 12 Dec 2026). Registered after the globe's own input, so a
+/// drag that starts on it moves it, not the globe.
 pub(super) fn split_handle(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
     rect: Rect,
     split: f32,
     id: &str,
-) -> f32 {
+    swap_help: &str,
+) -> SplitInput {
     let x = rect.left() + rect.width() * split;
     let grab = Rect::from_x_y_ranges(
         (x - SPLIT_GRAB_POINTS / 2.0)..=(x + SPLIT_GRAB_POINTS / 2.0),
         rect.y_range(),
     );
     let handle = ui.interact(grab, ui.id().with(id), Sense::drag());
-    if handle.hovered() || handle.dragged() {
+    let knob_at = Pos2::new(x, rect.center().y);
+    let knob_hit = ui.interact(
+        Rect::from_center_size(knob_at, Vec2::splat(SPLIT_KNOB_RADIUS_POINTS * 2.0)),
+        ui.id().with(id).with("knob"),
+        Sense::click_and_drag(),
+    );
+    if handle.hovered() || handle.dragged() || knob_hit.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
+    if knob_hit.hovered() && !knob_hit.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let knob_hit = knob_hit.on_hover_text(swap_help);
+    let swap = knob_hit.clicked();
     let mut split = split;
-    if handle.dragged()
-        && let Some(pointer) = handle.interact_pointer_pos()
-    {
+    let dragged = [&handle, &knob_hit]
+        .into_iter()
+        .find(|r| r.dragged())
+        .and_then(|r| r.interact_pointer_pos());
+    if let Some(pointer) = dragged {
         split = ((pointer.x - rect.left()) / rect.width())
             .clamp(super::wayback::MIN_SPLIT, 1.0 - super::wayback::MIN_SPLIT);
         ui.ctx().request_repaint();
@@ -126,25 +189,33 @@ pub(super) fn split_handle(
     painter.text(
         knob,
         egui::Align2::CENTER_CENTER,
-        "◀▶",
-        egui::FontId::proportional(10.0),
+        "⇄",
+        egui::FontId::proportional(14.0),
         Color32::WHITE,
     );
-    split
+    SplitInput { split, swap }
 }
 
 impl App {
-    /// Where the split shown runs (share of the view's width): the LiDAR view's, or
-    /// Wayback's compare's.
-    pub(super) fn split_share(&self) -> Option<f32> {
+    /// Where the second frame shows in `rect`: the LiDAR view's side, or right of
+    /// Wayback's compare's split.
+    pub(super) fn second_frame_side(&self, rect: Rect) -> Option<Rect> {
         self.active_lidar_view()
-            .map(|view| view.split)
-            .or_else(|| self.active_compare().map(|compare| compare.split))
+            .map(|view| view.side(rect))
+            .or_else(|| {
+                self.active_compare().map(|compare| {
+                    let x = rect.left() + rect.width() * compare.split;
+                    Rect::from_min_max(Pos2::new(x, rect.top()), rect.max)
+                })
+            })
     }
 
-    /// The LiDAR view, while the Earth is shown.
+    /// The LiDAR view, while it is on and 3D Terrain shows on the Earth (it is drawn
+    /// from the relief: off with it, back with it).
     pub(super) fn active_lidar_view(&self) -> Option<LidarView> {
-        self.live.lidar_view.filter(|_| self.earth_shown())
+        let prefs = self.settings.layers.lidar_view;
+        (prefs.on && self.layer(MapLayer::Terrain) && self.earth_shown())
+            .then(|| LidarView::from_preferences(prefs))
     }
 
     /// The relief as the frame draws it (exaggeration, fade, seafloor, smoothing):
@@ -175,9 +246,17 @@ impl App {
             f64::from(self.settings.layers.terrain_exaggeration).max(f64::MIN_POSITIVE);
         let ground_m = self.motion.ground_km * 1000.0 / exaggeration;
         let span = (self.cam.alt * 1000.0 * SPAN_PER_ALTITUDE).clamp(MIN_SPAN_M, MAX_SPAN_M);
+        let (low_m, high_m) = if self.lidar_terrain().faded_out() {
+            (0.0, FAR_SPAN_HIGH_M)
+        } else {
+            (
+                (ground_m - span * SPAN_BELOW_SHARE) as f32,
+                (ground_m + span * SPAN_ABOVE_SHARE) as f32,
+            )
+        };
         Some(globecraft_render::LidarRelief {
-            low_m: (ground_m - span * SPAN_BELOW_SHARE) as f32,
-            high_m: (ground_m + span * SPAN_ABOVE_SHARE) as f32,
+            low_m,
+            high_m,
             grey: self
                 .active_lidar_view()
                 .is_some_and(|view| view.colours == LidarColours::Relief),
@@ -199,26 +278,37 @@ impl App {
             ),
             None => None,
         };
-        let changes = colours.is_some() || p.ground_only.is_some() || p.split.is_some();
+        let changes = colours.is_some()
+            || p.ground_only.is_some()
+            || p.split.is_some()
+            || p.full.is_some()
+            || p.swap.is_some();
         let enabled = p
             .enabled
             .unwrap_or(changes || self.active_lidar_view().is_none());
+        let prefs = &mut self.settings.layers.lidar_view;
         if !enabled {
-            self.live.lidar_view = None;
+            prefs.on = false;
             return Ok(serde_json::json!({"lidar_view": false}));
         }
-        let mut view = self.live.lidar_view.unwrap_or_default();
+        prefs.on = true;
         if let Some(colours) = colours {
-            view.colours = colours;
+            prefs.relief = colours == LidarColours::Relief;
         }
         if let Some(ground_only) = p.ground_only {
-            view.ground_only = ground_only;
+            prefs.ground_only = ground_only;
         }
         if let Some(split) = p.split {
-            view.split =
+            prefs.split =
                 (split as f32).clamp(super::wayback::MIN_SPLIT, 1.0 - super::wayback::MIN_SPLIT);
         }
-        self.live.lidar_view = Some(view);
+        if let Some(full) = p.full {
+            prefs.full = full;
+        }
+        if p.swap == Some(true) {
+            prefs.left = !prefs.left;
+        }
+        let view = LidarView::from_preferences(*prefs);
         if !self.layer(MapLayer::Terrain) {
             self.settings.set_layer_visible(MapLayer::Terrain, true);
         }
@@ -230,18 +320,29 @@ impl App {
             "colours": view.colours.code(),
             "ground_only": view.ground_only,
             "split": view.split,
+            "full": view.full,
+            "left": view.left,
         }))
     }
 
-    /// The LiDAR view's split, and its title right of the split's top.
+    /// The LiDAR view's split (none over the whole view), and its title at the top of
+    /// its side.
     pub(super) fn lidar_split(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, rect: Rect) {
         let Some(mut view) = self.active_lidar_view() else {
             return;
         };
-        let split = split_handle(ui, painter, rect, view.split, "lidar_view_split");
-        if split != view.split {
-            view.split = split;
-            self.live.lidar_view = Some(view);
+        if !view.full {
+            let help = self.lang.text("lidar-view-swap-tooltip");
+            let input = split_handle(ui, painter, rect, view.split, "lidar_view_split", help);
+            if input.split != view.split {
+                // Only the cut moves: kept as it is dragged, saved with the settings.
+                view.split = input.split;
+                self.settings.layers.lidar_view.split = input.split;
+            }
+            if input.swap {
+                self.run_reporting("layer.lidarView", serde_json::json!({"swap": true}));
+                view.left = !view.left;
+            }
         }
         let lang = self.lang;
         let key = if view.ground_only {
@@ -253,11 +354,16 @@ impl App {
             key,
             &[("colours", lang.text(view.colours.label_key()).into())],
         );
-        let at = Pos2::new(
-            rect.left() + rect.width() * view.split + TITLE_GAP_POINTS,
-            rect.top() + TITLE_MARGIN_POINTS,
-        );
         let galley = painter.layout_no_wrap(text, egui::FontId::proportional(13.0), Color32::WHITE);
+        let side = view.side(rect);
+        let x = if view.full {
+            side.left() + TITLE_MARGIN_POINTS
+        } else if view.left {
+            side.right() - TITLE_GAP_POINTS - galley.size().x
+        } else {
+            side.left() + TITLE_GAP_POINTS
+        };
+        let at = Pos2::new(x, rect.top() + TITLE_MARGIN_POINTS);
         let back = Rect::from_min_size(at, galley.size()).expand2(Vec2::new(6.0, 3.0));
         painter.rect_filled(back, 4.0, Color32::from_rgba_unmultiplied(20, 28, 40, 200));
         painter.galley(at, galley, Color32::WHITE);

@@ -170,17 +170,17 @@
     {
       "id": 9,
       "code": "polar_north_day",
-      "name": "Arctic imagery of one day (NASA MODIS Terra true colour, polar)",
+      "name": "Arctic imagery of one day (NASA MODIS Terra, then VIIRS NOAA-20 true colour, polar)",
       "kind": "imagery",
       "basemap": false,
       "access": {
         "type": "xyz",
-        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/250m/{z}/{y}/{x}.jpeg"
+        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3413/best/{true_colour}/default/{date}/250m/{z}/{y}/{x}.jpeg"
       },
       "max_zoom": 5,
       "tile_px": 512,
       "cache_dir": "gibs_polar_day_north",
-      "attribution": "NASA EOSDIS GIBS, MODIS Terra",
+      "attribution": "NASA EOSDIS GIBS, MODIS Terra and VIIRS NOAA-20",
       "prefetch": "allowed",
       "max_parallel": 4,
       "daily": true,
@@ -189,17 +189,17 @@
     {
       "id": 10,
       "code": "polar_south_day",
-      "name": "Antarctic imagery of one day (NASA MODIS Terra true colour, polar)",
+      "name": "Antarctic imagery of one day (NASA MODIS Terra, then VIIRS NOAA-20 true colour, polar)",
       "kind": "imagery",
       "basemap": false,
       "access": {
         "type": "xyz",
-        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3031/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/250m/{z}/{y}/{x}.jpeg"
+        "template": "https://gibs.earthdata.nasa.gov/wmts/epsg3031/best/{true_colour}/default/{date}/250m/{z}/{y}/{x}.jpeg"
       },
       "max_zoom": 5,
       "tile_px": 512,
       "cache_dir": "gibs_polar_day_south",
-      "attribution": "NASA EOSDIS GIBS, MODIS Terra",
+      "attribution": "NASA EOSDIS GIBS, MODIS Terra and VIIRS NOAA-20",
       "prefetch": "allowed",
       "max_parallel": 4,
       "daily": true,

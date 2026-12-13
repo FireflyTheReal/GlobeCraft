@@ -151,11 +151,52 @@ fn sea_areas() -> UserSource {
 fn gibs_true_colour() -> UserSource {
     UserSource::Tiles {
         template: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/\
-                   MODIS_Terra_CorrectedReflectance_TrueColor/default/{date}/\
+                   {true_colour}/default/{date}/\
                    GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"
             .into(),
         min_zoom: 0,
         max_zoom: 9,
+        tile_px: 256,
+    }
+}
+
+/// The live satellite pictures, every ten minutes (Julien, 12 Dec 2026, as Zoom Earth
+/// shows them): GOES East and West in NOAA's GeoColor and Himawari in infrared from
+/// NASA GIBS, Meteosat (MTG) in EUMETSAT's GeoColour from EUMETView; only the tiles in
+/// view, asked again each ten minutes (`live_slot`).
+fn goes_east() -> UserSource {
+    gibs_live("GOES-East_ABI_GeoColor", 7)
+}
+
+fn goes_west() -> UserSource {
+    gibs_live("GOES-West_ABI_GeoColor", 7)
+}
+
+fn himawari() -> UserSource {
+    gibs_live("Himawari_AHI_Band13_Clean_Infrared", 6)
+}
+
+fn gibs_live(layer: &str, level: u8) -> UserSource {
+    UserSource::Tiles {
+        template: format!(
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{{slot}}/\
+             GoogleMapsCompatible_Level{level}/{{z}}/{{y}}/{{x}}.png"
+        ),
+        min_zoom: 0,
+        max_zoom: level,
+        tile_px: 256,
+    }
+}
+
+fn meteosat() -> UserSource {
+    UserSource::Tiles {
+        template: "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0\
+                   &request=GetMap&layers=mtg_fd:rgb_geocolour&styles=&format=image/png\
+                   &transparent=true&crs=EPSG:3857&width=256&height=256&time={slot}\
+                   &bbox={bbox}"
+            .into(),
+        min_zoom: 0,
+        max_zoom: 7,
         tile_px: 256,
     }
 }
@@ -434,11 +475,67 @@ pub static PRESETS: &[Preset] = &[
         licence: "NASA open data",
         commercial_use: true,
         longevity: Longevity::Institutional,
-        attribution: "NASA EOSDIS GIBS, MODIS Terra",
+        attribution: "NASA EOSDIS GIBS, MODIS Terra and VIIRS NOAA-20",
         opacity: 1.0,
         key: None,
         color: "#ffffff",
         source: gibs_true_colour,
+    },
+    Preset {
+        code: "goes_east_live",
+        name_key: "preset-goes-east",
+        help_key: "preset-goes-east-help",
+        category: Category::Earth,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NOAA GOES-East GeoColor (CIRA), NASA EOSDIS GIBS",
+        opacity: 1.0,
+        key: None,
+        color: "#ffffff",
+        source: goes_east,
+    },
+    Preset {
+        code: "goes_west_live",
+        name_key: "preset-goes-west",
+        help_key: "preset-goes-west-help",
+        category: Category::Earth,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "NOAA GOES-West GeoColor (CIRA), NASA EOSDIS GIBS",
+        opacity: 1.0,
+        key: None,
+        color: "#ffffff",
+        source: goes_west,
+    },
+    Preset {
+        code: "himawari_live",
+        name_key: "preset-himawari",
+        help_key: "preset-himawari-help",
+        category: Category::Earth,
+        licence: "NASA open data",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "JMA Himawari, NASA EOSDIS GIBS",
+        opacity: 1.0,
+        key: None,
+        color: "#ffffff",
+        source: himawari,
+    },
+    Preset {
+        code: "meteosat_live",
+        name_key: "preset-meteosat",
+        help_key: "preset-meteosat-help",
+        category: Category::Earth,
+        licence: "EUMETSAT data policy",
+        commercial_use: false,
+        longevity: Longevity::Institutional,
+        attribution: "© EUMETSAT (MTG-I, EUMETView)",
+        opacity: 1.0,
+        key: None,
+        color: "#ffffff",
+        source: meteosat,
     },
     Preset {
         code: "gibs_imerg",

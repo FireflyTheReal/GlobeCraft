@@ -60,8 +60,6 @@ pub(super) struct LiveState {
     pub(super) lightning: globecraft_data::lightning::LiveLightning,
     pub(super) air_quality: globecraft_data::air_quality::LiveAirQuality,
     /// IGN's LiDAR points round what the camera looks at.
-    /// The LiDAR view beside the view (`layer.lidarView`), while set.
-    pub(super) lidar_view: Option<super::lidar_view::LidarView>,
     pub(super) point_clouds: globecraft_data::point_clouds::LivePointClouds,
     pub(super) wind: globecraft_data::wind::LiveWind,
     pub(super) wind_overlay: wind::WindOverlay,
@@ -118,8 +116,12 @@ impl LiveState {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
-        self.vessels
-            .update(runtime, query.earth && query.vessels, wake());
+        self.vessels.update(
+            runtime,
+            query.earth && query.vessels,
+            globecraft_data::ViewQuery::from(*query.cam),
+            wake(),
+        );
         self.satellites
             .update(runtime, query.earth && query.satellites, wake());
         self.aurora
@@ -197,7 +199,6 @@ impl LiveState {
             lightning: Default::default(),
             air_quality: Default::default(),
             point_clouds: Default::default(),
-            lidar_view: None,
             wind: Default::default(),
             wind_overlay: Default::default(),
             temperature: Default::default(),
