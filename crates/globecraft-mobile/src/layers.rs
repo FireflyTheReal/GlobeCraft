@@ -250,7 +250,12 @@ impl Extras {
             on("aurora"),
         );
         self.satellites.update(runtime, sats, || {});
-        self.vessels.update(runtime, ships, || {});
+        self.vessels.update(
+            runtime,
+            ships,
+            globecraft_data::ViewQuery::from(*cam),
+            || {},
+        );
         self.cyclones.update(runtime, storms, || {});
         self.lightning.update(runtime, flashes, || {});
         self.airports.update(runtime, airports, || {});
