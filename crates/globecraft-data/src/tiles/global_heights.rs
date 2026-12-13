@@ -75,7 +75,52 @@ impl Grid {
             })
             .collect()
     }
+
+    /// Fills `heights` (an elevation tile's, `side` × `side`) past the latitude
+    /// where the base source's heights end (`BASE_END_LATITUDE_DEG`) from the grid,
+    /// blended in over `BASE_BLEND_DEG` before it: Mapterhorn's tiles hold zeros
+    /// from there to the map's limit, a sunken band in front of the polar caps.
+    /// Whether any texel changed.
+    pub(super) fn fill_past_base(
+        &self,
+        (zoom, x, y): (u8, u32, u32),
+        side: usize,
+        below_sea: bool,
+        heights: &mut [f32],
+    ) -> bool {
+        let n = f64::from(1u32 << zoom);
+        let floor = if below_sea { f32::MIN } else { 0.0 };
+        let start = BASE_END_LATITUDE_DEG - BASE_BLEND_DEG;
+        let mut changed = false;
+        for row in 0..side {
+            let my = (f64::from(y) + (row as f64 + 0.5) / side as f64) / n;
+            let lat = (std::f64::consts::PI * (1.0 - 2.0 * my))
+                .sinh()
+                .atan()
+                .to_degrees();
+            let past = (lat.abs() - start) / BASE_BLEND_DEG;
+            if past <= 0.0 {
+                continue;
+            }
+            let weight = past.min(1.0) as f32;
+            for col in 0..side {
+                let mx = (f64::from(x) + (col as f64 + 0.5) / side as f64) / n;
+                let grid = self.height_m(lat, mx * 360.0 - 180.0).max(floor);
+                let own = &mut heights[row * side + col];
+                *own += (grid - *own) * weight;
+            }
+            changed = true;
+        }
+        changed
+    }
 }
+
+/// Where the base elevation source's (Mapterhorn's) heights end, north and south:
+/// its tiles hold zeros from here to the map's limit (`TILES_END_LATITUDE_DEG`).
+pub const BASE_END_LATITUDE_DEG: f64 = 84.999;
+
+/// The grid is blended in over this much latitude before `BASE_END_LATITUDE_DEG`.
+const BASE_BLEND_DEG: f64 = 0.01;
 
 /// The grid, once it is on disk (read at the first call).
 pub fn grid() -> Option<Arc<Grid>> {
@@ -387,5 +432,36 @@ mod tests {
         };
         assert_eq!(deep.tile((0, 0, 0), 2, false), vec![0.0; 4]);
         assert_eq!(deep.tile((0, 0, 0), 2, true), vec![-4_000.0; 4]);
+    }
+
+    #[test]
+    fn the_band_past_the_base_source_is_filled_from_the_grid() {
+        // Antarctica's plateau at 3000 m; the base tile's zeros past 85° S rise to it,
+        // the rows before stay as they were.
+        let grid = Grid {
+            heights: vec![3_000i16; ROWS * COLS],
+        };
+        let (zoom, side) = (8u8, 512usize);
+        let (x, y) = (199u32, 255u32);
+        let lat = |row: usize| {
+            let my = (f64::from(y) + (row as f64 + 0.5) / side as f64) / 256.0;
+            (std::f64::consts::PI * (1.0 - 2.0 * my))
+                .sinh()
+                .atan()
+                .to_degrees()
+        };
+        let mut heights: Vec<f32> = (0..side * side)
+            .map(|i| if lat(i / side) < -85.0 { 0.0 } else { 2_500.0 })
+            .collect();
+        assert!(grid.fill_past_base((zoom, x, y), side, false, &mut heights));
+        for row in [0, 100, 250] {
+            assert_eq!(heights[row * side], 2_500.0, "row {row} at {}", lat(row));
+        }
+        for row in [300, 400, 511] {
+            assert!((heights[row * side + 7] - 3_000.0).abs() < 1.0, "row {row}");
+        }
+        // Tiles short of the band are left alone.
+        let mut north = vec![1.0f32; side * side];
+        assert!(!grid.fill_past_base((zoom, x, 100), side, false, &mut north));
     }
 }

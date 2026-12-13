@@ -838,6 +838,32 @@ mod tests {
         assert!(!is_on(alaska));
     }
 
+    /// Every outline a source names exists, and every ArcGIS ImageServer is asked to
+    /// mark where it has no data: without `noData` a block with some data wrote 0 m
+    /// where it had none (pits along the Czech border in Saxony, 13 Dec 2026).
+    #[test]
+    fn outlines_exist_and_image_servers_mark_no_data() {
+        for provider in sources() {
+            let source = provider.source();
+            if let Some(name) = &source.outline {
+                assert!(
+                    super::super::outline::known(name),
+                    "{}: {name}",
+                    provider.code()
+                );
+            }
+            let template = match &source.access {
+                super::super::Access::Bbox { template } => Some(template),
+                _ => None,
+            };
+            for url in template.into_iter().chain(&source.surface) {
+                if url.contains("/ImageServer/exportImage") {
+                    assert!(url.contains("noData=-9999"), "{}", provider.code());
+                }
+            }
+        }
+    }
+
     #[test]
     fn regional_sources_are_asked_only_inside_their_coverage_and_zooms() {
         let ahn = Provider::all()

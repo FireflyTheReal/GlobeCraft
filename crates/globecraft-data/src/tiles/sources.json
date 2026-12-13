@@ -1,5 +1,5 @@
 {
-  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
+  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none; `outline` names a country outline (tiles/outlines/) its heights are kept inside, for a source that answers beyond its country with a coarse fill of its own (IGN outside France). ArcGIS ImageServers are asked with `noData=-9999`: without it a block with some data wrote 0 m where it had none, pits along the Czech border in Saxony (13 Dec 2026); their disk caches moved to `_v2` folders then. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
   "sources": [
     {
       "id": 0,
@@ -258,17 +258,17 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmr5g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_cuzk",
+      "cache_dir": "regional_cuzk_v2",
       "attribution": "DMR 5G, ČÚZK (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
       "coverage": [[12.0, 48.5, 18.9, 51.1]],
-      "surface": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmp1g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image",
+      "surface": "https://ags.cuzk.gov.cz/arcgis2/rest/services/dmp1g/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image",
       "notes": "ArcGIS ImageServer (moved to ags.cuzk.gov.cz/arcgis2 in 2026), projected to EPSG:3857 by the server. Heights in Bpv. Its surface model (shown with layer.surface): DMP 1G (2 m)."
     },
     {
@@ -301,12 +301,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2022/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2022/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_emilia_romagna_2022",
+      "cache_dir": "regional_emilia_romagna_2022_v2",
       "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -322,12 +322,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2023_24/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2023_24/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_emilia_romagna",
+      "cache_dir": "regional_emilia_romagna_v2",
       "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -343,12 +343,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2025_26/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/DtmRER2025_26/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_emilia_romagna_2026",
+      "cache_dir": "regional_emilia_romagna_2026_v2",
       "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -364,12 +364,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/Dtm_comune_BO_2023/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://servizigis.regione.emilia-romagna.it/arcgis/rest/services/public/Dtm_comune_BO_2023/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_bologna",
+      "cache_dir": "regional_bologna_v2",
       "attribution": "DTM RER, Regione Emilia-Romagna (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -385,12 +385,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_queensland",
+      "cache_dir": "regional_queensland_v2",
       "attribution": "QldDem, State of Queensland (CC BY-SA 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -406,12 +406,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_usgs_3dep",
+      "cache_dir": "regional_usgs_3dep_v2",
       "attribution": "3DEP, U.S. Geological Survey (public domain)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -438,6 +438,7 @@
       "max_zoom": 17,
       "tile_px": 512,
       "cache_dir": "regional_ign_france",
+      "outline": "france",
       "attribution": "RGE ALTI, IGN (Licence Ouverte 2.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -461,12 +462,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_arcticdem",
+      "cache_dir": "regional_arcticdem_v2",
       "attribution": "ArcticDEM, Polar Geospatial Center, NSF (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -491,12 +492,12 @@
       "opt_in": true,
       "access": {
         "type": "bbox",
-        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/arcticdem_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_arcticdem_alaska",
+      "cache_dir": "regional_arcticdem_alaska_v2",
       "attribution": "ArcticDEM, Polar Geospatial Center, NSF (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
@@ -513,12 +514,12 @@
       "basemap": false,
       "access": {
         "type": "bbox",
-        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/rema_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&f=image"
+        "template": "https://di-pgc.img.arcgis.com/arcgis/rest/services/rema_latest/ImageServer/exportImage?bbox={xmin},{ymin},{xmax},{ymax}&bboxSR=3857&imageSR=3857&size={size},{size}&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&noData=-9999&f=image"
       },
       "min_zoom": 13,
       "max_zoom": 17,
       "tile_px": 512,
-      "cache_dir": "regional_rema",
+      "cache_dir": "regional_rema_v2",
       "attribution": "REMA, Polar Geospatial Center, NSF (CC BY 4.0)",
       "prefetch": "allowed",
       "max_parallel": 2,
