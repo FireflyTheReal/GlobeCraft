@@ -97,6 +97,8 @@ impl UserLayers {
         scene_unix: f64,
     ) {
         let date = globecraft_data::user_data::day_before(scene_unix);
+        let slot =
+            globecraft_data::user_data::live_slot(scene_unix, globecraft_core::math::now_unix());
         self.loaded.retain(|id, loaded| {
             layers
                 .iter()
@@ -138,7 +140,12 @@ impl UserLayers {
             };
             match &mut loaded.stream {
                 Stream::Raster { tiles, snapshot } => {
-                    tiles.set_date(date.clone());
+                    // A live satellite's ten-minute picture, or the day before.
+                    let live = matches!(
+                        &loaded.source,
+                        UserSource::Tiles { template, .. } if template.contains("{slot}")
+                    );
+                    tiles.set_date(if live { slot.clone() } else { date.clone() });
                     *snapshot = tiles.update(runtime, view, repaint);
                 }
                 Stream::Vector(vector) => vector.update(runtime, repaint),

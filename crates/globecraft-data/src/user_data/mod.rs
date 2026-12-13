@@ -200,6 +200,36 @@ pub fn true_colour_layer(date: &str) -> &'static str {
     }
 }
 
+/// The ten-minute picture a live satellite template's `{slot}` stands for at
+/// `scene_unix` (`YYYY-MM-DDTHH:MM:00Z`). Near the present, the newest published
+/// (`LIVE_PREFIX` and the ten minutes of `now_unix`, which change it every ten
+/// minutes): GIBS's GOES and Himawari came 30 to 80 minutes late on 2026-12-13, so
+/// it is asked as GIBS's `default` time, and EUMETView answers the nearest picture.
+pub fn live_slot(scene_unix: f64, now_unix: f64) -> String {
+    let format = |at: f64| {
+        let slot = (at / LIVE_SLOT_SECS).floor() * LIVE_SLOT_SECS;
+        chrono::DateTime::from_timestamp(slot as i64, 0)
+            .map(|time| time.format(LIVE_SLOT_FORMAT).to_string())
+            .unwrap_or_default()
+    };
+    if now_unix - scene_unix < LIVE_WINDOW_SECS {
+        format!("{LIVE_PREFIX}{}", format(now_unix - LIVE_SLOT_LAG_SECS))
+    } else {
+        format(scene_unix)
+    }
+}
+
+/// Geostationary pictures come every ten minutes and are published 30 to 80 minutes
+/// later (GIBS's GOES and Himawari, EUMETView's Meteosat; checked 2026-12-13).
+const LIVE_SLOT_SECS: f64 = 600.0;
+/// A slot as GIBS and EUMETView ask for it.
+const LIVE_SLOT_FORMAT: &str = "%Y-%m-%dT%H:%M:00Z";
+const LIVE_SLOT_LAG_SECS: f64 = 1_800.0;
+/// An app time closer to now than this shows the newest picture.
+const LIVE_WINDOW_SECS: f64 = 3.0 * 3_600.0;
+/// Marks a live slot: the newest picture, the time after it a guess of its age.
+const LIVE_PREFIX: &str = "newest#";
+
 /// The first day without Terra observations (NASA Earthdata, issued 2026-11-17).
 const TERRA_LAST_DAY_AFTER: &str = "2026-12-01";
 
@@ -218,6 +248,15 @@ pub fn tile_url(template: &str, z: u8, x: u32, y: u32, date: &str) -> String {
             "{bbox}",
             &format!("{west:.2},{south:.2},{east:.2},{north:.2}"),
         );
+    }
+    if url.contains("{slot}") {
+        let slot = match date.strip_prefix(LIVE_PREFIX) {
+            // GIBS knows its newest picture; another server, the nearest to the guess.
+            Some(_) if url.starts_with("https://gibs.earthdata.nasa.gov/") => "default",
+            Some(guess) => guess,
+            None => date,
+        };
+        url = url.replace("{slot}", slot);
     }
     if url.contains("{true_colour}") {
         url = url.replace("{true_colour}", true_colour_layer(date));
@@ -251,6 +290,26 @@ pub fn is_url(location: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_live_slot_is_the_ten_minutes_before_and_waits_for_publication() {
+        // 2026-12-12 21:47:30 UTC.
+        let at = 1_797_112_050.0;
+        // A day back: that day's picture.
+        assert_eq!(live_slot(at - 86_400.0, at), "2026-12-11T21:40:00Z");
+        // Now: the newest, GIBS's default, another server's nearest to 30 min back.
+        let now = live_slot(at, at);
+        assert_eq!(now, "newest#2026-12-12T21:10:00Z");
+        let gibs = "https://gibs.earthdata.nasa.gov/x/{slot}/{z}/{y}/{x}.png";
+        assert_eq!(
+            tile_url(gibs, 2, 1, 3, &now),
+            "https://gibs.earthdata.nasa.gov/x/default/2/3/1.png"
+        );
+        assert_eq!(
+            tile_url("https://v/wms?time={slot}", 2, 1, 3, &now),
+            "https://v/wms?time=2026-12-12T21:10:00Z"
+        );
+    }
+
     use super::*;
 
     #[test]
