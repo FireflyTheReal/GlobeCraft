@@ -168,6 +168,20 @@ impl App {
             ));
         }
         let unix = self.scene_unix();
+        // Under the wind's trails, its speed in colour (as earth.nullschool.net).
+        if self.layer(MapLayer::Wind)
+            && !self.flat_earth.open
+            && let Some(field) = self.live.wind.field(unix)
+        {
+            let alpha = super::wind::SPEED_MAP_ALPHA * opacity.get(MapLayer::Wind);
+            jobs.push(job(
+                "wind-speed",
+                RasterData::default()
+                    .hold(field.clone())
+                    .setting(alpha.to_bits().into()),
+                globecraft_render::wind::speed_sample(field, super::wind::wind_colour, alpha),
+            ));
+        }
         if self.layer(MapLayer::Temperature)
             && let Some(field) = self.live.temperature.field(unix)
         {

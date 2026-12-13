@@ -1,8 +1,9 @@
 //! Wind particles (D6): particles carried by the wind over the part of the globe in
-//! view, each leaving a long fading trail, so the wind reads as streamlines (as NOAA's
-//! weatherView draws it, Julien 2026-11-30). They move at a speed on screen that
-//! follows the wind's and not the zoom, so a breeze crawls and a storm races at any
-//! height; even a calm draws a line. The app draws their trails.
+//! view, each leaving a long fading trail, so the wind reads as streamlines, as
+//! earth.nullschool.net draws it (Julien, 12 Dec 2026): thin light trails, dense and
+//! all there at once, over the wind's speed in colour (`speed_sample`). They move at
+//! a speed on screen that follows the wind's and not the zoom, so a breeze crawls and
+//! a storm races at any height; even a calm draws a line. The app draws their trails.
 use crate::overlays::{Ground, TerrainVisibility, pick_on_ground};
 use emath::{Pos2, Rect, Vec2};
 use glam::DVec3;
@@ -11,12 +12,8 @@ use globecraft_data::wind::WindField;
 
 const METRES_PER_DEGREE: f64 = 111_320.0;
 /// One particle for this many square points of the view, at most `MAX_PARTICLES`.
-const POINTS_PER_PARTICLE: f32 = 1_100.0;
-pub const MAX_PARTICLES: usize = 2_500;
-/// Particles born in one step at most over the relief: picking a place on it walks a
-/// ray, so a view that jumps fills again over a few steps instead of in one slow one.
-/// Without the relief all are born at once.
-const MAX_RELIEF_BIRTHS_PER_STEP: usize = MAX_PARTICLES / 4;
+const POINTS_PER_PARTICLE: f32 = 650.0;
+pub const MAX_PARTICLES: usize = 4_000;
 /// A trail's oldest piece is drawn this bright against its newest.
 const TRAIL_TAIL_SHARE: f32 = 0.35;
 /// Points a second a particle moves on screen in a calm, and more per square root of
@@ -163,7 +160,11 @@ impl WindParticles {
         self.particles.iter().any(|particle| particle.len > 0)
     }
 
-    /// A place on the ground under a random point of the view, if it shows ground.
+    /// A place on the ground under a random point of the view, if it shows ground:
+    /// picked on the globe without its relief, which is quick (a random place needs
+    /// no precision), so all are born at once over the relief too. Born a few at a
+    /// time there, the wind filled a new view slowly (Julien, 12 Dec 2026: "how the
+    /// streams load").
     fn seed(&mut self, view: &WindView<'_>) -> Option<(f64, f64)> {
         let rect = view.rect;
         (0..SEED_TRIES).find_map(|_| {
@@ -171,7 +172,7 @@ impl WindParticles {
                 rect.left() + self.random() * rect.width(),
                 rect.top() + self.random() * rect.height(),
             );
-            view.pick(at)
+            view.basis.pick(rect, at)
         })
     }
 
@@ -238,10 +239,6 @@ impl WindParticles {
         };
         self.scale = centre_ground.map(|ground| (metres_per_point, ground));
         let mut renewed = (moved * self.particles.len() as f64).ceil() as usize;
-        let mut births = match view.ground {
-            Some(_) => MAX_RELIEF_BIRTHS_PER_STEP,
-            None => usize::MAX,
-        };
         // A trail made at once takes steps of a usual frame (30 a second), a position
         // kept every `TRAIL_EVERY`.
         let step_m = TRAIL_STEP_SECS * f64::from(TRAIL_EVERY) * metres_per_point;
@@ -298,22 +295,19 @@ impl WindParticles {
                     } else {
                         self.random() * particle.life_s
                     };
-                    if births > 0 {
-                        births -= 1;
-                        if let Some((lat, lon)) = self.seed(view) {
-                            let place = view.place(lat, lon);
-                            particle.trail[0] = place;
-                            particle.seen[0] = view.on_screen(place);
-                            particle.len = 1;
-                            while !aged && particle.len < TRAIL {
-                                let head = particle.trail[particle.len - 1];
-                                let Some((place, at)) = carry(field, view, head, step_m) else {
-                                    break;
-                                };
-                                particle.trail[particle.len] = place;
-                                particle.seen[particle.len] = at;
-                                particle.len += 1;
-                            }
+                    if let Some((lat, lon)) = self.seed(view) {
+                        let place = view.place(lat, lon);
+                        particle.trail[0] = place;
+                        particle.seen[0] = view.on_screen(place);
+                        particle.len = 1;
+                        while !aged && particle.len < TRAIL {
+                            let head = particle.trail[particle.len - 1];
+                            let Some((place, at)) = carry(field, view, head, step_m) else {
+                                break;
+                            };
+                            particle.trail[particle.len] = place;
+                            particle.seen[particle.len] = at;
+                            particle.len += 1;
                         }
                     }
                 }
@@ -381,6 +375,21 @@ fn distance_m((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
     let half_lon = (lon2 - lon1).to_radians() / 2.0;
     let a = half_lat.sin().powi(2) + phi1.cos() * phi2.cos() * half_lon.sin().powi(2);
     2.0 * globecraft_core::EARTH_RADIUS_M * a.sqrt().asin()
+}
+
+/// The wind's speed over the ground in the colours `colour` gives it (m/s), at
+/// `alpha`: the coloured map under the particles (`screen_raster`).
+pub fn speed_sample(
+    field: std::sync::Arc<WindField>,
+    colour: fn(f32) -> [u8; 3],
+    alpha: f32,
+) -> crate::screen_raster::Sample {
+    let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    std::sync::Arc::new(move |lat, lon, pixel| {
+        let (east, north) = field.at(lat, lon);
+        let [r, g, b] = colour(east.hypot(north));
+        pixel.copy_from_slice(&[r, g, b, alpha]);
+    })
 }
 
 #[cfg(test)]
