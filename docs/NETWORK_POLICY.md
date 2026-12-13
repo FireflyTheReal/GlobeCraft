@@ -93,6 +93,7 @@ the authority; `CREDITS.md` links to them.
 | ADSB.lol | `api.adsb.lol`, `globe.adsb.lol` | normally one request every 10 s while the layer is visible | same as OpenSky |
 | OpenSeaFeed AIS | `api.openseafeed.com` | normally one request every 2 min | `GlobeCraft/<version> (live vessel viewer; OpenSeaFeed / Digitraffic)` |
 | Digitraffic AIS (fallback) | `meri.digitraffic.fi` | normally one request every 2 min | same as OpenSeaFeed |
+| EUMETSAT Data Store (MTG lightning, with the user's key) | `api.eumetsat.int` | while Lightning shows: a token, a search and the new ten-minute products (about 200 KB each) every 150 s | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |
 | AISStream.io (fallback, with the user's key) | `stream.aisstream.io` | one WebSocket while Ships show and OpenSeaFeed fails; only the view's area (twice its size) is subscribed, again when the view leaves it | none (WebSocket) |
 | NOAA SWPC aurora | `services.swpc.noaa.gov` | normally one request every 10 min | `GlobeCraft/<version> (aurora forecast; NOAA SWPC)` |
 | GDACS tropical cyclones | `www.gdacs.org` | the RSS feed and each active storm's GeoJSON every 30 min while Cyclones is on | `GlobeCraft/<version> (tropical cyclones; GDACS)` |

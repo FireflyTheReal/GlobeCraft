@@ -330,7 +330,7 @@ impl App {
             |ui, app| {
                 if cfg!(feature = "live") {
                     app.layer_big(ui, MapLayer::Cyclones);
-                    app.layer_big(ui, MapLayer::Lightning);
+                    app.lightning_big(ui);
                 }
                 for (code, icon, label) in HAZARDS {
                     app.source_big(ui, code, icon, label);
@@ -554,6 +554,45 @@ impl App {
                 self.run_reporting("layer.lidarView", json!({"full": full}));
             }
         });
+    }
+
+    /// The Lightning layer's button: a click shows or hides the flashes, its label
+    /// opens its sources (Julien, 12 Dec 2026: "drop down under lightning"): GOES's
+    /// mappers, and Meteosat's imager with a EUMETSAT key.
+    fn lightning_big(&mut self, ui: &mut Ui) {
+        let layer = MapLayer::Lightning;
+        if !Self::offers(layer) {
+            return;
+        }
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "layer.show",
+            json!({"layer": layer.code()}),
+            Look {
+                icon: Some(layer.icon()),
+                label: Some(short_layer_label(lang, layer)),
+                help: Some(lang.text(layer.label_key())),
+                ..Look::default()
+            },
+            |ui, _app| {
+                let keyed = globecraft_data::keys::get(globecraft_data::keys::EUMETSAT).is_some();
+                ui.label(egui::RichText::new(lang.text("lightning-sources-label")).strong());
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut true, lang.text("lightning-source-goes")),
+                );
+                let mut mtg = keyed;
+                ui.add_enabled(
+                    false,
+                    egui::Checkbox::new(&mut mtg, lang.text("lightning-source-mtg")),
+                );
+                if !keyed {
+                    ui.label(lang.text("lightning-source-mtg-key"));
+                }
+            },
+        );
     }
 
     /// The Clouds layer's button: a click shows or hides them, its label opens the

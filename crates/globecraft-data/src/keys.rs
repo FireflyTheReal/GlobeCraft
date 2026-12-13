@@ -41,6 +41,7 @@ pub const NPS: &str = "nps";
 pub const ONTHESNOW: &str = "onthesnow_partner";
 pub const OPENAQ: &str = "openaq";
 pub const AISSTREAM: &str = "aisstream";
+pub const EUMETSAT: &str = "eumetsat";
 
 pub static SERVICES: &[KeyedService] = &[
     KeyedService {
@@ -352,6 +353,14 @@ pub static SERVICES: &[KeyedService] = &[
         signup_url: "https://aisstream.io/authenticate",
         // Sent in the WebSocket's subscription message only.
         hosts: &["stream.aisstream.io"],
+    },
+    KeyedService {
+        id: EUMETSAT,
+        name_key: "keys-eumetsat",
+        help_key: "keys-eumetsat-help",
+        signup_url: "https://api.eumetsat.int/api-key/",
+        // Traded for a token at its token address; the token reads the Data Store.
+        hosts: &["api.eumetsat.int"],
     },
 ];
 

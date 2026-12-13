@@ -11,7 +11,12 @@ use std::{sync::Arc, time::Duration};
 /// Flashes are kept this long (and fade out over it).
 pub const WINDOW_SECS: f64 = 300.0;
 /// A new file comes every 20 s per satellite.
+mod mtg;
+pub use mtg::read_lfl;
+
 const REFRESH: Duration = Duration::from_secs(20);
+/// Meteosat's product comes every ten minutes.
+const MTG_REFRESH: Duration = Duration::from_secs(150);
 const RETRY: Duration = Duration::from_secs(60);
 /// NOAA's buckets of the satellites with a lightning mapper.
 const BUCKETS: [&str; 2] = ["noaa-goes19", "noaa-goes18"];
@@ -32,6 +37,8 @@ pub struct Flash {
     pub lon: f32,
     pub unix: f64,
     pub energy_fj: f32,
+    /// How long it is shown, fading (its source's window: GOES's or Meteosat's).
+    pub window_secs: f32,
 }
 
 /// The flashes of the last [`WINDOW_SECS`] and the files they came from.
@@ -154,6 +161,7 @@ pub fn read_glm(bytes: &[u8]) -> Result<Vec<Flash>, crate::Error> {
             lon: lon[i],
             unix: product_unix + offset[i],
             energy_fj: (energy[i] * 1e15) as f32,
+            window_secs: WINDOW_SECS as f32,
         })
         .collect())
 }
@@ -228,6 +236,11 @@ async fn download(previous: Option<Arc<Flashes>>) -> Result<Flashes, crate::Erro
 pub struct LiveLightning {
     flashes: Option<Arc<Flashes>>,
     fetch: crate::live::Fetch<Flashes>,
+    /// Meteosat's, with a EUMETSAT key: read every `MTG_REFRESH`.
+    mtg: mtg::MtgFlashes,
+    mtg_fetch: crate::live::Fetch<mtg::MtgFlashes>,
+    /// GOES's and Meteosat's together, as drawn.
+    shown: Option<Arc<Flashes>>,
 }
 
 impl LiveLightning {
@@ -235,19 +248,39 @@ impl LiveLightning {
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
         enabled: bool,
-        repaint: impl Fn() + Send + Sync + 'static,
+        repaint: impl Fn() + Clone + Send + Sync + 'static,
     ) {
+        let mut changed = false;
         if let Some(value) = self.fetch.receive("NOAA GLM") {
             self.flashes = Some(Arc::new(value));
+            changed = true;
+        }
+        if let Some(value) = self.mtg_fetch.receive("EUMETSAT MTG") {
+            self.mtg = value;
+            changed = true;
+        }
+        if changed {
+            self.shown = self.flashes.as_ref().map(|goes| {
+                let mut both = (**goes).clone();
+                both.flashes.extend_from_slice(&self.mtg.flashes);
+                Arc::new(both)
+            });
         }
         let previous = self.flashes.clone();
-        self.fetch.start_when_due(
+        let enabled = crate::live::ENABLED && enabled;
+        let key = crate::keys::get(crate::keys::EUMETSAT);
+        let mtg_previous = self.mtg.clone();
+        self.mtg_fetch.start_when_due(
             runtime,
-            crate::live::ENABLED && enabled,
-            (Some(REFRESH), RETRY),
-            repaint,
-            || download(previous),
+            enabled && key.is_some(),
+            (Some(MTG_REFRESH), RETRY),
+            repaint.clone(),
+            move || mtg::download(key.unwrap_or_default(), mtg_previous),
         );
+        self.fetch
+            .start_when_due(runtime, enabled, (Some(REFRESH), RETRY), repaint, || {
+                download(previous)
+            });
     }
 
     /// Replaces the flashes, as a finished download does (screenshots and tests).
@@ -257,16 +290,21 @@ impl LiveLightning {
             files: Vec::new(),
             read_unix: now_unix(),
         }));
+        self.shown = self.flashes.clone();
         self.fetch.loaded();
     }
 
+    /// GOES's flashes and, with a EUMETSAT key, Meteosat's.
     pub fn flashes(&self) -> Option<Arc<Flashes>> {
-        self.flashes.clone()
+        self.shown.clone()
     }
 
     pub fn status(&self, lang: globecraft_core::language::Lang) -> String {
         if let Some(error) = self.fetch.error() {
             return format!("NOAA GLM: {error}");
+        }
+        if let Some(error) = self.mtg_fetch.error() {
+            return format!("EUMETSAT MTG: {error}");
         }
         let Some(flashes) = &self.flashes else {
             return lang.text("lightning-loading-status").into();

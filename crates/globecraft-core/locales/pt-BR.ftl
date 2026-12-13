@@ -670,6 +670,10 @@ lidar-view-legend = Alturas em torno do que você vê, do azul (baixo) ao vermel
 layers-lightning-toggle = Raios (NOAA GOES)
 ribbon-layer-lightning = Raios
 lightning-loading-status = Carregando os raios dos últimos cinco minutos da NOAA…
+lightning-sources-label = Fontes
+lightning-source-goes = NOAA GOES: as Américas, o Atlântico e o Pacífico
+lightning-source-mtg = EUMETSAT Meteosat: Europa, África, Oriente Médio
+lightning-source-mtg-key = O Meteosat precisa da sua chave EUMETSAT: Configurações → Chaves
 lightning-loaded-status = { $count ->
     [one] Um raio nos últimos cinco minutos. Só as Américas, o Atlântico e o Pacífico.
    *[other] { $count } raios nos últimos cinco minutos. Só as Américas, o Atlântico e o Pacífico.
@@ -689,6 +693,8 @@ keys-openaq = OpenAQ
 keys-openaq-help = Estações de qualidade do ar (Camadas → Qualidade do ar).
 keys-aisstream = AISStream.io
 keys-aisstream-help = Navios no mundo todo (Camadas → Navios) quando o retrato mundial falha: uma chave gratuita em aisstream.io; só a área à vista é transmitida.
+keys-eumetsat = EUMETSAT Data Store
+keys-eumetsat-help = Raios sobre a Europa e a África do Meteosat (Camadas → Raios): sua chave e seu segredo de consumidor da API da EUMETSAT, digitados como chave:segredo.
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Carregando a previsão de aurora…
 aurora-loaded-status = Previsão para { $time } (em { $minutes } min) • maior chance { $peak } % • mostrada só perto do presente

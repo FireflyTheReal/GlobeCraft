@@ -670,6 +670,10 @@ lidar-view-legend = Heights round what you look at, low blue to high red (the sc
 layers-lightning-toggle = Lightning (NOAA GOES)
 ribbon-layer-lightning = Lightning
 lightning-loading-status = Loading the last five minutes of flashes from NOAA…
+lightning-sources-label = Sources
+lightning-source-goes = NOAA GOES: the Americas, Atlantic and Pacific
+lightning-source-mtg = EUMETSAT Meteosat: Europe, Africa, Middle East
+lightning-source-mtg-key = Meteosat needs your EUMETSAT key: Settings → Keys
 lightning-loaded-status = { $count ->
     [one] One flash in the last five minutes. The Americas, the Atlantic and the Pacific only.
    *[other] { $count } flashes in the last five minutes. The Americas, the Atlantic and the Pacific only.
@@ -689,6 +693,8 @@ keys-openaq = OpenAQ
 keys-openaq-help = Air quality stations (Layers → Air quality).
 keys-aisstream = AISStream.io
 keys-aisstream-help = Ships worldwide (Layers → Ships) when the worldwide snapshot fails: a free key from aisstream.io; only the area in view is streamed.
+keys-eumetsat = EUMETSAT Data Store
+keys-eumetsat-help = Lightning over Europe and Africa from Meteosat (Layers → Lightning): your API consumer key and secret from EUMETSAT, typed as key:secret.
 ribbon-layer-aurora = Aurora
 aurora-loading-status = Loading the aurora forecast…
 aurora-loaded-status = Forecast for { $time } (in { $minutes } min) • highest chance { $peak } % • shown near the present only

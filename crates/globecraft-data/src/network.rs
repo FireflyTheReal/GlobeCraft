@@ -239,6 +239,15 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(120),
     },
     Service {
+        id: "eumetsat-data-store",
+        name: "EUMETSAT Data Store (MTG lightning)",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["api.eumetsat.int"],
+        user_agent: Some(LIGHTNING_USER_AGENT),
+        limit: RequestLimit::Every(150),
+    },
+    Service {
         id: "aisstream",
         name: "AISStream.io",
         name_key: None,
