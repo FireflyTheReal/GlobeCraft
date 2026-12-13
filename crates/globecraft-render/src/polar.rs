@@ -377,6 +377,7 @@ mod tests {
             dem_placed: Vec::new(),
             dem_index: Default::default(),
             polar_shift: Default::default(),
+            polar_heights: Default::default(),
             now: std::time::Instant::now(),
         };
         let byte = |b: f32| b / 255.0;

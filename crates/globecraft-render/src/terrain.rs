@@ -20,6 +20,8 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 mod beam;
+mod cap;
+pub(crate) use cap::PolarHeights;
 
 /// Terrain is drawn below this camera altitude. From `TERRAIN_FADE_FROM_KM` up it
 /// flattens with the altitude (`relief_fade`), so it is gone here: switched off at
@@ -1088,6 +1090,36 @@ fn march_near(
         if height <= floor.min(0.0) {
             break;
         }
+        // Past Web Mercator's limit the global height map stands for the land.
+        if cap::past_limit(point, q)
+            && let Some(caps) = loc.polar_heights.get()
+        {
+            match cap::walk(
+                caps,
+                ray,
+                t,
+                end,
+                start,
+                origin,
+                geometry,
+                terrain,
+                margin.as_deref_mut(),
+            ) {
+                cap::CapWalk::Met(met) => return met,
+                cap::CapWalk::Ended => break,
+                cap::CapWalk::Left(left) => {
+                    t = left;
+                    anchor = Anchor::at(geometry, origin, direction, t);
+                    current = None;
+                    looked_up = None;
+                    coarser = None;
+                    start_level = usize::MAX;
+                    // Clear of the cap's ground, not known to be of the tiles'.
+                    above = None;
+                    continue;
+                }
+            }
+        }
         let (zoom, weight) = levels.at(t, pixel_angle, anchor.latitude_cosine);
         let weight = if terrain.smooth { weight } else { 1.0 };
         // Past Web Mercator's limit only a coarse level's edge row stands for the land.
@@ -1667,6 +1699,7 @@ mod march_tests {
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
             polar_shift: Default::default(),
+            polar_heights: Default::default(),
             now: std::time::Instant::now(),
         };
         let cfg = TerrainCfg::new(1.0, 1.0);
@@ -1718,6 +1751,7 @@ mod march_tests {
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
             polar_shift: Default::default(),
+            polar_heights: Default::default(),
             now: std::time::Instant::now(),
         };
         let (ray, hits) = ray_from(origin, direction, geometry);
@@ -1759,6 +1793,7 @@ mod march_tests {
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
                 polar_shift: Default::default(),
+                polar_heights: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1833,6 +1868,7 @@ mod march_tests {
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
                 polar_shift: Default::default(),
+                polar_heights: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1899,6 +1935,7 @@ mod march_tests {
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
                 polar_shift: Default::default(),
+                polar_heights: Default::default(),
                 now: std::time::Instant::now(),
             };
             let (ray, hits) = ray_from(origin, -up, geometry);
@@ -1959,6 +1996,7 @@ mod march_tests {
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
                 polar_shift: Default::default(),
+                polar_heights: Default::default(),
                 now,
             };
             let side = up.cross(DVec3::Z).normalize();
@@ -1997,6 +2035,7 @@ mod march_tests {
             dem_placed: Vec::new(),
             dem_index: HashMap::default(),
             polar_shift: Default::default(),
+            polar_heights: Default::default(),
             now: std::time::Instant::now(),
         };
         let mut down_at = |lat: f64| {
@@ -2024,6 +2063,90 @@ mod march_tests {
         assert!((down_at(-87.0) - 10.0).abs() < 0.05);
     }
 
+    /// With the global height map, past the limit the ground stands at its heights
+    /// (3,500 m south of 86° S, 2,000 m elsewhere, like the tiles): rays straight down
+    /// meet it, a grazing ray from outside the cap meets the plateau inside it, and one
+    /// leaving the cap goes on over the tiles.
+    #[test]
+    fn relief_past_the_limit_stands_on_the_global_heights() {
+        let geometry = EarthModel::Wgs84.geometry();
+        let lookup = flat_world(2_000.0);
+        let caps: &'static cap::Caps = Box::leak(Box::new(cap::Caps::from_fn(|lat, _| {
+            if lat < -86.0 { 3_500.0 } else { 2_000.0 }
+        })));
+        let mut loc = Local {
+            lookup: &lookup,
+            map: HashMap::<_, _, KeyBuild>::default(),
+            dem: Vec::new(),
+            dem_placed: Vec::new(),
+            dem_index: HashMap::default(),
+            polar_shift: Default::default(),
+            polar_heights: PolarHeights::Known(Some(caps)),
+            now: std::time::Instant::now(),
+        };
+        let km = 1.0 / globecraft_core::EARTH_RADIUS_KM;
+        let met = |origin: DVec3, direction: DVec3, loc: &mut Local<_>| {
+            let (ray, hits) = ray_from(origin, direction, geometry);
+            match march(
+                &ray,
+                0.0,
+                hits,
+                origin,
+                geometry,
+                TerrainCfg::new(1.0, 1.0),
+                1e-3,
+                0.0,
+                loc,
+            ) {
+                March::Hit(ground, slope) => Some((ground, slope)),
+                March::Floor | March::Miss => None,
+            }
+        };
+        let up_at = |lat: f64, lon: f64| geometry.normal(geometry.position(lat, lon)).normalize();
+        let above = |lat: f64, lon: f64, height_km: f64| {
+            geometry.position(lat, lon) + up_at(lat, lon) * height_km * km
+        };
+        for (lat, ground_km) in [(-84.0, 2.0), (-85.5, 2.0), (-87.0, 3.5), (-89.9, 3.5)] {
+            let (ground, slope) = met(above(lat, 160.0, 10.0), -up_at(lat, 160.0), &mut loc)
+                .unwrap_or_else(|| panic!("no ground at {lat}°"));
+            let height_km = 10.0 - ground.distance / km;
+            assert!(
+                (height_km - ground_km).abs() < 0.01,
+                "{lat}°: {height_km} km"
+            );
+            if lat < -85.1 {
+                assert!(
+                    slope.east.abs() < 1e-3 && slope.north.abs() < 1e-3,
+                    "{slope:?}"
+                );
+            }
+        }
+        // Level toward the pole, from 2.05 km over the tiles at 84.9° S: the ray rises
+        // over the curving ground (to 3.2 km at 86° S) and meets the plateau's edge.
+        let level = |origin: DVec3, toward: DVec3, up: DVec3| {
+            let toward = toward - origin;
+            (toward - up * toward.dot(up)).normalize()
+        };
+        let origin = above(-84.9, 30.0, 2.05);
+        let toward_pole = level(origin, above(-87.0, 30.0, 0.0), up_at(-84.9, 30.0));
+        let (ground, _) = met(origin, toward_pole, &mut loc).expect("the plateau");
+        let latitude = geometry.coordinates(ground.point).0;
+        assert!((-86.2..-85.9).contains(&latitude), "met at {latitude}°");
+        // From 2.5 km over 85.3° S toward the equator, 0.9° down: the ray comes down to
+        // 2 km 40 km on (at 84.94° S), past the cap, on the tiles' ground.
+        let origin = above(-85.3, 30.0, 2.5);
+        let up = up_at(-85.3, 30.0);
+        let away = (level(origin, above(-80.0, 30.0, 0.0), up) - up * 0.0156).normalize();
+        let (ground, _) = met(origin, away, &mut loc).expect("the tiles' ground");
+        let latitude = geometry.coordinates(ground.point).0;
+        assert!(
+            latitude > -WEB_MERCATOR_MAX_LATITUDE_DEG,
+            "met at {latitude}°"
+        );
+        let height_km = (ground.point - geometry.position(latitude, 30.0)).length() / km;
+        assert!((height_km - 2.0).abs() < 0.05, "{height_km} km");
+    }
+
     #[test]
     fn a_ray_stops_on_the_ground_and_mountains_hide_the_floor() {
         for model in [EarthModel::PerfectSphere, EarthModel::Wgs84] {
@@ -2036,6 +2159,7 @@ mod march_tests {
                 dem_placed: Vec::new(),
                 dem_index: HashMap::default(),
                 polar_shift: Default::default(),
+                polar_heights: Default::default(),
                 now: std::time::Instant::now(),
             };
             let up = globecraft_core::math::ll_to_v3(30.0, 80.0);
