@@ -1125,6 +1125,9 @@ async fn fetch_tile(
     if provider != super::Provider::TerrainDem || fixture_source.is_some() {
         return (fetched, false);
     }
+    // The global height map: on disk or asked for once, the first time relief is.
+    super::global_heights::ensure();
+    let fetched = offline_relief(fetched, (zoom, x, y));
     let fetched = if super::regional::seafloor() {
         with_seafloor(fetched, (zoom, x, y), disk, ahead).await
     } else {
@@ -1135,6 +1138,28 @@ async fn fetch_tile(
         return (fetched, false);
     }
     with_regional_terrain(fetched, &layers, (zoom, x, y), disk, ahead, None).await
+}
+
+/// A coarse elevation tile that could not be had (offline, or the server failing) made
+/// from the global height map instead (`global_heights`), when it is on disk. Not
+/// kept: the real tile is asked for again later.
+fn offline_relief(
+    fetched: Result<FetchedTile, TileFailure>,
+    (zoom, x, y): (u8, u32, u32),
+) -> Result<FetchedTile, TileFailure> {
+    if !matches!(fetched, Err(TileFailure::Error)) || zoom > super::global_heights::MAX_ZOOM {
+        return fetched;
+    }
+    let Some(grid) = super::global_heights::grid() else {
+        return fetched;
+    };
+    let side = super::regional::SIDE;
+    let heights = grid.tile((zoom, x, y), side, super::regional::seafloor());
+    Ok(FetchedTile {
+        tile: Tile::from_elevation(super::Elevation::from_heights(side, heights)),
+        persistence: None,
+        stale: None,
+    })
 }
 
 /// An elevation tile with the regional terrain models covering it laid over it

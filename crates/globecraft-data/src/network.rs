@@ -165,6 +165,16 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::OnDemand,
     },
     Service {
+        id: "etopo-global-heights",
+        name: "NOAA ETOPO 2022 global heights (ERDDAP)",
+        name_key: None,
+        category: Category::MapData,
+        hosts: &["oceanwatch.pifsc.noaa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        // About 37 MB, kept on disk: asked once, again a session later if it failed.
+        limit: RequestLimit::Once,
+    },
+    Service {
         id: "overture-buildings",
         name: "Overture Maps buildings",
         name_key: None,
@@ -755,6 +765,14 @@ mod tests {
         assert_eq!(
             host_of_url(crate::updater::RELEASES_URL),
             Some("github.com")
+        );
+        let heights = SERVICES
+            .iter()
+            .find(|service| service.id == "etopo-global-heights")
+            .unwrap();
+        assert_eq!(
+            host_of_url(crate::tiles::global_heights::URL),
+            Some(heights.hosts[0])
         );
     }
 

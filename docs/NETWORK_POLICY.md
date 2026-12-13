@@ -87,6 +87,7 @@ the authority; `CREDITS.md` links to them.
 | --- | --- | --- | --- |
 | Esri Wayback release list | `s3-us-west-2.amazonaws.com` | once per session | `GlobeCraft/<version> (wayback release list)` |
 | GlobeCraft map data | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | on demand; manifest reused for 10 min | `GlobeCraft/<version> (map boundary overlay)` |
+| NOAA ETOPO 2022 global heights (ERDDAP) | `oceanwatch.pifsc.noaa.gov` | once, with the first elevation tile, while not on disk (about 37 MB, kept as a 19 MB file); again next session if it failed | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
 | OpenStreetMap Nominatim | `nominatim.openstreetmap.org` | on demand | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
 | Photon (komoot) | `photon.komoot.io` | on demand while typing | `GlobeCraft/<version> (search suggestions)` |
 | OpenSky Network | `opensky-network.org` | normally one request every 17 min | `GlobeCraft/<version> (live aircraft viewer; OpenSky / ADSB.lol)` |
