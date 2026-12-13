@@ -2,10 +2,11 @@ package app.globecraft.mobile
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.SurfaceTexture
 import android.view.Choreographer
 import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import android.view.VelocityTracker
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -17,10 +18,15 @@ import kotlin.math.ln
  * The globe, drawn by Rust into this view's Surface, moved by the gestures below
  * (Google Maps' model). Frames are asked for once per display refresh, and only while
  * the globe has work (a gesture, momentum, a frame, downloads).
+ *
+ * A TextureView, not a SurfaceView: it is drawn with the other views, so the borders
+ * and names over it (`OverlayView`) reach the screen in the same refresh as the frame
+ * they belong to. A SurfaceView's frames went to the screen a refresh or two ahead of
+ * them, and the names dragged behind the globe while it moved.
  */
 @SuppressLint("ViewConstructor")
 class GlobeView(context: Context, private val handle: Long) :
-    SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
+    TextureView(context), TextureView.SurfaceTextureListener, Choreographer.FrameCallback {
 
     var onStats: ((String) -> Unit)? = null
     /** A new frame is on screen: its borders, names and markers changed. */
@@ -70,26 +76,37 @@ class GlobeView(context: Context, private val handle: Long) :
         }
     }
 
+    private var surface: Surface? = null
+
     init {
-        holder.addCallback(this)
+        surfaceTextureListener = this
+        isOpaque = true
         contentDescription = context.getString(R.string.globe_description)
     }
 
     // --- Surface ---------------------------------------------------------------------
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        GlobeNative.setSurface(handle, holder.surface)
-        startTicking()
-    }
-
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+        val made = Surface(texture)
+        surface = made
+        GlobeNative.setSurface(handle, made)
         GlobeNative.setSize(handle, width, height, density)
         startTicking()
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        GlobeNative.setSurface(handle, null)
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+        GlobeNative.setSize(handle, width, height, density)
+        startTicking()
     }
+
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        GlobeNative.setSurface(handle, null)
+        surface?.release()
+        surface = null
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
 
     // --- Ticking ---------------------------------------------------------------------
 
@@ -116,7 +133,9 @@ class GlobeView(context: Context, private val handle: Long) :
         }
         val answer = GlobeNative.tick(handle)
         val busy = answer and GlobeNative.TICK_BUSY != 0
-        if (answer and GlobeNative.TICK_NEW_FRAME != 0) onFrame?.invoke()
+        // The frame's buffer reaches this view by a message the texture posts to this
+        // thread; the overlays follow it there, so both are drawn in the same refresh.
+        if (answer and GlobeNative.TICK_NEW_FRAME != 0) post { onFrame?.invoke() }
         onTick?.invoke()
         val now = System.currentTimeMillis()
         if (now - lastStats > 500) {
