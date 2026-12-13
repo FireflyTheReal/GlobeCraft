@@ -46,6 +46,8 @@ struct View {
     // The LiDAR view (`RenderCfg::lidar`): 1 when on, the heights its colours span
     // (metres), 1 for grey (`LIDAR_GREY`).
     lidar: vec4<f32>,
+    // The global height map for the LiDAR view from afar (`far_heights`): 1 when held.
+    far: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read_write> output: array<u32>;
@@ -56,6 +58,12 @@ struct View {
 @group(0) @binding(4) var<storage, read_write> needs: array<atomic<u32>>;
 // Each atlas layer's tile's mean colours (`Tile::means`; w -1 without them).
 @group(0) @binding(9) var<storage, read> means: array<vec4<f32>>;
+// The LiDAR view from afar (`terrain::far`): the global height map, whole metres, rows
+// from the south, columns from 180° W, cells centred.
+@group(0) @binding(10) var far_heights: texture_2d<i32>;
+const FAR_COLS: u32 = __FAR_COLS__u;
+const FAR_ROWS: u32 = __FAR_ROWS__u;
+const FAR_MIN_RUN_COSINE: f32 = __FAR_MIN_RUN_COSINE__;
 // The air (the CPU's `atmosphere`), one buffer: its whole tables
 // (`atmosphere::Tables`), transmittance by height (rows) and way to the top
 // (columns), from 0, and scattering by height, view, sun and phase, from
@@ -846,6 +854,35 @@ fn lidar_light(slope: vec2<f32>, fade: f32) -> f32 {
     let shade = clamp(LIDAR_BASE + LIDAR_GAIN*(lit - flat), LIDAR_MIN, LIDAR_MAX);
     return 1.0 + (shade - 1.0)*fade;
 }
+// `terrain::far::FarHeights::height_m`: bilinear between the cells' centres, the
+// longitude wrapping, the latitude held at the first and last rows (degrees).
+fn far_height(lat: f32, lon: f32) -> f32 {
+    let cell = 180.0 / f32(FAR_ROWS);
+    let cols = f32(FAR_COLS);
+    let row = clamp((lat + 90.0) / cell - 0.5, 0.0, f32(FAR_ROWS - 1u));
+    var col = (lon + 180.0) / cell - 0.5;
+    col = col - floor(col / cols) * cols;
+    let r0f = floor(row); let c0f = floor(col);
+    let fr = row - r0f; let fc = col - c0f;
+    let r0 = u32(r0f); let c0 = u32(c0f) % FAR_COLS;
+    let r1 = min(r0 + 1u, FAR_ROWS - 1u); let c1 = (c0 + 1u) % FAR_COLS;
+    let h00 = f32(textureLoad(far_heights, vec2<u32>(c0, r0), 0).x);
+    let h01 = f32(textureLoad(far_heights, vec2<u32>(c1, r0), 0).x);
+    let h10 = f32(textureLoad(far_heights, vec2<u32>(c0, r1), 0).x);
+    let h11 = f32(textureLoad(far_heights, vec2<u32>(c1, r1), 0).x);
+    let south = h00 + (h01 - h00) * fc;
+    let north = h10 + (h11 - h10) * fc;
+    return south + (north - south) * fr;
+}
+// `terrain::far::FarHeights::slope`: from the heights a cell to either side.
+fn far_slope(lat: f32, lon: f32) -> vec2<f32> {
+    let cell = 180.0 / f32(FAR_ROWS);
+    let run = 2.0 * radians(cell) * EARTH_RADIUS_M;
+    let cosine = max(cos(radians(lat)), FAR_MIN_RUN_COSINE);
+    let east = (far_height(lat, lon + cell) - far_height(lat, lon - cell)) / (run * cosine);
+    let north = (far_height(lat + cell, lon) - far_height(lat - cell, lon)) / run;
+    return vec2<f32>(east, north);
+}
 // `lidar_height_colour`: a height's colour between the view's heights, or grey.
 fn lidar_colour(height_m: f32) -> vec3<f32> {
     if view.lidar.w > 0.5 { return vec3<f32>(LIDAR_GREY); }
@@ -962,7 +999,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     }
     // The LiDAR view: the ground's height in colour in place of the imagery.
     let lidar_on = view.lidar.x > 0.0;
-    if lidar_on {
+    // From afar, above the relief: the global height map's (`terrain::far::ground`).
+    let far_on = lidar_on && !relief_on && view.far.x > 0.0;
+    if far_on {
+        color = lidar_colour(max(far_height(degrees(lat), degrees(lon)), 0.0));
+    } else if lidar_on && !relief_on {
+        color = lidar_colour(0.0);
+    } else if lidar_on {
         let g = sqrt(dot(point, point * q));
         color = lidar_colour(length(point) * (1.0 - 1.0 / g) / max(view.relief.z, 1e-30) * EARTH_RADIUS_M);
     }
@@ -1057,6 +1100,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         } else {
             light = vec3<f32>(shade * chart_light(slope, fade));
         }
+    } else if far_on {
+        light = vec3<f32>(shade * lidar_light(far_slope(degrees(lat), degrees(lon)), 1.0));
     }
     color = color*light + vec3<f32>(0.0,0.0,night) + sunlight*glint;
     if lights.w > 0.0 { color += lights.rgb*darkness; }

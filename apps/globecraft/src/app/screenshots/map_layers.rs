@@ -764,6 +764,56 @@ fn polar_relief_screenshot() {
     }
 }
 
+/// The LiDAR view from afar, above the relief: the whole globe's heights from the
+/// global height map, sea deep blue to mountains red. Manual: needs the network
+/// (the height map, about 37 MB).
+#[test]
+#[ignore = "manual: renders the LiDAR view from afar"]
+fn far_lidar_screenshot() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run("layer.show", json!({"layer": "terrain", "visible": true}))
+        .expect("terrain");
+    h.state_mut()
+        .run("layer.lidarView", json!({"enabled": true, "full": true}))
+        .expect("lidar view");
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 30.0, "lon": 85.0, "altitude_km": 4_000.0, "tilt_deg": 0.0}),
+        )
+        .expect("camera");
+    let started = std::time::Instant::now();
+    while globecraft_data::tiles::global_heights::grid().is_none()
+        && started.elapsed().as_secs() < 300
+    {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(
+        globecraft_data::tiles::global_heights::grid().is_some(),
+        "no height map"
+    );
+    for (name, lat, lon, altitude) in [
+        ("34-far-lidar-himalaya", 30.0, 85.0, 4_000.0),
+        ("34-far-lidar-europe", 48.0, 10.0, 6_000.0),
+        ("34-far-lidar-andes", -20.0, -65.0, 9_000.0),
+    ] {
+        h.state_mut()
+            .run(
+                "camera.set",
+                json!({"lat": lat, "lon": lon, "altitude_km": altitude, "tilt_deg": 0.0}),
+            )
+            .expect("camera");
+        settle(&mut h, 6.0);
+        save(&mut h, &dir, name);
+    }
+}
+
 /// Where each polar cap meets the imagery, under Esri's and under an early Wayback
 /// release (`GLOBECRAFT_WAYBACK_DATE`, default its first, 2014), without sunlight: the
 /// cap follows the release's colours there. Manual: needs the network.

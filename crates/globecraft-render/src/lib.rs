@@ -917,7 +917,22 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
             cfg,
             cfg.rel,
             loc,
-            Relief::FLAT,
+            // The LiDAR view from afar, above the relief: the global height map.
+            match (cfg.lidar, terrain::far::shared()) {
+                (Some(lidar), Some(far)) => {
+                    let (height, chart) = terrain::far::ground(far, ray.normal);
+                    Relief {
+                        chart,
+                        colour: Some(lidar_colour(lidar, height)),
+                        ..Relief::FLAT
+                    }
+                }
+                (Some(lidar), None) => Relief {
+                    colour: Some(lidar_colour(lidar, 0.0)),
+                    ..Relief::FLAT
+                },
+                (None, _) => Relief::FLAT,
+            },
         ),
         None => {
             let sky = sky(&ray, rays, air, cfg);

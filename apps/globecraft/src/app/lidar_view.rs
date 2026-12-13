@@ -113,6 +113,9 @@ const MIN_SPAN_M: f64 = 10.0;
 const MAX_SPAN_M: f64 = 4_000.0;
 const SPAN_BELOW_SHARE: f64 = 0.35;
 const SPAN_ABOVE_SHARE: f64 = 0.65;
+/// Above the relief the view shows the whole globe's heights (`terrain::far`): from the
+/// sea (deep blue) to the high mountains (red).
+const FAR_SPAN_HIGH_M: f32 = 5_000.0;
 
 /// Width of the grab area round a split, and its knob (points).
 const SPLIT_GRAB_POINTS: f32 = 24.0;
@@ -243,9 +246,17 @@ impl App {
             f64::from(self.settings.layers.terrain_exaggeration).max(f64::MIN_POSITIVE);
         let ground_m = self.motion.ground_km * 1000.0 / exaggeration;
         let span = (self.cam.alt * 1000.0 * SPAN_PER_ALTITUDE).clamp(MIN_SPAN_M, MAX_SPAN_M);
+        let (low_m, high_m) = if self.lidar_terrain().faded_out() {
+            (0.0, FAR_SPAN_HIGH_M)
+        } else {
+            (
+                (ground_m - span * SPAN_BELOW_SHARE) as f32,
+                (ground_m + span * SPAN_ABOVE_SHARE) as f32,
+            )
+        };
         Some(globecraft_render::LidarRelief {
-            low_m: (ground_m - span * SPAN_BELOW_SHARE) as f32,
-            high_m: (ground_m + span * SPAN_ABOVE_SHARE) as f32,
+            low_m,
+            high_m,
             grey: self
                 .active_lidar_view()
                 .is_some_and(|view| view.colours == LidarColours::Relief),

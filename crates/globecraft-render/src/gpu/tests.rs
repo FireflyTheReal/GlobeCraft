@@ -257,6 +257,106 @@ fn gpu_overview_matches_cpu() {
     );
 }
 
+/// The LiDAR view from afar (`terrain::far`): the GPU colours and shades the globe by
+/// the global height map as the CPU does. Installs made-up heights for the process.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_far_lidar_view_matches_cpu() {
+    let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    crate::terrain::far::install(crate::terrain::far::FarHeights::from_fn(|lat, lon| {
+        (4_000.0 * (lat.to_radians() * 3.0).sin() * (lon.to_radians() * 2.0).cos()) as f32
+    }));
+    let software = gpu.software;
+    let (w, h) = (65, 49);
+    let (mut channels, mut over_one, mut total_error) = (0usize, 0usize, 0u64);
+    use globecraft_core::earth_model::EarthModel;
+    for model in EarthModel::ALL {
+        for (lat, lon, alt, grey) in [
+            (-15.0, -50.0, 14_000.0, false),
+            (45.0, 9.0, 2_500.0, false),
+            (20.0, 10.0, 1_000.0, false),
+            (20.0, 10.0, 1_000.0, true),
+        ] {
+            let cam = Cam {
+                lat,
+                lon,
+                alt,
+                heading: 25.0,
+                tilt: 0.0,
+                look_up: 0.0,
+            };
+            let request = RenderRequest {
+                width: w,
+                height: h,
+                cam,
+                basis: cam.basis_for_model(w as f64 / h as f64, model),
+                cfg: crate::RenderCfg {
+                    lidar: Some(crate::LidarRelief {
+                        low_m: -1_400.0,
+                        high_m: 6_000.0,
+                        grey,
+                    }),
+                    ..crate::RenderCfg::plain(Provider::Satellite)
+                },
+                overlays: None,
+                aircraft: None,
+                live_layers: None,
+                rasters: Vec::new(),
+                compare: None,
+                presentation: 0,
+            };
+            let slots = gpu.upload(&[]).unwrap();
+            let lookup = |_| Lookup::Absent;
+            let (cpu, _, _) =
+                crate::render_pixels_tracked(w, h, &request.basis, &request.cfg, &lookup);
+            let rendered = gpu.overview.render(
+                overview::Context {
+                    device: &gpu.device,
+                    queue: &gpu.queue,
+                    atlas: &gpu.view,
+                    means: &gpu.means,
+                    walk: None,
+                },
+                &request,
+                &slots,
+                &lookup,
+                Vec::new(),
+            );
+            let frame = match rendered {
+                Ok(frame) => frame.view,
+                Err((error, _, _)) if software => {
+                    println!("FALLBACK {model:?} ({lat},{lon}) alt={alt}: {error}");
+                    continue;
+                }
+                Err((error, _, _)) => panic!("{error}"),
+            };
+            channels += cpu.len();
+            for (a, e) in frame.pixels.iter().zip(&cpu) {
+                total_error += u64::from(a.abs_diff(*e));
+                over_one += usize::from(a.abs_diff(*e) > 1);
+            }
+            // The colours vary over the view: the heights are seen, not one colour.
+            let colours: std::collections::HashSet<&[u8]> = cpu.chunks(4).collect();
+            assert!(
+                grey || colours.len() > 20,
+                "{model:?} ({lat},{lon}): {}",
+                colours.len()
+            );
+        }
+    }
+    let mean = total_error as f64 / channels.max(1) as f64;
+    let share = over_one as f64 / channels.max(1) as f64;
+    println!(
+        "FAR PARITY: {channels} channels, mean error {mean:.4}, {:.3}% over 1",
+        share * 100.0
+    );
+    assert!(channels > 0, "no frame drawn by the GPU");
+    assert!(
+        mean < 0.05 && share < PARITY_SHARE_OVER_ONE,
+        "parity too loose: mean error {mean}, {share} of channels over one level"
+    );
+}
+
 #[test]
 fn unsupported_views_choose_precision_instead_of_truncating_gpu_work() {
     let cam = Cam {

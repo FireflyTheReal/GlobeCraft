@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 mod beam;
 pub(crate) mod cap;
+pub(crate) mod far;
 pub(crate) use cap::PolarHeights;
 
 /// Terrain is drawn below this camera altitude. From `TERRAIN_FADE_FROM_KM` up it
@@ -154,6 +155,11 @@ impl TerrainCfg {
     }
     /// Relief with the given vertical exaggeration (clamped to the accepted range),
     /// flattened by `fade` (0–1, `relief_fade`).
+    /// Whether the relief has faded out (the camera above `relief_max_altitude_km`):
+    /// the LiDAR view then shows the global height map instead (`terrain::far`).
+    pub fn faded_out(&self) -> bool {
+        self.fade <= 0.0
+    }
     pub fn new(exaggeration: f32, fade: f32) -> Self {
         Self {
             exaggeration: f64::from(exaggeration.clamp(MIN_EXAGGERATION, MAX_EXAGGERATION))
