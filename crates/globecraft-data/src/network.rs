@@ -49,6 +49,10 @@ pub(crate) const AIRCRAFT_USER_AGENT: &str =
     user_agent!("live aircraft viewer; OpenSky / ADSB.lol");
 pub(crate) const VESSELS_USER_AGENT: &str =
     user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
+/// Open Waters asks every request to name the app, its version and a URL.
+pub(crate) const OPEN_WATERS_USER_AGENT: &str = user_agent!(
+    "live vessel viewer; Open Waters AIS; +https://github.com/FireflyTheReal/GlobeCraft"
+);
 pub(crate) const AURORA_USER_AGENT: &str = user_agent!("aurora forecast; NOAA SWPC");
 pub(crate) const CYCLONES_USER_AGENT: &str = user_agent!("tropical cyclones; GDACS");
 pub(crate) const LIGHTNING_USER_AGENT: &str = user_agent!("lightning; NOAA GOES GLM");
@@ -256,6 +260,17 @@ pub static SERVICES: &[Service] = &[
         hosts: &["api.eumetsat.int"],
         user_agent: Some(LIGHTNING_USER_AGENT),
         limit: RequestLimit::Every(150),
+    },
+    Service {
+        id: "openwaters-ais",
+        name: "Open Waters AIS",
+        name_key: None,
+        category: Category::Live,
+        hosts: &["ais.openwaters.io"],
+        user_agent: Some(OPEN_WATERS_USER_AGENT),
+        // The view's area while the worldwide feed fails: every 60 s, and when the
+        // view leaves the area asked (5 s apart at least; 120 a minute allowed).
+        limit: RequestLimit::Every(60),
     },
     Service {
         id: "aisstream",

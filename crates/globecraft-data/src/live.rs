@@ -111,6 +111,13 @@ impl<T: Send + 'static> Fetch<T> {
     pub(crate) fn busy(&self) -> bool {
         self.rx.is_some()
     }
+
+    /// How long the download under way has taken so far.
+    pub(crate) fn waiting(&self) -> Option<std::time::Duration> {
+        self.attempted
+            .filter(|_| self.rx.is_some())
+            .map(|at| at.elapsed())
+    }
 }
 
 #[cfg(test)]

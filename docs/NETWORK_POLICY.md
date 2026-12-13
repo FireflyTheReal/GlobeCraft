@@ -19,7 +19,7 @@ instead of keeping its own copy, so a new tile source appears there automaticall
 | The globe is visible | The selected basemap's tile host; OpenStreetMap vectors for borders and names come from GlobeCraft's map-data release on GitHub |
 | Buildings are on and the camera is below 4 km | Overture Maps' tile bucket on Amazon S3: its folder list once, to find the newest monthly release, then that release's `buildings.pmtiles` |
 | The user searches | Nominatim for results; Photon for suggestions while typing |
-| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic (AISStream.io with a key), NOAA SWPC, GDACS, NOAA GOES (AWS), OpenAQ (with a key), NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
+| A live layer is on | Its provider: OpenSky/ADSB.lol, OpenSeaFeed/Digitraffic (Open Waters AIS; AISStream.io with a key), NOAA SWPC, GDACS, NOAA GOES (AWS), OpenAQ (with a key), NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
 | Sunlight is on (live builds) | Matt Eason's water map, for the sun's glint on the sea |
 | The user opens historical imagery | Esri Wayback's tile service and its release list |
 | A release build checks for updates | GitHub's release API and asset hosts (one check at startup; disabled for development builds and installs the updater cannot replace) |
@@ -95,7 +95,8 @@ the authority; `CREDITS.md` links to them.
 | OpenSeaFeed AIS | `api.openseafeed.com` | normally one request every 2 min | `GlobeCraft/<version> (live vessel viewer; OpenSeaFeed / Digitraffic)` |
 | Digitraffic AIS (fallback) | `meri.digitraffic.fi` | normally one request every 2 min | same as OpenSeaFeed |
 | EUMETSAT Data Store (MTG lightning, with the user's key) | `api.eumetsat.int` | while Lightning shows: a token, a search and the new ten-minute products (about 200 KB each) every 150 s | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |
-| AISStream.io (fallback, with the user's key) | `stream.aisstream.io` | one WebSocket while Ships show and OpenSeaFeed fails; only the view's area (twice its size) is subscribed, again when the view leaves it | none (WebSocket) |
+| Open Waters AIS (fallback, no account) | `ais.openwaters.io` | while Ships show and OpenSeaFeed fails (or hangs 15 s): the view's area, twice its size within 96 square degrees, every 60 s and when the view leaves it (5 s apart at least); about 0.9 MB compressed for the North Sea | `GlobeCraft/<version> (live vessel viewer; Open Waters AIS; +https://github.com/FireflyTheReal/GlobeCraft)` |
+| AISStream.io (fallback, with the user's key) | `stream.aisstream.io` | one WebSocket while Ships show and OpenSeaFeed and Open Waters fail; only the view's area (twice its size) is subscribed, again when the view leaves it | none (WebSocket) |
 | NOAA SWPC aurora | `services.swpc.noaa.gov` | normally one request every 10 min | `GlobeCraft/<version> (aurora forecast; NOAA SWPC)` |
 | GDACS tropical cyclones | `www.gdacs.org` | the RSS feed and each active storm's GeoJSON every 30 min while Cyclones is on | `GlobeCraft/<version> (tropical cyclones; GDACS)` |
 | NOAA GOES lightning | `noaa-goes19.s3.amazonaws.com`, `noaa-goes18.s3.amazonaws.com` | the listing of the hour's GLM files and each new file (~350 KB, one per satellite every 20 s) while Lightning is on | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |

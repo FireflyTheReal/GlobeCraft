@@ -223,11 +223,8 @@ impl App {
         {
             credits.push(lg.text("aircraft-credit").to_owned());
         }
-        if earth
-            && self.layer(MapLayer::Vessels)
-            && let Some(key) = self.live.vessels.credit_key()
-        {
-            credits.push(lg.text(key).to_owned());
+        if earth && self.layer(MapLayer::Vessels) {
+            credits.extend(self.live.vessels.credits(lg));
         }
         if earth && self.layer(MapLayer::Webcams) {
             credits.extend(self.webcam_credits());
