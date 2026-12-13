@@ -428,7 +428,10 @@ mod tests {
         assert!(tls_config().is_ok());
         let subscription = Areas(vec![[1.0, 2.0, 3.0, 4.0]]).subscription("k");
         let json: serde_json::Value = serde_json::from_str(&subscription).unwrap();
-        assert_eq!(json["BoundingBoxes"], serde_json::json!([[[1.0, 2.0], [3.0, 4.0]]]));
+        assert_eq!(
+            json["BoundingBoxes"],
+            serde_json::json!([[[1.0, 2.0], [3.0, 4.0]]])
+        );
         assert_eq!(json["APIKey"], "k");
     }
 
