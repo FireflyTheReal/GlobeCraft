@@ -87,6 +87,10 @@ fn path() -> PathBuf {
     crate::paths::cache_dir().join(FILE)
 }
 
+/// Web Mercator's elevation tiles end at this latitude (north and south): past it
+/// the map is the ground (`globecraft-render`'s polar caps draw it there).
+pub const TILES_END_LATITUDE_DEG: f64 = 85.051_128_78;
+
 /// A failed download is tried again after this long, with relief still shown.
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
 

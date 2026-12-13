@@ -472,6 +472,11 @@ impl TileCache {
         None
     }
     fn elevation_at(&self, lat: f64, lon: f64, zoom: u8, request: bool) -> Option<f32> {
+        // Past the tiles' end, the ground the relief stands on there: the camera keeps
+        // above Antarctica's plateau and the cursor reads its height.
+        if lat.abs() > super::global_heights::TILES_END_LATITUDE_DEG {
+            return super::global_heights::grid().map(|grid| grid.height_m(lat, lon));
+        }
         let (u, v) = mercator(lat, lon);
         for level in (0..=zoom.min(super::Provider::TerrainDem.max_zoom())).rev() {
             let n = f64::from(1u32 << level);
