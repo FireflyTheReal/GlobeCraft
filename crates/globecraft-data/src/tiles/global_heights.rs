@@ -87,8 +87,11 @@ fn path() -> PathBuf {
     crate::paths::cache_dir().join(FILE)
 }
 
-/// Starts reading the grid from disk, or downloading it once a session while it is
-/// missing, in the background: the tile asking does not wait for it.
+/// A failed download is tried again after this long, with relief still shown.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Starts reading the grid from disk, or downloading it while it is missing, in the
+/// background: the tile asking does not wait for it.
 pub(super) fn ensure() {
     if STARTED.swap(true, Ordering::Relaxed) || cfg!(test) {
         return;
@@ -114,8 +117,12 @@ async fn load() {
                 heights
             }
             Err(error) => {
-                crate::log_line!("Global heights (ETOPO 2022): not downloaded: {error}");
-                // Asked again next session.
+                crate::log_line!(
+                    "Global heights (ETOPO 2022): not downloaded: {error}; again in {} min",
+                    RETRY_AFTER.as_secs() / 60
+                );
+                tokio::time::sleep(RETRY_AFTER).await;
+                STARTED.store(false, Ordering::Relaxed);
                 return;
             }
         },
@@ -135,7 +142,7 @@ fn decode_file(bytes: &[u8]) -> Vec<i16> {
 }
 
 async fn download() -> Result<Vec<i16>, crate::Error> {
-    let client = crate::http::client(crate::http::Policy::Tile)?;
+    let client = crate::http::client(crate::http::Policy::GlobalHeights)?;
     let bytes = crate::http::body(client.get(URL), MAX_DOWNLOAD_BYTES).await?;
     crate::cpu::run(crate::cpu::Service::Tiles, move || {
         let (shape, values) = netcdf3_variable(&bytes, "z")?;

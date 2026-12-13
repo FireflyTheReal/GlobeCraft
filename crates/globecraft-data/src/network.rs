@@ -171,8 +171,8 @@ pub static SERVICES: &[Service] = &[
         category: Category::MapData,
         hosts: &["oceanwatch.pifsc.noaa.gov"],
         user_agent: Some(TILE_USER_AGENT),
-        // About 37 MB, kept on disk: asked once, again a session later if it failed.
-        limit: RequestLimit::Once,
+        // About 37 MB, kept on disk: asked once, again 10 min after a failure.
+        limit: RequestLimit::Every(600),
     },
     Service {
         id: "overture-buildings",

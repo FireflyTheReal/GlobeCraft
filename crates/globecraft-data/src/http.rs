@@ -54,9 +54,14 @@ pub(crate) enum Policy {
     /// National terrain models (`tiles::regional`): their servers cut and project each
     /// tile on request, which took ČÚZK 13 to 24 s a tile on 2026-12-08.
     RegionalTerrain,
+    /// The global height map (`tiles::global_heights`): one download of about 37 MB.
+    GlobalHeights,
 }
 /// A regional terrain tile's whole request, at most.
 const REGIONAL_TERRAIN_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// The global height map's download, at most: long enough for 37 MB at about
+/// 0.5 Mbit/s (the tile policy's 15 s cut it off, 2026-12-13).
+const GLOBAL_HEIGHTS_TOTAL_TIMEOUT: Duration = Duration::from_secs(600);
 /// Redirects followed at most, as reqwest's own policy.
 const MAX_REDIRECTS: usize = 10;
 
@@ -100,7 +105,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     }
     let mut builder = reqwest::Client::builder();
     let agent = match policy {
-        Policy::Tile | Policy::RegionalTerrain => TILE_USER_AGENT,
+        Policy::Tile | Policy::RegionalTerrain | Policy::GlobalHeights => TILE_USER_AGENT,
         Policy::Search => SEARCH_USER_AGENT,
         Policy::Boundary => BOUNDARY_USER_AGENT,
         Policy::Wayback => WAYBACK_USER_AGENT,
@@ -157,6 +162,12 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         | Policy::BuildingModels
         | Policy::Satellites
         | Policy::Wind => builder = builder.timeout(Duration::from_secs(25)),
+        Policy::GlobalHeights => {
+            builder = builder
+                .connect_timeout(JSON_CONNECT_TIMEOUT)
+                .read_timeout(JSON_READ_TIMEOUT)
+                .timeout(GLOBAL_HEIGHTS_TOTAL_TIMEOUT)
+        }
         // The worldwide ship snapshot is tens of megabytes.
         Policy::Vessels => {
             builder = builder
