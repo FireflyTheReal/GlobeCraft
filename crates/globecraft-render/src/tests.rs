@@ -612,6 +612,17 @@ fn terrain_views() {
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(1.0);
     let (width, height) = ((960.0 * scale) as usize, (600.0 * scale) as usize);
+    // PROBE_POLAR: the views at 86.5° S, past Web Mercator's limit, on made-up caps
+    // (a 2,500 m plateau with 800 m swells) standing in for the global height map.
+    let polar = std::env::var_os("PROBE_POLAR").is_some();
+    if polar {
+        crate::terrain::cap::install(crate::terrain::cap::Caps::from_fn(|lat, lon| {
+            (2_500.0
+                + 800.0 * (lat * 1_200f64.to_radians()).sin() * (lon * 7f64.to_radians()).cos())
+                as f32
+        }));
+    }
+    let (lat, lon) = if polar { (-86.5, 30.0) } else { (30.3, 79.8) };
     for (name, alt, tilt, heading) in [
         ("top-16km", 16.0, 0.0, 0.0),
         ("tilt-16km", 16.0, 70.0, 0.0),
@@ -624,8 +635,8 @@ fn terrain_views() {
             continue;
         }
         let basis = Cam {
-            lat: 30.3,
-            lon: 79.8,
+            lat,
+            lon,
             heading,
             alt,
             tilt,
@@ -642,7 +653,7 @@ fn terrain_views() {
         // PROBE_SUN: a low afternoon sun from the west-south-west, 15° up: the
         // relief's shadows (roadmap C5).
         if std::env::var_os("PROBE_SUN").is_some() {
-            let up = globecraft_core::math::ll_to_v3(30.3, 79.8);
+            let up = globecraft_core::math::ll_to_v3(lat, lon);
             let east = glam::DVec3::Z.cross(up).normalize();
             let north = up.cross(east);
             // PROBE_RISE: the sun's height, degrees.

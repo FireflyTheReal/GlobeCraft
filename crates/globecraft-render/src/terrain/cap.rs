@@ -30,8 +30,16 @@ pub(crate) struct Caps {
 
 /// The caps made from the height map once it is on disk (the map never changes in
 /// a session): `None` until then.
+static CAPS: OnceLock<Caps> = OnceLock::new();
+
+/// Puts made-up caps in place of the height map's for the whole process (the
+/// `terrain_views` probe's polar views; never in tests that run with others).
+#[cfg(test)]
+pub(crate) fn install(caps: Caps) {
+    let _ = CAPS.set(caps);
+}
+
 pub(crate) fn shared() -> Option<&'static Caps> {
-    static CAPS: OnceLock<Caps> = OnceLock::new();
     if let Some(caps) = CAPS.get() {
         return Some(caps);
     }

@@ -20,7 +20,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 mod beam;
-mod cap;
+pub(crate) mod cap;
 pub(crate) use cap::PolarHeights;
 
 /// Terrain is drawn below this camera altitude. From `TERRAIN_FADE_FROM_KM` up it
