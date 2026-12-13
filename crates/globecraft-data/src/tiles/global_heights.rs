@@ -12,8 +12,10 @@ use std::sync::{Arc, RwLock};
 /// NOAA's ERDDAP at PIFSC, every fifth row and column (checked 2026-12-13).
 pub(crate) const URL: &str = "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_60s.nc?z%5B0:5:10799%5D%5B0:5:21599%5D";
 const FILE: &str = "etopo-2022-5min.i16";
-/// The grid kept: rows from the south, columns from 180° W, every fifth of the 60″
-/// grid's, whose first cell centres lie half a minute inside 90° S and 180° W.
+/// The grid kept: rows from the south, columns eastward from Greenwich (ERDDAP's
+/// ETOPO longitudes run 0–360°; read as from 180° W, every height lay half the
+/// globe away until 2026-12-13), every fifth of the 60″ grid's, whose first cell
+/// centres lie half a minute north of 90° S and east of Greenwich.
 const ROWS: usize = 2_160;
 const COLS: usize = 4_320;
 const CELL_DEG: f64 = 5.0 / 60.0;
@@ -37,7 +39,7 @@ impl Grid {
     /// longitude wraps, the latitude holds at the first and last rows.
     pub fn height_m(&self, lat: f64, lon: f64) -> f32 {
         let row = ((lat + 90.0 - FIRST_CENTRE_INSET_DEG) / CELL_DEG).clamp(0.0, (ROWS - 1) as f64);
-        let col = ((lon + 180.0 - FIRST_CENTRE_INSET_DEG) / CELL_DEG).rem_euclid(COLS as f64);
+        let col = ((lon - FIRST_CENTRE_INSET_DEG) / CELL_DEG).rem_euclid(COLS as f64);
         let (r0, c0) = (row.floor() as usize, col.floor() as usize);
         let (fr, fc) = ((row - r0 as f64) as f32, (col - c0 as f64) as f32);
         // `rem_euclid` of a hair below zero rounds up to the column count itself.
@@ -101,6 +103,15 @@ pub(super) fn ensure() {
         return;
     }
     tokio::spawn(load());
+}
+
+/// As `ensure`, from outside the runtime: the LiDAR view from afar shows the map but
+/// asks for no elevation tile, which would start it.
+pub fn ensure_on(runtime: &tokio::runtime::Handle) {
+    if STARTED.swap(true, Ordering::Relaxed) || cfg!(test) {
+        return;
+    }
+    runtime.spawn(load());
 }
 
 async fn load() {
@@ -348,19 +359,22 @@ mod tests {
         }
         let grid = Grid { heights };
         let cell = CELL_DEG;
-        // The cell's centre, and halfway to its western neighbour across 180°.
+        // The cell's centre (just east of Greenwich), and halfway to its western
+        // neighbour, the last column, across 0°.
         let (lat, lon) = (
             -90.0 + FIRST_CENTRE_INSET_DEG + (ROWS / 2) as f64 * cell,
-            -180.0 + FIRST_CENTRE_INSET_DEG,
+            FIRST_CENTRE_INSET_DEG,
         );
         assert!((grid.height_m(lat, lon) - 1_000.0).abs() < 1.0);
         assert!((grid.height_m(lat, lon - cell / 2.0) - 550.0).abs() < 1.0);
+        // Half the globe away it is not.
+        assert!((grid.height_m(lat, lon - 180.0) - 100.0).abs() < 1.0);
         // The North Pole itself reads the last row.
         assert!((grid.height_m(90.0, 10.0) - 3_000.0).abs() < 1.0);
-        // The zoom-1 tile west of Greenwich and north of the equator has the 1,000 m
+        // The zoom-1 tile east of Greenwich and north of the equator has the 1,000 m
         // cell in its bottom-left texel, which sits on the equator's first column.
         let side = COLS;
-        let tile = grid.tile((1, 0, 0), side, false);
+        let tile = grid.tile((1, 1, 0), side, false);
         assert!(
             tile[(side - 1) * side] > 500.0,
             "{}",
