@@ -519,6 +519,8 @@ impl Globe {
         )?;
         let boundaries = overlays::Boundaries::start(&runtime)?;
         let planes = planes::Planes::new(&runtime);
+        let lang = LanguagePreference::System.resolve(language);
+        globecraft_data::map_names::set_language(lang);
         Ok(Self {
             worker,
             moving_buildings,
@@ -536,7 +538,7 @@ impl Globe {
             height: 1,
             scale: 1.0,
             layers: Layers::default(),
-            lang: LanguagePreference::System.resolve(language),
+            lang,
             tiles_arrived,
             changed: true,
             last_gesture: None,
