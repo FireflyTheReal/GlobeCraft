@@ -12,6 +12,7 @@ use crate::boundaries::osm_tiles::pick::{around, far_corners_disc, ideal_zoom, s
 use crate::boundaries::osm_tiles::store::DiskStore;
 use crate::tile_grid::TileKey;
 use globecraft_core::KM_PER_DEGREE;
+use globecraft_core::language::Lang;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,9 +21,6 @@ use std::time::{Duration, Instant};
 mod layer;
 pub use layer::{LayerStatus, LayerTile, TiledLayer};
 
-/// What the disk rows hold: a vector tile, gzip-compressed (rows of another format are
-/// ignored, so a change of storage starts the files afresh).
-const DISK_FORMAT: u8 = 1;
 /// Until the app sets it: the border tile cache's default.
 const DEFAULT_DISK_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 static DISK_LIMIT_BYTES: AtomicU64 = AtomicU64::new(DEFAULT_DISK_LIMIT_BYTES);
@@ -247,6 +245,8 @@ struct Cached<T> {
     used: Instant,
     /// Estimated decoded heap size, see `Spec::size_bytes`.
     bytes: usize,
+    /// The language its names were read for.
+    names: Lang,
 }
 
 impl<T> Default for Shared<T> {
@@ -285,7 +285,10 @@ impl<T: Send + Sync + 'static> TileStream<T> {
             "{} has no disk file",
             spec.set
         );
-        Self::with_disk(spec, DiskStore::at(disk_path(spec.set), DISK_FORMAT))
+        Self::with_disk(
+            spec,
+            DiskStore::vector_set_in(&crate::paths::cache_dir(), spec.set),
+        )
     }
 
     fn with_disk(spec: &'static Spec<T>, disk: DiskStore) -> Self {
@@ -395,15 +398,35 @@ impl<T: Send + Sync + 'static> TileStream<T> {
             }
             return;
         };
+        let names = crate::map_names::language();
         // Downloads for missing tiles, nearest first, in batches that share their
-        // archive lookups and coalesced byte ranges.
-        let mut batch = Vec::new();
+        // archive lookups and coalesced byte ranges. For a tile that cannot be had (no
+        // network) the next coarser one is asked for, which the disk may hold.
+        let mut asked = wanted.clone();
         for key in &wanted {
+            let mut at = *key;
+            while shared.failed.contains_key(&at)
+                && !shared.tiles.contains_key(&at)
+                && let Some(parent) = at.parent().filter(|parent| parent.z >= spec.min_zoom)
+            {
+                at = parent;
+                if spec.skip_zoom != Some(at.z) && !asked.contains(&at) {
+                    asked.push(at);
+                }
+            }
+        }
+        let mut batch = Vec::new();
+        for key in &asked {
             if shared.inflight.len() >= MAX_INFLIGHT_TILES {
                 break;
             }
             let retry = shared.failed.get(key).is_none_or(|at| now >= *at);
-            if shared.tiles.contains_key(key) || shared.inflight.contains(key) || !retry {
+            // After a change of language a tile shows until it is read again.
+            let read = shared
+                .tiles
+                .get(key)
+                .is_some_and(|tile| tile.names == names);
+            if read || shared.inflight.contains(key) || !retry {
                 continue;
             }
             shared.inflight.insert(*key);
@@ -507,6 +530,7 @@ impl<T: Send + Sync + 'static> TileStream<T> {
         repaint: &(impl Fn() + Send + Sync + Clone + 'static),
     ) {
         let spec = self.spec;
+        let names = crate::map_names::language();
         let (state, disk, template, repaint) = (
             self.shared.clone(),
             self.disk.clone(),
@@ -548,7 +572,7 @@ impl<T: Send + Sync + 'static> TileStream<T> {
                             shared.inflight.remove(&key);
                         }
                         shared.failed.remove(&key);
-                        insert(&mut shared, spec, key, tile, now);
+                        insert(&mut shared, spec, (key, tile), names, now);
                     }
                     shared.revision += 1;
                     evict(
@@ -586,12 +610,11 @@ impl<T: Send + Sync + 'static> TileStream<T> {
                             match tile {
                                 Ok((tile, bytes)) => {
                                     shared.failed.remove(&key);
-                                    insert(&mut shared, spec, key, tile, now);
+                                    insert(&mut shared, spec, (key, tile), names, now);
                                     to_store.push((key, bytes));
                                     arrived = true;
                                 }
-                                // A tile shown from disk stays; it is tried again later.
-                                Err(_) if shared.tiles.contains_key(&key) => {}
+                                // A tile already shown stays.
                                 Err(_) => {
                                     shared.failed.insert(key, now + FAILED_RETRY);
                                 }
@@ -600,9 +623,7 @@ impl<T: Send + Sync + 'static> TileStream<T> {
                     }
                     Err(_) => {
                         for key in &download {
-                            if !shared.tiles.contains_key(key) {
-                                shared.failed.insert(*key, now + BATCH_RETRY);
-                            }
+                            shared.failed.insert(*key, now + BATCH_RETRY);
                         }
                     }
                 }
@@ -624,7 +645,13 @@ impl<T: Send + Sync + 'static> TileStream<T> {
     }
 }
 
-fn insert<T>(shared: &mut Shared<T>, spec: &Spec<T>, key: TileKey, tile: T, now: Instant) {
+fn insert<T>(
+    shared: &mut Shared<T>,
+    spec: &Spec<T>,
+    (key, tile): (TileKey, T),
+    names: Lang,
+    now: Instant,
+) {
     let bytes = (spec.size_bytes)(&tile);
     shared.tiles.insert(
         key,
@@ -632,6 +659,7 @@ fn insert<T>(shared: &mut Shared<T>, spec: &Spec<T>, key: TileKey, tile: T, now:
             tile: Arc::new(tile),
             used: now,
             bytes,
+            names,
         },
     );
 }
@@ -858,7 +886,7 @@ async fn fetch_web<T: Send + 'static>(
     .await
 }
 
-fn gzip(bytes: &[u8]) -> Result<Vec<u8>, crate::Error> {
+pub(crate) fn gzip(bytes: &[u8]) -> Result<Vec<u8>, crate::Error> {
     use std::io::Write;
     let mut encoder = flate2::write::GzEncoder::new(
         Vec::with_capacity(bytes.len() / 3),
@@ -892,6 +920,7 @@ mod tests {
             tile: Arc::new(()),
             used,
             bytes,
+            names: Lang::En,
         }
     }
 
@@ -934,7 +963,7 @@ mod tests {
         };
         let (_, keys) = wanted(&TEST_SPEC, view);
         let template = "pmtiles:http://127.0.0.1:9/unreachable-{z}.pmtiles";
-        let disk = DiskStore::at(dir.join("test.sqlite"), DISK_FORMAT);
+        let disk = DiskStore::at(dir.join("test.sqlite"), DiskStore::VECTOR_FORMAT);
         runtime.handle().block_on(async {
             for key in &keys {
                 let bytes = gzip(&[key.z, key.x as u8, key.y as u8]).unwrap();

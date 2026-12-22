@@ -299,6 +299,7 @@ impl App {
             globecraft_data::runtime::ServiceRuntime::new().expect("start network runtime");
         let locale = locale::LocaleState::detect();
         let lang = locale.language();
+        globecraft_data::map_names::set_language(lang);
         let boundary_log: StatusLog = Arc::new(Mutex::new(Vec::new()));
         let (boundaries_rx, boundary_loader) =
             load_boundaries_async(boundary_log.clone(), runtime.handle(), repaint());

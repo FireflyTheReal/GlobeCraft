@@ -29,6 +29,7 @@ pub mod links;
 pub mod live;
 pub mod live_maps;
 mod map_data;
+pub mod map_names;
 pub mod marine_names;
 pub mod model_http;
 mod mvt;

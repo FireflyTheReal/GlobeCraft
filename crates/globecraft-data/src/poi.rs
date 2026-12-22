@@ -123,6 +123,7 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<PoiTile> {
             "poi" | "mountain_peak" | "waterway" | "water_name" | "park"
         )
     })?;
+    let names = crate::map_names::language();
     let mut tile = PoiTile::default();
     for layer in &layers {
         let extent = f64::from(layer.extent.max(1));
@@ -145,9 +146,7 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<PoiTile> {
                     .map(str::to_owned)
             };
             let number = |tag: &str| layer.tag(feature, tag).and_then(mvt::Value::as_number);
-            let name = text("name_en")
-                .or_else(|| text("name:latin"))
-                .or_else(|| text("name"));
+            let name = crate::map_names::pick(names, text);
             let class = text("class").unwrap_or_default();
             let subclass = text("subclass").unwrap_or_default();
             let point_kind = match layer.name.as_str() {

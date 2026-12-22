@@ -9,7 +9,7 @@
 use super::compact::FORMAT_VERSION;
 use crate::tile_grid::TileKey;
 use rusqlite::{OptionalExtension, params};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -51,9 +51,35 @@ fn file_bytes(db: &rusqlite::Connection) -> rusqlite::Result<u64> {
 }
 
 impl DiskStore {
+    pub(crate) const BORDERS_FORMAT: u8 = FORMAT_VERSION;
+    /// A vector tile, gzip-compressed (rows of another format are ignored, so a change
+    /// of storage starts the files afresh).
+    pub(crate) const VECTOR_FORMAT: u8 = 1;
+
     /// The border tile cache in GlobeCraft's data folder.
     pub(super) fn in_data_folder() -> Self {
-        Self::at(crate::paths::cache_dir().join(FILE_NAME), FORMAT_VERSION)
+        Self::borders_in(&crate::paths::cache_dir())
+    }
+
+    /// The border tiles kept in `folder`.
+    pub(crate) fn borders_in(folder: &Path) -> Self {
+        Self::at(folder.join(FILE_NAME), Self::BORDERS_FORMAT)
+    }
+
+    /// The tiles of the vector set `set` kept in `folder`.
+    pub(crate) fn vector_set_in(folder: &Path, set: &str) -> Self {
+        Self::at(
+            folder.join(format!("map_data_{set}.sqlite")),
+            Self::VECTOR_FORMAT,
+        )
+    }
+
+    pub(crate) fn file_name(&self) -> Option<&std::ffi::OsStr> {
+        self.path.file_name()
+    }
+
+    pub(crate) fn exists(&self) -> bool {
+        self.path.is_file()
     }
 
     pub(crate) fn at(path: PathBuf, format: u8) -> Self {
@@ -110,8 +136,26 @@ impl DiskStore {
         connection.call_raw(work).await?
     }
 
-    /// The stored tile, if any (of any tile set version, but only of this format).
+    /// The stored tile, else an offline region's (`crate::tiles::packs`).
     pub(crate) async fn read(
+        &self,
+        key: TileKey,
+        version: String,
+    ) -> Result<Option<Stored>, crate::Error> {
+        let own = self.read_own(key, version.clone()).await;
+        if !matches!(own, Ok(Some(_)))
+            && let Some(file) = self.file_name()
+            && let Some(kept) = crate::tiles::packs::packs()
+                .read_map(file, key, &version)
+                .await
+        {
+            return Ok(Some(kept));
+        }
+        own
+    }
+
+    /// The stored tile, if any (of any tile set version, but only of this format).
+    pub(crate) async fn read_own(
         &self,
         key: TileKey,
         version: String,
@@ -185,8 +229,20 @@ impl DiskStore {
         .await
     }
 
-    /// The tile set last read from the manifest, so an offline start can use the cache.
+    /// The tile set last read from the manifest, so an offline start can use the cache;
+    /// else an offline region's.
     pub(crate) async fn template(&self) -> Result<Option<String>, crate::Error> {
+        let own = self.template_own().await;
+        if !matches!(own, Ok(Some(_)))
+            && let Some(file) = self.file_name()
+            && let Some(kept) = crate::tiles::packs::packs().map_template(file).await
+        {
+            return Ok(Some(kept));
+        }
+        own
+    }
+
+    pub(crate) async fn template_own(&self) -> Result<Option<String>, crate::Error> {
         self.call(|db| {
             Ok(db
                 .query_row(

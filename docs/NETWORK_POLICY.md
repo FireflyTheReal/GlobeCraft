@@ -130,8 +130,10 @@ key was not stored.
 A region the user saves (File › Offline Regions, `offline.save`) downloads the tiles of
 one place and keeps them until they remove it: Sentinel-2 cloudless 2016 from
 `tiles.maps.eox.at` (CC BY 4.0) and Mapterhorn's terrain from `tiles.mapterhorn.com`, up
-to three at once from each and 20,000 in all, stopping while Work Offline is on. No other
-source is taken: Esri allows its basemaps offline only as its own packages in its own
+to three at once from each and 20,000 in all; and the borders, names, roads, railways,
+airports and places of interest from GlobeCraft's own archives on GitHub (ODbL), up to
+20,000 tiles, 64 to a batch and two batches at once. It stops while Work Offline is on. No
+other source is taken: Esri allows its basemaps offline only as its own packages in its own
 software, and OpenStreetMap's and OpenTopoMap's tile servers forbid bulk downloads
 (`offline` in `sources.json`; checked 2026-12-22). They live in the settings folder
 (`offline/`), not the cache.
