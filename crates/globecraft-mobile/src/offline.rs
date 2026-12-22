@@ -1,5 +1,6 @@
 //! Offline regions (roadmap 8.9, mobile plan Phase 3) and the Wi-Fi-only overview
-//! (Phase 1). A region is the imagery and elevation tiles around the view, a few
+//! (Phase 1). A region is the open imagery (Sentinel-2: Esri's may not be downloaded,
+//! see `globecraft_data::tiles::packs`) and elevation tiles around the view, a few
 //! levels finer than it shows, fetched through the tile cache's bounded warmup: they
 //! land in the disk cache like any tile and stay there while it has room. Both wait
 //! while the network is metered.
@@ -120,7 +121,7 @@ pub(crate) fn region_keys(region: Region, view_km: f64) -> Vec<TileKey> {
     let mut keys = Vec::new();
     for z in middle.saturating_sub(COARSER_LEVELS)..=middle + FINER_LEVELS {
         let mut level = Vec::new();
-        for provider in [Provider::Satellite, Provider::TerrainDem] {
+        for provider in [Provider::Sentinel2, Provider::TerrainDem] {
             if z > provider.max_zoom() {
                 continue;
             }

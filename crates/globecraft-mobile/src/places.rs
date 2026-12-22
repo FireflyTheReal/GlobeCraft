@@ -157,7 +157,10 @@ impl Globe {
             north,
             east,
         };
-        self.offline.start(region, view_km.max(shown.alt_km))
+        let across = view_km.max(shown.alt_km);
+        // Shown as it is kept: the open imagery, not the basemap chosen before.
+        self.set_basemap(globecraft_data::tiles::Provider::Sentinel2.code());
+        self.offline.start(region, across)
     }
 
     pub fn cancel_download(&mut self) {
