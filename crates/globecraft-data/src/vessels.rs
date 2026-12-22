@@ -155,6 +155,11 @@ impl LiveVessels {
         self.fetch.loaded();
         self.open_waters.wait(REFRESH);
     }
+    /// Whether tiles of ships are on their way: a host that only looks in now and then
+    /// then keeps asking.
+    pub fn loading(&self) -> bool {
+        self.open_waters.loading()
+    }
     pub fn snapshot(&self) -> &[Vessel] {
         if self.loaded.is_some_and(|t| t.elapsed() <= MAX_CACHE_AGE) {
             &self.current

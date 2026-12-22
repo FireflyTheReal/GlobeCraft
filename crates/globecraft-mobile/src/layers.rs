@@ -20,7 +20,7 @@ use globecraft_data::{
         FeatureSet, RasterSnapshot, RasterTiles, UserSource, VectorLayer,
         presets::{Category, PRESETS, Preset},
     },
-    vessels::LiveVessels,
+    vessels::{LiveVessels, Vessel},
     webcams::{LiveWebcams, WebcamQuery, WebcamSource},
 };
 use globecraft_render::screen_raster::{RasterData, Sample};
@@ -254,6 +254,7 @@ impl Extras {
             runtime,
             ships,
             globecraft_data::ViewQuery::from(*cam),
+            None,
             || {},
         );
         self.cyclones.update(runtime, storms, || {});
@@ -534,7 +535,7 @@ impl Extras {
             }
         }
         if self.is_on("ships") {
-            for ship in self.vessels.snapshot().iter().take(MAX_LIVE_POINTS) {
+            for ship in nearest_ships(self.vessels.snapshot(), cam) {
                 let mut lines = Vec::new();
                 if let Some(knots) = ship.speed_knots {
                     lines.push(format!("{knots:.1} kt · {:.0}°", ship.course));
@@ -845,6 +846,10 @@ impl Extras {
         self.wind.field(unix)
     }
 
+    pub(crate) fn ships_loading(&self) -> bool {
+        self.is_on("ships") && self.vessels.loading()
+    }
+
     pub(crate) fn live(&self) -> bool {
         !self.on.is_empty()
     }
@@ -951,9 +956,59 @@ fn feature_marks(features: &FeatureSet, preset: &Preset) -> Vec<Mark> {
         .collect()
 }
 
+/// The ships drawn: of the world's, those nearest the view.
+fn nearest_ships<'a>(ships: &'a [Vessel], cam: &Cam) -> Vec<&'a Vessel> {
+    let mut nearest: Vec<&Vessel> = ships.iter().collect();
+    if nearest.len() > MAX_LIVE_POINTS {
+        let (sin, cos) = cam.lat.to_radians().sin_cos();
+        // The cosine of the angle between the two places.
+        let near = |ship: &Vessel| {
+            let lat = ship.lat.to_radians();
+            sin * lat.sin() + cos * lat.cos() * (ship.lon - cam.lon).to_radians().cos()
+        };
+        nearest.select_nth_unstable_by(MAX_LIVE_POINTS, |a, b| near(b).total_cmp(&near(a)));
+        nearest.truncate(MAX_LIVE_POINTS);
+    }
+    nearest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_too_many_ships_those_nearest_the_view_are_drawn() {
+        let ships: Vec<Vessel> = (0..MAX_LIVE_POINTS + 500)
+            .map(|k| Vessel {
+                mmsi: k.to_string(),
+                name: String::new(),
+                lat: 0.0,
+                // From 179° west eastward: the view is just past the date line.
+                lon: -179.0 + k as f64 * 0.1,
+                course: 0.0,
+                speed_knots: None,
+                ship_type: None,
+                destination: None,
+                eta: None,
+                draught_m: None,
+                length_m: None,
+                beam_m: None,
+                observed_unix: 0.0,
+            })
+            .collect();
+        let cam = Cam {
+            lat: 0.0,
+            lon: 179.0,
+            heading: 0.0,
+            alt: 1_000.0,
+            tilt: 0.0,
+            look_up: 0.0,
+        };
+        let drawn = nearest_ships(&ships, &cam);
+        assert_eq!(drawn.len(), MAX_LIVE_POINTS);
+        assert!(drawn.iter().any(|ship| ship.mmsi == "0"));
+        assert!(nearest_ships(&ships[..5], &cam).len() == 5);
+    }
 
     #[test]
     fn the_catalogue_lists_live_layers_and_the_library_and_switches_known_ones() {

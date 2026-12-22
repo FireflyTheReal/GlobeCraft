@@ -1657,6 +1657,7 @@ impl Globe {
     /// wanted, tiles or data are still downloading, or a flight is under way.
     pub fn busy(&self) -> bool {
         self.changed
+            || (!self.metered && self.extras.ships_loading())
             || self.motion_frame
             || self.flight.is_some()
             || self.momentum.is_some()

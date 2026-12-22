@@ -295,6 +295,10 @@ impl OpenWaters {
         self.paused_until = Some(Instant::now() + pause);
     }
 
+    pub(super) fn loading(&self) -> bool {
+        !self.asking.is_empty() || self.merging
+    }
+
     pub(super) fn error(&self) -> Option<&crate::Error> {
         self.error.as_ref()
     }
