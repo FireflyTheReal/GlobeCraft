@@ -260,6 +260,7 @@ mod tests {
             lon: 0.0,
             en: "Center".into(),
             pt: "Centro".into(),
+            de: "Centro".into(),
             kind: LabelKind::Country,
             rank: 0,
             big: false,
