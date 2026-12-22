@@ -148,6 +148,7 @@ const COMMANDS: &[Action] = &[
     toggle(Tools, "ui.explorer", Some("top-explore-action")),
     toggle(Tools, "ui.pane.assistant", None),
     item(Window, "ui.minimize", Some("menu-minimize-action")),
+    item(Help, "ui.welcome", None),
     item(Help, "ui.shortcuts", Some("menu-controls-help")),
     item(
         Help,

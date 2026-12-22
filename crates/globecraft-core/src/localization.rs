@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::OnceLock};
 
 const EN: &str = include_str!("../locales/en.ftl");
 const PT: &str = include_str!("../locales/pt-BR.ftl");
+const DE: &str = include_str!("../locales/de.ftl");
 struct Catalog {
     bundle: FluentBundle<FluentResource>,
     labels: HashMap<String, String>,
@@ -53,22 +54,23 @@ impl Catalog {
         errors.is_empty().then(|| text.into_owned())
     }
 }
-fn catalogs() -> &'static [Catalog; 2] {
-    static CATALOGS: OnceLock<[Catalog; 2]> = OnceLock::new();
-    CATALOGS.get_or_init(|| [Catalog::new("en", EN), Catalog::new("pt-BR", PT)])
-}
-fn index(lang: Lang) -> usize {
-    match lang {
-        Lang::En => 0,
-        Lang::PtBr => 1,
-    }
+/// The catalog of `lang`, read when it is first asked for: one language and English,
+/// its fallback, are used in a session, not all of them.
+fn catalog(lang: Lang) -> &'static Catalog {
+    static CATALOGS: [OnceLock<Catalog>; Lang::ALL.len()] =
+        [const { OnceLock::new() }; Lang::ALL.len()];
+    let (index, source) = match lang {
+        Lang::En => (0, EN),
+        Lang::PtBr => (1, PT),
+        Lang::De => (2, DE),
+    };
+    CATALOGS[index].get_or_init(|| Catalog::new(lang.code(), source))
 }
 pub(super) fn text(lang: Lang, id: &str) -> &str {
-    let catalogs = catalogs();
-    catalogs[index(lang)]
+    catalog(lang)
         .labels
         .get(id)
-        .or_else(|| catalogs[0].labels.get(id))
+        .or_else(|| catalog(Lang::En).labels.get(id))
         .map(String::as_str)
         .unwrap_or(id)
 }
@@ -77,9 +79,8 @@ pub(super) fn format(lang: Lang, id: &str, values: &[(&str, FluentValue<'_>)]) -
         .iter()
         .map(|(key, value)| (*key, value.clone()))
         .collect();
-    let catalogs = catalogs();
-    catalogs[index(lang)]
-        .format_or_fallback(&catalogs[0], id, Some(&args))
+    catalog(lang)
+        .format_or_fallback(catalog(Lang::En), id, Some(&args))
         .unwrap_or_else(|| id.to_owned())
 }
 #[cfg(test)]

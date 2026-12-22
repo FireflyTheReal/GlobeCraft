@@ -66,14 +66,15 @@ fn schema(source: &str) -> BTreeMap<String, BTreeSet<String>> {
 fn catalogs_have_matching_keys_variables_and_format_every_message() {
     let en = schema(EN);
     assert_eq!(en, schema(PT));
+    assert_eq!(en, schema(DE));
     for (id, variables) in en {
         let args: FluentArgs = variables
             .iter()
             .map(|name| (name.as_str(), "fixture"))
             .collect();
-        for catalog in catalogs() {
+        for lang in Lang::ALL {
             assert!(
-                catalog.format(&id, Some(&args)).is_some(),
+                catalog(lang).format(&id, Some(&args)).is_some(),
                 "unresolved message {id}"
             );
         }
@@ -93,8 +94,9 @@ fn all_original_labels_keep_exact_wording_and_help_newlines() {
         "../../tests/fixtures/original-ui-strings.json"
     ))
     .unwrap();
+    // The fixture holds the wording of the first two languages.
     for (id, values) in fixture.as_object().unwrap() {
-        for lang in Lang::ALL {
+        for lang in [Lang::En, Lang::PtBr] {
             let expected = match (id.as_str(), lang) {
                 // KMZ support intentionally updates the file-format labels.
                 ("kml-open-dialog-title", Lang::En) => "Open KML or KMZ",
@@ -279,7 +281,7 @@ fn original_dynamic_messages_preserve_output_except_requested_pluralization() {
                 }
             })
             .collect();
-        for lang in Lang::ALL {
+        for lang in [Lang::En, Lang::PtBr] {
             // These two messages intentionally replace parenthesized plurals.
             // Keep the original fixture intact as provenance for all other output.
             let expected = match (id.as_str(), lang) {

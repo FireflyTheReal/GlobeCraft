@@ -54,6 +54,7 @@ fn main() -> Result<(), eframe::Error> {
     let restart = Arc::new(RestartRequest::default());
     let mut renderer = eframe::Renderer::Wgpu;
     loop {
+        let first_run = globecraft_data::settings::Settings::first_run();
         let (settings, load_problem) = globecraft_data::settings::Settings::load();
         globecraft_data::network::set_offline(settings.offline);
         // Before anything reads a key: they are read from where this setting keeps them.
@@ -98,7 +99,11 @@ fn main() -> Result<(), eframe::Error> {
         let result = eframe::run_native(
             WINDOW_TITLE,
             options,
-            Box::new(move |cc| Ok(Box::new(App::new(cc, settings, app_restart)))),
+            Box::new(move |cc| {
+                let mut app = App::new(cc, settings, app_restart);
+                app.welcome(first_run);
+                Ok(Box::new(app))
+            }),
         );
         if let Err(error) = &result
             && presentation::retry_with_glow(renderer, error)

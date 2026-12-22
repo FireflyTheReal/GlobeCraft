@@ -172,7 +172,6 @@ impl App {
         let title = self.lang.text("flat-earth-title");
         let description = self.lang.text("flat-earth-disclaimer");
         let hint = self.lang.text("flat-earth-hint");
-        let pt = self.lang == Lang::PtBr;
         let top_left = rect.left_top() + Vec2::new(18.0, 16.0);
         let label_bounds =
             Rect::from_min_size(top_left - Vec2::new(10.0, 7.0), Vec2::new(350.0, 76.0));
@@ -207,7 +206,11 @@ impl App {
             FontId::proportional(12.0),
             Color32::LIGHT_GRAY,
         );
-        let exit_width = if pt { 167.0 } else { 177.0 };
+        let exit_width = match self.lang {
+            Lang::PtBr => 167.0,
+            Lang::En => 177.0,
+            Lang::De => 187.0,
+        };
         let close_rect = Rect::from_min_size(
             Pos2::new(
                 (rect.right() - exit_width - 16.0).max(rect.left()),

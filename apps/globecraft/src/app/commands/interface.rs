@@ -201,6 +201,10 @@ impl App {
                 self.windows.shortcuts = !self.windows.shortcuts;
                 json!({})
             }
+            InterfaceCommand::Welcome => {
+                self.windows.welcome = true;
+                json!({})
+            }
             InterfaceCommand::About => {
                 self.windows.about = !self.windows.about;
                 json!({})

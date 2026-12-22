@@ -48,7 +48,10 @@ fn size_bytes(tile: &PlaceTile) -> usize {
             .labels
             .iter()
             .map(|label| {
-                std::mem::size_of::<MapLabel>() + label.en.capacity() + label.pt.capacity()
+                std::mem::size_of::<MapLabel>()
+                    + label.en.capacity()
+                    + label.pt.capacity()
+                    + label.de.capacity()
             })
             .sum::<usize>()
 }
@@ -107,6 +110,7 @@ mod tests {
             lon,
             en: name.into(),
             pt: name.into(),
+            de: name.into(),
             kind: LabelKind::City,
             rank: crate::boundaries::PLACE_VILLAGE_RANK,
             big: false,

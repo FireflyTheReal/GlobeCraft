@@ -731,6 +731,7 @@ mod tests {
             lon,
             en: en.into(),
             pt: en.into(),
+            de: en.into(),
             kind: LabelKind::City,
             rank,
             big: false,

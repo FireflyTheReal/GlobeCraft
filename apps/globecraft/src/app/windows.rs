@@ -7,6 +7,8 @@ pub(super) struct WindowsState {
     pub(super) settings: bool,
     pub(super) about: bool,
     pub(super) shortcuts: bool,
+    /// The welcome of the first start (`ui.welcome`).
+    pub(super) welcome: bool,
     /// The UI scale slider's value while it is dragged (committed on release).
     pub(super) ui_scale_edit: f32,
     /// The command palette, while open.
@@ -25,6 +27,7 @@ impl WindowsState {
             settings: false,
             about: false,
             shortcuts: false,
+            welcome: false,
             ui_scale_edit: ui_scale,
             command_search: None,
             altitude_editor: None,

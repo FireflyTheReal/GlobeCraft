@@ -95,8 +95,8 @@ impl CountryRing {
 #[derive(Clone)]
 pub(crate) struct CountryRegion {
     iso3: String,
-    /// The country's name in English and Portuguese, when the source gives one.
-    names: Option<(String, String)>,
+    /// The country's name in English, Portuguese and German, when the source gives one.
+    names: Option<[String; 3]>,
     rings: Vec<CountryRing>,
     bounds: GeoBounds,
 }
@@ -113,8 +113,8 @@ impl CountryRegion {
             bounds,
         })
     }
-    pub(super) fn with_names(mut self, en: String, pt: String) -> Self {
-        self.names = Some((en, pt));
+    pub(super) fn with_names(mut self, names: [String; 3]) -> Self {
+        self.names = Some(names);
         self
     }
     fn contains(&self, lat: f64, lon: f64) -> bool {
@@ -144,7 +144,7 @@ impl BoundaryData {
     }
     /// The name of the country containing the point, in `lang`.
     pub fn country_name_at(&self, lat: f64, lon: f64, lang: Lang) -> Option<&str> {
-        let (en, pt) = self
+        let [en, pt, de] = self
             .country_regions
             .iter()
             .find(|region| region.contains(lat, lon))?
@@ -153,6 +153,7 @@ impl BoundaryData {
         Some(match lang {
             Lang::En => en,
             Lang::PtBr => pt,
+            Lang::De => de,
         })
     }
     /// Geographic bounds of the country containing the point, so a frontend can
@@ -232,6 +233,7 @@ pub struct MapLabel {
     pub lon: f64,
     pub en: String,
     pub pt: String,
+    pub de: String,
     pub kind: LabelKind,
     pub rank: u8,
     pub big: bool,
@@ -244,6 +246,7 @@ impl MapLabel {
         match lg {
             Lang::En => &self.en,
             Lang::PtBr => &self.pt,
+            Lang::De => &self.de,
         }
     }
     /// Whether the label should be shown at the given camera altitude (km), with

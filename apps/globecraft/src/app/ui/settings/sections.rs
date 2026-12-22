@@ -7,8 +7,9 @@ use globecraft_data::settings::map_style::Rgba;
 use globecraft_data::settings::{MAX_MAP_SCALE, MIN_MAP_SCALE, MIN_UI_SCALE, UnitPreference};
 
 impl App {
-    pub(super) fn settings_general(
-        &mut self,
+    /// The interface's language, in Settings and the welcome.
+    pub(in crate::app) fn language_row(
+        &self,
         ui: &mut egui::Ui,
         language_preference: &mut LanguagePreference,
     ) {
@@ -36,6 +37,14 @@ impl App {
             // Read out with its label, which egui does not tie to it by itself.
             combo.response.labelled_by(label.id);
         });
+    }
+    pub(super) fn settings_general(
+        &mut self,
+        ui: &mut egui::Ui,
+        language_preference: &mut LanguagePreference,
+    ) {
+        let lg = self.lang;
+        self.language_row(ui, language_preference);
         ui.horizontal(|ui| {
             let label = ui.label(lg.text("settings-experience-label"));
             let levels = ExperienceLevel::ALL;

@@ -79,6 +79,7 @@ fn overlay_projection_and_label_occupancy_time() {
             lon: -179.0 + (i % 358) as f64,
             en: format!("Place {i}"),
             pt: format!("Lugar {i}"),
+            de: format!("Ort {i}"),
             kind: LabelKind::Country,
             rank: (i % 10) as u8,
             big: true,

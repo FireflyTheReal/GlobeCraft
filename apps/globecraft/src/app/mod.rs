@@ -782,6 +782,7 @@ impl eframe::App for App {
         profile_checkpoint!(watchdog, "ui.slow.windows");
         self.settings_window(ui);
         self.menu_windows(ui);
+        self.welcome_window(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
         self.offline_window(ui);

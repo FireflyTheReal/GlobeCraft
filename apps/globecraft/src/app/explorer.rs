@@ -91,10 +91,10 @@ fn speak(text: &str, _lang: globecraft_core::language::Lang) -> Result<(), Strin
     let result = Command::new("espeak")
         .args([
             "-v",
-            if _lang == globecraft_core::language::Lang::PtBr {
-                "pt-br"
-            } else {
-                "en"
+            match _lang {
+                globecraft_core::language::Lang::PtBr => "pt-br",
+                globecraft_core::language::Lang::De => "de",
+                globecraft_core::language::Lang::En => "en",
             },
             text,
         ])

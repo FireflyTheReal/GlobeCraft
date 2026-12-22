@@ -6,19 +6,22 @@ use fluent_bundle::FluentValue;
 pub enum Lang {
     En,
     PtBr,
+    De,
 }
 impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::PtBr];
+    pub const ALL: [Lang; 3] = [Lang::En, Lang::PtBr, Lang::De];
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
             Lang::PtBr => "pt-BR",
+            Lang::De => "de",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             Lang::En => "English",
             Lang::PtBr => "Português (Brasil)",
+            Lang::De => "Deutsch",
         }
     }
     /// An embedded, cached label with English fallback.
@@ -40,10 +43,11 @@ pub enum LanguagePreference {
 }
 
 impl LanguagePreference {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::System,
         Self::Explicit(Lang::En),
         Self::Explicit(Lang::PtBr),
+        Self::Explicit(Lang::De),
     ];
 
     pub fn code(self) -> &'static str {
@@ -76,6 +80,7 @@ impl LanguagePreference {
         match locale.language.as_str() {
             "en" => Some(Lang::En),
             "pt" => Some(Lang::PtBr),
+            "de" => Some(Lang::De),
             _ => None,
         }
     }
@@ -128,6 +133,9 @@ mod tests {
             "PT-br",
         ] {
             assert_eq!(preference.resolve(locale), Lang::PtBr, "{locale}");
+        }
+        for locale in ["de", "de-DE", "de_AT.UTF-8", "de-CH"] {
+            assert_eq!(preference.resolve(locale), Lang::De, "{locale}");
         }
         for locale in [
             "en-US",

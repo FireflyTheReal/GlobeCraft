@@ -1360,7 +1360,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "globe_lang",
         View,
         View,
-        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR"]}},"required":["language"]}"#
+        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de"]}},"required":["language"]}"#
     ),
     command!(
         "style.line",
@@ -1416,6 +1416,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         "help.copyDiagnostics",
         "help-copy-diagnostics",
         "copy",
+        Help,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
+        "ui.welcome",
+        "ui-welcome",
+        "logo",
         Help,
         Interface,
         NO_PARAMS

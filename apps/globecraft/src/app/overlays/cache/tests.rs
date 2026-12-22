@@ -48,6 +48,7 @@ fn label(text: &str, kind: LabelKind, rank: u8) -> MapLabel {
         lon: 0.0,
         en: text.into(),
         pt: format!("PT {text}"),
+        de: format!("PT {text}"),
         kind,
         rank,
         big: true,
