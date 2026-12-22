@@ -67,6 +67,7 @@ struct ModelScratch {
     /// The face's corners in the world, and the ground under each (`WorldCorner`).
     corners_world: Vec<(DVec3, DVec3)>,
     triangles: Vec<u32>,
+    shadow: ShadowScratch,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -108,7 +109,7 @@ fn model(
         return;
     }
     if depth > radius {
-        let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+        let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
         let size = (2.0 * radius / depth * points_per_radian) as f32;
         let seen = basis.project_precise(middle, rect).is_some_and(|at| {
             reach
@@ -153,6 +154,28 @@ fn model(
     let camera = basis.c;
     let light = Light::at(input.sun, up, floor + height);
     out.bias = model_bias(building);
+    // Its shadow on the ground, under everything else of it, as the blocks'.
+    if let Some(sun) = input.sun {
+        scratch.shadow.corners.clear();
+        scratch
+            .shadow
+            .corners
+            .extend(building.points.iter().map(|&[e, n, u]| {
+                (
+                    origin + (east * f64::from(e) + north * f64::from(n)) * scale,
+                    f64::from(u) * scale,
+                )
+            }));
+        let behind = ((middle - camera).length() + radius).powi(2);
+        shadow(
+            out,
+            basis,
+            rect,
+            behind,
+            Shade { up, sun, alpha },
+            &mut scratch.shadow,
+        );
+    }
     // The imagery's colour under it, for its roof where the frame has no photograph
     // of it, and a little of it on its walls (as the blocks).
     let photo = imagery.and_then(|(cache, imagery)| {
@@ -409,6 +432,22 @@ mod tests {
         input.view.rect = Rect::from_min_size(Pos2::ZERO, emath::vec2(1600.0, 1000.0));
         input.view.altitude_km = camera.alt;
         input.models = Some(snapshot.clone());
+        // Without a sun, then with their shadows: one run first, for a new mesh's buffers.
+        let up = globecraft_core::math::ll_to_v3(camera.lat, camera.lon);
+        let sun = Some((up + DVec3::new(0.6, -0.4, -0.3)).normalize());
+        for sun in [None, sun] {
+            input.sun = sun;
+            let _ = super::super::project(&input, None, None);
+            let started = std::time::Instant::now();
+            for _ in 0..10 {
+                let _ = super::super::project(&input, None, None);
+            }
+            println!(
+                "sun {}: {:?} a projection",
+                sun.is_some(),
+                started.elapsed() / 10
+            );
+        }
         let started = std::time::Instant::now();
         let mesh = super::super::project(&input, None, None);
         let points: usize = snapshot

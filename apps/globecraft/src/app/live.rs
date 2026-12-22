@@ -30,6 +30,7 @@ pub(super) struct LiveQuery<'a> {
     pub(super) air_quality: bool,
     pub(super) point_clouds: bool,
     pub(super) wind: bool,
+    pub(super) wind_height: globecraft_data::wind::WindHeight,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
     pub(super) precipitation: bool,
@@ -94,7 +95,7 @@ impl LiveState {
                 // Half the view's diagonal on the ground, longer when tilted towards
                 // the horizon.
                 radius_km: (cam.alt
-                    * globecraft_core::VERTICAL_FOV_HALF_TAN
+                    * globecraft_core::fov::half_tan()
                     * VIEW_HALF_DIAGONAL_FACTOR
                     * (1.0 + cam.tilt.max(0.0) / TILT_DOUBLE_REACH_DEG))
                     .min(MAX_AIRCRAFT_RADIUS_KM),
@@ -138,6 +139,7 @@ impl LiveState {
             globecraft_data::ViewQuery::from(*query.cam),
             wake(),
         );
+        self.wind.read_messages(query.wind_height.messages());
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
         self.temperature.update(

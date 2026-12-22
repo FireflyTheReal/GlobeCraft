@@ -25,6 +25,8 @@ enum Tab {
     /// Every source, with a switch each (`data_sources`).
     #[default]
     Sources,
+    /// The search of ArcGIS Living Atlas (`atlas`).
+    Atlas,
     /// The keys of the services that need one.
     Keys,
     WebMap,
@@ -64,9 +66,9 @@ pub(in crate::app) fn archive_template(location: &str) -> Option<String> {
 type Slot<T> = Arc<Mutex<Option<Result<T, String>>>>;
 
 /// A background request and, once it answered, its result.
-struct Pending<T> {
+pub(super) struct Pending<T> {
     slot: Option<Slot<T>>,
-    result: Option<Result<T, String>>,
+    pub(super) result: Option<Result<T, String>>,
 }
 
 impl<T> Default for Pending<T> {
@@ -79,7 +81,7 @@ impl<T> Default for Pending<T> {
 }
 
 impl<T: Send + 'static> Pending<T> {
-    fn start(
+    pub(super) fn start(
         &mut self,
         runtime: &globecraft_data::runtime::ServiceRuntime,
         ctx: &egui::Context,
@@ -98,7 +100,7 @@ impl<T: Send + 'static> Pending<T> {
         });
     }
     /// Takes the answer when it has come.
-    fn poll(&mut self) {
+    pub(super) fn poll(&mut self) {
         let done = self
             .slot
             .as_ref()
@@ -111,7 +113,7 @@ impl<T: Send + 'static> Pending<T> {
 }
 
 impl<T> Pending<T> {
-    fn running(&self) -> bool {
+    pub(super) fn running(&self) -> bool {
         self.slot.is_some()
     }
     fn clear(&mut self) {
@@ -121,6 +123,7 @@ impl<T> Pending<T> {
 
 pub(in crate::app) struct AddDataDialog {
     tab: Tab,
+    atlas: super::atlas::AtlasSearch,
     web_kind: WebKind,
     url: String,
     tile_512: bool,
@@ -146,6 +149,7 @@ impl Default for AddDataDialog {
     fn default() -> Self {
         Self {
             tab: Tab::default(),
+            atlas: Default::default(),
             web_kind: WebKind::default(),
             url: String::new(),
             tile_512: false,
@@ -205,6 +209,15 @@ fn result_line<T>(ui: &mut egui::Ui, pending: &Pending<T>, lang: Lang, ok: impl 
 }
 
 impl AddDataDialog {
+    /// The window at the Living Atlas, searching for `query`.
+    pub(in crate::app) fn atlas(query: &str) -> Self {
+        Self {
+            tab: Tab::Atlas,
+            atlas: super::atlas::AtlasSearch::about(query),
+            ..Self::default()
+        }
+    }
+
     /// The web map form's layer, when its fields make one.
     fn web_layer(&self, lang: Lang) -> Option<UserLayer> {
         let url = self.url.trim();
@@ -727,6 +740,7 @@ impl App {
             ui.horizontal(|ui| {
                 let mut tabs = vec![
                     (Tab::Sources, "add-data-tab-sources"),
+                    (Tab::Atlas, "add-data-tab-atlas"),
                     (Tab::Keys, "add-data-tab-keys"),
                 ];
                 // A source of one's own: in advanced use, or when a command opened it.
@@ -749,6 +763,7 @@ impl App {
                 .max_height(ui.available_height() - if own { KML_ROW_HEIGHT_POINTS } else { 0.0 })
                 .show(ui, |ui| match dialog.tab {
                     Tab::Sources => self.data_sources(ui),
+                    Tab::Atlas => self.atlas_page(ui, &mut dialog.atlas),
                     Tab::Keys => self.settings_keys(ui),
                     Tab::WebMap => dialog.web_form(ui, ctx, lang, &self.runtime, &mut action),
                     Tab::Features => dialog.feature_form(ui, ctx, lang, &self.runtime, &mut action),

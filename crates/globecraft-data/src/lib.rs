@@ -5,6 +5,7 @@ pub mod aircraft;
 pub mod airports;
 pub mod antarctic_claims;
 pub mod aurora;
+mod base64;
 pub mod boundaries;
 mod bounded;
 pub mod building_models;

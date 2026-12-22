@@ -1,10 +1,11 @@
-//! The wind (D6): particles carried by NOAA GFS's 10 m wind over the globe, as
+//! The wind (D6): particles carried by NOAA GFS's wind over the globe, as
 //! earth.nullschool.net draws it (Julien, 12 Dec 2026): thin light trails over the
 //! wind's speed in colour on the ground (`screen_rasters`; `globecraft_render::wind`
 //! moves them; this draws).
 use super::App;
 use eframe::egui::{self, Color32, Rect};
 use globecraft_core::layers::MapLayer;
+use globecraft_data::wind::WindHeight;
 use globecraft_render::wind::{WindParticles, WindStroke, WindView};
 use std::time::{Duration, Instant};
 
@@ -127,6 +128,28 @@ impl App {
         painter.add(egui::Shape::mesh(mesh));
         painter.ctx().request_repaint_after(STEP_INTERVAL);
     }
+}
+
+/// The catalog key of a height's name.
+pub(super) fn height_key(height: WindHeight) -> &'static str {
+    match height {
+        WindHeight::Ground => "wind-height-10m",
+        WindHeight::Metres100 => "wind-height-100m",
+        WindHeight::Hpa850 => "wind-height-850hpa",
+        WindHeight::Hpa700 => "wind-height-700hpa",
+        WindHeight::Hpa500 => "wind-height-500hpa",
+        WindHeight::Hpa250 => "wind-height-250hpa",
+    }
+}
+
+/// The legend's marks for a height: its place on the bar and the wind there (m/s).
+pub(super) fn legend_marks(height: WindHeight) -> [(f32, String); 3] {
+    let top = WIND_SCALE[WIND_SCALE.len() - 1].0 * height.strength();
+    [
+        (0.0, "0".into()),
+        (0.4, format!("{:.0}", 0.4 * top)),
+        (1.0, format!("{top:.0}+ m/s")),
+    ]
 }
 
 /// A point on the colour scale, for the legend's bar.

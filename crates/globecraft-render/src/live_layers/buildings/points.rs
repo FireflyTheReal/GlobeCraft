@@ -67,7 +67,7 @@ pub(in crate::live_layers) fn runs(
     };
     let area = std::f64::consts::PI * cloud.radius_m * cloud.radius_m;
     let cover_m = (area / cloud.points.len().max(1) as f64).sqrt() * SPACING_COVER;
-    let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+    let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
     cloud
         .points
         .par_chunks(POINTS_PER_JOB)

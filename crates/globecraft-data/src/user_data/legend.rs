@@ -1,6 +1,21 @@
-//! The legend a WMS draws for a layer (GetLegendGraphic), shown under the layer in
-//! the Layers pane.
+//! The legend a WMS draws for a layer (GetLegendGraphic), or an ArcGIS service lists,
+//! shown under the layer in the Layers pane.
 use image::RgbaImage;
+
+/// A row of a legend: a symbol and what it stands for.
+#[derive(Clone, Debug)]
+pub struct LegendEntry {
+    pub symbol: RgbaImage,
+    pub label: String,
+}
+
+/// A layer's legend, as its service gives it.
+pub enum LegendPicture {
+    /// Drawn whole, its words in it.
+    Whole(RgbaImage),
+    /// Symbol by symbol.
+    Entries(Vec<LegendEntry>),
+}
 
 /// The largest legend read, and the largest side kept.
 const MAX_LEGEND_BYTES: u64 = 4 * 1024 * 1024;
@@ -88,9 +103,10 @@ const GIBS_LEGENDS: [(&str, &str); 4] = [
 ];
 
 /// The legend image of a tile layer: a WMS's GetLegendGraphic (`wms_legend_url`), or
-/// GIBS's own for its layers the library offers.
+/// GIBS's own for its layers the library offers, or an ArcGIS service's list.
 pub fn legend_url(template: &str) -> Option<String> {
-    wms_legend_url(template).or_else(|| {
+    let own = wms_legend_url(template).or_else(|| super::arcgis::legend_url(template));
+    own.or_else(|| {
         GIBS_LEGENDS
             .iter()
             .find(|(layer, _)| {
@@ -100,8 +116,18 @@ pub fn legend_url(template: &str) -> Option<String> {
     })
 }
 
+/// Fetches the legend at an address `legend_url` gave.
+pub async fn legend(url: String) -> Result<LegendPicture, crate::Error> {
+    if url.ends_with("/legend?f=json") {
+        return super::arcgis::legend(&url)
+            .await
+            .map(LegendPicture::Entries);
+    }
+    legend_image(url).await.map(LegendPicture::Whole)
+}
+
 /// Fetches and decodes a legend image.
-pub async fn legend_image(url: String) -> Result<RgbaImage, crate::Error> {
+async fn legend_image(url: String) -> Result<RgbaImage, crate::Error> {
     let client = crate::http::client(crate::http::Policy::UserData)?;
     let bytes = crate::http::body(client.get(&url), MAX_LEGEND_BYTES).await?;
     let image = crate::cpu::run(crate::cpu::Service::Tiles, move || {

@@ -6,7 +6,7 @@
 //! the tiles do), and none of those tiles were needed before, so the coarser imagery
 //! faded in tile by tile. This lists them for the levels a zoom out passes through.
 use crate::tuning::{LOD_SHARPNESS_BIAS, TILE_SIZE_PX};
-use globecraft_core::{EARTH_RADIUS_M, VERTICAL_FOV_HALF_TAN, camera::Cam};
+use globecraft_core::{EARTH_RADIUS_M, camera::Cam, fov};
 use globecraft_data::tiles::{Provider, TileKey, make_key};
 use std::f64::consts::PI;
 
@@ -53,14 +53,14 @@ fn view_level_tiles(
     let lat = cam.lat.clamp(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT);
     let coslat = lat.to_radians().cos().max(0.05);
     // The view centre's level, as the renderer chooses it straight down.
-    let metres_per_px = cam.alt * 1000.0 * 2.0 * VERTICAL_FOV_HALF_TAN / height_px as f64;
+    let metres_per_px = cam.alt * 1000.0 * 2.0 * fov::half_tan() / height_px as f64;
     let ideal = ((2.0 * PI * EARTH_RADIUS_M * coslat) / (TILE_SIZE_PX * metres_per_px)).log2()
         + LOD_SHARPNESS_BIAS;
     let zoom = (ideal.floor() as i32).clamp(0, i32::from(provider.max_zoom()));
     // The view's half-size in tiles of its own level; the same at every coarser level
     // once zoomed out to it.
     let tile_km = |z: i32| 40_075.0 * coslat / f64::from(1_u32 << z);
-    let half_height_km = cam.alt * VERTICAL_FOV_HALF_TAN;
+    let half_height_km = cam.alt * fov::half_tan();
     let span =
         |km: f64| ((km / tile_km(zoom)).ceil() as i64 + MARGIN_TILES).min(MAX_HALF_SPAN_TILES);
     let (half_x, half_y) = (span(half_height_km * aspect), span(half_height_km));

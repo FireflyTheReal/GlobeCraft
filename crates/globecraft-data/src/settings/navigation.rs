@@ -107,6 +107,8 @@ pub struct NavigationPreferences {
     pub rotation_sensitivity: f64,
     pub invert_scroll: bool,
     pub navigator: NavigatorStyle,
+    /// The view's vertical field of view (`globecraft_core::fov`'s limits), degrees.
+    pub field_of_view_deg: f64,
     pub startup: StartupView,
 }
 impl Default for NavigationPreferences {
@@ -117,6 +119,7 @@ impl Default for NavigationPreferences {
             rotation_sensitivity: 1.0,
             invert_scroll: false,
             navigator: NavigatorStyle::default(),
+            field_of_view_deg: globecraft_core::fov::DEFAULT_DEG,
             startup: StartupView::default(),
         }
     }
@@ -131,6 +134,9 @@ impl NavigationPreferences {
         ] {
             *sensitivity = sensitivity.clamp(MIN_SENSITIVITY, MAX_SENSITIVITY);
         }
+        self.field_of_view_deg = self
+            .field_of_view_deg
+            .clamp(globecraft_core::fov::MIN_DEG, globecraft_core::fov::MAX_DEG);
         if let Some(startup) = value.get("startup") {
             self.startup.apply(startup);
         }
@@ -140,6 +146,16 @@ impl NavigationPreferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_field_of_view_is_kept_within_its_limits() {
+        let mut prefs = NavigationPreferences::default();
+        assert_eq!(prefs.field_of_view_deg, 45.0);
+        prefs.apply(&serde_json::json!({"field_of_view_deg": 70}));
+        assert_eq!(prefs.field_of_view_deg, 70.0);
+        prefs.apply(&serde_json::json!({"field_of_view_deg": 400}));
+        assert_eq!(prefs.field_of_view_deg, globecraft_core::fov::MAX_DEG);
+    }
 
     #[test]
     fn the_navigator_style_round_trips_and_ignores_unknown_names() {

@@ -723,8 +723,8 @@ fn retry_soon() -> Entry {
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<RgbaImage, crate::Error> {
-    // A WMS answers an error as XML with status 200.
-    if bytes.starts_with(b"<") || bytes.starts_with(b"\xef\xbb\xbf<") {
+    // A WMS answers an error as XML with status 200, ArcGIS as JSON.
+    if bytes.starts_with(b"<") || bytes.starts_with(b"{") || bytes.starts_with(b"\xef\xbb\xbf<") {
         let text = String::from_utf8_lossy(&bytes[..bytes.len().min(400)]);
         return Err(crate::Error::msg(format!(
             "the server answered with text, not an image: {}",

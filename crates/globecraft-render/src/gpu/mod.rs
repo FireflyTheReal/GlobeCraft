@@ -745,6 +745,6 @@ fn screen_axes(basis: &globecraft_core::camera::Basis) -> (glam::DVec3, glam::DV
     let below = basis.below();
     (
         rotation.y_axis * (1.0 + below),
-        rotation.z_axis + rotation.y_axis * (globecraft_core::VERTICAL_FOV_HALF_TAN * below),
+        rotation.z_axis + rotation.y_axis * (basis.half_tan() * below),
     )
 }

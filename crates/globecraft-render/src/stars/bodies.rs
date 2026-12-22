@@ -6,7 +6,7 @@ use super::{Lit, StarDot, light, project};
 use emath::Vec2;
 use glam::Vec3;
 use globecraft_core::celestial::{CelestialFrame, MOON_RADIUS_KM, SkyBodyKind};
-use globecraft_core::{EARTH_RADIUS_KM, VERTICAL_FOV_HALF_TAN, camera::Basis};
+use globecraft_core::{EARTH_RADIUS_KM, camera::Basis};
 
 /// The Moon at least this wide (screen points), so it shows from anywhere.
 const MIN_MOON_POINTS: f32 = 3.0;
@@ -63,8 +63,8 @@ pub(super) fn seen(
                 });
             }
             // Its true width: the picture is `height` pixels over the view's height.
-            let true_size = (2.0 * MOON_RADIUS_KM / to.length() * height
-                / (2.0 * VERTICAL_FOV_HALF_TAN)) as f32;
+            let true_size =
+                (2.0 * MOON_RADIUS_KM / to.length() * height / (2.0 * basis.half_tan())) as f32;
             let size = true_size.max(MIN_MOON_POINTS * base);
             if !in_picture(at, size) {
                 return None;
@@ -127,7 +127,8 @@ mod tests {
             let dots = seen(&basis, frame, 1600.0, 1000.0, 1.0);
             let dot = dots.iter().find(|dot| dot.lit.is_some()).expect("the Moon");
             // Half a degree wide, in the middle of the view.
-            let expected = 1000.0 * (0.5f64.to_radians() / 2.0 / VERTICAL_FOV_HALF_TAN);
+            let expected =
+                1000.0 * (0.5f64.to_radians() / 2.0 / globecraft_core::VERTICAL_FOV_HALF_TAN);
             assert!(
                 (f64::from(dot.size) / expected - 1.0).abs() < 0.1,
                 "{}",

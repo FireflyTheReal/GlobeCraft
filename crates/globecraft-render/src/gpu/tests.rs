@@ -883,32 +883,37 @@ fn gpu_close_overview_matches_cpu() {
     let (w, h) = (160usize, 100usize);
     let mut failures = Vec::new();
     for provider in [Provider::Satellite, Provider::Streets] {
-        for (lat, lon, alt, tilt, heading, sun_east, fine) in [
-            (45.0, 9.0, 900.0, 0.0, 0.0, 30.0, false),
-            (45.0, 9.0, 500.0, 30.0, 40.0, 30.0, false),
-            (30.3, 79.8, 200.0, 0.0, 0.0, 30.0, false),
-            (30.3, 79.8, 150.0, 45.0, 10.0, 30.0, false),
-            (-33.9, 151.2, 125.0, 20.0, 200.0, 30.0, false),
-            (64.0, -150.0, 260.0, 60.0, 90.0, 30.0, false),
-            (20.0, -150.0, 2000.0, 80.0, 90.0, 30.0, false),
+        for (lat, lon, alt, tilt, heading, sun_east, fine, fov) in [
+            (45.0, 9.0, 900.0, 0.0, 0.0, 30.0, false, 45.0),
+            (45.0, 9.0, 500.0, 30.0, 40.0, 30.0, false, 45.0),
+            (30.3, 79.8, 200.0, 0.0, 0.0, 30.0, false, 45.0),
+            (30.3, 79.8, 150.0, 45.0, 10.0, 30.0, false, 45.0),
+            (-33.9, 151.2, 125.0, 20.0, 200.0, 30.0, false, 45.0),
+            (64.0, -150.0, 260.0, 60.0, 90.0, 30.0, false, 45.0),
+            (20.0, -150.0, 2000.0, 80.0, 90.0, 30.0, false, 45.0),
             // Inside the air: from its top down to the integrated table's heights,
             // the sun high, low over the horizon and just set.
-            (45.0, 9.0, 90.0, 0.0, 0.0, 30.0, false),
-            (64.0, -150.0, 130.0, 60.0, 90.0, 30.0, false),
-            (30.3, 79.8, 40.0, 30.0, 120.0, 80.0, false),
-            (-33.9, 151.2, 25.0, 50.0, 300.0, 86.0, false),
-            (45.0, 9.0, 12.0, 70.0, 90.0, 30.0, false),
-            (45.0, 9.0, 8.0, 0.0, 0.0, 95.0, false),
-            (10.0, -60.0, 3.0, 75.0, 270.0, 88.0, false),
+            (45.0, 9.0, 90.0, 0.0, 0.0, 30.0, false, 45.0),
+            (64.0, -150.0, 130.0, 60.0, 90.0, 30.0, false, 45.0),
+            (30.3, 79.8, 40.0, 30.0, 120.0, 80.0, false, 45.0),
+            (-33.9, 151.2, 25.0, 50.0, 300.0, 86.0, false, 45.0),
+            (45.0, 9.0, 12.0, 70.0, 90.0, 30.0, false, 45.0),
+            (45.0, 9.0, 8.0, 0.0, 0.0, 95.0, false, 45.0),
+            (10.0, -60.0, 3.0, 75.0, 270.0, 88.0, false, 45.0),
             // Close (G3): the levels of a 1,200-pixel-high view, to 20 near the
             // camera, from the map near it; across the antimeridian and far north.
-            (45.0, 9.0, 8.0, 0.0, 0.0, 30.0, true),
-            (30.3, 79.8, 3.0, 45.0, 10.0, 30.0, true),
-            (64.0, -150.0, 1.0, 70.0, 90.0, 80.0, true),
-            (-33.9, 151.2, 0.3, 0.0, 0.0, 30.0, true),
-            (10.0, -60.0, 0.15, 80.0, 270.0, 30.0, true),
-            (46.5, 179.99, 2.0, 30.0, 90.0, 30.0, true),
-            (78.0, 15.0, 5.0, 20.0, 180.0, 30.0, true),
+            (45.0, 9.0, 8.0, 0.0, 0.0, 30.0, true, 45.0),
+            (30.3, 79.8, 3.0, 45.0, 10.0, 30.0, true, 45.0),
+            (64.0, -150.0, 1.0, 70.0, 90.0, 80.0, true, 45.0),
+            (-33.9, 151.2, 0.3, 0.0, 0.0, 30.0, true, 45.0),
+            (10.0, -60.0, 0.15, 80.0, 270.0, 30.0, true, 45.0),
+            (46.5, 179.99, 2.0, 30.0, 90.0, 30.0, true, 45.0),
+            (78.0, 15.0, 5.0, 20.0, 180.0, 30.0, true, 45.0),
+            // Other fields of view: wide from above, inside the air and close, and narrow.
+            (30.3, 79.8, 150.0, 45.0, 10.0, 30.0, false, 90.0),
+            (45.0, 9.0, 12.0, 60.0, 90.0, 30.0, false, 100.0),
+            (30.3, 79.8, 3.0, 45.0, 10.0, 30.0, true, 80.0),
+            (45.0, 9.0, 900.0, 0.0, 0.0, 30.0, false, 20.0),
         ] {
             for (lit, lights) in [(false, false), (true, false), (false, true), (true, true)] {
                 let cam = Cam {
@@ -923,10 +928,12 @@ fn gpu_close_overview_matches_cpu() {
                     width: w,
                     height: h,
                     cam,
-                    basis: cam.basis_for_model(
-                        w as f64 / h as f64,
-                        globecraft_core::earth_model::EarthModel::Wgs84,
-                    ),
+                    basis: cam
+                        .basis_for_model(
+                            w as f64 / h as f64,
+                            globecraft_core::earth_model::EarthModel::Wgs84,
+                        )
+                        .with_field_of_view(fov),
                     cfg: crate::RenderCfg {
                         provider,
                         rel: 7,
@@ -967,7 +974,7 @@ fn gpu_close_overview_matches_cpu() {
                 };
                 request.cfg.lod_scale = (h as f64 / lod_height) as f32;
                 let name = format!(
-                    "{provider:?} ({lat},{lon}) {alt} km tilt {tilt} (eye {eye_km:.0} km) sun east {sun_east} lit {lit} lights {lights}"
+                    "{provider:?} ({lat},{lon}) {alt} km tilt {tilt} view {fov}° (eye {eye_km:.0} km) sun east {sun_east} lit {lit} lights {lights}"
                 );
                 assert!(GpuRenderer::supports(&request), "{name}");
                 asked.lock().unwrap().clear();
@@ -1056,11 +1063,12 @@ fn gpu_relief_view_matches_cpu() {
         })
         .unwrap_or((320, 200));
     let mut failures = Vec::new();
-    for (name, alt, tilt, heading) in [
-        ("top-16km", 16.0, 0.0, 0.0),
-        ("tilt-16km", 16.0, 70.0, 0.0),
-        ("tilt-52km", 52.0, 75.0, 0.0),
-        ("tilt-6km", 6.0, 72.0, 30.0),
+    for (name, alt, tilt, heading, fov) in [
+        ("top-16km", 16.0, 0.0, 0.0, 45.0),
+        ("tilt-16km", 16.0, 70.0, 0.0, 45.0),
+        ("tilt-52km", 52.0, 75.0, 0.0, 45.0),
+        ("tilt-6km", 6.0, 72.0, 30.0, 45.0),
+        ("wide-tilt-16km", 16.0, 60.0, 0.0, 85.0),
     ] {
         // The LiDAR view: heights in colour under its steep hill shading.
         let lidar = Some(crate::LidarRelief {
@@ -1123,10 +1131,12 @@ fn gpu_relief_view_matches_cpu() {
                 width,
                 height,
                 cam,
-                basis: cam.basis_for_model(
-                    width as f64 / height as f64,
-                    globecraft_core::earth_model::EarthModel::Wgs84,
-                ),
+                basis: cam
+                    .basis_for_model(
+                        width as f64 / height as f64,
+                        globecraft_core::earth_model::EarthModel::Wgs84,
+                    )
+                    .with_field_of_view(fov),
                 cfg,
                 overlays: None,
                 aircraft: None,

@@ -189,6 +189,11 @@ params! {
         pub step: Option<f64>,
     }
 
+    /// `camera.fieldOfView`
+    pub struct FieldOfView {
+        pub degrees: f64,
+    }
+
     /// `camera.lookAround`
     pub struct LookAround {
         pub turn_deg: Option<f64>,
@@ -445,7 +450,15 @@ params! {
         pub direction: Option<String>,
     }
 
-    /// `data.zoomTo` and `data.remove`
+    /// `offline.save`
+    pub struct SaveRegion {
+        pub name: Option<String>,
+        pub radius_km: Option<f64>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+    }
+
+    /// `data.zoomTo`, `data.remove` and the `offline.*` commands on one region
     pub struct DataId {
         pub id: u64,
     }
@@ -485,6 +498,11 @@ params! {
     pub struct ShowLayer {
         pub layer: String,
         pub visible: Option<bool>,
+    }
+
+    /// `layer.windHeight`
+    pub struct SetWindHeight {
+        pub height: String,
     }
 
     /// `layer.cloudResolution`
@@ -553,6 +571,11 @@ params! {
     pub struct SelectPhoto {
         pub source: String,
         pub id: String,
+    }
+
+    /// `photo.step`
+    pub struct StepPhoto {
+        pub direction: String,
     }
 
     /// `webcam.select`: a camera by its service and id, and which of its views.

@@ -8,7 +8,6 @@ use super::buildings::{Faces, Light, colour, face};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
 use glam::DVec3;
-use globecraft_core::VERTICAL_FOV_HALF_TAN;
 use globecraft_data::trees::{Tree, TreeSnapshot};
 use rayon::prelude::*;
 
@@ -117,7 +116,7 @@ fn draw(
     if depth <= 0.5 * height {
         return;
     }
-    let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+    let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
     let size = height / depth * points_per_radian;
     if size < MIN_SIZE_POINTS {
         return;

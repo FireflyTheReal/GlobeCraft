@@ -100,6 +100,8 @@ impl Category {
                 "settings-rotation-sensitivity",
                 "settings-zoom-sensitivity",
                 "settings-invert-scroll",
+                "settings-field-of-view",
+                "cmd-camera-field-of-view-help",
                 "settings-category-controllers",
                 "controllers-enabled",
                 "controllers-help",

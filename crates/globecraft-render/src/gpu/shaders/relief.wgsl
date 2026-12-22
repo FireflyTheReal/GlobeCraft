@@ -10,7 +10,7 @@
 // does not hold ends a walk without an answer.
 struct Relief {
     camera: vec4<f32>, // xyz; w: the view's aspect ratio
-    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>,
+    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, // right.w: tangent of half the field of view
     q: vec4<f32>, // 1 / the surface's semi-axes squared
     axes: vec4<f32>, // the semi-axes (Earth radii); w: the highest summit (world)
     march: vec4<f32>, // world units per metre, view angle per pixel, height margin (world), heights blend (1) or not (0)
@@ -51,7 +51,6 @@ struct Relief {
 @group(0) @binding(7) var<storage, read> scales: array<vec2<f32>>;
 
 const PI: f32 = 3.141592653589793;
-const FOV_HALF_TAN: f32 = __FOV__;
 const EARTH_RADIUS_M: f32 = __RADIUS__;
 const MERCATOR_MAX_SINE: f32 = __MERCATOR_SINE__;
 const DEM_TEXELS: f32 = __DEM_TEXELS__;
@@ -660,7 +659,7 @@ fn ray(i: u32, width: u32, height: u32) -> vec3<f32> {
 fn ray_through(at: vec2<f32>, width: u32, height: u32) -> vec3<f32> {
     let nx = at.x / f32(width) * 2.0 - 1.0;
     let ny = 1.0 - at.y / f32(height) * 2.0;
-    return normalize(relief.right.xyz * (nx * relief.camera.w * FOV_HALF_TAN) + relief.up.xyz * (ny * FOV_HALF_TAN) - relief.forward.xyz);
+    return normalize(relief.right.xyz * (nx * relief.camera.w * relief.right.w) + relief.up.xyz * (ny * relief.right.w) - relief.forward.xyz);
 }
 
 // Square blocks of pixels whose rays a cone walks first (`cone`): their own walks

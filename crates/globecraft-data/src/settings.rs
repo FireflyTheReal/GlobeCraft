@@ -440,6 +440,10 @@ impl Settings {
     pub fn load() -> (Self, Option<String>) {
         Self::load_from(&settings_file())
     }
+    /// Whether no settings were ever saved here: the first start.
+    pub fn first_run() -> bool {
+        !settings_file().exists()
+    }
     fn load_from(path: &std::path::Path) -> (Self, Option<String>) {
         let mut settings = Self::default();
         let bytes = match std::fs::read(path) {

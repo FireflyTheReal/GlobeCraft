@@ -68,7 +68,10 @@ struct Placed {
 pub(super) struct SelectedPhoto {
     photo: Photo,
     pick: PhotoPick,
+    /// What arrived last: while a neighbour loads, the photo stepped from.
     shown: Option<Result<Shown, String>>,
+    /// A neighbour stepped to is on its way.
+    stepping: bool,
     /// The large view is open, and where it looks.
     large: bool,
     look: Look,
@@ -108,7 +111,11 @@ impl StreetPhotoState {
                 texture,
                 author: Some("Sample".into()),
                 licence: "CC0".into(),
+                heading_deg: None,
+                previous: None,
+                next: None,
             })),
+            stepping: false,
             large: true,
             look: Look::default(),
             flat: FlatView::default(),
@@ -121,6 +128,10 @@ struct Shown {
     texture: egui::TextureHandle,
     author: Option<String>,
     licence: String,
+    /// The way its camera looked, and the photos before and after it.
+    heading_deg: Option<f32>,
+    previous: Option<Photo>,
+    next: Option<Photo>,
 }
 
 impl StreetPhotoState {
@@ -302,11 +313,42 @@ impl App {
                     }),
                     photo,
                     shown: None,
+                    stepping: false,
                     large: false,
                     look: Look::default(),
                     flat: FlatView::default(),
                 });
                 Ok(json!({"source": source_code(source), "id": id, "page": page}))
+            }
+            PhotoCommand::Step(step) => {
+                let forward = match step.direction.as_str() {
+                    "next" => true,
+                    "previous" => false,
+                    _ => return Err("direction: next or previous".into()),
+                };
+                let selected = self
+                    .map_data
+                    .photos
+                    .selected
+                    .as_mut()
+                    .ok_or("no photo is shown (photo.select)")?;
+                let Some(Ok(shown)) = &selected.shown else {
+                    return Err("the photo is still loading".into());
+                };
+                let photo = if forward {
+                    shown.next.clone()
+                } else {
+                    shown.previous.clone()
+                }
+                .filter(|_| !selected.stepping)
+                .ok_or("no photo that way")?;
+                let ctx = self.ctx.clone();
+                selected.pick =
+                    PhotoPick::start(&self.runtime, photo.clone(), move || ctx.request_repaint());
+                selected.stepping = true;
+                Ok(
+                    json!({"source": source_code(photo.source), "id": *photo.id, "page": photo.page()}),
+                )
             }
             PhotoCommand::Clear => {
                 self.map_data.photos.selected = None;
@@ -325,13 +367,31 @@ impl App {
         }
     }
 
-    /// The picked photo in the side pane.
-    pub(super) fn photo_details(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang;
+    /// Takes the picked photo once it has arrived. One stepped to takes the place of
+    /// the photo before it, looks the same way, and the camera goes along.
+    pub(super) fn receive_photo(&mut self, ctx: &egui::Context) {
         let Some(selected) = &mut self.map_data.photos.selected else {
             return;
         };
         if let Some(arrived) = selected.pick.take() {
+            let stepped = std::mem::take(&mut selected.stepping);
+            if let Ok(details) = &arrived {
+                let before = match &selected.shown {
+                    Some(Ok(shown)) => shown.heading_deg,
+                    _ => None,
+                };
+                if stepped {
+                    if let (Some(from), Some(to)) = (before, details.photo.heading_deg) {
+                        selected.look = selected
+                            .look
+                            .in_photo_facing(f64::from(from), f64::from(to));
+                    }
+                    selected.flat = FlatView::default();
+                    self.motion.fly = None;
+                    (self.cam.lat, self.cam.lon) = (details.photo.lat, details.photo.lon);
+                }
+                selected.photo = details.photo.clone();
+            }
             selected.shown = Some(match arrived {
                 Ok(details) => {
                     let picture = details.picture;
@@ -340,18 +400,31 @@ impl App {
                         &picture.rgba,
                     );
                     Ok(Shown {
-                        texture: ui.ctx().load_texture(
+                        texture: ctx.load_texture(
                             "street-photo",
                             image,
                             egui::TextureOptions::LINEAR,
                         ),
                         author: details.author,
                         licence: details.licence,
+                        heading_deg: details.photo.heading_deg,
+                        previous: details.previous,
+                        next: details.next,
                     })
                 }
                 Err(error) => Err(error.to_string()),
             });
         }
+    }
+
+    /// The picked photo in the side pane.
+    pub(super) fn photo_details(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        self.receive_photo(ui.ctx());
+        let mut step = None;
+        let Some(selected) = &mut self.map_data.photos.selected else {
+            return;
+        };
         let photo = selected.photo.clone();
         let mut open_large = false;
         match &selected.shown {
@@ -385,6 +458,9 @@ impl App {
                 if picture.clicked() || ui.button(lang.text(label)).clicked() {
                     open_large = true;
                 }
+                ui.horizontal(|ui| {
+                    step = step_buttons(ui, lang, shown, selected.stepping);
+                });
                 if let Some(author) = &shown.author {
                     ui.label(lang.format("photo-author", &[("author", author.clone().into())]));
                 }
@@ -414,12 +490,17 @@ impl App {
         if open_large {
             self.run_reporting("photo.large", json!({"on": true}));
         }
+        if let Some(direction) = step {
+            self.run_reporting("photo.step", json!({"direction": direction}));
+        }
     }
 
     /// The picked photo large over the globe: a 360° photo to look around in (drag,
     /// scroll), a flat one to zoom into.
     pub(super) fn photo_window(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
+        self.receive_photo(ctx);
+        let mut step = None;
         let Some(selected) = &mut self.map_data.photos.selected else {
             return;
         };
@@ -430,6 +511,7 @@ impl App {
             return;
         };
         let photo = &selected.photo;
+        let stepping = selected.stepping;
         let (look, flat) = (&mut selected.look, &mut selected.flat);
         let title = lang.format(
             "photo-large-title",
@@ -476,6 +558,7 @@ impl App {
                 flat.show(&painter, rect, &response, zoom as f32, &shown.texture);
             }
             ui.horizontal(|ui| {
+                step = step_buttons(ui, lang, shown, stepping);
                 ui.weak(lang.text(if photo.panorama {
                     "photo-look-around-help"
                 } else {
@@ -489,10 +572,55 @@ impl App {
                 ui.weak(credit.join(" · "));
             });
         });
+        if step.is_none() && !stepping && !ctx.egui_wants_keyboard_input() {
+            step = ctx.input_mut(|input| {
+                let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
+                if pressed(egui::Key::ArrowRight) && shown.next.is_some() {
+                    Some("next")
+                } else if pressed(egui::Key::ArrowLeft) && shown.previous.is_some() {
+                    Some("previous")
+                } else {
+                    None
+                }
+            });
+        }
         if !open {
             selected.large = false;
         }
+        if let Some(direction) = step {
+            self.run_reporting("photo.step", json!({"direction": direction}));
+        }
     }
+}
+
+/// ◀ and ▶ to the photos before and after the one shown, where there are any; which
+/// was pressed (`photo.step`'s direction).
+fn step_buttons(
+    ui: &mut egui::Ui,
+    lang: globecraft_core::language::Lang,
+    shown: &Shown,
+    stepping: bool,
+) -> Option<&'static str> {
+    let mut pressed = None;
+    if shown.previous.is_none() && shown.next.is_none() {
+        return None;
+    }
+    for (symbol, name, direction, there) in [
+        ("◀", "photo-previous", "previous", shown.previous.is_some()),
+        ("▶", "photo-next", "next", shown.next.is_some()),
+    ] {
+        let button = ui
+            .add_enabled(there && !stepping, egui::Button::new(symbol))
+            .on_hover_text(lang.text(name));
+        super::ui::widgets::name_widget(&button, lang.text(name));
+        if button.clicked() {
+            pressed = Some(direction);
+        }
+    }
+    if stepping {
+        ui.spinner();
+    }
+    pressed
 }
 
 impl FlatView {

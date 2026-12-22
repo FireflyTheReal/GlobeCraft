@@ -24,6 +24,7 @@ the app shows the matching attribution on screen while a source is in use.
 | Source | Used for | Terms |
 | --- | --- | --- |
 | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) — Esri, Maxar, Earthstar Geographics and the GIS user community | Satellite basemap | Esri terms of use; attribution shown in the app |
+| [Sentinel-2 cloudless 2016](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017) | Open satellite basemap, offline regions | CC BY 4.0 |
 | [Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/) | Historical imagery by date | Esri terms of use |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Streets basemap, place details, road geometry (Overpass) | ODbL; [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) |
 | [OpenTopoMap](https://opentopomap.org/about) | Topographic basemap | CC BY-SA; data © OpenStreetMap contributors, SRTM |

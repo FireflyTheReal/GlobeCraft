@@ -43,6 +43,15 @@ pub(super) fn known(name: &str) -> bool {
     OUTLINES.contains_key(name)
 }
 
+/// Whether outline `name` holds some of tile `z/x/y`, looked at on a grid of points
+/// across it. An unknown name holds everything.
+pub(super) fn reaches(name: &str, tile: (u8, u32, u32)) -> bool {
+    const SIDE: usize = 32;
+    let mut heights = [0.0f32; SIDE * SIDE];
+    keep_inside(name, tile, SIDE, &mut heights);
+    heights.iter().any(|height| height.is_finite())
+}
+
 /// Sets the texels of tile `z/x/y` (`side` × `side`, rows from the north) outside
 /// outline `name` to no height. Unknown names change nothing.
 pub(super) fn keep_inside(name: &str, (z, x, y): (u8, u32, u32), side: usize, heights: &mut [f32]) {
@@ -135,6 +144,24 @@ mod tests {
             assert_eq!(!heights[texel].is_nan(), kept, "{lat}, {lon}");
         }
         assert!(known("france") && !known("atlantis"));
+    }
+
+    #[test]
+    fn a_source_is_asked_only_where_its_outline_reaches() {
+        let tile = |lat: f64, lon: f64| {
+            let n = f64::from(1u32 << 13);
+            let y = (1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n;
+            (13, ((lon + 180.0) / 360.0 * n) as u32, y as u32)
+        };
+        for (lat, lon, inside) in [
+            (48.86, 2.35, true),
+            (48.58, 7.75, true),
+            (46.63, 7.98, false),
+            (48.29, 7.82, false),
+        ] {
+            assert_eq!(reaches("france", tile(lat, lon)), inside, "{lat}, {lon}");
+        }
+        assert!(reaches("nowhere", (0, 0, 0)));
     }
 
     #[test]

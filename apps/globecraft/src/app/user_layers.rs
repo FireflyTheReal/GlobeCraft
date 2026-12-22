@@ -12,8 +12,9 @@ use globecraft_data::user_data::{
 use globecraft_render::overlays::{LabelSpace, LabelSpaceKey, PlacedLabels};
 use std::collections::HashMap;
 use std::sync::Arc;
+mod arcgis;
 mod legend;
-pub(in crate::app) use legend::LegendImage;
+pub(in crate::app) use legend::{LegendImage, legend_entries};
 mod points;
 pub(in crate::app) use points::{DEPTH_BANDS_KM, EARTHQUAKES_PRESET, depth_colour};
 
@@ -58,7 +59,9 @@ struct FeatureKey {
 #[derive(Default)]
 pub(super) struct UserLayers {
     loaded: HashMap<u64, Loaded>,
-    /// WMS legend images, for the Layers pane.
+    /// ArcGIS services being asked how they are drawn, to become layers.
+    pub(super) arcgis: arcgis::Adding,
+    /// The services' legends, for the Layers pane and the Legend.
     pub(super) legends: legend::Legends,
     /// The visible feature layers' lines and markers for the view.
     features: Option<BuiltFeatures>,
@@ -644,6 +647,14 @@ impl super::App {
                 self.windows.add_data = Some(Default::default());
                 json!({})
             }
+            DataCommand::Atlas(p) => {
+                let query = p.query.unwrap_or_default();
+                self.windows.add_data = Some(super::ui::add_data::AddDataDialog::atlas(&query));
+                json!({"query": query, "results": "shown in the Data Sources window, each with its terms"})
+            }
+            DataCommand::Add(p) if p.kind.as_deref() == Some("arcgis") => {
+                self.add_arcgis_layer(&p)?
+            }
             DataCommand::Add(p) => {
                 let layer = if let Some(code) = p.preset.as_deref() {
                     let preset = presets::find(code).ok_or_else(|| {
@@ -699,7 +710,7 @@ impl super::App {
                             refresh_minutes: p.refresh_minutes.map_or(0, |m| m.min(24 * 60) as u32),
                             value_field: p.size_by.clone(),
                         },
-                        _ => return Err("kind must be tiles, wms or features".into()),
+                        _ => return Err("kind must be tiles, wms, arcgis or features".into()),
                     };
                     UserLayer {
                         id: 0,

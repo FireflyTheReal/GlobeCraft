@@ -29,7 +29,7 @@ fn look(kind: MarineKind) -> (f32, Color32) {
 
 /// Whether a place of this size is named at this altitude.
 fn shown_at(name: &MarineName, altitude_km: f64) -> bool {
-    let view_km = 2.0 * globecraft_core::VERTICAL_FOV_HALF_TAN * altitude_km;
+    let view_km = 2.0 * globecraft_core::fov::half_tan() * altitude_km;
     let fraction = name.size_km / view_km.max(1e-3);
     // Oceans name the whole globe from far out; nothing caps them.
     (MIN_VIEW_FRACTION..=MAX_VIEW_FRACTION).contains(&fraction)

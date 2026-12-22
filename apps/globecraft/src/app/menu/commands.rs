@@ -99,6 +99,7 @@ const COMMANDS: &[Action] = &[
     item(File, "time.exportMovie", None),
     item(File, "file.exportSettings", None),
     item(File, "file.importSettings", None),
+    item(File, "ui.offline", None),
     toggle(File, "app.workOffline", None),
     item(Edit, "edit.undo", Some("edit-undo-action")),
     item(Edit, "edit.redo", Some("edit-redo-action")),
@@ -147,6 +148,7 @@ const COMMANDS: &[Action] = &[
     toggle(Tools, "ui.explorer", Some("top-explore-action")),
     toggle(Tools, "ui.pane.assistant", None),
     item(Window, "ui.minimize", Some("menu-minimize-action")),
+    item(Help, "ui.welcome", None),
     item(Help, "ui.shortcuts", Some("menu-controls-help")),
     item(
         Help,

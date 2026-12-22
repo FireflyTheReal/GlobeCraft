@@ -135,6 +135,34 @@ fn the_hull_keeps_the_outside_corners_only() {
 }
 
 #[test]
+fn a_hull_of_many_points_is_the_same_with_the_inner_ones_left_out() {
+    // A spiral of 400 points inside a square's corners, then the spiral alone.
+    let spiral = (0..400).map(|i| {
+        let (turn, reach) = (f64::from(i) * 0.7, f64::from(i) / 400.0);
+        (reach * turn.cos(), 0.6 * reach * turn.sin())
+    });
+    let square = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let framed: Vec<(f64, f64)> = square.into_iter().chain(spiral.clone()).collect();
+    let mut hull = convex_hull(&framed);
+    hull.sort_unstable();
+    assert_eq!(hull, vec![0, 1, 2, 3]);
+    let alone: Vec<(f64, f64)> = spiral.collect();
+    let hull = convex_hull(&alone);
+    // Every point lies on or left of every side.
+    for (index, &from) in hull.iter().enumerate() {
+        let (a, b) = (alone[from], alone[hull[(index + 1) % hull.len()]]);
+        assert!(
+            alone
+                .iter()
+                .all(|p| { (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0) >= -1e-12 })
+        );
+    }
+    // All on one line, or all in one place: no side, nothing left out wrongly.
+    let line: Vec<(f64, f64)> = (0..40).map(|i| (f64::from(i), 0.0)).collect();
+    assert_eq!(convex_hull(&line).len(), 2);
+}
+
+#[test]
 fn a_block_casts_its_shadow_away_from_the_sun() {
     // Straight down at noon with the sun 45° high in the south: the shadow lies
     // north of the block (up the screen), as long as the block is tall (30 m).
@@ -292,6 +320,38 @@ fn gabled_at(lat: f64, lon: f64) -> Building {
     }));
     block.open_roof = 4;
     block
+}
+
+/// How far up the screen the shadow of `building` reaches, looking straight down with
+/// the sun 45° high in the south.
+fn shadow_north(building: Building) -> f32 {
+    let mut input = view(0.0, 0.0);
+    input.buildings = tiles(vec![building]);
+    let up = globecraft_core::math::ll_to_v3(48.0, 11.0);
+    let (la, lo) = (48f64.to_radians(), 11f64.to_radians());
+    let north = DVec3::new(-la.sin() * lo.cos(), -la.sin() * lo.sin(), la.cos());
+    input.sun = Some((up - north).normalize());
+    project(&input, None, None)
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.colour[..3] == [0, 0, 0] && vertex.colour[3] > 0)
+        .map(|vertex| vertex.at.y)
+        .fold(f32::INFINITY, f32::min)
+}
+
+#[test]
+fn a_gable_casts_a_gables_shadow() {
+    // The same height at the ridge (30 m): the flat block's shadow reaches as far
+    // from its north wall, the gable's from its ridge, 22 m nearer the sun.
+    let block = shadow_north(block_at(48.0, 11.0));
+    let gable = shadow_north(gabled_at(48.0, 11.0));
+    let eaves = shadow_north(Building {
+        top_m: 20.0,
+        ..block_at(48.0, 11.0)
+    });
+    assert!(gable > block + 1.0, "{gable} {block}");
+    // Its eaves (20 m) throw the farther shadow here, as a block of 20 m does.
+    assert!((gable - eaves).abs() < 0.5, "{gable} {eaves}");
 }
 
 #[test]

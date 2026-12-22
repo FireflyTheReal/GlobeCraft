@@ -1,7 +1,72 @@
-//! Wind (D6, roadmap 4 E and `WTH-10`): the 10 m wind of NOAA's Global Forecast
-//! System (`gfs`), toward the east and the north.
+//! Wind (D6, roadmap 4 E and `WTH-10`): the wind of NOAA's Global Forecast System
+//! (`gfs`), toward the east and the north, near the ground or at a height
+//! ([`WindHeight`]).
 use crate::gfs::{GfsField, LiveGfs, between_nodes, blend_nodes, check_nodes};
 pub use crate::gfs::{LATITUDES, LONGITUDES};
+
+/// The heights the wind can be shown at (`layer.windHeight`): over the ground, or at a
+/// pressure, whose height is about the same everywhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindHeight {
+    #[default]
+    Ground,
+    Metres100,
+    Hpa850,
+    Hpa700,
+    Hpa500,
+    Hpa250,
+}
+
+impl WindHeight {
+    pub const ALL: [Self; 6] = [
+        Self::Ground,
+        Self::Metres100,
+        Self::Hpa850,
+        Self::Hpa700,
+        Self::Hpa500,
+        Self::Hpa250,
+    ];
+
+    /// Its name in settings and commands.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Ground => "10m",
+            Self::Metres100 => "100m",
+            Self::Hpa850 => "850hpa",
+            Self::Hpa700 => "700hpa",
+            Self::Hpa500 => "500hpa",
+            Self::Hpa250 => "250hpa",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|height| height.code() == code)
+    }
+
+    /// GFS's messages of the wind there (east, north).
+    pub fn messages(self) -> &'static [&'static str] {
+        match self {
+            Self::Ground => WindField::MESSAGES,
+            Self::Metres100 => &[":UGRD:100 m above ground:", ":VGRD:100 m above ground:"],
+            Self::Hpa850 => &[":UGRD:850 mb:", ":VGRD:850 mb:"],
+            Self::Hpa700 => &[":UGRD:700 mb:", ":VGRD:700 mb:"],
+            Self::Hpa500 => &[":UGRD:500 mb:", ":VGRD:500 mb:"],
+            Self::Hpa250 => &[":UGRD:250 mb:", ":VGRD:250 mb:"],
+        }
+    }
+
+    /// How many times faster than near the ground a strong wind blows there: the
+    /// colour scale is stretched by it (the jet stream passes 80 m/s).
+    pub fn strength(self) -> f32 {
+        match self {
+            Self::Ground => 1.0,
+            Self::Metres100 | Self::Hpa850 => 1.4,
+            Self::Hpa700 => 1.6,
+            Self::Hpa500 => 2.4,
+            Self::Hpa250 => 3.2,
+        }
+    }
+}
 
 /// One forecast hour of one run: the wind toward the east and the north (m/s) at every
 /// grid node.
@@ -103,6 +168,45 @@ mod tests {
         assert_eq!(half.at(0.0, 0.0), (2.0, 0.0));
         assert!(Arc::ptr_eq(&half, &wind.field(5_420.0).unwrap()));
         assert!(!Arc::ptr_eq(&half, &wind.field(5_500.0).unwrap()));
+    }
+
+    #[test]
+    fn the_wind_held_shows_until_another_height_is_in() {
+        let nodes = LONGITUDES * LATITUDES;
+        let mut wind = LiveWind::default();
+        wind.set_field(WindField::new(0.0, vec![1.0; nodes], vec![0.0; nodes]).unwrap());
+        wind.read_messages(WindHeight::Hpa250.messages());
+        assert!(wind.has_field());
+        for height in WindHeight::ALL {
+            assert_eq!(WindHeight::from_code(height.code()), Some(height));
+            assert_eq!(height.messages().len(), WindField::MESSAGES.len());
+        }
+        assert_eq!(WindHeight::from_code("moon"), None);
+    }
+
+    /// Every height's wind is in NOAA's files, faster aloft.
+    #[tokio::test]
+    #[ignore = "network: downloads NOAA GFS's wind at six heights"]
+    async fn the_live_wind_decodes_at_every_height() {
+        for height in WindHeight::ALL {
+            let (field, _) = crate::gfs::download_messages::<WindField>(
+                globecraft_core::math::now_unix(),
+                None,
+                height.messages(),
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{}: {error}", height.code()));
+            let speeds = field
+                .east
+                .iter()
+                .zip(&field.north)
+                .map(|(e, n)| e.hypot(*n));
+            println!(
+                "WIND {} fastest {:.1} m/s",
+                height.code(),
+                speeds.fold(0.0, f32::max)
+            );
+        }
     }
 
     /// NOAA's bucket answers with the newest cycle's wind. Run with the Mac checks.

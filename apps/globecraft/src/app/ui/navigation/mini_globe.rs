@@ -211,7 +211,7 @@ pub(super) fn screen_axes(heading: f64) -> (Vec2, Vec2) {
 pub(super) fn view_cap_fraction(altitude_km: f64, aspect: f64) -> f64 {
     let radius = globecraft_core::EARTH_RADIUS_KM;
     let distance = radius + altitude_km.max(0.0);
-    let half_short = (globecraft_core::VERTICAL_FOV_HALF_TAN * aspect.min(1.0)).atan();
+    let half_short = (globecraft_core::fov::half_tan() * aspect.min(1.0)).atan();
     let sin_horizon = radius / distance;
     let sin_edge = half_short.sin();
     if sin_edge >= sin_horizon {

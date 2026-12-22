@@ -4,7 +4,7 @@
 //! step: frame rate when zoomed in, every few seconds from orbit, where nothing
 //! visibly moves faster and re-projecting thousands of objects would only cost time
 //! (and keep an idle window awake: roadmap 14.6).
-use globecraft_core::VERTICAL_FOV_HALF_TAN;
+use globecraft_core::fov;
 use std::time::Duration;
 
 /// The finest step: about frame rate.
@@ -36,7 +36,7 @@ pub fn age_opacity(age_secs: f64, fresh_secs: f64, stale_secs: f64) -> f32 {
 /// above the ground. Everything visible is at least that far away, so objects there
 /// move at most this fast on screen.
 pub fn km_per_point(altitude_km: f64, height_points: f32) -> f64 {
-    altitude_km.max(0.0) * 2.0 * VERTICAL_FOV_HALF_TAN / f64::from(height_points.max(1.0))
+    altitude_km.max(0.0) * 2.0 * fov::half_tan() / f64::from(height_points.max(1.0))
 }
 
 /// The step for objects moving at up to `speed_km_s`.

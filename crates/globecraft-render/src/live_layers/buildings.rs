@@ -50,7 +50,6 @@ use super::{LiveInput, altitude_fade};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
 use glam::DVec3;
-use globecraft_core::VERTICAL_FOV_HALF_TAN;
 use globecraft_data::buildings::{Building, MAX_ALTITUDE_KM, WallBend};
 use globecraft_data::tiles::TileCache;
 use rayon::prelude::*;
@@ -577,7 +576,8 @@ struct Scratch {
 /// A block's shadow's buffers, kept from block to block like `Scratch`'s.
 #[derive(Default)]
 struct ShadowScratch {
-    ground: Vec<DVec3>,
+    /// The building's corners on the ground, and how high each stands (Earth radii).
+    corners: Vec<(DVec3, f64)>,
     points: Vec<DVec3>,
     flat: Vec<(f64, f64)>,
     order: Vec<usize>,
@@ -689,7 +689,7 @@ fn block(
         return;
     }
     if depth > radius {
-        let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+        let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
         let size = (2.0 * radius / depth * points_per_radian) as f32;
         let seen = basis.project_precise(middle, rect).is_some_and(|at| {
             reach
@@ -832,19 +832,26 @@ fn block(
     // Its shadow on the ground, under everything else of the block (C3).
     if let Some(sun) = input.sun {
         let mut buffers = std::mem::take(&mut scratch.shadow);
-        buffers.ground.clear();
-        buffers.ground.extend(
-            outline
-                .iter()
-                .map(|&(lat, lon)| basis.surface_position(lat, lon) + up * floor),
-        );
+        let height = |metres: f32| f64::from(metres) / METRES_PER_RADIUS;
+        let on_ground = |lat: f64, lon: f64| basis.surface_position(lat, lon) + up * floor;
+        buffers.corners.clear();
+        // A shaped roof's eaves and ridge each at their own height.
+        buffers
+            .corners
+            .extend(outline.iter().enumerate().map(|(index, &(lat, lon))| {
+                let top = shaped.map_or(building.top_m, |roof| roof.tops_m[index]);
+                (on_ground(lat, lon), height(top))
+            }));
+        if let (Some(roof), Some(&(first_lat, first_lon))) = (shaped, outline.first()) {
+            buffers
+                .corners
+                .extend(roof.points.iter().map(|&[dlat, dlon, top]| {
+                    let (lat, lon) = (first_lat + f64::from(dlat), first_lon + f64::from(dlon));
+                    (on_ground(lat, lon), height(top))
+                }));
+        }
         let behind = ((middle - camera).length() + radius).powi(2);
-        let shade = Shade {
-            up,
-            height: top_lift - floor,
-            sun,
-            alpha,
-        };
+        let shade = Shade { up, sun, alpha };
         shadow(out, basis, rect, behind, shade, &mut buffers);
         scratch.shadow = buffers;
     }

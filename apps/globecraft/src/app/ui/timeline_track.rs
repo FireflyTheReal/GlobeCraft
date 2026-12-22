@@ -41,6 +41,8 @@ const NIGHT_COLOUR: [u8; 3] = [52, 66, 112];
 const HORIZON_COLOUR: [u8; 3] = [232, 130, 104];
 const DAY_COLOUR: [u8; 3] = [246, 204, 110];
 const TWILIGHT_COSINE: f64 = 0.208;
+/// Night's share of the one colour with Monochrome Icons.
+const MONO_NIGHT_SHARE: f32 = 0.3;
 const LOW_SUN_COSINE: f64 = 0.174;
 /// The loop's row under the dates, while there is a loop: its height, the middle of
 /// its line from the track's top, and its handles' size.
@@ -165,6 +167,7 @@ impl App {
         // short enough to show them; plain over longer spans.
         if span <= DAYLIGHT_SPAN_DAYS * DAY_SECS {
             let place = globecraft_core::math::ll_to_v3(self.cam.lat, self.cam.lon);
+            let mono = super::icons::mono(painter.ctx());
             let pieces = (line.width() / DAYLIGHT_PIECE_POINTS).ceil().max(1.0) as usize;
             for piece in 0..pieces {
                 let (a, b) = (
@@ -178,7 +181,7 @@ impl App {
                         Pos2::new(line.left() + b * line.width() + 0.5, line.top() + LINE_HALF),
                     ),
                     0.0,
-                    daylight_colour(sun_cosine(place, middle)),
+                    daylight_colour(sun_cosine(place, middle), mono),
                 );
             }
         } else {
@@ -447,8 +450,13 @@ fn sun_cosine(place: glam::DVec3, unix: f64) -> f64 {
 }
 
 /// The line's colour where the sun's cosine is `cosine`: night blue, a warm glow
-/// through twilight and at the horizon, pale gold by day.
-fn daylight_colour(cosine: f64) -> egui::Color32 {
+/// through twilight and at the horizon, pale gold by day. With Monochrome Icons, that
+/// one colour instead: faint by night, rising through twilight to full by day.
+fn daylight_colour(cosine: f64, mono: Option<egui::Color32>) -> egui::Color32 {
+    if let Some(colour) = mono {
+        let day = ((cosine + TWILIGHT_COSINE) / (TWILIGHT_COSINE + LOW_SUN_COSINE)).clamp(0.0, 1.0);
+        return colour.gamma_multiply(MONO_NIGHT_SHARE + (1.0 - MONO_NIGHT_SHARE) * day as f32);
+    }
     let mix = |a: [u8; 3], b: [u8; 3], t: f64| {
         let t = t.clamp(0.0, 1.0);
         let [r, g, b] = std::array::from_fn(|i| {
@@ -466,6 +474,20 @@ fn daylight_colour(cosine: f64) -> egui::Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn day_and_night_take_the_monochrome_colour() {
+        let own = egui::Color32::from_rgb(200, 40, 90);
+        let at = |cosine| daylight_colour(cosine, Some(own));
+        assert_eq!(at(0.9), own);
+        assert_eq!(at(-0.9), own.gamma_multiply(MONO_NIGHT_SHARE));
+        assert!(at(-0.1).a() > at(-0.9).a() && at(-0.1).a() < at(0.9).a());
+        // Without it, the line keeps its own colours.
+        assert_eq!(
+            daylight_colour(-0.9, None),
+            egui::Color32::from_rgb(NIGHT_COLOUR[0], NIGHT_COLOUR[1], NIGHT_COLOUR[2])
+        );
+    }
 
     #[test]
     fn the_track_follows_a_time_that_leaves_it() {

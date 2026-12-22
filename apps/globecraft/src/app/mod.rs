@@ -530,6 +530,8 @@ impl eframe::App for App {
         }
     }
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Before anything looks at the globe: settings can also be read from a file.
+        globecraft_core::fov::set(self.settings.navigation.field_of_view_deg);
         if self.fonts.poll(
             ctx,
             &self.settings.appearance.ui_font,
@@ -584,6 +586,7 @@ impl eframe::App for App {
                 air_quality: self.layer(MapLayer::AirQuality),
                 point_clouds: self.layer(MapLayer::PointClouds),
                 wind: self.layer(MapLayer::Wind),
+                wind_height: self.settings.layers.wind_height,
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),
                 precipitation: self.layer(MapLayer::Precipitation),
@@ -618,6 +621,7 @@ impl eframe::App for App {
             },
         );
         let scene = self.imagery_time();
+        self.receive_arcgis_layers();
         self.user_layers.update(
             ctx,
             &self.runtime,
@@ -778,8 +782,10 @@ impl eframe::App for App {
         profile_checkpoint!(watchdog, "ui.slow.windows");
         self.settings_window(ui);
         self.menu_windows(ui);
+        self.welcome_window(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
+        self.offline_window(ui);
         self.photo_window(ui);
         self.webcam_window(ui);
         self.command_search_window(ui);

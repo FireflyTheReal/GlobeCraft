@@ -1,7 +1,7 @@
 //! Full GPU overview ray casting; bounded exact-coordinate tile lookup.
 use super::*;
 use crate::tuning;
-use globecraft_core::{EARTH_RADIUS_M, VERTICAL_FOV_HALF_TAN, earth_model::SurfaceGeometry};
+use globecraft_core::{EARTH_RADIUS_M, earth_model::SurfaceGeometry};
 use globecraft_data::tiles::{Lookup, Provider, make_key, unkey};
 /// The finest level the GPU draws (`MAP_ZOOM` in the shader, the finest any map has).
 /// Past `GLOBAL_MAX_LEVEL`, where an f32 map coordinate is a texel or coarser, a
@@ -455,7 +455,7 @@ impl Overview {
         let near = super::relief::NearMap::at(request.basis.c, q, NEAR_SIDE, near_range(request));
         let view = View {
             camera: v4(request.basis.c, request.basis.aspect_ratio() as f32),
-            right: v4(rotation.x_axis, 0.0),
+            right: v4(rotation.x_axis, request.basis.half_tan() as f32),
             up: v4(super::screen_axes(&request.basis).0, 0.0),
             forward: v4(super::screen_axes(&request.basis).1, 0.0),
             sun: v4(
@@ -834,10 +834,14 @@ fn figure(geometry: SurfaceGeometry, camera: glam::DVec3) -> ([f32; 4], [f32; 4]
 /// level reaches `GLOBAL_MAX_LEVEL` no farther, with a twentieth to spare. Farther
 /// pixels of those levels are the CPU's.
 fn near_range(request: &RenderRequest) -> f64 {
-    near_range_for(lod_height(request), request.basis.model.geometry())
+    near_range_for(
+        lod_height(request),
+        request.basis.half_tan(),
+        request.basis.model.geometry(),
+    )
 }
-fn near_range_for(lod_height: u32, geometry: SurfaceGeometry) -> f64 {
-    let pa = 2.0 * VERTICAL_FOV_HALF_TAN / f64::from(lod_height);
+fn near_range_for(lod_height: u32, half_tan: f64, geometry: SurfaceGeometry) -> f64 {
+    let pa = 2.0 * half_tan / f64::from(lod_height);
     // The largest prime vertical radius, at the poles (a²/b; world units).
     let axes = geometry.axes();
     let widest = axes.max_element() * axes.max_element() / axes.min_element();
@@ -865,7 +869,7 @@ pub(super) fn supported_zoom(request: &RenderRequest) -> Option<u8> {
         return None;
     }
     // No ground lies nearer than the eye's height.
-    let pa = 2.0 * VERTICAL_FOV_HALF_TAN / f64::from(lod_height(request));
+    let pa = 2.0 * request.basis.half_tan() / f64::from(lod_height(request));
     let max_lod = ((2.0 * std::f64::consts::PI * EARTH_RADIUS_M)
         / (tuning::TILE_SIZE_PX * eye_km * globecraft_core::METERS_PER_KM * pa))
         .log2()
@@ -977,8 +981,9 @@ mod tests {
             let geometry = model.geometry();
             let q = geometry.inverse_axes_squared();
             for lod_height in [400, 1200, 2000] {
-                let range = near_range_for(lod_height, geometry);
-                let pa = 2.0 * VERTICAL_FOV_HALF_TAN / f64::from(lod_height);
+                let range =
+                    near_range_for(lod_height, globecraft_core::VERTICAL_FOV_HALF_TAN, geometry);
+                let pa = 2.0 * globecraft_core::VERTICAL_FOV_HALF_TAN / f64::from(lod_height);
                 for (lat, lon, height_km) in [
                     (30.3, 79.8, 5.0),
                     (46.5, 179.99, 0.3),

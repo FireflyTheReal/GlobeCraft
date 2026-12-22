@@ -1,16 +1,20 @@
 # Localization / Localização
 
-GlobeCraft embeds [English](../crates/globecraft-core/locales/en.ftl) and
-[Brazilian Portuguese](../crates/globecraft-core/locales/pt-BR.ftl) Fluent catalogs.
+GlobeCraft embeds [English](../crates/globecraft-core/locales/en.ftl),
+[Brazilian Portuguese](../crates/globecraft-core/locales/pt-BR.ftl) and
+[German](../crates/globecraft-core/locales/de.ftl) (2026-12-22, waiting for a native
+speaker's review) Fluent catalogs. The map's names of countries, states and places
+follow the language too (`MapLabel`); roads, airports and places of interest have
+English or local names only.
 Editing them requires rebuilding; no translation files need to be installed next
 to the executable. **Settings → Language** defaults to **System Locale** and
 resolves the OS locale at startup and when the selection changes. Portuguese
-locales use Brazilian Portuguese; unsupported or unknown locales use English.
+locales use Brazilian Portuguese, German ones German; unsupported or unknown locales use English.
 The System option includes the resolved language, for example **System locale
 (English)** or **System locale (Português (Brasil))**, even when an explicit
 override is active. Unsupported or unknown locales show **System locale
 (English — fallback)**. These whole labels are localized in both catalogs.
-The existing `lang.txt` file stores `system`, `en` or `pt-BR`. Existing `en` and
+The existing `lang.txt` file stores `system`, `en`, `pt-BR` or `de`. Existing `en` and
 `pt-BR` values remain explicit overrides, while missing/unknown preferences select
 System Locale. Persist the preference, never the system choice's resolved language,
 so a later OS language change is respected on the next launch. Resolution belongs
@@ -22,7 +26,7 @@ wording changes. Keep names concise; avoid sentence slugs, duplicated feature
 names and truncated prose. Share a key when its meaning and usage are the same,
 rather than merely because two labels currently have identical text.
 
-Add the same semantic ID and named variables to both files:
+Add the same semantic ID and named variables to every file:
 
 ```ftl
 # en.ftl
@@ -30,6 +34,9 @@ search-navigation-status = Going to { $destination }
 
 # pt-BR.ftl
 search-navigation-status = Indo para { $destination }
+
+# de.ftl
+search-navigation-status = Auf dem Weg nach { $destination }
 ```
 
 Rust calls the language API in core:

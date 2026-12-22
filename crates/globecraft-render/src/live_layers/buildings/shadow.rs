@@ -1,4 +1,5 @@
-//! Blocks' shadows on the ground, cast from their outline's convex hull.
+//! Buildings' shadows on the ground: the convex hull of the footprint and of where the
+//! sun throws each corner of the roof.
 use super::*;
 
 /// Below this sun height (sine of its elevation, about 3°) blocks cast no shadow:
@@ -9,11 +10,11 @@ pub(in crate::live_layers) const SHADOW_MAX_LENGTH_RATIO: f64 = 5.0;
 /// How dark a shadow is drawn on the ground (opacity of black, at full daylight).
 pub(in crate::live_layers) const SHADOW_OPACITY: f32 = 0.35;
 
-/// Adds the shadow a block of footprint `ground` (its outer ring, on the ground) and
-/// `height` (Earth radii) casts with the sun toward `sun`: the hull of the footprint
-/// and the footprint moved away from the sun by the shadow's length. Each block's
-/// shadow falls on the ground only, not on other blocks; `depth` draws it before the
-/// block's own faces.
+/// Adds the shadow a building casts with the sun toward `sun`: the hull of its corners
+/// on the ground (`ShadowScratch::corners`, each with how high it stands, in Earth
+/// radii) and of those corners moved away from the sun by their shadows' lengths, so a
+/// gable's ridge throws a gable's shadow. It falls on the ground only, not on other
+/// buildings; `depth` draws it before the building's own faces.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::live_layers) fn shadow(
     out: &mut Faces,
@@ -23,19 +24,14 @@ pub(in crate::live_layers) fn shadow(
     shade: Shade,
     buffers: &mut ShadowScratch,
 ) {
-    let Shade {
-        up,
-        height,
-        sun,
-        alpha,
-    } = shade;
+    let Shade { up, sun, alpha } = shade;
     let rise = sun.dot(up);
-    if rise < SHADOW_MIN_SUN_SINE || height <= 0.0 {
+    if rise < SHADOW_MIN_SUN_SINE {
         return;
     }
     let level = sun - up * rise;
-    let length = (height * level.length() / rise).min(height * SHADOW_MAX_LENGTH_RATIO);
-    let away = -level.normalize_or_zero() * length;
+    // How far a shadow reaches for each unit of height, and which way.
+    let away = -level.normalize_or_zero() * (level.length() / rise).min(SHADOW_MAX_LENGTH_RATIO);
     // Fades in as the sun rises from its lowest.
     let strength = ((rise - SHADOW_MIN_SUN_SINE) / SHADOW_MIN_SUN_SINE).clamp(0.0, 1.0) as f32;
     let shade = (SHADOW_OPACITY * strength * f32::from(alpha)) as u8;
@@ -43,7 +39,7 @@ pub(in crate::live_layers) fn shadow(
         return;
     }
     let ShadowScratch {
-        ground,
+        corners,
         points,
         flat,
         order,
@@ -51,8 +47,16 @@ pub(in crate::live_layers) fn shadow(
         seen,
     } = buffers;
     points.clear();
-    points.extend(ground.iter().copied());
-    points.extend(ground.iter().map(|&point| point + away));
+    points.extend(corners.iter().map(|&(point, _)| point));
+    points.extend(
+        corners
+            .iter()
+            .filter(|&&(_, height)| height > 0.0)
+            .map(|&(point, height)| point + away * height),
+    );
+    if points.len() < 3 {
+        return;
+    }
     // In the ground's plane, about the footprint's first corner.
     let east = DVec3::Z.cross(up).normalize_or(DVec3::X);
     let north = up.cross(east);
@@ -93,12 +97,11 @@ pub(in crate::live_layers) fn shadow(
     }
 }
 
-/// What a block's shadow is cast from: its ground's up, its height (Earth radii), the
-/// sun and the block's opacity.
+/// What a building's shadow is cast by: its ground's up, the sun and the building's
+/// opacity.
 #[derive(Clone, Copy)]
 pub(in crate::live_layers) struct Shade {
     pub(in crate::live_layers) up: DVec3,
-    pub(in crate::live_layers) height: f64,
     pub(in crate::live_layers) sun: DVec3,
     pub(in crate::live_layers) alpha: u8,
 }
@@ -120,6 +123,9 @@ pub(in crate::live_layers) fn convex_hull_into(
 ) {
     order.clear();
     order.extend(0..points.len());
+    if points.len() > SORTED_AS_IS {
+        drop_inner(points, order);
+    }
     order.sort_by(|&a, &b| {
         points[a]
             .0
@@ -148,4 +154,45 @@ pub(in crate::live_layers) fn convex_hull_into(
         }
         hull.pop();
     }
+}
+
+/// Hulls of at most this many points sort them all.
+const SORTED_AS_IS: usize = 24;
+/// The directions whose farthest points `drop_inner` joins, anticlockwise.
+const EXTREMES: [(f64, f64); 8] = [
+    (1.0, 0.0),
+    (1.0, 1.0),
+    (0.0, 1.0),
+    (-1.0, 1.0),
+    (-1.0, 0.0),
+    (-1.0, -1.0),
+    (0.0, -1.0),
+    (1.0, -1.0),
+];
+
+/// Leaves out of `order` the points well inside the eight farthest ones' polygon: they
+/// are not on the hull. A national model's building has hundreds of corners, and
+/// sorting them all took most of its shadow's time.
+fn drop_inner(points: &[(f64, f64)], order: &mut Vec<usize>) {
+    let mut farthest = [(f64::NEG_INFINITY, points[0]); EXTREMES.len()];
+    for &(x, y) in points {
+        for (&(dx, dy), best) in EXTREMES.iter().zip(&mut farthest) {
+            let reach = x * dx + y * dy;
+            if reach > best.0 {
+                *best = (reach, (x, y));
+            }
+        }
+    }
+    // The polygon's sides as (across, from): a point inside lies left of them all.
+    let sides: [_; EXTREMES.len()] = std::array::from_fn(|index| {
+        let (from, to) = (farthest[index].1, farthest[(index + 1) % EXTREMES.len()].1);
+        ((to.0 - from.0, to.1 - from.1), from)
+    });
+    order.retain(|&index| {
+        let (x, y) = points[index];
+        // A side between one point and itself bounds nothing.
+        !sides.iter().all(|&((dx, dy), (fx, fy))| {
+            (dx == 0.0 && dy == 0.0) || dx * (y - fy) - dy * (x - fx) > 0.0
+        })
+    });
 }

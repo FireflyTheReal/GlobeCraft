@@ -179,6 +179,10 @@ pub struct LiveGfs<F: GfsField> {
     failed: Option<Instant>,
     error: Option<crate::Error>,
     rx: Option<mpsc::Receiver<Result<Pair<F>, crate::Error>>>,
+    /// The messages read (`GfsField::MESSAGES` unless `read_messages` chose others).
+    messages: &'static [&'static str],
+    /// The messages the pair held was read from.
+    held: &'static [&'static str],
 }
 
 impl<F: GfsField> Default for LiveGfs<F> {
@@ -190,11 +194,25 @@ impl<F: GfsField> Default for LiveGfs<F> {
             failed: None,
             error: None,
             rx: None,
+            messages: F::MESSAGES,
+            held: F::MESSAGES,
         }
     }
 }
 
 impl<F: GfsField> LiveGfs<F> {
+    /// Reads `messages` from now on (as many as `GfsField::MESSAGES`: the same
+    /// quantities at another height). The field held shows until theirs is in.
+    pub fn read_messages(&mut self, messages: &'static [&'static str]) {
+        if messages != self.messages {
+            self.messages = messages;
+            self.asked = None;
+            self.error = None;
+            // One on its way is of the other messages.
+            self.rx = None;
+        }
+    }
+
     /// Keeps the field around `unix` (the app's time) while `enabled`.
     pub fn update(
         &mut self,
@@ -207,6 +225,7 @@ impl<F: GfsField> LiveGfs<F> {
             match rx.try_recv() {
                 Ok(Ok(pair)) => {
                     self.pair = Some(pair);
+                    self.held = self.messages;
                     self.blend = None;
                     self.error = None;
                     self.rx = None;
@@ -245,9 +264,11 @@ impl<F: GfsField> LiveGfs<F> {
             let (tx, rx) = mpsc::channel();
             self.rx = Some(rx);
             self.asked = Some((wanted, Instant::now()));
-            let have = self.pair.clone();
+            // Hours read from other messages are of no use.
+            let have = self.pair.clone().filter(|_| self.held == self.messages);
+            let messages = self.messages;
             runtime.spawn(async move {
-                let _ = tx.send(download(unix, have).await);
+                let _ = tx.send(download_messages(unix, have, messages).await);
                 repaint();
             });
         }
@@ -335,6 +356,15 @@ pub async fn download<F: GfsField>(
     unix: f64,
     have: Option<Pair<F>>,
 ) -> Result<Pair<F>, crate::Error> {
+    download_messages(unix, have, F::MESSAGES).await
+}
+
+/// [`download`] of other `messages` than the field's own.
+pub(crate) async fn download_messages<F: GfsField>(
+    unix: f64,
+    have: Option<Pair<F>>,
+    messages: &'static [&'static str],
+) -> Result<Pair<F>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::Wind)?;
     let kept = |run: f64, hour: u32| {
         let time = run + f64::from(hour) * SECS_PER_HOUR;
@@ -352,7 +382,7 @@ pub async fn download<F: GfsField>(
         }
         let earlier = match kept(run, from) {
             Some(field) => field,
-            None => match read::<F>(&client, run, from).await {
+            None => match read::<F>(&client, run, from, messages).await {
                 Ok(field) => Arc::new(field),
                 // Not published yet (or not kept): the run before.
                 Err(error) => {
@@ -365,7 +395,10 @@ pub async fn download<F: GfsField>(
             Some(field) => Some(field),
             None if to > LAST_FORECAST_HOUR => None,
             // The later hour may still be on its way: the earlier alone.
-            None => read::<F>(&client, run, to).await.ok().map(Arc::new),
+            None => read::<F>(&client, run, to, messages)
+                .await
+                .ok()
+                .map(Arc::new),
         };
         return Ok((earlier, later));
     }
@@ -377,11 +410,12 @@ async fn read<F: GfsField>(
     client: &reqwest::Client,
     run: f64,
     hour: u32,
+    wanted: &'static [&'static str],
 ) -> Result<F, crate::Error> {
     let address = file(run, hour);
     let index = crate::http::body(client.get(format!("{address}.idx")), MAX_INDEX_BYTES).await?;
     let index = String::from_utf8_lossy(&index).into_owned();
-    let ranges = message_ranges(&index, hour, F::MESSAGES)
+    let ranges = message_ranges(&index, hour, wanted)
         .ok_or_else(|| crate::Error::msg(format!("GFS index without the {}", F::NAME)))?;
     if ranges
         .iter()
@@ -408,11 +442,11 @@ async fn read<F: GfsField>(
     }
     crate::cpu::run(crate::cpu::Service::Features, move || {
         let messages = decode(F::NAME, &bytes)?;
-        if messages.len() != F::MESSAGES.len() {
+        if messages.len() != wanted.len() {
             return Err(crate::Error::msg(format!(
                 "GFS {} without its {} messages",
                 F::NAME,
-                F::MESSAGES.len()
+                wanted.len()
             )));
         }
         F::from_messages(run, run + f64::from(hour) * SECS_PER_HOUR, messages)

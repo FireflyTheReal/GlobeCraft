@@ -101,6 +101,7 @@ impl TileContent {
                 lat,
                 lon,
                 pt: place.name_pt.clone().unwrap_or_else(|| en.clone()),
+                de: place.name_de.clone().unwrap_or_else(|| en.clone()),
                 en,
                 kind,
                 rank,

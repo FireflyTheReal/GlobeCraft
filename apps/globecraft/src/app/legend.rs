@@ -361,7 +361,13 @@ impl App {
         let kinds = self.legend_kinds();
         let lang = self.lang;
         let units = self.distance_units();
-        if kinds.is_empty() {
+        // Listed here only: a model coming into view does not open the pane.
+        let models = if self.earth_shown() {
+            self.models_in_view(lang)
+        } else {
+            Vec::new()
+        };
+        if kinds.is_empty() && models.is_empty() {
             ui.label(lang.text("legend-empty"));
         }
         for (index, kind) in kinds.iter().enumerate() {
@@ -488,11 +494,16 @@ impl App {
                     );
                 }
                 LegendKind::Wind => {
-                    ui.strong(lang.text("legend-wind"));
+                    let height = self.settings.layers.wind_height;
+                    ui.strong(lang.format(
+                        "legend-wind",
+                        &[("height", lang.text(super::wind::height_key(height)).into())],
+                    ));
+                    let marks = super::wind::legend_marks(height);
                     ramp(
                         ui,
                         super::wind::legend_colour,
-                        &[(0.0, "0"), (0.4, "10"), (1.0, "25+ m/s")],
+                        &marks.each_ref().map(|(at, mark)| (*at, mark.as_str())),
                     );
                 }
                 LegendKind::Temperature => {
@@ -612,6 +623,9 @@ impl App {
                                 let fit = ((ui.available_width() - 4.0).max(1.0) / size.x).min(1.0);
                                 ui.image((texture.id(), size * fit));
                             }
+                            Some(LegendImage::Entries(entries)) => {
+                                super::user_layers::legend_entries(ui, &entries);
+                            }
                             Some(LegendImage::Failed) => {
                                 ui.label(lang.text("legend-map-layer-failed"));
                             }
@@ -640,6 +654,15 @@ impl App {
                         low = *upper;
                     }
                 }
+            }
+        }
+        if !models.is_empty() {
+            if !kinds.is_empty() {
+                ui.separator();
+            }
+            ui.strong(lang.text("legend-models"));
+            for name in models {
+                ui.label(name);
             }
         }
     }

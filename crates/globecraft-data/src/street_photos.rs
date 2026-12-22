@@ -455,6 +455,23 @@ pub struct PhotoDetails {
     /// Who took or shared it, as the service names them.
     pub author: Option<String>,
     pub licence: String,
+    /// The photo as its service describes it: a neighbour stepped to comes with only
+    /// its id.
+    pub photo: Photo,
+    /// The photos taken before and after it on the same drive or walk.
+    pub previous: Option<Photo>,
+    pub next: Option<Photo>,
+}
+
+/// What a service says of a photo (`PhotoDetails` without its picture).
+#[derive(Debug, PartialEq)]
+struct Found {
+    address: String,
+    author: Option<String>,
+    licence: String,
+    photo: Photo,
+    previous: Option<Photo>,
+    next: Option<Photo>,
 }
 
 /// A picked photo's details, fetched in the background (by default: none coming).
@@ -509,39 +526,95 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
             crate::http::parse_json(bytes).await
         }
     };
-    let (address, author, licence) = match photo.source {
+    let found = match photo.source {
         PhotoSource::Panoramax => {
             let found = json(format!(
                 "https://api.panoramax.xyz/api/search?ids={}",
                 photo.id
             ))
             .await?;
-            panoramax_details(&found)
+            panoramax_details(&found, &photo)
                 .ok_or_else(|| crate::Error::msg("Panoramax does not know this photo"))?
         }
         PhotoSource::Mapillary => {
             let found = json(format!(
-                "https://graph.mapillary.com/{}?fields=thumb_2048_url,creator&access_token={{key:mapillary}}",
+                "https://graph.mapillary.com/{}?fields=thumb_2048_url,creator,sequence,computed_geometry,geometry,computed_compass_angle,compass_angle,camera_type,captured_at&access_token={{key:mapillary}}",
                 photo.id
             ))
             .await?;
-            mapillary_details(&found)
-                .ok_or_else(|| crate::Error::msg("Mapillary does not know this photo"))?
+            let sequence = found
+                .get("sequence")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| valid_id(id))
+                .map(str::to_owned);
+            let mut found = mapillary_details(&found, &photo)
+                .ok_or_else(|| crate::Error::msg("Mapillary does not know this photo"))?;
+            // Its neighbours are a bonus: without them the photo still shows.
+            if let Some(sequence) = sequence
+                && let Ok(ids) = json(format!(
+                    "https://graph.mapillary.com/image_ids?sequence_id={sequence}&access_token={{key:mapillary}}"
+                ))
+                .await
+            {
+                (found.previous, found.next) = mapillary_neighbours(&ids, &found.photo);
+            }
+            found
         }
     };
-    let bytes = crate::http::body(client.get(&address), MAX_PICTURE_BYTES).await?;
+    let bytes = crate::http::body(client.get(&found.address), MAX_PICTURE_BYTES).await?;
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || picture(&bytes)).await?;
     Ok(PhotoDetails {
         picture,
-        author,
-        licence,
+        author: found.author,
+        licence: found.licence,
+        photo: found.photo,
+        previous: found.previous,
+        next: found.next,
     })
+}
+
+/// A photo of `source` known by its id and place alone (a neighbour to step to).
+fn neighbour(source: PhotoSource, id: &str, (lat, lon): (f64, f64)) -> Option<Photo> {
+    valid_id(id).then(|| Photo {
+        source,
+        id: id.into(),
+        lat,
+        lon,
+        heading_deg: None,
+        panorama: false,
+        taken_ms: None,
+    })
+}
+
+/// A GeoJSON point's place (latitude, longitude).
+fn place(geometry: Option<&serde_json::Value>) -> Option<(f64, f64)> {
+    let at = |index: usize| geometry?.get("coordinates")?.get(index)?.as_f64();
+    let (lon, lat) = (at(0)?, at(1)?);
+    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
+}
+
+/// The photos before and after `photo` in a Mapillary sequence's list of ids. Their
+/// places come with their details: until then they stand where `photo` does.
+fn mapillary_neighbours(ids: &serde_json::Value, photo: &Photo) -> (Option<Photo>, Option<Photo>) {
+    let ids: Vec<&str> = ids
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|image| image.get("id")?.as_str())
+        .collect();
+    let Some(at) = ids.iter().position(|id| *id == &*photo.id) else {
+        return (None, None);
+    };
+    let known =
+        |index: Option<usize>| neighbour(photo.source, ids.get(index?)?, (photo.lat, photo.lon));
+    (known(at.checked_sub(1)), known(Some(at + 1)))
 }
 
 /// From a Panoramax search answer: the standard-size picture's address, the names
 /// of its producers (the account, and the camera's owner when the account is a
 /// service), and its licence.
-fn panoramax_details(found: &serde_json::Value) -> Option<(String, Option<String>, String)> {
+fn panoramax_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> {
     let feature = found.get("features")?.get(0)?;
     let assets = feature.get("assets")?;
     let address = ["sd", "hd"]
@@ -566,15 +639,47 @@ fn panoramax_details(found: &serde_json::Value) -> Option<(String, Option<String
         // SPDX's "CC BY SA 4.0" reads "CC BY-SA 4.0".
         .replace("BY SA", "BY-SA")
         .replace("BY NC", "BY-NC");
-    Some((
+    let property = |name: &str| feature.get("properties")?.get(name);
+    let mut photo = asked.clone();
+    if let Some((lat, lon)) = place(feature.get("geometry")) {
+        (photo.lat, photo.lon) = (lat, lon);
+    }
+    photo.heading_deg =
+        heading(property("view:azimuth").and_then(serde_json::Value::as_f64)).or(photo.heading_deg);
+    if let Some(field) =
+        property("pers:interior_orientation").and_then(|lens| lens.get("field_of_view")?.as_f64())
+    {
+        photo.panorama = field >= 360.0;
+    }
+    photo.taken_ms = property("datetime")
+        .and_then(serde_json::Value::as_str)
+        .and_then(panoramax_time)
+        .or(photo.taken_ms);
+    // STAC's links to the item before and after it in its sequence.
+    let linked = |rel: &str| {
+        let link = feature
+            .get("links")?
+            .as_array()?
+            .iter()
+            .find(|link| link.get("rel").and_then(serde_json::Value::as_str) == Some(rel))?;
+        neighbour(
+            asked.source,
+            link.get("id")?.as_str()?,
+            place(link.get("geometry"))?,
+        )
+    };
+    Some(Found {
         address,
-        (!names.is_empty()).then(|| names.join(", ")),
+        author: (!names.is_empty()).then(|| names.join(", ")),
         licence,
-    ))
+        previous: linked("prev"),
+        next: linked("next"),
+        photo,
+    })
 }
 
 /// From Mapillary's answer: the picture's address, its creator, the licence.
-fn mapillary_details(found: &serde_json::Value) -> Option<(String, Option<String>, String)> {
+fn mapillary_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> {
     let address = found.get("thumb_2048_url")?.as_str()?.to_owned();
     if !address.starts_with("https://") {
         return None;
@@ -583,7 +688,30 @@ fn mapillary_details(found: &serde_json::Value) -> Option<(String, Option<String
         .get("creator")
         .and_then(|creator| creator.get("username")?.as_str())
         .map(str::to_owned);
-    Some((address, author, MAPILLARY_LICENCE.to_owned()))
+    let number = |name: &str| found.get(name).and_then(serde_json::Value::as_f64);
+    let mut photo = asked.clone();
+    if let Some((lat, lon)) =
+        place(found.get("computed_geometry")).or_else(|| place(found.get("geometry")))
+    {
+        (photo.lat, photo.lon) = (lat, lon);
+    }
+    photo.heading_deg =
+        heading(number("computed_compass_angle").or(number("compass_angle"))).or(photo.heading_deg);
+    if let Some(camera) = found.get("camera_type").and_then(serde_json::Value::as_str) {
+        photo.panorama = matches!(camera, "spherical" | "equirectangular");
+    }
+    photo.taken_ms = found
+        .get("captured_at")
+        .and_then(serde_json::Value::as_i64)
+        .or(photo.taken_ms);
+    Some(Found {
+        address,
+        author,
+        licence: MAPILLARY_LICENCE.to_owned(),
+        photo,
+        previous: None,
+        next: None,
+    })
 }
 
 /// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to [`MAX_PICTURE_SIDE`].
@@ -791,39 +919,71 @@ mod tests {
         assert!(kept[0].panorama);
     }
 
+    fn asked(source: PhotoSource, id: &str) -> Photo {
+        neighbour(source, id, (0.0, 0.0)).unwrap()
+    }
+
     #[test]
-    fn details_name_the_picture_its_producers_and_licence() {
+    fn details_name_the_picture_its_producers_licence_and_neighbours() {
+        // As api.panoramax.xyz answered on 22 Dec 2026, shortened.
         let found = serde_json::json!({"features": [{
+            "geometry": {"type": "Point", "coordinates": [2.354798, 48.854787]},
             "assets": {
                 "sd": {"href": "https://panoramax.mapcomplete.org/derivatives/a/sd.jpg"},
                 "hd": {"href": "https://panoramax.mapcomplete.org/permanent/a.jpg"}
             },
+            "links": [
+                {"rel": "license", "href": "https://creativecommons.org/licenses/by-sa/4.0/"},
+                {"rel": "prev", "id": "3e0a8d5a-b221",
+                 "geometry": {"type": "Point", "coordinates": [2.35464, 48.85486]}},
+                {"rel": "next", "id": "../../etc",
+                 "geometry": {"type": "Point", "coordinates": [2.354826, 48.85476]}}
+            ],
             "providers": [{"name": "mapcomplete"}, {"name": "5R-MFT"}],
-            "properties": {"license": "CC-BY-SA-4.0"}
+            "properties": {"license": "CC-BY-SA-4.0", "view:azimuth": 135,
+                "datetime": "2024-05-01T10:00:00+00:00",
+                "pers:interior_orientation": {"field_of_view": 360}}
         }]});
+        let details =
+            panoramax_details(&found, &asked(PhotoSource::Panoramax, "37f6c5a0")).unwrap();
         assert_eq!(
-            panoramax_details(&found),
-            Some((
-                "https://panoramax.mapcomplete.org/derivatives/a/sd.jpg".to_owned(),
-                Some("mapcomplete, 5R-MFT".to_owned()),
-                "CC BY-SA 4.0".to_owned()
-            ))
+            details.address,
+            "https://panoramax.mapcomplete.org/derivatives/a/sd.jpg"
         );
+        assert_eq!(details.author.as_deref(), Some("mapcomplete, 5R-MFT"));
+        assert_eq!(details.licence, "CC BY-SA 4.0");
+        let photo = &details.photo;
+        assert_eq!((photo.lat, photo.lon), (48.854787, 2.354798));
+        assert_eq!((photo.heading_deg, photo.panorama), (Some(135.0), true));
+        assert!(photo.taken_ms.is_some());
+        let previous = details.previous.unwrap();
+        assert_eq!((&*previous.id, previous.lat), ("3e0a8d5a-b221", 48.85486));
+        // An id that is none is not stepped to.
+        assert_eq!(details.next, None);
+
         let found = serde_json::json!({
             "thumb_2048_url": "https://scontent.example/x.jpg",
-            "creator": {"username": "someone", "id": "1"}
+            "creator": {"username": "someone", "id": "1"},
+            "computed_geometry": {"type": "Point", "coordinates": [7.0, 50.0]},
+            "computed_compass_angle": 90.0, "camera_type": "spherical",
+            "captured_at": 1_700_000_000_000_i64
         });
-        assert_eq!(
-            mapillary_details(&found),
-            Some((
-                "https://scontent.example/x.jpg".to_owned(),
-                Some("someone".to_owned()),
-                MAPILLARY_LICENCE.to_owned()
-            ))
-        );
+        let details = mapillary_details(&found, &asked(PhotoSource::Mapillary, "2")).unwrap();
+        assert_eq!(details.author.as_deref(), Some("someone"));
+        assert_eq!(details.licence, MAPILLARY_LICENCE);
+        assert_eq!((details.photo.lat, details.photo.lon), (50.0, 7.0));
+        assert!(details.photo.panorama);
+        let ids = serde_json::json!({"data": [{"id": "1"}, {"id": "2"}, {"id": "3"}]});
+        let (previous, next) = mapillary_neighbours(&ids, &details.photo);
+        assert_eq!((&*previous.unwrap().id, &*next.unwrap().id), ("1", "3"));
+        let (first, _) = mapillary_neighbours(&ids, &asked(PhotoSource::Mapillary, "1"));
+        assert_eq!(first, None);
         // A picture's address that is not HTTPS is refused.
         assert_eq!(
-            mapillary_details(&serde_json::json!({"thumb_2048_url": "file:///etc/passwd"})),
+            mapillary_details(
+                &serde_json::json!({"thumb_2048_url": "file:///etc/passwd"}),
+                &asked(PhotoSource::Mapillary, "2")
+            ),
             None
         );
     }

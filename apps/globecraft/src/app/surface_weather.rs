@@ -36,6 +36,83 @@ const HIGH_COLOUR: Color32 = Color32::from_rgb(70, 140, 255);
 const LOW_COLOUR: Color32 = Color32::from_rgb(240, 70, 70);
 const CENTRE_LETTER_POINTS: f32 = 22.0;
 const CENTRE_VALUE_POINTS: f32 = 11.0;
+/// An isobar's value on its line: its size, the least distance between two values, and
+/// how far from a high's or low's letter they stay.
+const ISOBAR_LABEL_POINTS: f32 = 10.5;
+const ISOBAR_LABEL_SPACING_POINTS: f32 = 150.0;
+const ISOBAR_LABEL_CENTRE_GAP_POINTS: f32 = 34.0;
+/// Half the stretch of line left out behind a value.
+const ISOBAR_LABEL_GAP_POINTS: f32 = 15.0;
+/// One piece of line in this many may carry a value: always the same ones, wherever the
+/// view stands, so the values stay on their places while it moves.
+const ISOBAR_LABEL_ONE_IN: u64 = 6;
+
+/// A value written along its isobar: where, turned by how much (radians), and it.
+struct IsobarLabel {
+    at: Pos2,
+    angle: f32,
+    pa: f32,
+}
+
+/// The pieces' values to write, `pieces` being those on screen (as projected): spaced
+/// out, clear of the `centres`' letters, chosen by their place on the globe.
+fn isobar_labels(
+    pieces: &[(&IsobarSegment, Pos2, Pos2)],
+    centres: &[Pos2],
+    rect: Rect,
+    scale: f32,
+) -> Vec<IsobarLabel> {
+    let mut candidates: Vec<(u64, IsobarLabel)> = pieces
+        .iter()
+        .filter_map(|(segment, from, to)| {
+            let order = place_order(segment);
+            if !order.is_multiple_of(ISOBAR_LABEL_ONE_IN) {
+                return None;
+            }
+            let at = from.lerp(*to, 0.5);
+            let along = *to - *from;
+            // Read from the left, never upside down.
+            let along = if along.x < 0.0 { -along } else { along };
+            rect.shrink(ISOBAR_LABEL_GAP_POINTS * scale)
+                .contains(at)
+                .then_some((
+                    order,
+                    IsobarLabel {
+                        at,
+                        angle: along.angle(),
+                        pa: segment.pa,
+                    },
+                ))
+        })
+        .collect();
+    candidates.sort_by_key(|(order, _)| *order);
+    let mut placed: Vec<IsobarLabel> = Vec::new();
+    for (_, label) in candidates {
+        let free = placed
+            .iter()
+            .all(|other| other.at.distance(label.at) >= ISOBAR_LABEL_SPACING_POINTS * scale)
+            && centres
+                .iter()
+                .all(|centre| centre.distance(label.at) >= ISOBAR_LABEL_CENTRE_GAP_POINTS * scale);
+        if free {
+            placed.push(label);
+        }
+    }
+    placed
+}
+
+/// A piece's rank among the places for values, from where it lies on the globe.
+fn place_order(segment: &IsobarSegment) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (
+        segment.from.0.to_bits(),
+        segment.from.1.to_bits(),
+        segment.pa.to_bits(),
+    )
+        .hash(&mut hasher);
+    hasher.finish()
+}
 
 /// The pressure's lines as last found (the colour pictures are `screen_rasters`).
 #[derive(Default)]
@@ -191,11 +268,26 @@ impl App {
         };
         let scale = self.settings.map_scale;
         let near = rect.expand(rect.width().max(rect.height()));
-        for segment in lines.iter() {
-            let (Some(from), Some(to)) = (at(segment.from), at(segment.to)) else {
-                continue;
-            };
-            if !near.contains(from) || !rect.intersects(Rect::from_two_pos(from, to)) {
+        let pieces: Vec<(&IsobarSegment, Pos2, Pos2)> = lines
+            .iter()
+            .filter_map(|segment| {
+                let (from, to) = (at(segment.from)?, at(segment.to)?);
+                (near.contains(from) && rect.intersects(Rect::from_two_pos(from, to)))
+                    .then_some((segment, from, to))
+            })
+            .collect();
+        let letters: Vec<Pos2> = centres
+            .iter()
+            .filter_map(|centre| at((centre.lat, centre.lon)))
+            .collect();
+        let labels = isobar_labels(&pieces, &letters, rect, scale);
+        for (segment, from, to) in pieces {
+            // Left out behind its own value.
+            let middle = from.lerp(to, 0.5);
+            if labels.iter().any(|label| {
+                label.pa == segment.pa
+                    && label.at.distance(middle) < ISOBAR_LABEL_GAP_POINTS * scale
+            }) {
                 continue;
             }
             let bold = (segment.pa % BOLD_ISOBAR_PA).abs() < 1.0 && detail.step_pa < BOLD_ISOBAR_PA;
@@ -205,6 +297,25 @@ impl App {
                 ISOBAR_WIDTH_POINTS
             };
             painter.line_segment([from, to], Stroke::new(width * scale, ISOBAR_COLOUR));
+        }
+        for label in &labels {
+            let galley = painter.layout_no_wrap(
+                format!("{:.0}", label.pa / PA_PER_HPA),
+                FontId::proportional(ISOBAR_LABEL_POINTS * scale),
+                ISOBAR_COLOUR,
+            );
+            // Its middle on the line, turned about it.
+            let half = egui::emath::Rot2::from_angle(label.angle) * (galley.size() * 0.5);
+            for (offset, ink) in [
+                (egui::Vec2::splat(scale), Color32::from_black_alpha(190)),
+                (egui::Vec2::ZERO, ISOBAR_COLOUR),
+            ] {
+                painter.add(
+                    egui::epaint::TextShape::new(label.at - half + offset, galley.clone(), ink)
+                        .with_override_text_color(ink)
+                        .with_angle(label.angle),
+                );
+            }
         }
         for centre in centres.iter() {
             let Some(place) = at((centre.lat, centre.lon)).filter(|place| rect.contains(*place))
@@ -242,5 +353,52 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values keep their distance from each other and from the letters, read from the
+    /// left, and stay on the same pieces of line when the view moves.
+    #[test]
+    fn isobar_values_are_spaced_and_stay_on_their_places() {
+        let segments: Vec<IsobarSegment> = (0..400)
+            .map(|i| IsobarSegment {
+                pa: 101_200.0,
+                from: (50.0, f64::from(i) * 0.1),
+                to: (50.0, f64::from(i + 1) * 0.1),
+            })
+            .collect();
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(2000.0, 400.0));
+        let view = |shift: f32| -> Vec<(&IsobarSegment, Pos2, Pos2)> {
+            segments
+                .iter()
+                .enumerate()
+                .map(|(i, segment)| {
+                    // Drawn from right to left: the values must turn round.
+                    let x = |i: usize| 2000.0 - i as f32 * 5.0 + shift;
+                    (segment, Pos2::new(x(i), 200.0), Pos2::new(x(i + 1), 200.0))
+                })
+                .collect()
+        };
+        let letter = Pos2::new(1000.0, 200.0);
+        let labels = isobar_labels(&view(0.0), &[letter], rect, 1.0);
+        assert!(labels.len() >= 5, "{}", labels.len());
+        for (i, a) in labels.iter().enumerate() {
+            assert!(a.angle.abs() < 1e-3);
+            assert!(a.at.distance(letter) >= ISOBAR_LABEL_CENTRE_GAP_POINTS);
+            for b in &labels[i + 1..] {
+                assert!(a.at.distance(b.at) >= ISOBAR_LABEL_SPACING_POINTS);
+            }
+        }
+        // Moved by 30 points, letter and all: most values moved with the line.
+        let moved = isobar_labels(&view(30.0), &[letter + egui::vec2(30.0, 0.0)], rect, 1.0);
+        let kept = labels
+            .iter()
+            .filter(|a| moved.iter().any(|b| (b.at.x - a.at.x - 30.0).abs() < 0.1))
+            .count();
+        assert!(kept * 3 >= labels.len() * 2, "{kept} of {}", labels.len());
     }
 }

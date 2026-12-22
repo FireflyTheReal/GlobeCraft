@@ -1,5 +1,5 @@
 //! Scale-bar distance selection, independent of drawing.
-use globecraft_core::{METERS_PER_KM, VERTICAL_FOV_HALF_TAN, units::DistanceUnits};
+use globecraft_core::{METERS_PER_KM, fov, units::DistanceUnits};
 const MAX_ALTITUDE_KM: f64 = 3000.0;
 const TARGET_WIDTH_POINTS: f64 = 120.0;
 #[derive(Clone, Copy)]
@@ -155,7 +155,7 @@ pub fn scale_bar_with_units(
     if altitude_km >= MAX_ALTITUDE_KM {
         return None;
     }
-    let mpp = altitude_km * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN / height_points as f64;
+    let mpp = altitude_km * METERS_PER_KM * 2.0 * fov::half_tan() / height_points as f64;
     let unit_m = units.scale_unit_meters(mpp * TARGET_WIDTH_POINTS);
     let target = mpp * TARGET_WIDTH_POINTS / unit_m;
     let pow = 10f64.powf(target.log10().floor());

@@ -7,8 +7,9 @@ use globecraft_data::settings::map_style::Rgba;
 use globecraft_data::settings::{MAX_MAP_SCALE, MIN_MAP_SCALE, MIN_UI_SCALE, UnitPreference};
 
 impl App {
-    pub(super) fn settings_general(
-        &mut self,
+    /// The interface's language, in Settings and the welcome.
+    pub(in crate::app) fn language_row(
+        &self,
         ui: &mut egui::Ui,
         language_preference: &mut LanguagePreference,
     ) {
@@ -36,6 +37,14 @@ impl App {
             // Read out with its label, which egui does not tie to it by itself.
             combo.response.labelled_by(label.id);
         });
+    }
+    pub(super) fn settings_general(
+        &mut self,
+        ui: &mut egui::Ui,
+        language_preference: &mut LanguagePreference,
+    ) {
+        let lg = self.lang;
+        self.language_row(ui, language_preference);
         ui.horizontal(|ui| {
             let label = ui.label(lg.text("settings-experience-label"));
             let levels = ExperienceLevel::ALL;
@@ -528,7 +537,19 @@ impl App {
                     );
                     ui.end_row();
                 }
+                ui.label(lg.text("settings-field-of-view"));
+                ui.add(
+                    egui::Slider::new(
+                        &mut self.settings.navigation.field_of_view_deg,
+                        globecraft_core::fov::MIN_DEG..=globecraft_core::fov::MAX_DEG,
+                    )
+                    .step_by(1.0)
+                    .max_decimals(0)
+                    .suffix("°"),
+                );
+                ui.end_row();
             });
+        ui.weak(lg.text("cmd-camera-field-of-view-help"));
         ui.checkbox(
             &mut self.settings.navigation.invert_scroll,
             lg.text("settings-invert-scroll"),

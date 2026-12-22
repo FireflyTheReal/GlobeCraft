@@ -111,6 +111,7 @@ mod tests {
             lon: 10.0,
             en: name.into(),
             pt: name.into(),
+            de: name.into(),
             kind,
             rank,
             big: false,

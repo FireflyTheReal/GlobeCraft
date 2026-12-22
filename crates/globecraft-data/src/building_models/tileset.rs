@@ -3,7 +3,7 @@
 //! screen-space error, near and in front of the camera first.
 use crate::Error;
 use glam::{DMat4, DVec3};
-use globecraft_core::{VERTICAL_FOV_HALF_TAN, ecef};
+use globecraft_core::{ecef, fov};
 use serde_json::Value;
 
 /// A tile's box on the ground: degrees, and heights over the ellipsoid (metres).
@@ -333,7 +333,7 @@ impl Eye {
         }
         // Tilted, the view's bottom edge meets the ground this far ahead: a region
         // wholly nearer (under or behind the camera) is out of view.
-        let bottom_tilt = self.tilt_deg.to_radians() - VERTICAL_FOV_HALF_TAN.atan();
+        let bottom_tilt = self.tilt_deg.to_radians() - fov::half_tan().atan();
         if bottom_tilt > 0.0 {
             let bottom_m = self.height_m * bottom_tilt.tan() * BOTTOM_EDGE_SHARE;
             let farthest = [
@@ -386,8 +386,7 @@ impl Eye {
 
     /// A tile's screen-space error seen from here (points).
     fn screen_error(&self, tile: &Tile) -> f64 {
-        tile.geometric_error * SCREEN_POINTS
-            / (2.0 * self.distance(&tile.region) * VERTICAL_FOV_HALF_TAN)
+        tile.geometric_error * SCREEN_POINTS / (2.0 * self.distance(&tile.region) * fov::half_tan())
     }
 }
 

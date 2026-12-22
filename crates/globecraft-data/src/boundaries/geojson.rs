@@ -180,6 +180,7 @@ mod tests {
             lon: -46.6,
             en: name.into(),
             pt: name.into(),
+            de: name.into(),
             kind: LabelKind::City,
             rank,
             big: false,

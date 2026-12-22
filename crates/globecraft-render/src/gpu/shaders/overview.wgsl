@@ -3,7 +3,7 @@
 // The CPU repairs the exact sky, horizon, seams and what the near map does not hold.
 struct View {
     camera: vec4<f32>,
-    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>,
+    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, // right.w: tangent of half the field of view
     sun: vec4<f32>, // toward the sun; w: the glint on (1) or off (0)
     shape: vec4<f32>, // 1 / the surface's semi-axes squared; the camera in that metric, squared
     figure: vec4<f32>, // semi-major axis (m), eccentricity squared, the eye's twilight adaptation (`atmosphere::eye_weight`), aurora opacity (0: off)
@@ -221,7 +221,6 @@ fn water_at(lat_deg: f32, lon_deg: f32) -> f32 {
     let bottom = water_texel(ix, below) * (1.0 - fx) + water_texel(ix + 1, below) * fx;
     return top * (1.0 - fy) + bottom * fy;
 }
-const FOV_HALF_TAN: f32 = __FOV__;
 const EARTH_RADIUS_M: f32 = __RADIUS__;
 const MERCATOR_LIMIT_DEG: f32 = __MERCATOR__;
 const TILE_SEAM_PRECISION_MARGIN: f32 = 0.0001;
@@ -901,7 +900,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     let x = i % width; let y = i / width;
     let nx = (f32(x)+0.5) / f32(width) * 2.0 - 1.0;
     let ny = 1.0 - (f32(y)+0.5) / f32(height) * 2.0;
-    let dir = normalize(view.right.xyz * (nx * view.camera.w * FOV_HALF_TAN) + view.up.xyz * (ny * FOV_HALF_TAN) - view.forward.xyz);
+    let dir = normalize(view.right.xyz * (nx * view.camera.w * view.right.w) + view.up.xyz * (ny * view.right.w) - view.forward.xyz);
     // A sphere is the ellipsoid whose axes are all one: `shape` is then (1, 1, 1, |camera|²).
     let camera = view.camera.xyz;
     let q = view.shape.xyz;
@@ -953,7 +952,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     // night lights their own fill past their tiles: the precise CPU repair draws them
     // (a small share of an overview).
     if (view.raster.z != 0u || view.lights.x != 0u) && abs(lat) > POLAR_CAP_START { output[i] = UNDRAWN; return; }
-    let mpp = t * EARTH_RADIUS_M * (2.0 * FOV_HALF_TAN / f32(view.effects.z)) / sqrt(max(incidence,LOD_INC_COS));
+    let mpp = t * EARTH_RADIUS_M * (2.0 * view.right.w / f32(view.effects.z)) / sqrt(max(incidence,LOD_INC_COS));
     // The radius of the parallel's circle: the prime vertical radius times cos(latitude).
     let prime_vertical = view.figure.x / sqrt(1.0 - view.figure.y * normal.z * normal.z);
     let lod = log2(2.0 * PI * prime_vertical * max(latitude_cosine,LOD_LAT_COS) / (256.0 * mpp)) + LOD_BIAS;

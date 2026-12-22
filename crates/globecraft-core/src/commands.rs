@@ -200,6 +200,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"tilt_deg":{"type":"number","description":"Tilt from straight down, 0..85 (less close to the ground and far out)"},"step":{"type":"number","description":"Degrees to add to the current tilt"}}}"#
     ),
     command!(
+        "camera.fieldOfView",
+        "camera-field-of-view",
+        "scale_range",
+        View,
+        View,
+        r#"{"type":"object","properties":{"degrees":{"type":"number","description":"The view's vertical field of view, 20..100 degrees (45 as it comes): wide shows more around the point looked at, narrow brings it closer like a telephoto lens"}},"required":["degrees"]}"#
+    ),
+    command!(
         "camera.lookAround",
         "camera-look-around",
         "eye",
@@ -607,6 +615,63 @@ pub const COMMANDS: &[CommandSpec] = &[
         Files,
         NO_PARAMS
     ),
+    // Offline regions.
+    command!(
+        "ui.offline",
+        "ui-offline",
+        "save",
+        File,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
+        "offline.save",
+        "offline-save",
+        "save",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"name":{"type":"string"},"radius_km":{"type":"number","description":"From the middle to the sides, 1 to 1000; left out, what the view shows"},"lat":{"type":"number","description":"Left out, the view's centre"},"lon":{"type":"number"}}}"#
+    ),
+    command!(
+        "offline.list",
+        "offline-list",
+        "save",
+        File,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "offline.show",
+        "offline-show",
+        "save",
+        File,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.stop",
+        "offline-stop",
+        "save",
+        File,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.resume",
+        "offline-resume",
+        "save",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.remove",
+        "offline-remove",
+        "save",
+        File,
+        Destructive,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
     // Data the user adds.
     command!(
         "ui.addData",
@@ -622,7 +687,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         Network,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
     ),
     command!(
         "data.source",
@@ -655,6 +720,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         View,
         r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to look for in the library's names, descriptions and categories (ocean, earth, hazards); empty lists the whole library"}}}"#
+    ),
+    command!(
+        "data.atlas",
+        "data-atlas",
+        "search",
+        Map,
+        Network,
+        r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to look for among ArcGIS Living Atlas's map and image services (land cover, drought, soil); English finds the most. Left out, the page opens empty"}}}"#
     ),
     command!(
         "data.show",
@@ -704,7 +777,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "basemap",
         Map,
         View,
-        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo","plain"],"description":"plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
+        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","sentinel2","wayback","streets","topo","plain"],"description":"sentinel2: open imagery of 2016 at 10 m, the one offline regions hold; plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
     ),
     command!(
         "layer.waybackRelease",
@@ -737,6 +810,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         View,
         r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","point_clouds","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","cyclones","lightning","air_quality","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+    ),
+    command!(
+        "layer.windHeight",
+        "layer-wind-height",
+        "wind",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"height":{"type":"string","enum":["10m","100m","850hpa","700hpa","500hpa","250hpa"],"description":"The height of the wind the Wind layer shows: 10 m or 100 m over the ground, or about 1.5 km (850hpa), 3 km (700hpa), 5.5 km (500hpa) or 10.5 km up (250hpa, the jet stream)"}},"required":["height"]}"#
     ),
     command!(
         "layer.cloudResolution",
@@ -1005,6 +1086,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
+    command!(
+        "photo.step",
+        "photo-step",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"direction":{"type":"string","enum":["next","previous"],"description":"next: the photo taken after the one shown on the same drive or walk; previous: the one before"}},"required":["direction"]}"#
+    ),
     command!("photo.clear", "photo-clear", "close", Map, View, NO_PARAMS),
     command!(
         "photo.large",
@@ -1271,7 +1360,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "globe_lang",
         View,
         View,
-        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR"]}},"required":["language"]}"#
+        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de"]}},"required":["language"]}"#
     ),
     command!(
         "style.line",
@@ -1327,6 +1416,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         "help.copyDiagnostics",
         "help-copy-diagnostics",
         "copy",
+        Help,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
+        "ui.welcome",
+        "ui-welcome",
+        "logo",
         Help,
         Interface,
         NO_PARAMS

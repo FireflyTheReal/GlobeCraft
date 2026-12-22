@@ -247,7 +247,7 @@ impl App {
         let resp = header_icon(ui, t, r, "help", tip, egui::Id::new("header_help"));
         egui::Popup::menu(&resp).show(|ui| {
             ui.set_min_width(220.0);
-            for id in ["ui.shortcuts", "ui.commandSearch"] {
+            for id in ["ui.welcome", "ui.shortcuts", "ui.commandSearch"] {
                 menu_item(ui, self, id, Value::Null);
             }
             ui.separator();

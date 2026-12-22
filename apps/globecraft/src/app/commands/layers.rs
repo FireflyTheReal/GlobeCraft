@@ -10,8 +10,9 @@ impl App {
     pub(super) fn run_layer(&mut self, command: LayerCommand) -> Result<Value, String> {
         Ok(match command {
             LayerCommand::Basemap(p) => {
-                let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap)
-                    .ok_or("unknown basemap; use satellite, wayback, streets, topo or plain")?;
+                let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap).ok_or(
+                    "unknown basemap; use satellite, sentinel2, wayback, streets, topo or plain",
+                )?;
                 self.settings.layers.basemap = basemap;
                 // The plain basemap is the relief alone: it shows it in 3D.
                 if basemap.source().plain_colour().is_some() {
@@ -146,6 +147,12 @@ impl App {
                     return Err(format!("{} has no opacity", layer.code()));
                 }
                 json!({"layer": layer.code(), "opacity": self.settings.layers.opacity.get(layer)})
+            }
+            LayerCommand::WindHeight(p) => {
+                let height = globecraft_data::wind::WindHeight::from_code(&p.height)
+                    .ok_or("height must be 10m, 100m, 850hpa, 700hpa, 500hpa or 250hpa")?;
+                self.settings.layers.wind_height = height;
+                json!({"height": height.code()})
             }
             LayerCommand::CloudResolution(p) => {
                 use globecraft_data::settings::layers::CLOUD_RESOLUTIONS_PX;

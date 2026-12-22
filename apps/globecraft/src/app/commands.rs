@@ -72,6 +72,7 @@ impl App {
             Command::Layers(command) => self.run_layer(command)?,
             Command::Worlds(command) => self.run_world(command)?,
             Command::Data(command) => self.run_user_data(command)?,
+            Command::Offline(command) => self.run_offline(command)?,
             Command::Time(command) => self.run_time(command)?,
             Command::Flights(command) => self.run_flight(command)?,
             Command::Satellites(command) => self.run_satellite(command)?,
