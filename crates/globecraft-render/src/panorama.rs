@@ -52,6 +52,15 @@ impl Look {
         }
     }
 
+    /// The look toward the same bearing in another photo, taken facing `to_deg` instead
+    /// of `from_deg` (degrees clockwise from north).
+    pub fn in_photo_facing(self, from_deg: f64, to_deg: f64) -> Self {
+        Self {
+            yaw_deg: (self.yaw_deg + from_deg - to_deg).rem_euclid(360.0),
+            ..self
+        }
+    }
+
     /// Zoomed in by `factor` (above one) or out (below one).
     pub fn zoomed(self, factor: f64) -> Self {
         Self {
@@ -164,6 +173,16 @@ mod tests {
                 })
             })
         })
+    }
+
+    #[test]
+    fn a_look_keeps_its_bearing_in_the_next_photo() {
+        let look = Look {
+            yaw_deg: 30.0,
+            ..Look::default()
+        };
+        // Facing 100° and turned 30° right: 130°. In a photo facing 350° that is 140°.
+        assert_eq!(look.in_photo_facing(100.0, 350.0).yaw_deg, 140.0);
     }
 
     #[test]

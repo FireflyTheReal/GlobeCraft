@@ -1021,6 +1021,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
+    command!(
+        "photo.step",
+        "photo-step",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"direction":{"type":"string","enum":["next","previous"],"description":"next: the photo taken after the one shown on the same drive or walk; previous: the one before"}},"required":["direction"]}"#
+    ),
     command!("photo.clear", "photo-clear", "close", Map, View, NO_PARAMS),
     command!(
         "photo.large",

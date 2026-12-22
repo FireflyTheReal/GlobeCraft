@@ -565,6 +565,11 @@ params! {
         pub id: String,
     }
 
+    /// `photo.step`
+    pub struct StepPhoto {
+        pub direction: String,
+    }
+
     /// `webcam.select`: a camera by its service and id, and which of its views.
     pub struct SelectWebcam {
         pub source: String,

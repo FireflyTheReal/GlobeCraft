@@ -205,6 +205,7 @@ pub enum AirportCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhotoCommand {
     Select(SelectPhoto),
+    Step(StepPhoto),
     Clear,
     Large(Switch),
 }
@@ -439,6 +440,7 @@ command_table! {
     "airport.clear" => Airports(AirportCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
+    "photo.step" => Photos(PhotoCommand::Step(StepPhoto)),
     "photo.clear" => Photos(PhotoCommand::Clear),
     "photo.large" => Photos(PhotoCommand::Large(Switch)),
     "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
