@@ -361,7 +361,13 @@ impl App {
         let kinds = self.legend_kinds();
         let lang = self.lang;
         let units = self.distance_units();
-        if kinds.is_empty() {
+        // Listed here only: a model coming into view does not open the pane.
+        let models = if self.earth_shown() {
+            self.models_in_view(lang)
+        } else {
+            Vec::new()
+        };
+        if kinds.is_empty() && models.is_empty() {
             ui.label(lang.text("legend-empty"));
         }
         for (index, kind) in kinds.iter().enumerate() {
@@ -645,6 +651,15 @@ impl App {
                         low = *upper;
                     }
                 }
+            }
+        }
+        if !models.is_empty() {
+            if !kinds.is_empty() {
+                ui.separator();
+            }
+            ui.strong(lang.text("legend-models"));
+            for name in models {
+                ui.label(name);
             }
         }
     }

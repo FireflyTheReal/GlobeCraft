@@ -213,6 +213,7 @@ legend-cyclone-observed = Track so far
 legend-cyclone-forecast = Forecast track
 legend-cyclone-cone = Forecast cone
 legend-cyclone-winds = Winds of { $knots } kt reach
+legend-models = Terrain and building models in view
 legend-air-quality = Air quality: PM2.5 (µg/m³)
 legend-pm25-band = { $name } ({ $range })
 legend-pm25-good = Good

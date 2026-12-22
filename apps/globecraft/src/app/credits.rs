@@ -50,17 +50,37 @@ const REGIONAL_TERRAIN_CREDIT_ZOOM: u8 = 13;
 const SEAFLOOR_CREDIT: &str = "© Open Waters";
 
 impl App {
-    /// The regional terrain models in use under the view centre.
-    fn regional_terrain_credits(&self, lg: Lang) -> Vec<String> {
+    /// The regional terrain models in use under the view centre: none from high up, where
+    /// their tiles are not asked for.
+    fn regional_terrain_in_view(&self) -> impl Iterator<Item = Provider> {
+        let near = self.terrain_active() && self.cam.alt <= REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM;
         let n = f64::from(1u32 << REGIONAL_TERRAIN_CREDIT_ZOOM);
         let x = ((self.cam.lon + 180.0) / 360.0 * n).clamp(0.0, n - 1.0) as u32;
         let y = ((1.0 - self.cam.lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
             .clamp(0.0, n - 1.0) as u32;
-        globecraft_data::tiles::regional::sources()
-            .filter(|source| {
-                self.settings.layers.regional_terrain_off.on(*source)
-                    && source.source().covers(REGIONAL_TERRAIN_CREDIT_ZOOM, x, y)
-            })
+        globecraft_data::tiles::regional::sources().filter(move |source| {
+            near && self.settings.layers.regional_terrain_off.on(*source)
+                && source.source().covers(REGIONAL_TERRAIN_CREDIT_ZOOM, x, y)
+        })
+    }
+
+    /// The names of the terrain and building models the view shows (the legend's list).
+    pub(super) fn models_in_view(&self, lg: Lang) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self
+            .regional_terrain_in_view()
+            .map(|source| source.name(lg))
+            .collect();
+        if self.explorer.on_earth()
+            && self.layer(MapLayer::Buildings)
+            && let Some(models) = &self.map_data.buildings.models_current
+        {
+            names.extend(models.sources().map(|source| lg.text(source.name_key)));
+        }
+        names
+    }
+
+    fn regional_terrain_credits(&self, lg: Lang) -> Vec<String> {
+        self.regional_terrain_in_view()
             .map(|source| source.attribution(lg).to_owned())
             .fold(Vec::new(), |mut credits, credit| {
                 // A region's flights share one credit.
@@ -91,9 +111,7 @@ impl App {
             credits.push(base);
         }
         let earth = self.explorer.on_earth();
-        if self.terrain_active() && self.cam.alt <= REGIONAL_TERRAIN_CREDIT_ALTITUDE_KM {
-            credits.extend(self.regional_terrain_credits(lg));
-        }
+        credits.extend(self.regional_terrain_credits(lg));
         if self.terrain_active() && self.settings.layers.seafloor {
             credits.push(SEAFLOOR_CREDIT.to_owned());
         }

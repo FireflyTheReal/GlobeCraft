@@ -213,6 +213,7 @@ legend-cyclone-observed = Trajetória até agora
 legend-cyclone-forecast = Trajetória prevista
 legend-cyclone-cone = Cone de previsão
 legend-cyclone-winds = Alcance dos ventos de { $knots } nós
+legend-models = Modelos de relevo e de edifícios na vista
 legend-air-quality = Qualidade do ar: PM2,5 (µg/m³)
 legend-pm25-band = { $name } ({ $range })
 legend-pm25-good = Boa

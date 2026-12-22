@@ -1,6 +1,8 @@
 //! Pictures of any state the commands can reach, from a script.
 use super::*;
 
+const DRAWN_EVERY_SECONDS: f32 = 2.0;
+
 /// Runs the script in `GLOBECRAFT_SHOT_SCRIPT` (a JSON file) and saves its pictures in
 /// `GLOBECRAFT_SHOTS`. The script is a list of steps: `{"run": "camera.set", "params":
 /// {…}}` runs a command, `{"settle": 8}` waits up to that many seconds for the view to
@@ -26,7 +28,14 @@ fn scripted_screenshots() {
             h.step();
         }
         if let Some(seconds) = step["settle"].as_f64() {
-            settle(&mut h, seconds as f32);
+            let mut left = seconds as f32;
+            while left > 0.0 {
+                settle(&mut h, left.min(DRAWN_EVERY_SECONDS));
+                left -= DRAWN_EVERY_SECONDS;
+                // The harness holds every frame's textures until it draws: 40 seconds
+                // over a city took 6 GB.
+                let _ = h.render();
+            }
         }
         if let Some(name) = step["save"].as_str() {
             save(&mut h, &dir, name);
