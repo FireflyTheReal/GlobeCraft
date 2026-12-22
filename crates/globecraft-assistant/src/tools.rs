@@ -36,7 +36,7 @@ pub fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "describe_view",
-            description: "What is on screen now: the camera (latitude, longitude, altitude, heading), the world (Earth, Moon or a custom planet), basemap, visible layers, units, the ruler's measurement, the number of places and the latest search results.",
+            description: "What is on screen now: the camera (latitude, longitude, altitude, heading, tilt), the world (Earth, Moon or a custom planet), the time shown, basemap, visible layers, units, the ruler's measurement, the number of places and the latest search results.",
             schema: json!({"type": "object", "properties": {}}),
         },
         ToolDef {
@@ -53,7 +53,7 @@ pub fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run_command",
-            description: "Run an GlobeCraft command by id with JSON parameters (see search_commands for ids and parameters). Commands that read or write files, or discard work, ask the user first.",
+            description: "Run a GlobeCraft command by id with JSON parameters (see search_commands for ids and parameters). Commands that read or write files, download from a web address you give, or discard work, ask the user first.",
             schema: json!({
                 "type": "object",
                 "properties": {

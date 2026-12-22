@@ -33,7 +33,7 @@ at 512×384 on the baseline adapter. `GLOBECRAFT_RENDERER=gpu` also uses it for 
 supported frames. `GLOBECRAFT_RENDERER=cpu` never creates a GPU device.
 
 GPU rendering requires the eye above the ground, no geographic grid, the screen's
-level blending (not the sharper screenshot modes) and at most 4 million pixels; exact
+level blending (not the sharper screenshot modes) and at most 6.3 million pixels (2048×3072); exact
 grid rendering uses the double-precision CPU renderer. Relief views are the GPU's
 too since 2026-11-24 (roadmap D8, G4) when its relief walk (`gpu::relief`) answers
 most rays: the walk also gives the slope at each ground it found as the CPU would

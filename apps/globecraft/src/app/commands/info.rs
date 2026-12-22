@@ -112,6 +112,7 @@ impl App {
             "ruler_points": self.measure.paths.point_count(),
             "search_query": (!self.search.query.trim().is_empty()).then(|| self.search.query.trim().to_string()),
             "search_results": results,
+            "time": self.time_json(),
             "status": self.status,
         })
     }
@@ -147,9 +148,23 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
 pub(in crate::app) fn context_text(app: &App) -> String {
     let v = app.view_json();
     let mut lines = vec![format!(
-        "Camera: lat {:.4}, lon {:.4}, altitude {:.1} km, heading {:.0}°",
-        app.cam.lat, app.cam.lon, app.cam.alt, app.cam.heading
+        "Camera: lat {:.4}, lon {:.4}, altitude {:.1} km, heading {:.0}°, tilt {:.0}° \
+         (0° = straight down)",
+        app.cam.lat,
+        app.cam.lon,
+        app.cam.alt,
+        app.cam.heading,
+        app.cam.view_tilt()
     )];
+    // Only a time set by the user: the clock's would make every message's view new.
+    lines.push(if app.away_from_now() {
+        format!(
+            "Time shown: {}",
+            globecraft_core::time::format_utc(app.scene_unix())
+        )
+    } else {
+        "Time shown: now".into()
+    });
     lines.push(format!(
         "World: {} · Basemap: {} · Units: {}",
         v["world"].as_str().unwrap_or_default(),
