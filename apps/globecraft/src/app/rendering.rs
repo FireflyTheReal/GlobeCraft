@@ -779,7 +779,7 @@ impl App {
             && self.cam.alt <= globecraft_data::buildings::MAX_ALTITUDE_KM
             // Below this tilt the point under the camera is on screen, and every block
             // leans away from it: toward the screen's edges, past its ground.
-            && basis.tilt_deg > globecraft_core::VERTICAL_FOV_HALF_TAN.atan().to_degrees();
+            && basis.tilt_deg > basis.half_tan().atan().to_degrees();
         if !shown {
             return 0.0;
         }

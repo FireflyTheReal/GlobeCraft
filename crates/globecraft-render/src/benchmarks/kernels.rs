@@ -50,7 +50,7 @@ fn earth_model_kernel_time() {
                 for x in (0..WIDTH_PX).step_by(RAY_LANES) {
                     for (lane, ray) in caster.cast(x, y).into_iter().enumerate() {
                         if ray.discriminant >= 0.0 && ray.camera_dot < 0.0 {
-                            surfaces.push((x + lane, y, ray));
+                            surfaces.push((x + lane, y, ray, caster));
                         }
                     }
                 }
@@ -75,27 +75,15 @@ fn earth_model_kernel_time() {
             );
             let started = Instant::now();
             for _ in 0..REPEATS {
-                for (x, y, ray) in &surfaces {
+                for (x, y, ray, caster) in &surfaces {
                     let ray = black_box(ray);
                     let result = match model {
-                        EarthModel::PerfectSphere => surface::<false>(
-                            *x,
-                            *y,
-                            WIDTH_PX,
-                            HEIGHT_PX,
-                            ray,
-                            &cfg,
-                            model.geometry(),
-                        ),
-                        EarthModel::Wgs84 => surface::<true>(
-                            *x,
-                            *y,
-                            WIDTH_PX,
-                            HEIGHT_PX,
-                            ray,
-                            &cfg,
-                            model.geometry(),
-                        ),
+                        EarthModel::PerfectSphere => {
+                            surface::<false>(*x, *y, WIDTH_PX, HEIGHT_PX, ray, &cfg, caster)
+                        }
+                        EarthModel::Wgs84 => {
+                            surface::<true>(*x, *y, WIDTH_PX, HEIGHT_PX, ray, &cfg, caster)
+                        }
                     };
                     black_box(result);
                 }

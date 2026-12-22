@@ -1,6 +1,6 @@
 //! Embed shared rendering constants into the portable WGSL shader.
 use crate::tuning;
-use globecraft_core::{EARTH_RADIUS_M, VERTICAL_FOV_HALF_TAN};
+use globecraft_core::EARTH_RADIUS_M;
 
 /// The shader's f32 latitude may land on the other side of the cap's start than the
 /// CPU's: it hands over this much more, where the cap's weight is still zero.
@@ -96,7 +96,6 @@ pub(super) fn source() -> String {
         source = source.replace(&format!("__{name}__"), &format!("{value:?}"));
     }
     for (name, value) in [
-        ("FOV", VERTICAL_FOV_HALF_TAN),
         ("RADIUS", EARTH_RADIUS_M),
         ("MERCATOR", tuning::WEB_MERCATOR_MAX_LATITUDE_DEG),
         ("LOD_BIAS", tuning::LOD_SHARPNESS_BIAS),

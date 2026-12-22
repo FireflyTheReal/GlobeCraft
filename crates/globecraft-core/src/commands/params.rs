@@ -189,6 +189,11 @@ params! {
         pub step: Option<f64>,
     }
 
+    /// `camera.fieldOfView`
+    pub struct FieldOfView {
+        pub degrees: f64,
+    }
+
     /// `camera.lookAround`
     pub struct LookAround {
         pub turn_deg: Option<f64>,

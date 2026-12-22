@@ -50,7 +50,6 @@ use super::{LiveInput, altitude_fade};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
 use glam::DVec3;
-use globecraft_core::VERTICAL_FOV_HALF_TAN;
 use globecraft_data::buildings::{Building, MAX_ALTITUDE_KM, WallBend};
 use globecraft_data::tiles::TileCache;
 use rayon::prelude::*;
@@ -689,7 +688,7 @@ fn block(
         return;
     }
     if depth > radius {
-        let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+        let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
         let size = (2.0 * radius / depth * points_per_radian) as f32;
         let seen = basis.project_precise(middle, rect).is_some_and(|at| {
             reach

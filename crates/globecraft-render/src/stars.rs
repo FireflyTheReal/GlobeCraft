@@ -10,7 +10,7 @@
 mod bodies;
 use emath::{Pos2, Rect, Vec2};
 use glam::{DVec3, Vec3};
-use globecraft_core::{VERTICAL_FOV_HALF_TAN, camera::Basis, celestial::CelestialFrame};
+use globecraft_core::{camera::Basis, celestial::CelestialFrame};
 use std::sync::LazyLock;
 
 /// One star of the catalogue.
@@ -170,10 +170,7 @@ fn project(basis: &Basis, local: DVec3, width: f64, height: f64) -> Option<Pos2>
     if local.z >= 0.0 {
         return None;
     }
-    let (tan_x, tan_y) = (
-        VERTICAL_FOV_HALF_TAN * basis.aspect_ratio(),
-        VERTICAL_FOV_HALF_TAN,
-    );
+    let (tan_x, tan_y) = (basis.half_tan() * basis.aspect_ratio(), basis.half_tan());
     Some(Pos2::new(
         ((1.0 + local.x / -local.z / tan_x) * 0.5 * width) as f32,
         ((1.0 - local.y / -local.z / tan_y) * 0.5 * height) as f32,

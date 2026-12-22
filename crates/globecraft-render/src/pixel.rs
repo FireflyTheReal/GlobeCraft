@@ -49,14 +49,15 @@ pub(super) fn surface<const ELLIPSOID: bool>(
     h: usize,
     ray: &rays::RaySample,
     cfg: &RenderCfg,
-    geometry: globecraft_core::earth_model::SurfaceGeometry,
+    rays: &rays::RayCaster,
 ) -> Surface {
+    let geometry = rays.model_geometry();
     // The per-pixel angle is referenced to the displayed pixel density, not the
     // raster's: interactive rasters render at a reduced scale on purpose, and
     // the level of detail must not follow that internal resolution or motion
     // frames would sample a coarser zoom band than idle frames. A 0.4-scale
     // raster is 2.5× smaller, so its angle per pixel is 2.5× coarser.
-    let pa = 2.0 * VERTICAL_FOV_HALF_TAN * imagery_lod_scale(cfg) / h as f64;
+    let pa = 2.0 * rays.half_tan() * imagery_lod_scale(cfg) / h as f64;
     let maxz = cfg.provider.max_zoom() as f64;
     let t = ray.distance;
     let cosinc = ray.incidence;
@@ -394,15 +395,7 @@ mod tests {
                 ..RenderCfg::plain(Provider::Satellite)
             };
             let rays = RayCaster::new(w, h, &basis);
-            let pixel = surface::<true>(
-                0,
-                h / 2,
-                w,
-                h,
-                &rays.cast(0, h / 2)[0],
-                &cfg,
-                model.geometry(),
-            );
+            let pixel = surface::<true>(0, h / 2, w, h, &rays.cast(0, h / 2)[0], &cfg, &rays);
             bands.push((pixel.z0, pixel.frac));
         }
         assert_eq!(
@@ -443,8 +436,7 @@ mod tests {
                 }
                 .basis_for_model(1.0, model);
                 let rays = RayCaster::new(1, 1, &basis);
-                let pixel =
-                    surface::<true>(0, 0, 1, 1, &rays.cast(0, 0)[0], &cfg, model.geometry());
+                let pixel = surface::<true>(0, 0, 1, 1, &rays.cast(0, 0)[0], &cfg, &rays);
                 let expected_u = (longitude + 180.0) / 360.0;
                 // Equivalent independent form of the spherical Mercator ordinate.
                 let latitude = latitude.clamp(
@@ -462,8 +454,11 @@ mod tests {
     fn ellipsoid_meridians_use_east_west_surface_distance_for_grid_width() {
         let model = EarthModel::Wgs84;
         let altitude_km = 1.0;
-        let threshold_m =
-            altitude_km * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN * GRID_LINE_WIDTH_PX;
+        let threshold_m = altitude_km
+            * METERS_PER_KM
+            * 2.0
+            * globecraft_core::VERTICAL_FOV_HALF_TAN
+            * GRID_LINE_WIDTH_PX;
         let cfg = RenderCfg {
             grid: true,
             grid_step: 1.0,
@@ -485,7 +480,7 @@ mod tests {
             .basis_for_model(1.0, model);
             let rays = RayCaster::new(1, 1, &basis);
             let ray = &rays.cast(0, 0)[0];
-            let pixel = surface::<true>(0, 0, 1, 1, ray, &cfg, model.geometry());
+            let pixel = surface::<true>(0, 0, 1, 1, ray, &cfg, &rays);
             assert_eq!(
                 pixel.grid, expected,
                 "{fraction} of the line-width threshold"

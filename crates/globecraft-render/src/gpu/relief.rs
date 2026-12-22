@@ -19,7 +19,7 @@
 //! (`backend::ReliefTiming`).
 use super::*;
 use crate::terrain;
-use globecraft_core::{EARTH_RADIUS_M, VERTICAL_FOV_HALF_TAN};
+use globecraft_core::EARTH_RADIUS_M;
 use globecraft_data::tiles::{Elevation, Lookup, Provider, unkey};
 
 /// Texels per side of a tile's finest maxima (blocks of two of its 512 texels).
@@ -335,7 +335,6 @@ pub(super) fn near_texels(p: glam::DVec3, q: glam::DVec3, lon0: f64, side: f64) 
 fn source() -> String {
     let mut source = include_str!("shaders/relief.wgsl").to_string();
     for (name, value) in [
-        ("FOV", VERTICAL_FOV_HALF_TAN),
         ("RADIUS", EARTH_RADIUS_M),
         (
             "MERCATOR_SINE",
@@ -594,7 +593,8 @@ impl ReliefMarch {
         let to_world = relief.exaggeration() / EARTH_RADIUS_M;
         let view = View {
             camera: v4(request.basis.c, request.basis.aspect_ratio()),
-            right: v4(rotation.x_axis, 0.0),
+            // w: the tangent of half the field of view.
+            right: v4(rotation.x_axis, request.basis.half_tan()),
             up: v4(super::screen_axes(&request.basis).0, 0.0),
             forward: v4(super::screen_axes(&request.basis).1, 0.0),
             // w: the floor rays go down to (world units): the sea's surface, or the
@@ -603,7 +603,7 @@ impl ReliefMarch {
             axes: v4(geometry.axes(), terrain::MAX_TERRAIN_M * to_world),
             march: [
                 to_world as f32,
-                crate::pixel_angle(request.height, &request.cfg) as f32,
+                crate::pixel_angle(request.height, request.basis.half_tan(), &request.cfg) as f32,
                 (HEIGHT_MARGIN_M / EARTH_RADIUS_M) as f32,
                 if relief.smooth() { 1.0 } else { 0.0 },
             ],

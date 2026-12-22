@@ -1,8 +1,6 @@
 //! Independent f64 ray lanes; geographic/trigonometric sampling stays scalar.
 use glam::{DMat3, DVec3};
-use globecraft_core::{
-    EARTH_RADIUS_KM, VERTICAL_FOV_HALF_TAN, camera::Basis, earth_model::SurfaceGeometry,
-};
+use globecraft_core::{EARTH_RADIUS_KM, camera::Basis, earth_model::SurfaceGeometry};
 use wide::f64x4;
 
 pub(super) const RAY_LANES: usize = 4;
@@ -19,6 +17,8 @@ pub(super) struct RayCaster {
     /// The screen's height in pixels: the raster's, less the rows its view reaches
     /// below the screen (`Basis::extended_below`), so `ny` is the screen's.
     screen_height: f64,
+    /// The tangent of half the vertical field of view.
+    half_tan: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +43,10 @@ impl RayCaster {
     /// The raster's width and height in pixels.
     pub(super) fn pixels(&self) -> (usize, usize) {
         (self.width as usize, self.height as usize)
+    }
+    /// The tangent of half the vertical field of view.
+    pub(super) fn half_tan(&self) -> f64 {
+        self.half_tan
     }
     pub(super) fn uses_unit_sphere(&self) -> bool {
         // Keep this exhaustive: a new surface family needs an explicit kernel
@@ -72,6 +76,7 @@ impl RayCaster {
             width: width as f64,
             height: height as f64,
             screen_height: height as f64 / (1.0 + basis.below()),
+            half_tan: basis.half_tan(),
         }
     }
 
@@ -87,11 +92,7 @@ impl RayCaster {
     pub(super) fn direction(&self, x: usize, y: usize) -> DVec3 {
         let nx = (x as f64 + 0.5) / self.width * 2.0 - 1.0;
         let ny = 1.0 - (y as f64 + 0.5) / self.screen_height * 2.0;
-        let view = DVec3::new(
-            nx * self.aspect * VERTICAL_FOV_HALF_TAN,
-            ny * VERTICAL_FOV_HALF_TAN,
-            -1.0,
-        );
+        let view = DVec3::new(nx * self.aspect * self.half_tan, ny * self.half_tan, -1.0);
         (self.rotation * view).normalize()
     }
     #[inline]
@@ -103,8 +104,8 @@ impl RayCaster {
         let nx = f64x4::new(std::array::from_fn(|lane| (first_x + lane) as f64));
         let nx = (nx + 0.5) / self.width * 2.0 - 1.0;
         let ny = 1.0 - (y as f64 + 0.5) / self.screen_height * 2.0;
-        let vx = nx * self.aspect * VERTICAL_FOV_HALF_TAN;
-        let vy = ny * VERTICAL_FOV_HALF_TAN;
+        let vx = nx * self.aspect * self.half_tan;
+        let vy = ny * self.half_tan;
         let m = self.rotation;
         // Preserve glam's column accumulation and scalar normalize order. No FMA
         // helpers, reciprocal approximations or reduced geographic precision.

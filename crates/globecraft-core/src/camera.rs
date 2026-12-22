@@ -1,8 +1,6 @@
 use crate::earth_model::EarthModel;
 use crate::math::{ll_to_v3, v3_to_ll, wrap_lon};
-use crate::{
-    EARTH_RADIUS_KM, MAX_CAMERA_ALTITUDE_KM, MIN_CAMERA_ALTITUDE_KM, VERTICAL_FOV_HALF_TAN,
-};
+use crate::{EARTH_RADIUS_KM, MAX_CAMERA_ALTITUDE_KM, MIN_CAMERA_ALTITUDE_KM, fov};
 use crate::{MAX_CAMERA_LATITUDE_DEG, METERS_PER_KM, METERS_PER_LATITUDE_DEGREE};
 use emath::{Pos2, Rect};
 use glam::{DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, dcamera::rh};
@@ -54,6 +52,8 @@ pub struct Basis {
     /// How far below the screen's view this view reaches, as a share of the screen's
     /// height (0: the screen's view; `extended_below`).
     below: f64,
+    /// The tangent of half the vertical field of view (`fov`).
+    half_tan: f64,
 }
 
 impl Cam {
@@ -93,6 +93,7 @@ impl Cam {
             model.geometry().position(self.lat, self.lon)
         };
         let target = target + n * (ground_km / EARTH_RADIUS_KM);
+        let half_tan = fov::half_tan();
         Basis {
             c: target + back * (self.alt / EARTH_RADIUS_KM),
             model,
@@ -101,18 +102,36 @@ impl Cam {
             view_from_world,
             world_from_view: view_from_world.transpose(),
             // Y-up NDC matches our screen conversion. No far plane clips the globe.
-            projection: rh::proj::directx::perspective_infinite(
-                2.0 * VERTICAL_FOV_HALF_TAN.atan(),
-                aspect,
-                PROJECTION_NEAR_EARTH_RADII,
-            ),
+            projection: projection(aspect, half_tan),
             aspect,
             below: 0.0,
+            half_tan,
         }
     }
 }
 
+fn projection(aspect: f64, half_tan: f64) -> DMat4 {
+    rh::proj::directx::perspective_infinite(
+        2.0 * half_tan.atan(),
+        aspect,
+        PROJECTION_NEAR_EARTH_RADII,
+    )
+}
+
 impl Basis {
+    /// The tangent of half this view's vertical field of view.
+    pub fn half_tan(&self) -> f64 {
+        self.half_tan
+    }
+    /// The same camera with a vertical field of view of `degrees` (`fov`'s limits).
+    pub fn with_field_of_view(&self, degrees: f64) -> Basis {
+        let half_tan = fov::half_tan_of(degrees);
+        Basis {
+            projection: projection(self.aspect, half_tan),
+            half_tan,
+            ..*self
+        }
+    }
     /// The same camera seeing on below the screen's bottom edge by `share` of the
     /// screen's height: drawn into the screen's rectangle grown that much downward, it
     /// shows every point where the screen's view shows it (a frame whose roofs need
@@ -152,11 +171,7 @@ impl Basis {
         // The screen's `ny` of the point: its picture runs from the screen's top
         // (1) to `below` past its bottom.
         let ny = ny * (1.0 + self.below) - self.below;
-        let view_ray = DVec3::new(
-            nx * self.aspect * VERTICAL_FOV_HALF_TAN,
-            ny * VERTICAL_FOV_HALF_TAN,
-            -1.0,
-        );
+        let view_ray = DVec3::new(nx * self.aspect * self.half_tan, ny * self.half_tan, -1.0);
         (self.world_from_view * view_ray).normalize()
     }
     pub fn project(&self, p: DVec3, rect: Rect) -> Option<Pos2> {
@@ -525,8 +540,7 @@ impl Cam {
         self
     }
     fn deg_per_pt(&self, height_pts: f32) -> f64 {
-        let mpp =
-            self.alt * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN / height_pts.max(1.0) as f64;
+        let mpp = self.alt * METERS_PER_KM * 2.0 * fov::half_tan() / height_pts.max(1.0) as f64;
         mpp / METERS_PER_LATITUDE_DEGREE
     }
 
@@ -596,7 +610,7 @@ impl Cam {
             self.pan(dx, dy, height_pts);
             return;
         }
-        let km_per_point = self.alt * 2.0 * VERTICAL_FOV_HALF_TAN / f64::from(height_pts.max(1.0));
+        let km_per_point = self.alt * 2.0 * fov::half_tan() / f64::from(height_pts.max(1.0));
         let movement =
             DMat2::from_angle(-self.heading.to_radians()) * DVec2::new(-dx, dy) * km_per_point;
         let (meridional, prime_vertical) = model.geometry().curvature_km(self.lat);

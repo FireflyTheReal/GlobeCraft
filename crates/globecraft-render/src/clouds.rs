@@ -9,8 +9,7 @@ use crate::tuning::{TWILIGHT_OFFSET, TWILIGHT_WIDTH};
 use emath::{Pos2, Rect};
 use glam::{DVec3, Vec3};
 use globecraft_core::{
-    EARTH_RADIUS_KM, VERTICAL_FOV_HALF_TAN, camera::Basis, earth_model::SurfaceGeometry,
-    math::ll_to_v3,
+    EARTH_RADIUS_KM, camera::Basis, earth_model::SurfaceGeometry, math::ll_to_v3,
 };
 use globecraft_data::live_maps::CloudMap;
 use std::sync::Arc;
@@ -180,7 +179,7 @@ pub fn cloud_shell(
     let distance = shell
         .intersect(basis.c, basis.ray(rect, rect.center()))
         .map_or(height_km / EARTH_RADIUS_KM, |hit| hit.distance(basis.c));
-    let pixel_km = distance * EARTH_RADIUS_KM * 2.0 * VERTICAL_FOV_HALF_TAN
+    let pixel_km = distance * EARTH_RADIUS_KM * 2.0 * basis.half_tan()
         / f64::from(rect.height() * pixels_per_point).max(1.0);
     Some(CloudShell {
         columns: grid.columns,
@@ -511,7 +510,7 @@ mod tests {
             let up_km = (hit.length() - ground.position(lat, lon).length()) * EARTH_RADIUS_KM;
             assert!((up_km - CLOUD_LAYER_KM).abs() < 0.05, "{model:?}: {up_km}");
             // 390 km to the layer, 200 pixels for 2·tan(22.5°) of it.
-            let expected = 390.0 * 2.0 * VERTICAL_FOV_HALF_TAN / 200.0;
+            let expected = 390.0 * 2.0 * globecraft_core::VERTICAL_FOV_HALF_TAN / 200.0;
             assert!(
                 (shell.pixel_km - expected).abs() < 0.5,
                 "{}",

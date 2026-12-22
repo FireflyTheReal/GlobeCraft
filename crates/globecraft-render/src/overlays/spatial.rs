@@ -2,7 +2,7 @@
 use emath::Rect;
 use geo_index::rtree::{RTree, RTreeBuilder, RTreeIndex, sort::HilbertSort};
 use glam::DVec3;
-use globecraft_core::{VERTICAL_FOV_HALF_TAN, camera::Basis};
+use globecraft_core::camera::Basis;
 use globecraft_data::boundaries::{BoundaryData, Line};
 use std::{
     collections::{HashMap, HashSet},
@@ -86,11 +86,11 @@ impl Bounds {
         }
         let rotation = basis.rotation_from_view();
         let forward = -rotation.z_axis;
-        let tx = VERTICAL_FOV_HALF_TAN
+        let tx = basis.half_tan()
             * basis.aspect_ratio()
             * (1.0 + 2.0 * VIEW_MARGIN_POINTS / rect.width().max(1.0) as f64);
-        let ty = VERTICAL_FOV_HALF_TAN
-            * (1.0 + 2.0 * VIEW_MARGIN_POINTS / rect.height().max(1.0) as f64);
+        let ty =
+            basis.half_tan() * (1.0 + 2.0 * VIEW_MARGIN_POINTS / rect.height().max(1.0) as f64);
         [
             forward * tx + rotation.x_axis,
             forward * tx - rotation.x_axis,

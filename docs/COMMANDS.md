@@ -127,6 +127,7 @@ Parameters are a JSON object; none is required unless marked.
 
 | Command | Name | What it does | Parameters | Assistant |
 | --- | --- | --- | --- | --- |
+| `camera.fieldOfView` | Field of View | How much the view takes in from top to bottom: wide shows more around the point you look at, narrow brings it closer like a telephoto lens. 45° as it comes. | `degrees` (number), required: The view's vertical field of view, 20..100 degrees (45 as it comes): wide shows more around the point looked at, narrow brings it closer like a telephoto lens | yes |
 | `world.body` | World | Show the Earth, the Moon or a custom planet. | `body` (string), required: one of `earth`, `moon`, `custom` | yes |
 | `ui.explorer` | Explorer | Open the Explorer: place details, photos, narrated tours and planets. | — | no |
 | `ui.pane.layers` | Layers Pane | Show the Layers pane. | — | no |

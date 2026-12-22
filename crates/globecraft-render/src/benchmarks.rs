@@ -343,15 +343,8 @@ fn warm_gpu_frame_time() {
                         shown += 1;
                         let (x, y) = (i / 4 % w, i / 4 / w);
                         let ray = rays.cast(x, y)[0];
-                        let surface = crate::pixel::surface::<true>(
-                            x,
-                            y,
-                            w,
-                            h,
-                            &ray,
-                            &request.cfg,
-                            rays.model_geometry(),
-                        );
+                        let surface =
+                            crate::pixel::surface::<true>(x, y, w, h, &ray, &request.cfg, &rays);
                         let n = f64::from(1u32 << surface.z0);
                         let (tx, ty) = ((surface.u * n).floor(), (surface.v * n).floor());
                         let key = globecraft_data::tiles::make_key(

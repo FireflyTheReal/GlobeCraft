@@ -52,9 +52,9 @@ pub fn view_tiles(
                 continue;
             }
             let surface = if rays.uses_unit_sphere() {
-                surface::<false>(x, y, w, h, &ray, cfg, geometry)
+                surface::<false>(x, y, w, h, &ray, cfg, &rays)
             } else {
-                surface::<true>(x, y, w, h, &ray, cfg, geometry)
+                surface::<true>(x, y, w, h, &ray, cfg, &rays)
             };
             let z = natural_level(&surface).clamp(0, max_zoom);
             let n = (1u64 << z) as f64;

@@ -94,7 +94,7 @@ impl LiveState {
                 // Half the view's diagonal on the ground, longer when tilted towards
                 // the horizon.
                 radius_km: (cam.alt
-                    * globecraft_core::VERTICAL_FOV_HALF_TAN
+                    * globecraft_core::fov::half_tan()
                     * VIEW_HALF_DIAGONAL_FACTOR
                     * (1.0 + cam.tilt.max(0.0) / TILT_DOUBLE_REACH_DEG))
                     .min(MAX_AIRCRAFT_RADIUS_KM),

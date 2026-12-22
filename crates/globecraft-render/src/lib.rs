@@ -26,7 +26,7 @@ pub use terrain::{
 mod tuning;
 pub mod worker;
 pub mod zoom_out;
-use globecraft_core::{EARTH_RADIUS_M, VERTICAL_FOV_HALF_TAN, camera::Basis, math::v3_to_ll};
+use globecraft_core::{EARTH_RADIUS_M, camera::Basis, math::v3_to_ll};
 use globecraft_core::{METERS_PER_KM, METERS_PER_LATITUDE_DEGREE};
 use globecraft_data::tiles::{
     KeyBuild, Lookup, Provider, Tile, TileCache, TileKey, make_key, unkey,
@@ -54,7 +54,7 @@ const MIN_GRID_STEP_DEG: f64 = 0.001;
 
 /// Geographic grid spacing for the raster's projected pixel footprint.
 pub fn grid_step(altitude_km: f64, width: usize, height: usize) -> f64 {
-    let mpp = altitude_km * METERS_PER_KM * 2.0 * VERTICAL_FOV_HALF_TAN / height as f64;
+    let mpp = altitude_km * METERS_PER_KM * 2.0 * globecraft_core::fov::half_tan() / height as f64;
     let span = (mpp * width as f64 / METERS_PER_LATITUDE_DEGREE).min(180.0);
 
     GRID_STEPS_DEG
@@ -479,7 +479,6 @@ fn natural_level(surface: &Surface) -> i32 {
 pub fn dominant_level(w: usize, h: usize, basis: &Basis, cfg: &RenderCfg) -> Option<i32> {
     const SAMPLES_PER_SIDE: usize = 64;
     let rays = RayCaster::new(w, h, basis);
-    let geometry = rays.model_geometry();
     let step = (w.max(h) / SAMPLES_PER_SIDE).max(1);
     let mut counts: HashMap<i32, usize> = HashMap::new();
     for y in (0..h).step_by(step) {
@@ -493,9 +492,9 @@ pub fn dominant_level(w: usize, h: usize, basis: &Basis, cfg: &RenderCfg) -> Opt
                 continue;
             }
             let surface = if rays.uses_unit_sphere() {
-                surface::<false>(x, y, w, h, &ray, cfg, geometry)
+                surface::<false>(x, y, w, h, &ray, cfg, &rays)
             } else {
-                surface::<true>(x, y, w, h, &ray, cfg, geometry)
+                surface::<true>(x, y, w, h, &ray, cfg, &rays)
             };
             *counts.entry(natural_level(&surface)).or_default() += 1;
         }
@@ -584,8 +583,8 @@ const NIGHT_LIGHTS_SOUTH_EDGE: [f32; 3] = [43.0, 51.0, 85.0];
 const MIN_NIGHT_LIGHTS_DARKNESS: f32 = 0.01;
 
 /// The view angle per displayed pixel (see `pixel::surface`).
-pub(crate) fn pixel_angle(h: usize, cfg: &RenderCfg) -> f64 {
-    2.0 * VERTICAL_FOV_HALF_TAN * cfg.lod_scale as f64 / h as f64
+pub(crate) fn pixel_angle(h: usize, half_tan: f64, cfg: &RenderCfg) -> f64 {
+    2.0 * half_tan * cfg.lod_scale as f64 / h as f64
 }
 
 /// The air as this frame's camera sees it, when the frame has an atmosphere.
@@ -721,7 +720,7 @@ pub(crate) fn relief_hits(
                         rays.camera(),
                         rays.model_geometry(),
                         relief,
-                        pixel_angle(h, cfg),
+                        pixel_angle(h, rays.half_tan(), cfg),
                         0.0,
                         &mut loc,
                     ) {
@@ -733,7 +732,7 @@ pub(crate) fn relief_hits(
                                     sun,
                                     rays.model_geometry(),
                                     relief,
-                                    pixel_angle(h, cfg),
+                                    pixel_angle(h, rays.half_tan(), cfg),
                                     &mut loc,
                                 )
                             }),
@@ -794,7 +793,7 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
     sun_seen: &mut SunSeen,
 ) -> [u8; RGBA_CHANNELS] {
     let (w, h) = rays.pixels();
-    let pixel_angle = pixel_angle(h, cfg);
+    let pixel_angle = pixel_angle(h, rays.half_tan(), cfg);
     let ray = *ray;
     let bb = ray.camera_dot;
     let disc = ray.discriminant;
@@ -877,7 +876,7 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
                     };
                     shade_surface(
                         with_air(
-                            surface::<ELLIPSOID>(x, y, w, h, &ground, cfg, geometry),
+                            surface::<ELLIPSOID>(x, y, w, h, &ground, cfg, rays),
                             &ground,
                             air,
                         ),
@@ -888,11 +887,7 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
                     )
                 }
                 terrain::March::Floor => shade_surface(
-                    with_air(
-                        surface::<ELLIPSOID>(x, y, w, h, &ray, cfg, geometry),
-                        &ray,
-                        air,
-                    ),
+                    with_air(surface::<ELLIPSOID>(x, y, w, h, &ray, cfg, rays), &ray, air),
                     cfg,
                     cfg.rel,
                     loc,
@@ -909,11 +904,7 @@ pub(crate) fn pixel_colour<const ELLIPSOID: bool>(
             }
         }
         None if hits_surface => shade_surface(
-            with_air(
-                surface::<ELLIPSOID>(x, y, w, h, &ray, cfg, geometry),
-                &ray,
-                air,
-            ),
+            with_air(surface::<ELLIPSOID>(x, y, w, h, &ray, cfg, rays), &ray, air),
             cfg,
             cfg.rel,
             loc,
@@ -1200,7 +1191,7 @@ pub(crate) fn render_pixels_with(
                     h,
                     batch_rows,
                     relief,
-                    pixel_angle(h, cfg),
+                    pixel_angle(h, rays.half_tan(), cfg),
                     &mut loc,
                 ),
                 _ => Vec::new(),

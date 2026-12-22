@@ -22,6 +22,7 @@ mod map_layers;
 mod network_links;
 mod performance;
 mod poster;
+mod scripted;
 mod sight;
 mod tools;
 mod tour;

@@ -528,7 +528,19 @@ impl App {
                     );
                     ui.end_row();
                 }
+                ui.label(lg.text("settings-field-of-view"));
+                ui.add(
+                    egui::Slider::new(
+                        &mut self.settings.navigation.field_of_view_deg,
+                        globecraft_core::fov::MIN_DEG..=globecraft_core::fov::MAX_DEG,
+                    )
+                    .step_by(1.0)
+                    .max_decimals(0)
+                    .suffix("°"),
+                );
+                ui.end_row();
             });
+        ui.weak(lg.text("cmd-camera-field-of-view-help"));
         ui.checkbox(
             &mut self.settings.navigation.invert_scroll,
             lg.text("settings-invert-scroll"),

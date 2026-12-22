@@ -200,6 +200,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"tilt_deg":{"type":"number","description":"Tilt from straight down, 0..85 (less close to the ground and far out)"},"step":{"type":"number","description":"Degrees to add to the current tilt"}}}"#
     ),
     command!(
+        "camera.fieldOfView",
+        "camera-field-of-view",
+        "scale_range",
+        View,
+        View,
+        r#"{"type":"object","properties":{"degrees":{"type":"number","description":"The view's vertical field of view, 20..100 degrees (45 as it comes): wide shows more around the point looked at, narrow brings it closer like a telephoto lens"}},"required":["degrees"]}"#
+    ),
+    command!(
         "camera.lookAround",
         "camera-look-around",
         "eye",

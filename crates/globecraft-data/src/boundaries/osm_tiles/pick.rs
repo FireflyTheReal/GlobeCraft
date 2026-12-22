@@ -25,6 +25,11 @@ const DETAIL_TILES_ACROSS_VIEW: f64 = 4.0;
 /// Ground radius around the view centre whose tiles are wanted, per km of altitude:
 /// a tilted camera sees farther than straight down.
 const RADIUS_PER_ALTITUDE: f64 = 1.0;
+/// [`RADIUS_PER_ALTITUDE`] for the field of view in use: a wider one sees more ground.
+fn radius_per_altitude() -> f64 {
+    RADIUS_PER_ALTITUDE
+        * (globecraft_core::fov::half_tan() / globecraft_core::VERTICAL_FOV_HALF_TAN).max(1.0)
+}
 /// Rays steeper than this from straight down reach far toward the horizon; the
 /// tilted area stops there (the horizon limit applies as well). About 86°: a degree
 /// past the steepest tilt (`MAX_TILT_DEG`, 85°), or the point looked at would lie
@@ -106,13 +111,13 @@ pub(crate) fn view_radius_deg(altitude_km: f64, tilt_deg: f64) -> f64 {
     // and, past `MAX_TILES`, the level coarsens.
     let reach_km = if tilt_deg > 0.0 {
         // From straight ahead to the view's top edge: half the vertical field of view.
-        let half_view = globecraft_core::VERTICAL_FOV_HALF_TAN.atan();
+        let half_view = globecraft_core::fov::half_tan().atan();
         let top_edge = (tilt_deg.to_radians() + half_view).min(TILTED_REACH_MAX_RAD);
         altitude_km * tilt_deg.to_radians().cos() * top_edge.tan()
     } else {
         0.0
     };
-    ((altitude_km * RADIUS_PER_ALTITUDE).max(reach_km) / KM_PER_DEGREE).min(horizon_deg)
+    ((altitude_km * radius_per_altitude()).max(reach_km) / KM_PER_DEGREE).min(horizon_deg)
 }
 
 /// The disc of ground a view sees: its centre and radius (degrees). Straight down
@@ -133,7 +138,7 @@ pub(crate) fn seen_disc(view: crate::ViewQuery) -> ((f64, f64), f64) {
     }
     let altitude_km = view.altitude_km.max(0.05);
     let tilt = view.tilt_deg.to_radians();
-    let tan_v = globecraft_core::VERTICAL_FOV_HALF_TAN;
+    let tan_v = globecraft_core::fov::half_tan();
     let half_view = tan_v.atan();
     // Along the ground from under the camera, whose height is `altitude · cos tilt`.
     let height_km = altitude_km * tilt.cos();
@@ -145,7 +150,7 @@ pub(crate) fn seen_disc(view: crate::ViewQuery) -> ((f64, f64), f64) {
     // The disc's centre on the line ahead, as far from the top point as from the
     // corners.
     let middle = (far * far - near * near - side * side) / (2.0 * (far - near));
-    let radius_km = ((far - middle) * (1.0 + DISC_MARGIN)).max(altitude_km * RADIUS_PER_ALTITUDE);
+    let radius_km = ((far - middle) * (1.0 + DISC_MARGIN)).max(altitude_km * radius_per_altitude());
     let horizon_deg = (EARTH_RADIUS_KM / (EARTH_RADIUS_KM + altitude_km))
         .acos()
         .to_degrees();
@@ -171,7 +176,7 @@ pub(crate) fn far_corners_disc(view: crate::ViewQuery) -> Option<((f64, f64), f6
     }
     let altitude_km = view.altitude_km.max(0.05);
     let tilt = view.tilt_deg.to_radians();
-    let tan_v = globecraft_core::VERTICAL_FOV_HALF_TAN;
+    let tan_v = globecraft_core::fov::half_tan();
     let height_km = altitude_km * tilt.cos();
     let top = (tilt + tan_v.atan()).min(TILTED_REACH_MAX_RAD);
     let far = height_km * top.tan();

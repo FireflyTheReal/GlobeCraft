@@ -108,6 +108,15 @@ impl App {
                 self.touch_by_user();
                 self.camera_json()
             }
+            CameraCommand::FieldOfView(p) => {
+                // Finite: the parameter reader refuses anything else.
+                let degrees = p
+                    .degrees
+                    .clamp(globecraft_core::fov::MIN_DEG, globecraft_core::fov::MAX_DEG);
+                self.settings.navigation.field_of_view_deg = degrees;
+                globecraft_core::fov::set(degrees);
+                json!({"degrees": degrees})
+            }
             CameraCommand::LookAround(p) if p.turn_deg.is_none() && p.raise_deg.is_none() => {
                 self.motion.look_mode = !self.motion.look_mode;
                 json!({"look_mode": self.motion.look_mode})

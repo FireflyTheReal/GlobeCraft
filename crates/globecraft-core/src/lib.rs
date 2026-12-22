@@ -11,6 +11,7 @@ pub mod coordinates;
 pub mod earth_model;
 pub mod ecef;
 pub mod flight;
+pub mod fov;
 pub mod held;
 pub mod language;
 pub mod layers;

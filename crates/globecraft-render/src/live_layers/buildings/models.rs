@@ -108,7 +108,7 @@ fn model(
         return;
     }
     if depth > radius {
-        let points_per_radian = f64::from(rect.height()) * 0.5 / VERTICAL_FOV_HALF_TAN;
+        let points_per_radian = f64::from(rect.height()) * 0.5 / basis.half_tan();
         let size = (2.0 * radius / depth * points_per_radian) as f32;
         let seen = basis.project_precise(middle, rect).is_some_and(|at| {
             reach

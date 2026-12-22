@@ -530,6 +530,8 @@ impl eframe::App for App {
         }
     }
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Before anything looks at the globe: settings can also be read from a file.
+        globecraft_core::fov::set(self.settings.navigation.field_of_view_deg);
         if self.fonts.poll(
             ctx,
             &self.settings.appearance.ui_font,
