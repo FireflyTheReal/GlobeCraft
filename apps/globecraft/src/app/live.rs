@@ -23,6 +23,8 @@ pub(super) struct LiveQuery<'a> {
     pub(super) cam: &'a Cam,
     /// The layers shown.
     pub(super) vessels: bool,
+    /// The ship picked (its MMSI): its details are asked for.
+    pub(super) picked_ship: Option<&'a str>,
     pub(super) satellites: bool,
     pub(super) aurora: bool,
     pub(super) cyclones: bool,
@@ -121,6 +123,7 @@ impl LiveState {
             runtime,
             query.earth && query.vessels,
             globecraft_data::ViewQuery::from(*query.cam),
+            query.picked_ship,
             wake(),
         );
         self.satellites

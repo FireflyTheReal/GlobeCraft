@@ -47,8 +47,7 @@ pub(crate) const RADAR_USER_AGENT: &str = user_agent!("radar viewer");
 pub(crate) const TRAFFIC_USER_AGENT: &str = user_agent!("traffic; TomTom");
 pub(crate) const AIRCRAFT_USER_AGENT: &str =
     user_agent!("live aircraft viewer; OpenSky / ADSB.lol");
-pub(crate) const VESSELS_USER_AGENT: &str =
-    user_agent!("live vessel viewer; OpenSeaFeed / Digitraffic");
+pub(crate) const VESSELS_USER_AGENT: &str = user_agent!("live vessel viewer; Digitraffic");
 /// Open Waters asks every request to name the app, its version and a URL.
 pub(crate) const OPEN_WATERS_USER_AGENT: &str = user_agent!(
     "live vessel viewer; Open Waters AIS; +https://github.com/FireflyTheReal/GlobeCraft"
@@ -244,15 +243,6 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(10),
     },
     Service {
-        id: "openseafeed",
-        name: "OpenSeaFeed AIS",
-        name_key: None,
-        category: Category::Live,
-        hosts: &["api.openseafeed.com"],
-        user_agent: Some(VESSELS_USER_AGENT),
-        limit: RequestLimit::Every(120),
-    },
-    Service {
         id: "eumetsat-data-store",
         name: "EUMETSAT Data Store (MTG lightning)",
         name_key: None,
@@ -268,9 +258,9 @@ pub static SERVICES: &[Service] = &[
         category: Category::Live,
         hosts: &["ais.openwaters.io"],
         user_agent: Some(OPEN_WATERS_USER_AGENT),
-        // The view's area while the worldwide feed fails: every 60 s, and when the
-        // view leaves the area asked (5 s apart at least; 120 a minute allowed).
-        limit: RequestLimit::Every(60),
+        // Tiles of the world every 2 min and of the view every 30 s, 400 a minute at most
+        // (600 allowed).
+        limit: RequestLimit::Parallel(16),
     },
     Service {
         id: "aisstream",
@@ -279,7 +269,7 @@ pub static SERVICES: &[Service] = &[
         category: Category::Live,
         hosts: &["stream.aisstream.io"],
         user_agent: None,
-        // One WebSocket, kept open while the ships show and the worldwide feed fails.
+        // One WebSocket, kept open while the ships show and Open Waters fails.
         limit: RequestLimit::Parallel(1),
     },
     Service {

@@ -1,6 +1,6 @@
 //! AISStream.io: ships' AIS reports streamed over a WebSocket from a worldwide network
 //! of volunteer stations, with the user's free key (Settings › Keys). The backup when
-//! OpenSeaFeed's worldwide snapshot fails (Julien, 12 Dec 2026). Only the view's area
+//! Open Waters fails (Julien, 12 Dec 2026). Only the view's area
 //! is asked for, and asked again as the view moves; reports are kept by ship until
 //! they are too old.
 use super::{MAX_REPORT_AGE_SECS, Vessel, now_unix};

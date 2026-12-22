@@ -20,6 +20,8 @@ const CASING: Color32 = Color32::from_rgba_premultiplied(8, 10, 16, 200);
 /// A report is sailed on along its course for at most this long.
 const MAX_SAIL_ON_SECS: f64 = 30.0 * 60.0;
 const KM_PER_NAUTICAL_MILE: f64 = 1.852;
+/// Reports this close in time are one: tiles tell a report's age to about 10 s.
+const SAME_REPORT_SECS: f64 = 15.0;
 /// The most reports kept in a ship's track.
 const MAX_TRACK_REPORTS: usize = 2000;
 
@@ -63,7 +65,7 @@ impl VesselSelection {
         if self
             .track
             .last()
-            .is_none_or(|last| last.2 < ship.observed_unix)
+            .is_none_or(|last| last.2 + SAME_REPORT_SECS < ship.observed_unix)
         {
             self.track.push((ship.lat, ship.lon, ship.observed_unix));
             if self.track.len() > MAX_TRACK_REPORTS {

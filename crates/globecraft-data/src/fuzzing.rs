@@ -222,10 +222,7 @@ pub fn json_feeds(bytes: &[u8]) {
     }
     let _ = crate::aircraft::route::parse_trace(&json);
     let _ = crate::aircraft::route::parse_route(&json, None);
-    for vessel in crate::vessels::parse_world_snapshot(&json, now)
-        .iter()
-        .chain(&crate::vessels::parse_ais_geojson(&json, now))
-    {
+    for vessel in &crate::vessels::parse_ais_geojson(&json, now) {
         assert!(
             finite_position(vessel.lat, vessel.lon),
             "vessel out of range"

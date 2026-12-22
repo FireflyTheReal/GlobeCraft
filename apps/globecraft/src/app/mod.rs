@@ -579,6 +579,7 @@ impl eframe::App for App {
                 earth,
                 cam: &self.cam,
                 vessels: self.layer(MapLayer::Vessels),
+                picked_ship: self.picked.vessel.selected(),
                 satellites: self.layer(MapLayer::Satellites),
                 aurora: self.layer(MapLayer::Aurora),
                 cyclones: self.layer(MapLayer::Cyclones),

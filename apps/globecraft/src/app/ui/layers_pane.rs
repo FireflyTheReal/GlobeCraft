@@ -1065,7 +1065,7 @@ impl App {
             }
             MapLayer::Vessels => {
                 note(ui, t, &self.live.vessels.status(lang));
-                credit(ui, "OpenSeaFeed AIS", "https://openseafeed.com/");
+                credit(ui, "Open Waters AIS", "https://openwaters.io/ais/");
                 credit(
                     ui,
                     lang.text("vessels-fallback-source"),
