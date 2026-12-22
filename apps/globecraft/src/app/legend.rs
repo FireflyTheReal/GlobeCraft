@@ -488,11 +488,16 @@ impl App {
                     );
                 }
                 LegendKind::Wind => {
-                    ui.strong(lang.text("legend-wind"));
+                    let height = self.settings.layers.wind_height;
+                    ui.strong(lang.format(
+                        "legend-wind",
+                        &[("height", lang.text(super::wind::height_key(height)).into())],
+                    ));
+                    let marks = super::wind::legend_marks(height);
                     ramp(
                         ui,
                         super::wind::legend_colour,
-                        &[(0.0, "0"), (0.4, "10"), (1.0, "25+ m/s")],
+                        &marks.each_ref().map(|(at, mark)| (*at, mark.as_str())),
                     );
                 }
                 LegendKind::Temperature => {

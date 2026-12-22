@@ -586,6 +586,7 @@ impl eframe::App for App {
                 air_quality: self.layer(MapLayer::AirQuality),
                 point_clouds: self.layer(MapLayer::PointClouds),
                 wind: self.layer(MapLayer::Wind),
+                wind_height: self.settings.layers.wind_height,
                 temperature: self.layer(MapLayer::Temperature),
                 pressure: self.layer(MapLayer::Pressure),
                 precipitation: self.layer(MapLayer::Precipitation),

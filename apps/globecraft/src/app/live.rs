@@ -30,6 +30,7 @@ pub(super) struct LiveQuery<'a> {
     pub(super) air_quality: bool,
     pub(super) point_clouds: bool,
     pub(super) wind: bool,
+    pub(super) wind_height: globecraft_data::wind::WindHeight,
     pub(super) temperature: bool,
     pub(super) pressure: bool,
     pub(super) precipitation: bool,
@@ -138,6 +139,7 @@ impl LiveState {
             globecraft_data::ViewQuery::from(*query.cam),
             wake(),
         );
+        self.wind.read_messages(query.wind_height.messages());
         self.wind
             .update(runtime, query.earth && query.wind, query.scene_unix, wake());
         self.temperature.update(

@@ -147,6 +147,12 @@ impl App {
                 }
                 json!({"layer": layer.code(), "opacity": self.settings.layers.opacity.get(layer)})
             }
+            LayerCommand::WindHeight(p) => {
+                let height = globecraft_data::wind::WindHeight::from_code(&p.height)
+                    .ok_or("height must be 10m, 100m, 850hpa, 700hpa, 500hpa or 250hpa")?;
+                self.settings.layers.wind_height = height;
+                json!({"height": height.code()})
+            }
             LayerCommand::CloudResolution(p) => {
                 use globecraft_data::settings::layers::CLOUD_RESOLUTIONS_PX;
                 let pixels = u32::try_from(p.pixels)

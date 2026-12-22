@@ -747,6 +747,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","point_clouds","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","cyclones","lightning","air_quality","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
+        "layer.windHeight",
+        "layer-wind-height",
+        "wind",
+        Live,
+        View,
+        r#"{"type":"object","properties":{"height":{"type":"string","enum":["10m","100m","850hpa","700hpa","500hpa","250hpa"],"description":"The height of the wind the Wind layer shows: 10 m or 100 m over the ground, or about 1.5 km (850hpa), 3 km (700hpa), 5.5 km (500hpa) or 10.5 km up (250hpa, the jet stream)"}},"required":["height"]}"#
+    ),
+    command!(
         "layer.cloudResolution",
         "layer-cloud-resolution",
         "cloud",

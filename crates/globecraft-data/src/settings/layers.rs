@@ -1,6 +1,7 @@
 //! Visible map layers, the basemap and terrain exaggeration, kept across launches.
 use crate::tiles::Provider;
 use crate::webcams::WebcamSource;
+use crate::wind::WindHeight;
 use globecraft_core::layers::{LayerSet, MapLayer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -32,6 +33,12 @@ pub struct LayerPreferences {
     pub flat_live_objects: bool,
     /// The widest cloud map kept, one of `CLOUD_RESOLUTIONS_PX`.
     pub cloud_resolution_px: u32,
+    /// The height the wind shows.
+    #[serde(
+        serialize_with = "serialize_wind_height",
+        deserialize_with = "deserialize_wind_height"
+    )]
+    pub wind_height: WindHeight,
     /// The opacity of the layers that have one (`MapLayer::WITH_OPACITY`).
     #[serde(
         serialize_with = "serialize_opacity",
@@ -337,6 +344,7 @@ impl Default for LayerPreferences {
             terrain_exaggeration: 1.0,
             flat_live_objects: false,
             cloud_resolution_px: DEFAULT_CLOUD_RESOLUTION_PX,
+            wind_height: WindHeight::default(),
             opacity: LayerOpacity::default(),
             webcams_switched: WebcamSwitches::default(),
             regional_terrain_off: RegionalTerrainOff::default(),
@@ -359,6 +367,19 @@ fn deserialize_layers<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Laye
 
 fn deserialize_basemap<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Provider, D::Error> {
     super::lenient::coded(deserializer, Provider::from_code)
+}
+
+fn serialize_wind_height<S: Serializer>(
+    height: &WindHeight,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(height.code())
+}
+
+fn deserialize_wind_height<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<WindHeight, D::Error> {
+    super::lenient::coded(deserializer, WindHeight::from_code)
 }
 
 fn deserialize_opacity<'de, D: Deserializer<'de>>(

@@ -107,6 +107,7 @@ Parameters are a JSON object; none is required unless marked.
 
 | Command | Name | What it does | Parameters | Assistant |
 | --- | --- | --- | --- | --- |
+| `layer.windHeight` | Wind Height | The height of the wind shown: near the ground, or up to the jet stream some 10 km up. The colours stretch with it, since the wind aloft is faster. | `height` (string), required: one of `10m`, `100m`, `850hpa`, `700hpa`, `500hpa`, `250hpa`: The height of the wind the Wind layer shows: 10 m or 100 m over the ground, or about 1.5 km (850hpa), 3 km (700hpa), 5.5 km (500hpa) or 10.5 km up (250hpa, the jet stream) | yes |
 | `layer.cloudResolution` | Cloud Detail | How fine a cloud map is kept: finer shows more detail close in, coarser loads and plays faster on the timeline. | `pixels` (integer), required: one of `2048`, `4096`, `8192`: The cloud map's width: finer shows more detail close in, coarser loads and plays faster on the timeline | yes |
 | `flight.select` | Select a Flight | Follows one plane: its track so far, where it flies from and to, and its position every few seconds. | `callsign` (string): Its callsign, for its route; left out, the one it reports<br>`hex` (string), required: The plane's transponder (ICAO 24-bit) address, 6 hex digits | yes |
 | `satellite.select` | Select a Satellite | Shows one full revolution of a satellite's orbit at its height, predicted from its orbital elements, and a card with its height and speed. | `norad` (string), required: The satellite's NORAD catalogue number, e.g. 25544 for the ISS | yes |

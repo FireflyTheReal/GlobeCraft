@@ -174,12 +174,17 @@ impl App {
             && let Some(field) = self.live.wind.field(unix)
         {
             let alpha = super::wind::SPEED_MAP_ALPHA * opacity.get(MapLayer::Wind);
+            let strength = self.settings.layers.wind_height.strength();
             jobs.push(job(
                 "wind-speed",
                 RasterData::default()
                     .hold(field.clone())
                     .setting(alpha.to_bits().into()),
-                globecraft_render::wind::speed_sample(field, super::wind::wind_colour, alpha),
+                globecraft_render::wind::speed_sample(
+                    field,
+                    move |speed| super::wind::wind_colour(speed / strength),
+                    alpha,
+                ),
             ));
         }
         if self.layer(MapLayer::Temperature)

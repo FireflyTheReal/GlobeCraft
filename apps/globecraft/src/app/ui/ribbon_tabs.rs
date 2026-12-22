@@ -302,7 +302,7 @@ impl App {
                     app.rain_big(ui);
                     app.clouds_big(ui);
                     app.layer_big(ui, MapLayer::Aurora);
-                    app.layer_big(ui, MapLayer::Wind);
+                    app.wind_big(ui);
                     app.layer_big(ui, MapLayer::Temperature);
                     app.layer_big(ui, MapLayer::Pressure);
                     app.layer_big(ui, MapLayer::AirQuality);
@@ -626,6 +626,41 @@ impl App {
                     );
                     if ui.radio(on, label).clicked() {
                         app.run_reporting("layer.cloudResolution", params);
+                        ui.close();
+                    }
+                }
+            },
+        );
+    }
+
+    /// The Wind layer's button: a click shows or hides it, its label opens the height of
+    /// the wind shown.
+    fn wind_big(&mut self, ui: &mut Ui) {
+        let layer = MapLayer::Wind;
+        if !Self::offers(layer) {
+            return;
+        }
+        let lang = self.lang;
+        big_with_menu(
+            ui,
+            self,
+            "layer.show",
+            json!({"layer": layer.code()}),
+            Look {
+                icon: Some(layer.icon()),
+                label: Some(short_layer_label(lang, layer)),
+                help: Some(lang.text(layer.label_key())),
+                ..Look::default()
+            },
+            |ui, app| {
+                ui.label(egui::RichText::new(lang.text("cmd-layer-wind-height")).strong())
+                    .on_hover_text(lang.text("cmd-layer-wind-height-help"));
+                for height in globecraft_data::wind::WindHeight::ALL {
+                    let params = json!({ "height": height.code() });
+                    let on = app.command_state("layer.windHeight", &params).checked;
+                    let label = lang.text(crate::app::wind::height_key(height));
+                    if ui.radio(on, label).clicked() {
+                        app.run_reporting("layer.windHeight", params);
                         ui.close();
                     }
                 }

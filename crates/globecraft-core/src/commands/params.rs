@@ -492,6 +492,11 @@ params! {
         pub visible: Option<bool>,
     }
 
+    /// `layer.windHeight`
+    pub struct SetWindHeight {
+        pub height: String,
+    }
+
     /// `layer.cloudResolution`
     pub struct CloudResolution {
         pub pixels: u64,

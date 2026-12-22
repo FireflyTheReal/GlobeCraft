@@ -381,7 +381,7 @@ fn distance_m((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
 /// `alpha`: the coloured map under the particles (`screen_raster`).
 pub fn speed_sample(
     field: std::sync::Arc<WindField>,
-    colour: fn(f32) -> [u8; 3],
+    colour: impl Fn(f32) -> [u8; 3] + Send + Sync + 'static,
     alpha: f32,
 ) -> crate::screen_raster::Sample {
     let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;

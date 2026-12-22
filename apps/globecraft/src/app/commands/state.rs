@@ -266,6 +266,8 @@ impl App {
                 on(str_param(params, "language")
                     .is_some_and(|l| l == self.locale.preference.code()))
             }
+            "layer.windHeight" => on(str_param(params, "height")
+                .is_some_and(|height| height == self.settings.layers.wind_height.code())),
             "layer.cloudResolution" => on(params
                 .get("pixels")
                 .and_then(Value::as_u64)

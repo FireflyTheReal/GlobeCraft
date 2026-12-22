@@ -323,6 +323,10 @@ impl TileSource {
         self.coverage
             .iter()
             .any(|&[w, s, e, n]| west < e && east > w && south < n && north > s)
+            && self
+                .outline
+                .as_ref()
+                .is_none_or(|name| super::outline::reaches(name, (z, x, y)))
     }
 
     /// A plain source's colour: its tiles are made, not downloaded.
