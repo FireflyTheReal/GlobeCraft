@@ -18,6 +18,7 @@ pub(in crate::app) mod icons;
 pub(in crate::app) mod layers_pane;
 mod measure_pane;
 mod navigation;
+pub(in crate::app) mod offline;
 pub(in crate::app) mod palette;
 mod panes;
 mod paths;

@@ -1446,9 +1446,14 @@ async fn fetch_source_tile(
 ) -> Result<FetchedTile, TileFailure> {
     let (provider, zoom, x, y, release) = unkey(k);
     let path = disk.path(k)?;
-    if revalidate.is_none()
-        && let Some((bytes, validity)) = disk.read(&path).await
-    {
+    let stored = match revalidate {
+        Some(_) => None,
+        None => match disk.read(&path).await {
+            None if fixture_source.is_none() => super::packs::packs().read(k).await,
+            found => found,
+        },
+    };
+    if let Some((bytes, validity)) = stored {
         if is_placeholder(&bytes) {
             let _ = disk.invalidate(&path).await;
             return Err(TileFailure::Unavailable);

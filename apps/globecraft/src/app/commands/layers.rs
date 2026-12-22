@@ -10,8 +10,9 @@ impl App {
     pub(super) fn run_layer(&mut self, command: LayerCommand) -> Result<Value, String> {
         Ok(match command {
             LayerCommand::Basemap(p) => {
-                let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap)
-                    .ok_or("unknown basemap; use satellite, wayback, streets, topo or plain")?;
+                let basemap = globecraft_data::tiles::Provider::from_code(&p.basemap).ok_or(
+                    "unknown basemap; use satellite, sentinel2, wayback, streets, topo or plain",
+                )?;
                 self.settings.layers.basemap = basemap;
                 // The plain basemap is the relief alone: it shows it in 3D.
                 if basemap.source().plain_colour().is_some() {

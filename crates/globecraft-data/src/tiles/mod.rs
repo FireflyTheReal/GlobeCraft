@@ -45,6 +45,8 @@ impl Provider {
     pub const PolarNorthDay: Provider = Provider(9);
     /// The same in the Antarctic projection.
     pub const PolarSouthDay: Provider = Provider(10);
+    /// The open Sentinel-2 mosaic of 2016, the imagery of offline regions (`packs`).
+    pub const Sentinel2: Provider = Provider(28);
 }
 
 impl Provider {
@@ -469,6 +471,7 @@ pub use source::{Access, Prefetch, SourceKind, TileSource};
 mod elevation;
 pub mod global_heights;
 mod outline;
+pub mod packs;
 pub mod regional;
 mod sheets;
 pub use cache::{

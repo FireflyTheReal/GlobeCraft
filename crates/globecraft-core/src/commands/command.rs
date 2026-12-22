@@ -18,6 +18,7 @@ pub enum Command {
     Layers(LayerCommand),
     Worlds(WorldCommand),
     Data(DataCommand),
+    Offline(OfflineCommand),
     Time(TimeCommand),
     Flights(FlightCommand),
     Satellites(SatelliteCommand),
@@ -157,6 +158,18 @@ pub enum DataCommand {
     Opacity(DataOpacity),
     Move(MoveData),
     ZoomTo(DataId),
+    Remove(DataId),
+}
+
+/// The regions kept for work without a network: `offline.*`, and `ui.offline`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OfflineCommand {
+    Open,
+    Save(SaveRegion),
+    List,
+    Show(DataId),
+    Stop(DataId),
+    Resume(DataId),
     Remove(DataId),
 }
 
@@ -391,6 +404,13 @@ command_table! {
     "file.cancelScreenshot" => Files(FileCommand::CancelScreenshot),
     "file.exportSettings" => Files(FileCommand::ExportSettings),
     "file.importSettings" => Files(FileCommand::ImportSettings),
+    "ui.offline" => Offline(OfflineCommand::Open),
+    "offline.save" => Offline(OfflineCommand::Save(SaveRegion)),
+    "offline.list" => Offline(OfflineCommand::List),
+    "offline.show" => Offline(OfflineCommand::Show(DataId)),
+    "offline.stop" => Offline(OfflineCommand::Stop(DataId)),
+    "offline.resume" => Offline(OfflineCommand::Resume(DataId)),
+    "offline.remove" => Offline(OfflineCommand::Remove(DataId)),
     "ui.addData" => Data(DataCommand::OpenAddData),
     "data.add" => Data(DataCommand::Add(AddData)),
     "data.source" => Data(DataCommand::Source(ShowSource)),

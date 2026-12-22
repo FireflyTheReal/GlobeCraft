@@ -84,6 +84,9 @@ pub struct TileSource {
     #[serde(default)]
     pub attribution_key: Option<String>,
     pub prefetch: Prefetch,
+    /// Its terms allow a region of it to be downloaded and kept (`packs`).
+    #[serde(default)]
+    pub offline: bool,
     /// Downloads from this source at once.
     #[serde(default = "default_max_parallel")]
     pub max_parallel: u8,
@@ -484,6 +487,7 @@ mod tests {
             attribution: String::new(),
             attribution_key: None,
             prefetch: Prefetch::Allowed,
+            offline: false,
             max_parallel: 4,
             opt_in: false,
             revalidate_days: None,

@@ -10,8 +10,9 @@ use eframe::egui::{self, Ui};
 use globecraft_core::{layers::MapLayer, units::RulerUnit};
 use serde_json::{Value, json};
 
-const BASEMAPS: [(&str, &str, &str); 5] = [
+const BASEMAPS: [(&str, &str, &str); 6] = [
     ("satellite", "basemap", "ribbon-basemap-satellite"),
+    ("sentinel2", "basemap", "ribbon-basemap-sentinel2"),
     ("streets", "road", "ribbon-basemap-streets"),
     ("topo", "terrain", "ribbon-basemap-topo"),
     ("wayback", "history", "ribbon-basemap-wayback"),

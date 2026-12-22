@@ -450,7 +450,15 @@ params! {
         pub direction: Option<String>,
     }
 
-    /// `data.zoomTo` and `data.remove`
+    /// `offline.save`
+    pub struct SaveRegion {
+        pub name: Option<String>,
+        pub radius_km: Option<f64>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+    }
+
+    /// `data.zoomTo`, `data.remove` and the `offline.*` commands on one region
     pub struct DataId {
         pub id: u64,
     }

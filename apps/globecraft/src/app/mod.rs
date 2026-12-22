@@ -784,6 +784,7 @@ impl eframe::App for App {
         self.menu_windows(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
+        self.offline_window(ui);
         self.photo_window(ui);
         self.webcam_window(ui);
         self.command_search_window(ui);

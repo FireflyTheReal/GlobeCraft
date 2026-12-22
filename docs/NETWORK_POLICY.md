@@ -52,6 +52,7 @@ ahead; "visible only" means the source's policy forbids it.
 | Source | Host | Requests in flight | Prefetch | User agent |
 | --- | --- | --- | --- | --- |
 | Satellite (Esri World Imagery) | `server.arcgisonline.com` | up to 6 at once | prefetch | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
+| Open satellite (Sentinel-2 cloudless 2016) | `tiles.maps.eox.at` | up to 6 at once | prefetch | same as above |
 | Historical imagery (Esri Wayback) | `wayback.maptiles.arcgis.com` | up to 6 at once | prefetch | same as above |
 | Streets (OpenStreetMap) | `tile.openstreetmap.org` | up to 2 at once | visible only | same as above |
 | Terrain/Topography (OpenTopoMap) | `tile.opentopomap.org` | up to 2 at once | visible only | same as above |
@@ -124,6 +125,23 @@ Digitraffic accepted them. Digitraffic requires gzip encoding, which the app's c
 sends. On 2026-11-07 a user-supplied TomTom key returned an authenticated 256×256 PNG
 tile with the app's exact URL, header and `GlobeCraft/<version> (traffic; TomTom)` agent; the
 key was not stored.
+
+## Offline regions
+
+A region the user saves (File › Offline Regions, `offline.save`) downloads the tiles of
+one place and keeps them until they remove it: Sentinel-2 cloudless 2016 from
+`tiles.maps.eox.at` (CC BY 4.0) and Mapterhorn's terrain from `tiles.mapterhorn.com`, up
+to three at once from each and 20,000 in all, stopping while Work Offline is on. No other
+source is taken: Esri allows its basemaps offline only as its own packages in its own
+software, and OpenStreetMap's and OpenTopoMap's tile servers forbid bulk downloads
+(`offline` in `sources.json`; checked 2026-12-22). They live in the settings folder
+(`offline/`), not the cache.
+
+## ArcGIS Living Atlas
+
+Data Sources › Living Atlas asks `www.arcgis.com` for Esri's public list when the user
+searches, without a key. A service added from it is a user-added layer (below), its host
+the publisher's.
 
 ## User-added layers
 

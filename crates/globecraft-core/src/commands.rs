@@ -615,6 +615,63 @@ pub const COMMANDS: &[CommandSpec] = &[
         Files,
         NO_PARAMS
     ),
+    // Offline regions.
+    command!(
+        "ui.offline",
+        "ui-offline",
+        "save",
+        File,
+        Interface,
+        NO_PARAMS
+    ),
+    command!(
+        "offline.save",
+        "offline-save",
+        "save",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"name":{"type":"string"},"radius_km":{"type":"number","description":"From the middle to the sides, 1 to 1000; left out, what the view shows"},"lat":{"type":"number","description":"Left out, the view's centre"},"lon":{"type":"number"}}}"#
+    ),
+    command!(
+        "offline.list",
+        "offline-list",
+        "save",
+        File,
+        View,
+        NO_PARAMS
+    ),
+    command!(
+        "offline.show",
+        "offline-show",
+        "save",
+        File,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.stop",
+        "offline-stop",
+        "save",
+        File,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.resume",
+        "offline-resume",
+        "save",
+        File,
+        Files,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
+    command!(
+        "offline.remove",
+        "offline-remove",
+        "save",
+        File,
+        Destructive,
+        r#"{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}"#
+    ),
     // Data the user adds.
     command!(
         "ui.addData",
@@ -720,7 +777,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "basemap",
         Map,
         View,
-        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","wayback","streets","topo","plain"],"description":"plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
+        r#"{"type":"object","properties":{"basemap":{"type":"string","enum":["satellite","sentinel2","wayback","streets","topo","plain"],"description":"sentinel2: open imagery of 2016 at 10 m, the one offline regions hold; plain: no imagery, the relief and buildings in one colour under the sun"}},"required":["basemap"]}"#
     ),
     command!(
         "layer.waybackRelease",

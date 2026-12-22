@@ -1,5 +1,5 @@
 {
-  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none; `outline` names a country outline (tiles/outlines/) its heights are kept inside, for a source that answers beyond its country with a coarse fill of its own (IGN outside France). ArcGIS ImageServers are asked with `noData=-9999`: without it a block with some data wrote 0 m where it had none, pits along the Czech border in Saxony (13 Dec 2026); their disk caches moved to `_v2` folders then. Strings ending in `_key` name a translated text. `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
+  "comment": "Tile sources as data (roadmap 1.2). `id` is part of every tile key and of the disk cache: never reuse or renumber one. `kind`: imagery (photographs, faded smoothly between levels), map (drawn maps with text), elevation (Terrarium heights), overlay (drawn over the basemap), regional_elevation (finer heights laid over the elevation tiles they cover, regional.rs), bathymetry (Terrarium depths laid in under the sea while the Seafloor is shown). `access.template` takes {z}, {x} and {y}; a `bbox` access takes the tile's Web Mercator edges {xmin}, {ymin}, {xmax}, {ymax} and its pixels {size}. `coverage` lists a regional source's boxes [west, south, east, north] in degrees; `nodata` is a height value it writes where it has none; `outline` names a country outline (tiles/outlines/) its heights are kept inside, for a source that answers beyond its country with a coarse fill of its own (IGN outside France). ArcGIS ImageServers are asked with `noData=-9999`: without it a block with some data wrote 0 m where it had none, pits along the Czech border in Saxony (13 Dec 2026); their disk caches moved to `_v2` folders then. Strings ending in `_key` name a translated text. `offline` marks a source whose terms allow a region of it to be downloaded and kept (packs.rs). `max_parallel` caps downloads from the source at once (the OpenStreetMap tile policy asks for at most two). `revalidate_days`: tiles kept on disk longer are shown and asked for again in the background with their ETag or date; leave it out for tiles that never change.",
   "sources": [
     {
       "id": 0,
@@ -20,6 +20,25 @@
       "max_parallel": 6,
       "revalidate_days": 180,
       "notes": "blankTile=false: missing tiles answer 404 instead of the 'Map data not yet available' image, so coarser imagery stands in. Distinct tiles exist past z17 (probed z18-z20)."
+    },
+    {
+      "id": 28,
+      "code": "sentinel2",
+      "name": "Open satellite (Sentinel-2 cloudless 2016)",
+      "name_key": "provider-sentinel2-label",
+      "kind": "imagery",
+      "basemap": true,
+      "access": {
+        "type": "xyz",
+        "template": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+      },
+      "max_zoom": 14,
+      "cache_dir": "s2cloudless_2016",
+      "attribution": "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)",
+      "prefetch": "allowed",
+      "offline": true,
+      "max_parallel": 6,
+      "notes": "The 2016 mosaic (10 m) alone is CC BY 4.0; the later years are CC BY-NC-SA. s2maps.eu allows the service in applications and downloading its rendered tiles (checked 2026-12-22)."
     },
     {
       "id": 3,
@@ -108,6 +127,7 @@
       "cache_dir": "mapterhorn_dem",
       "attribution": "© Mapterhorn (mapterhorn.com/attribution)",
       "prefetch": "allowed",
+      "offline": true,
       "max_parallel": 6
     },
     {

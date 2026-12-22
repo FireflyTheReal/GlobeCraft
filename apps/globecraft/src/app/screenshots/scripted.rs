@@ -6,7 +6,7 @@ const DRAWN_EVERY_SECONDS: f32 = 2.0;
 /// Runs the script in `GLOBECRAFT_SHOT_SCRIPT` (a JSON file) and saves its pictures in
 /// `GLOBECRAFT_SHOTS`. The script is a list of steps: `{"run": "camera.set", "params":
 /// {…}}` runs a command, `{"settle": 8}` waits up to that many seconds for the view to
-/// come to rest, `{"save": "name"}` saves the window. Manual: most views need the
+/// come to rest, `{"wait": 8}` the whole time, `{"save": "name"}` saves the window. Manual: most views need the
 /// network.
 #[test]
 #[ignore = "manual: runs the script in GLOBECRAFT_SHOT_SCRIPT"]
@@ -36,6 +36,14 @@ fn scripted_screenshots() {
                 // over a city took 6 GB.
                 let _ = h.render();
             }
+        }
+        if let Some(seconds) = step["wait"].as_f64() {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
+            while std::time::Instant::now() < until {
+                h.step();
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let _ = h.render();
         }
         if let Some(name) = step["save"].as_str() {
             save(&mut h, &dir, name);

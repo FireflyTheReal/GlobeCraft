@@ -99,6 +99,7 @@ const COMMANDS: &[Action] = &[
     item(File, "time.exportMovie", None),
     item(File, "file.exportSettings", None),
     item(File, "file.importSettings", None),
+    item(File, "ui.offline", None),
     toggle(File, "app.workOffline", None),
     item(Edit, "edit.undo", Some("edit-undo-action")),
     item(Edit, "edit.redo", Some("edit-redo-action")),

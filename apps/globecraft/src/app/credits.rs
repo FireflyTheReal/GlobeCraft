@@ -111,6 +111,9 @@ impl App {
             credits.push(base);
         }
         let earth = self.explorer.on_earth();
+        if self.terrain_active() {
+            credits.push(Provider::TerrainDem.attribution(lg).to_owned());
+        }
         credits.extend(self.regional_terrain_credits(lg));
         if self.terrain_active() && self.settings.layers.seafloor {
             credits.push(SEAFLOOR_CREDIT.to_owned());
