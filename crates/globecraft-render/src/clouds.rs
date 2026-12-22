@@ -398,7 +398,8 @@ pub fn paint_from_above(
     let layer = raised(basis.model.geometry(), CLOUD_LAYER_KM);
     let picture = Rect::from_min_size(Pos2::ZERO, emath::vec2(width as f32, height as f32));
     // The level whose texels match a pixel at the view's centre.
-    let pixel_km = (eye_km - CLOUD_LAYER_KM).max(0.1) * 2.0 * VERTICAL_FOV_HALF_TAN / height as f64;
+    let pixel_km =
+        (eye_km - CLOUD_LAYER_KM).max(0.1) * 2.0 * globecraft_core::fov::half_tan() / height as f64;
     let widths: Vec<u32> = clouds
         .map
         .levels
