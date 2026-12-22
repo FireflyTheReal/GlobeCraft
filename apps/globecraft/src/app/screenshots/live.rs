@@ -186,7 +186,7 @@ fn selected_flight_screenshot() {
 
 /// Roadmap 13.6 and G: every kind of aircraft with its own symbol (made-up flights
 /// over the Strait of Dover from a local server), ships coloured by type and sized by
-/// length (OpenSeaFeed), and satellites by group at their real height, predicted with
+/// length, and satellites by group at their real height, predicted with
 /// SGP4 from CelesTrak's elements, with the legend. Needs the network. Manual.
 #[test]
 #[ignore = "manual: renders aircraft, ship and satellite symbols"]
@@ -588,9 +588,9 @@ fn aircraft_are_replayed_from_the_session() {
     assert!(h.state().time_dim(MapLayer::Flights) < 1.0);
 }
 
-/// The ships layer as it loads from the network: OpenSeaFeed's worldwide snapshot,
-/// or while it fails (it has hung since 13 Dec 2026) Open Waters AIS for the view's
-/// area. Prints the credit shown. Manual: needs the network.
+/// The ships layer as it loads from the network: the world from far out, then a crowded
+/// strait, then a ship picked there. Prints how long each took, and the credits.
+/// Manual: needs the network.
 #[test]
 #[ignore = "manual: loads live ships from the network"]
 fn live_ships_screenshot() {
@@ -601,33 +601,66 @@ fn live_ships_screenshot() {
     let mut settings = Settings::default();
     settings.set_layer_visible(globecraft_core::layers::MapLayer::Vessels, true);
     let mut h = harness_with(settings);
-    h.state_mut()
-        .run(
-            "camera.set",
-            json!({"lat": 53.8, "lon": 8.6, "altitude_km": 250.0, "tilt_deg": 0.0, "heading_deg": 0.0}),
-        )
-        .unwrap();
-    let started = std::time::Instant::now();
-    // Until the worldwide feed's ships or Open Waters' show (Finland's come first).
-    let settled = |app: &App| {
-        let credit = app.live.vessels.credits(app.lang).join(" ");
-        !app.live.vessels.snapshot().is_empty() && !credit.contains("Fintraffic")
+    let near = |app: &App, lat: f64, lon: f64| {
+        let ships = app.live.vessels.snapshot().iter();
+        ships
+            .filter(|ship| (ship.lat - lat).abs() < 1.0 && (ship.lon - lon).abs() < 1.0)
+            .count()
     };
-    while !settled(h.state()) && started.elapsed().as_secs() < 150 {
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(250));
+    for (name, lat, lon, altitude_km) in [
+        ("35-ships-world", 25.0, 60.0, 14_000.0),
+        ("35-ships-singapore", 1.2, 103.8, 90.0),
+    ] {
+        h.state_mut()
+            .run(
+                "camera.set",
+                json!({"lat": lat, "lon": lon, "altitude_km": altitude_km, "tilt_deg": 0.0, "heading_deg": 0.0}),
+            )
+            .unwrap();
+        let started = std::time::Instant::now();
+        let mut shown = (0, 0);
+        while started.elapsed().as_secs() < 25 {
+            h.step();
+            let now = (
+                h.state().live.vessels.snapshot().len(),
+                near(h.state(), lat, lon),
+            );
+            if now != shown {
+                shown = now;
+                let after = started.elapsed().as_secs_f64();
+                println!(
+                    "{name}: {} ships ({} near) after {after:.1} s",
+                    now.0, now.1
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(shown.0 > 0, "no ships");
+        settle(&mut h, 2.0);
+        save(&mut h, &dir, name);
     }
     let lang = h.state().lang;
     println!(
-        "ships after {:.0} s: {}; {}; credit {:?}",
-        started.elapsed().as_secs_f64(),
-        h.state().live.vessels.snapshot().len(),
+        "{}; credits {:?}",
         h.state().live.vessels.status(lang),
         h.state().live.vessels.credits(lang)
     );
-    assert!(!h.state().live.vessels.snapshot().is_empty(), "no ships");
-    settle(&mut h, 3.0);
-    save(&mut h, &dir, "35-live-ships");
+    let ships = h.state().live.vessels.snapshot().to_vec();
+    let picked = ships
+        .iter()
+        .filter(|ship| ship.speed_knots.is_some_and(|speed| speed > 8.0) && !ship.name.is_empty())
+        .min_by(|a, b| {
+            let far =
+                |ship: &globecraft_data::vessels::Vessel| (ship.lat - 1.2).hypot(ship.lon - 103.8);
+            far(a).total_cmp(&far(b))
+        })
+        .expect("a ship under way");
+    h.state_mut()
+        .run("vessel.select", json!({"mmsi": picked.mmsi}))
+        .unwrap();
+    settle(&mut h, 6.0);
+    println!("picked: {:?}", h.state_mut().selected_vessel());
+    save(&mut h, &dir, "35-ships-picked");
 }
 
 /// F1: a ship picked (here by its command), its Ship tab, and followed from behind

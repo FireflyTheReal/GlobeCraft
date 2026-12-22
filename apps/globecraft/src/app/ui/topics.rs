@@ -145,7 +145,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
         title: "ribbon-group-tracking",
         layers: &[
             downloaded(MapLayer::Flights, "OpenSky Network, ADSB.lol", None),
-            downloaded(MapLayer::Vessels, "OpenSeaFeed, Digitraffic", None),
+            downloaded(MapLayer::Vessels, "Open Waters AIS, Digitraffic", None),
             downloaded(MapLayer::Satellites, "CelesTrak", None),
             downloaded(MapLayer::Traffic, "TomTom", Some(keys::TOMTOM)),
             downloaded(
