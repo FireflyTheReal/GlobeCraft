@@ -630,7 +630,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         Network,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
     ),
     command!(
         "data.source",
@@ -663,6 +663,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         View,
         r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to look for in the library's names, descriptions and categories (ocean, earth, hazards); empty lists the whole library"}}}"#
+    ),
+    command!(
+        "data.atlas",
+        "data-atlas",
+        "search",
+        Map,
+        Network,
+        r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to look for among ArcGIS Living Atlas's map and image services (land cover, drought, soil); English finds the most. Left out, the page opens empty"}}}"#
     ),
     command!(
         "data.show",

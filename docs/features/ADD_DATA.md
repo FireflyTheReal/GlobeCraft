@@ -9,7 +9,7 @@ reworked 2026-11-29 (Julien: adding data is not needed, have it ready).
 - Ribbon → Layers → My data → **Data Sources**, File → **Data Sources…**, Command
   Search, or Layers pane → My data (`ui.addData`, id kept for saved shortcuts).
 - The assistant uses `data.add` with a library `preset`, or a `url` and its `kind`
-  (`tiles`, `wms`, `features`). Commands take web addresses only; files on this computer
+  (`tiles`, `wms`, `arcgis`, `features`). Commands take web addresses only; files on this computer
   are added through the window.
 
 ## The window
@@ -17,6 +17,7 @@ reworked 2026-11-29 (Julien: adding data is not needed, have it ready).
 | Tab | What it holds | Notes |
 | --- | --- | --- |
 | Sources | The built-in layers that download their data (terrain, buildings, street-level photos, roads, traffic, the live feeds), then the library (`user_data/presets.rs`) by category | One switch each. A built-in source's switch is its layer's (`layer.show`); a library source's adds its layer the first time (`data.add`), then shows or hides it (`data.show`). Licence, commercial use and longevity under each library source; a source that takes a key (traffic: TomTom; street photos: Mapillary, optional) has its key field in its row. `data-sources.yml` fetches a sample from each library source |
+| Living Atlas | A search of Esri's ArcGIS Living Atlas of the World: its map and image services open to anyone (2026-12-22), each with its publisher, terms and page | `data.atlas` opens it with a search; Add is `data.add` with `kind` `arcgis`, which takes any public `MapServer` or `ImageServer` address. A service is asked first how it is drawn: its ready tiles where they are Web Mercator's, else a picture per tile, no finer than its pixels. Left out: services needing an account, and those that only hand out values (LERC tiles). Its legend is the service's own list |
 | Keys | Every service that takes a key | The same page as Settings → Keys |
 | Web map (advanced) | XYZ or WMTS REST tiles; a WMS | Template placeholders: `{z}`, `{x}`, `{y}`, `{-y}` (TMS), `{bbox}` (EPSG:3857 metres, for WMS), `{date}` (yesterday, UTC). WMS: Load layers reads GetCapabilities. Test fetches the tile under 0°, 0° at level 2 |
 | Points and lines (advanced) | GeoJSON, GPX, CSV from a file or URL | CSV finds `lat`/`latitude`/`y` and `lon`/`lng`/`longitude`/`x` columns and `,` `;` tab or `|`. A URL can reload every N minutes. Test reads it and counts points and lines |
@@ -38,5 +39,4 @@ under the layer. The list is saved as `user_layers` in `settings.json`.
 - Features (`user_data/vector.rs`): up to 2 million vertices; lines clipped to the view,
   points with names kept 70 points apart, at most 150 names per layer.
 
-Limits: Web Mercator only (no polar views), no MBTiles, PMTiles, OGC API or ArcGIS REST
-yet, no legends.
+Limits: Web Mercator only (no polar views); no OGC API, and of ArcGIS no feature services.

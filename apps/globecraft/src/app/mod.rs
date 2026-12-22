@@ -621,6 +621,7 @@ impl eframe::App for App {
             },
         );
         let scene = self.imagery_time();
+        self.receive_arcgis_layers();
         self.user_layers.update(
             ctx,
             &self.runtime,

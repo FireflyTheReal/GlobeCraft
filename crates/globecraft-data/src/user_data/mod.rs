@@ -3,6 +3,7 @@
 //! computer or a URL, refreshed at an interval when it is a live feed. Each becomes a
 //! user layer with its own visibility, opacity and place in the order, saved in the
 //! settings. KML and KMZ keep their own path: they open into My Places.
+mod arcgis;
 pub(crate) mod capabilities;
 mod legend;
 pub mod presets;
@@ -11,8 +12,9 @@ pub(crate) mod raster;
 mod saved;
 mod vector;
 
+pub use arcgis::{ArcgisMap, AtlasItem, arcgis_map, search_atlas, service_address};
 pub use capabilities::{WmsLayer, wms_layers};
-pub use legend::{legend_image, legend_url, wms_legend_url};
+pub use legend::{LegendEntry, LegendPicture, legend, legend_url, wms_legend_url};
 pub use properties::format_time_utc;
 pub(crate) mod archive;
 pub use archive::{ArchiveInfo, MBTILES_PREFIX, PMTILES_PREFIX, describe_archive};

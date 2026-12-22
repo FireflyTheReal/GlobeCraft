@@ -691,6 +691,17 @@ impl App {
                     .get(ui.ctx(), &self.runtime, &layer)
                 {
                     Some(LegendImage::Ready(texture)) => image_legend(ui, &texture),
+                    // Symbol by symbol, it can run to dozens of rows: folded here,
+                    // open in the Legend.
+                    Some(LegendImage::Entries(entries)) => {
+                        ui.indent(("user_layer_legend", layer.id), |ui| {
+                            egui::CollapsingHeader::new(lang.text("legend-title"))
+                                .id_salt(("user_layer_legend", layer.id))
+                                .show(ui, |ui| {
+                                    crate::app::user_layers::legend_entries(ui, &entries);
+                                });
+                        });
+                    }
                     Some(LegendImage::Failed) => note(ui, t, lang.text("legend-map-layer-failed")),
                     Some(LegendImage::Loading) | None => {}
                 }

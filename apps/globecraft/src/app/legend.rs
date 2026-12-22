@@ -623,6 +623,9 @@ impl App {
                                 let fit = ((ui.available_width() - 4.0).max(1.0) / size.x).min(1.0);
                                 ui.image((texture.id(), size * fit));
                             }
+                            Some(LegendImage::Entries(entries)) => {
+                                super::user_layers::legend_entries(ui, &entries);
+                            }
                             Some(LegendImage::Failed) => {
                                 ui.label(lang.text("legend-map-layer-failed"));
                             }
