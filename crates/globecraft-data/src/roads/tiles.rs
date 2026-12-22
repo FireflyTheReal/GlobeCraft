@@ -171,6 +171,7 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<RoadTile> {
     // (kind, under construction) and the line.
     let mut lines: Vec<((String, bool), Points)> = Vec::new();
     let mut names: Vec<(String, TileLine)> = Vec::new();
+    let names_language = crate::map_names::language();
     let mut extent = 4096.0;
     for layer in &layers {
         extent = f64::from(layer.extent.max(1));
@@ -197,10 +198,8 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<RoadTile> {
             for part in &feature.parts {
                 if layer.name == "transportation" {
                     lines.push(((kind.clone(), construction), part.clone()));
-                } else if let Some(name) = text("name_en")
-                    .or_else(|| text("name:latin"))
-                    .or_else(|| text("name"))
-                    .or_else(|| text("ref"))
+                } else if let Some(name) =
+                    crate::map_names::pick(names_language, text).or_else(|| text("ref"))
                 {
                     names.push((name, (kind.clone(), part.clone())));
                 }

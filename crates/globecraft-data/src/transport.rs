@@ -233,9 +233,7 @@ pub(crate) fn decode(key: TileKey, bytes: &[u8]) -> Option<TransportTile> {
                     }
                 }
                 "aerodrome_label" if feature.kind == GeomType::Point => {
-                    let name = text("name_en")
-                        .or_else(|| text("name:latin"))
-                        .or_else(|| text("name"));
+                    let name = crate::map_names::pick(crate::map_names::language(), text);
                     for &(x, y) in feature.parts.iter().flatten() {
                         if !(0.0..extent).contains(&x) || !(0.0..extent).contains(&y) {
                             continue;

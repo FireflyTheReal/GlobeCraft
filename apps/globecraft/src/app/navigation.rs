@@ -36,6 +36,7 @@ impl App {
         self.locale.preference = preference;
         self.locale.system = sys_locale::get_locale().unwrap_or_default();
         self.lang = preference.resolve(&self.locale.system);
+        globecraft_data::map_names::set_language(self.lang);
         self.saved.writer.language(preference);
         self.status = self.lang.text("app-ready-status").into();
         // No private Explorer field access: keep user state intact on language changes.

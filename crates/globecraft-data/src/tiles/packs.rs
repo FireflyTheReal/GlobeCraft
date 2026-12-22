@@ -1,5 +1,5 @@
-//! Offline regions: the open satellite imagery (Sentinel-2) and the terrain of a place,
-//! downloaded once and kept until the user removes them, for work without a network.
+//! Offline regions: the open satellite imagery (Sentinel-2), the terrain and the map
+//! (`map`: borders, names, roads…) of a place, downloaded once and kept until the user removes them, for work without a network.
 //! Only sources that allow copies are taken (`TileSource::offline`): Esri's terms allow
 //! its imagery offline in its own packages and software alone, OpenStreetMap's tile
 //! policy forbids bulk downloads. Regions live in the settings folder, which cache
@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
+
+mod map;
 
 /// The most tiles a region takes; a wider one stops at a coarser level.
 const MAX_TILES: usize = 20_000;
@@ -34,6 +36,9 @@ const PAUSED_CHECK: Duration = Duration::from_secs(1);
 /// and 100 kB over Bonn (2026-12-22); the imagery's varies the more.
 const IMAGERY_TILE_BYTES: u64 = 10_000;
 const TERRAIN_TILE_BYTES: u64 = 100_000;
+/// A removed region's files still in use are deleted this much later, so many times.
+const DELETE_AGAIN: Duration = Duration::from_millis(500);
+const DELETE_ATTEMPTS: usize = 60;
 const MAX_TILE_BYTES: u64 = 16 * 1024 * 1024;
 /// No limit on a region's own size but `MAX_TILES`.
 const NO_LIMIT_BYTES: u64 = 1 << 50;
@@ -100,13 +105,14 @@ impl Region {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     keys: Vec<TileKey>,
+    map: Vec<(usize, crate::tile_grid::TileKey)>,
     pub imagery_zoom: u8,
     pub terrain_zoom: u8,
 }
 
 impl Plan {
     pub fn tiles(&self) -> usize {
-        self.keys.len()
+        self.keys.len() + self.map.len()
     }
     /// About how much it takes on disk.
     pub fn estimated_bytes(&self) -> u64 {
@@ -116,7 +122,8 @@ impl Plan {
                 Provider::TerrainDem => TERRAIN_TILE_BYTES,
                 _ => IMAGERY_TILE_BYTES,
             })
-            .sum()
+            .sum::<u64>()
+            + map::estimated_bytes(&self.map)
     }
     /// The imagery's finest pixels on the ground at `lat` (metres).
     pub fn imagery_pixel_m(&self, lat: f64) -> f64 {
@@ -125,9 +132,12 @@ impl Plan {
 }
 
 /// The tiles of `region`, coarse levels first: every level of both sources, as fine as
-/// `MAX_TILES` allows.
+/// `MAX_TILES` allows, and the map.
 pub fn plan(region: &Region) -> Plan {
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        map: map::plan(region),
+        ..Plan::default()
+    };
     let sources = [
         (
             Provider::Sentinel2,
@@ -203,6 +213,10 @@ struct Description {
     complete: bool,
     #[serde(default)]
     bytes: u64,
+    /// The format of its map (`map::FORMAT`); a region of before the map has none, and
+    /// shows as incomplete until it is resumed.
+    #[serde(default)]
+    map: u32,
 }
 
 struct Pack {
@@ -210,6 +224,7 @@ struct Pack {
     region: Region,
     folder: PathBuf,
     disk: DiskCache,
+    map: map::MapTiles,
     tiles: usize,
     done: AtomicUsize,
     bytes: AtomicU64,
@@ -221,16 +236,18 @@ struct Pack {
 impl Pack {
     fn new(folder: PathBuf, about: Description) -> Self {
         let tiles = plan(&about.region).tiles();
+        let complete = about.complete && about.map == map::FORMAT;
         Self {
             region: about.region,
             disk: DiskCache::with_budget(folder.clone(), NO_LIMIT_BYTES),
+            map: map::MapTiles::new(&folder),
             folder,
             tiles,
-            done: AtomicUsize::new(if about.complete { tiles } else { 0 }),
+            done: AtomicUsize::new(if complete { tiles } else { 0 }),
             bytes: AtomicU64::new(about.bytes),
             running: AtomicBool::new(false),
             stop: AtomicBool::new(false),
-            complete: AtomicBool::new(about.complete),
+            complete: AtomicBool::new(complete),
             about: Mutex::new(about),
         }
     }
@@ -243,6 +260,7 @@ impl Pack {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             about.complete = self.complete.load(Ordering::Acquire);
             about.bytes = self.bytes.load(Ordering::Acquire);
+            about.map = map::FORMAT;
             about.clone()
         };
         let text = serde_json::to_vec_pretty(&about)?;
@@ -269,6 +287,21 @@ impl Pack {
             done: self.done.load(Ordering::Acquire).min(self.tiles),
             bytes: self.bytes.load(Ordering::Acquire),
         }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    /// Waits while the network is off (Work Offline); an error once stopped.
+    async fn network(&self) -> Result<(), crate::Error> {
+        while crate::network::offline() && !self.stopped() {
+            tokio::time::sleep(PAUSED_CHECK).await;
+        }
+        if self.stopped() {
+            return Err(crate::Error::msg("stopped"));
+        }
+        Ok(())
     }
 
     fn holds(&self, key: TileKey) -> bool {
@@ -379,6 +412,7 @@ impl Packs {
                 region,
                 complete: false,
                 bytes: 0,
+                map: map::FORMAT,
             },
         ));
         pack.describe()?;
@@ -421,8 +455,48 @@ impl Packs {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|kept| !Arc::ptr_eq(kept, &pack));
-        std::fs::remove_dir_all(&pack.folder)?;
+        // Without its description the folder is no region any more, whatever happens to
+        // the rest: Windows keeps a file until its last reader has closed it.
+        let folder = pack.folder.clone();
+        drop(pack);
+        std::fs::remove_file(folder.join(DESCRIPTION))?;
+        if std::fs::remove_dir_all(&folder).is_err() {
+            std::thread::spawn(move || {
+                for _ in 0..DELETE_ATTEMPTS {
+                    std::thread::sleep(DELETE_AGAIN);
+                    if std::fs::remove_dir_all(&folder).is_ok() || !folder.exists() {
+                        return;
+                    }
+                }
+                crate::log_line!("Offline region: {} could not be deleted", folder.display());
+            });
+        }
         Ok(())
+    }
+
+    /// Tile `key` of the disk cache `file` (borders, roads…) from a region that has it.
+    pub(crate) async fn read_map(
+        &self,
+        file: &std::ffi::OsStr,
+        key: crate::tile_grid::TileKey,
+        version: &str,
+    ) -> Option<crate::boundaries::osm_tiles::store::Stored> {
+        for pack in self.all() {
+            if let Some(found) = pack.map.read(file, key, version).await {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// The archives the disk cache `file` was filled from, as a region noted them.
+    pub(crate) async fn map_template(&self, file: &std::ffi::OsStr) -> Option<String> {
+        for pack in self.all() {
+            if let Some(found) = pack.map.template(file).await {
+                return Some(found);
+            }
+        }
+        None
     }
 
     /// A tile's bytes from a region that has it.
@@ -439,10 +513,11 @@ impl Packs {
     }
 }
 
-/// Downloads what `pack` lacks, both sources side by side.
+/// Downloads what `pack` lacks: imagery, terrain and map side by side.
 async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
     let keys = plan(&pack.region).keys;
     let missed = Arc::new(AtomicUsize::new(0));
+    let map = tokio::spawn(map::download(pack.clone(), wake.clone()));
     let mut workers = tokio::task::JoinSet::new();
     for provider in [Provider::Sentinel2, Provider::TerrainDem] {
         let queue: Vec<TileKey> = keys
@@ -456,7 +531,7 @@ async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
             let (queue, next) = (queue.clone(), next.clone());
             workers.spawn(async move {
                 while let Some(&key) = queue.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if pack.stop.load(Ordering::Acquire) {
+                    if pack.stopped() {
                         return;
                     }
                     match keep(&pack, key).await {
@@ -475,10 +550,13 @@ async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
         }
     }
     while workers.join_next().await.is_some() {}
-    let whole = !pack.stop.load(Ordering::Acquire) && missed.load(Ordering::Acquire) == 0;
+    let map_whole = map.await.is_ok_and(|missed| missed == 0);
+    let whole = !pack.stopped() && map_whole && missed.load(Ordering::Acquire) == 0;
     pack.complete.store(whole, Ordering::Release);
     if let Ok(bytes) = pack.disk.usage_bytes().await {
-        pack.bytes.store(bytes, Ordering::Release);
+        // The map's files lie in the same folder; the imagery's count leaves them out.
+        pack.bytes
+            .store(bytes + pack.map.bytes(), Ordering::Release);
     }
     pack.running.store(false, Ordering::Release);
     // A region removed meanwhile has no folder to write to.
@@ -500,12 +578,7 @@ async fn keep(pack: &Pack, key: TileKey) -> Result<(), crate::Error> {
     let url = provider.url(zoom, x, y, release);
     let mut attempt = 0;
     loop {
-        while crate::network::offline() {
-            if pack.stop.load(Ordering::Acquire) {
-                return Err(crate::Error::msg("stopped"));
-            }
-            tokio::time::sleep(PAUSED_CHECK).await;
-        }
+        pack.network().await?;
         attempt += 1;
         let request = crate::http::client(crate::http::Policy::Tile)?.get(url.as_str());
         let wait = match crate::http::conditional_body(request, MAX_TILE_BYTES).await {
@@ -546,7 +619,7 @@ async fn keep(pack: &Pack, key: TileKey) -> Result<(), crate::Error> {
             return Err(crate::Error::msg("the server keeps asking to wait"));
         }
         tokio::time::sleep(wait).await;
-        if pack.stop.load(Ordering::Acquire) {
+        if pack.stopped() {
             return Err(crate::Error::msg("stopped"));
         }
     }
@@ -588,7 +661,7 @@ mod tests {
             radius_km: 1_000.0,
             ..BONN
         });
-        assert!(plan.tiles() <= MAX_TILES);
+        assert!(plan.keys.len() <= MAX_TILES);
         assert!(
             (8..14).contains(&plan.imagery_zoom),
             "{}",
@@ -624,6 +697,7 @@ mod tests {
                 region: BONN,
                 complete: true,
                 bytes: 42,
+                map: map::FORMAT,
             },
         );
         pack.describe().unwrap();
@@ -713,6 +787,9 @@ mod tests {
             counts[1],
             sums[1] / counts[1].max(1)
         );
+        runtime
+            .handle()
+            .block_on(packs.all()[0].map.print_sizes(&info.region));
         packs.remove(id).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }

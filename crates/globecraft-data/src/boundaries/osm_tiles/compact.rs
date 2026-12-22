@@ -6,12 +6,14 @@
 //! disputed flags, so a later change in how levels are drawn needs no new download.
 //! Coordinates are integer tile units, stored as zig-zag varint deltas.
 use super::mvt::{self, GeomType, Reader, Value};
+use globecraft_core::language::Lang;
 
 /// Tile units across a tile in this format (OpenMapTiles' usual extent).
 pub(super) const EXTENT: i32 = 4096;
 /// Bumped when the stored layout changes; rows of other versions are ignored.
 /// 4: coast lines; state names keep their class on disk.
-pub(super) const FORMAT_VERSION: u8 = 5;
+/// 6: German names, never in letters a German cannot read.
+pub(super) const FORMAT_VERSION: u8 = 6;
 /// How close to a tile's edge (tile units, of `EXTENT`) a coast segment along it is
 /// taken as the edge: the polygon's cut, not the coast.
 const EDGE_SLACK_UNITS: i32 = 2;
@@ -199,9 +201,7 @@ impl Filtered {
                                 name: name.to_owned(),
                                 name_en: name_en.filter(|en| *en != name).map(str::to_owned),
                                 name_pt: text("name:pt").map(str::to_owned),
-                                name_de: text("name:de")
-                                    .or_else(|| text("name_de"))
-                                    .map(str::to_owned),
+                                name_de: crate::map_names::own(Lang::De, text).map(str::to_owned),
                             });
                         }
                     }
