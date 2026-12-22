@@ -361,3 +361,15 @@ fn plain_http_is_refused_except_for_local_servers() {
     c.base_url = "http://192.168.1.4:1234/v1".into();
     assert!(c.missing().is_none());
 }
+
+/// The prompt says what waits for approval as the commands do, and names only commands
+/// that exist (a renamed one would drop out of it silently).
+#[test]
+fn the_system_prompt_matches_the_commands() {
+    let prompt = crate::agent::system_prompt();
+    for id in crate::agent::COMMON_COMMANDS {
+        assert!(prompt.contains(&format!("- {id} (")), "{id}");
+    }
+    assert!(prompt.contains("download from a web address"));
+    assert!(prompt.contains("live feeds"));
+}

@@ -599,3 +599,65 @@ decode. Render owns equatorial bilinear sampling, daylight visibility and shared
 CPU/GPU sky repair. App owns toggles, diagnostic/credit widgets and frame-matched
 screenshot attribution. See [celestial background](features/CELESTIAL_BACKGROUND.md)
 and the independent dataset manifest in assets/sky.
+
+## Frame, caching, overlay and file rules
+
+Binding for changes in these areas, as `AGENTS.md` is.
+
+- Keep overlay caching scoped to one displayed view. Invalidate on boundary
+  patches, camera/projection, viewport, DPI, visible layers, language and map
+  text scale. Keep ruler and placemark edits immediate. Screen-space label
+  indexing must preserve stable priority/rank order, touching-edge rejection,
+  padding and the 500-label limit; do not use spatial traversal order as priority.
+  Build boundary indexes, cull/project geometry and sort label candidates off
+  the UI thread. Coalesce stationary overlay jobs and reject stale views/data.
+  Keep font layout, final occupancy and label shapes on the UI thread. Border
+  meshes are tessellated in white by the app-provided step on the overlay and
+  frame workers; the UI only tints them with the current fades. Keep label
+  galleys across rebuilds and bound new layouts per rebuild. Publish geometry
+  with moving raster frames so coalescing cannot starve overlays during motion.
+  Merge boundary patches and build immutable name snapshots in data's processor;
+  UI application of a result should swap shared snapshots, not clone/dedupe datasets.
+  Coalesce settings/language writes on the persistence worker, report failures,
+  and flush pending writes only at final shutdown. Preserve filenames and JSON.
+- Bound decoded tiles by pixel bytes, not only tile counts. The Moka `sync` cache
+  uses a 256 MiB best-effort weighted target and LRU eviction; brief overshoot is
+  expected, so do not describe it as a hard RAM ceiling. Do not wrap ready-cache
+  reads in an application mutex or force maintenance on every frame. Request
+  admission and retry metadata remain separately synchronized. Preserve retry policy
+  and disk fallback. Stream large GeoJSON feature collections; share immutable
+  coordinate lines and request municipal data only when its layers are visible.
+  Account for temporary references separately when measuring.
+- Persist imagery through MBTiles and the single tokio-rusqlite worker. Keep
+  provider/release/encoded-format identities separate, convert XYZ rows to TMS,
+  retain legacy-file fallback/migration and respect the disk epoch on writeback.
+  The 1 GiB default disk target (Settings → Cache) counts managed file bytes, including SQLite overhead;
+  reclaim pages when evicting and prefer coarse overview retention. Publish tiles
+  before optional persistence. Keep SQLite out of UI/pixel loops. Clear only owned
+  tile directories, preserve other data and report actual usage. R-tree/FTS5
+  belong to a separate auxiliary catalog, not imagery's exact-key hot path.
+- Keep startup overview warming bounded and subordinate to visible requests. Use
+  the cache budget and disk loader; avoid pinning a second unaccounted
+  tile set. Respect provider prefetch policies; the public OSM service stays on
+  demand. Measure CPU frame time separately from network readiness and GUI work.
+  Renderer batch-local tile handles must be released after their batch, rather
+  than accumulating a persistent duplicate cache.
+- Keep loaded-name prefix indexes in data. Build normalized FST snapshots off
+  the UI thread and coalesce pending revisions. Preserve both languages, Unicode
+  folding, rank/kind/name-byte ordering, stable source ties and remote merging.
+  Never use lexical trie traversal as result priority. Keep a scan fallback while
+  rebuilding and do not add a duplicate SQLite text index without a new workload.
+- Run KML I/O and screenshot encoding on the bounded data-owned file service.
+  Capture save/export snapshots at submission, preserve dropped-file ordering,
+  wake the UI on both success and failure, and apply results only in the app.
+  Native dialogs remain app-owned; never wait on a file job in egui.
+  Retain displayed RGBA through shared immutable ownership for screenshots;
+  never copy the entire frame on submission or recycle a buffer with readers.
+- Keep whole-frame rasterization on the render-owned coordinator with the
+  Rayon pool. Bound pending/completed frames; coalesce pending camera requests.
+  Reject incompatible provider/style/size results and align overlays with the
+  displayed frame's camera. Keep texture upload on egui's thread; never wait there
+  for a raster job or create a pool per frame.
+  Prepare backend CPU images and camera-matched overlay geometry before frame
+  publication. Keep backend types in the app-provided preparation callback;
+  render must not depend on egui. Preserve unchanged-view geometry reuse.

@@ -8,14 +8,15 @@ so reviewers can distinguish behavior changes from file organization.
 
 Install Rust 1.95 or newer through rustup. The locked dependency graph includes
 eframe/egui 0.36, which require Rust 1.95.
-The workspace uses Edition 2024 and declares Rust 1.95; CI checks stable on
-Ubuntu. Stable is suitable for day-to-day development; do not use APIs newer than
-the declared minimum.
+The workspace uses Edition 2024 and declares Rust 1.95; CI pins
+Rust 1.97 on Ubuntu, macOS and Windows and also checks 1.95. A newer stable is suitable
+for day-to-day development (its new lints may differ from CI's); do not use APIs newer
+than the declared minimum.
 
 On Linux, install build prerequisites before compiling:
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev
+sudo apt install build-essential pkg-config libudev-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev
 ```
 
 From the repository root:
@@ -24,6 +25,8 @@ From the repository root:
 cargo run --release
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+cargo clippy -p globecraft --no-default-features --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
 ```
@@ -43,12 +46,12 @@ catch unintended dependency resolution changes. Intentional dependency updates
 should be reviewed separately, including compatibility with Rust 1.95.
 The `app-build-test` workflow runs on pushes and pull requests changing `apps/**`,
 `crates/**`, `assets/**`, the root manifest/lockfile or the workflow itself, and can
-also be run manually from Actions. One stable-Rust verification job formats,
-lints, tests and builds the default configuration on Ubuntu and checks the
-CPU-only desktop. It also lints the profiling configuration; profiling tests and
-builds remain available locally and do not run in CI.
-Rust 1.95 remains the declared minimum; CI does not run a separate minimum-version
-job. Use the latest supported major version tags for GitHub
+also be run manually from Actions. The main job formats, lints,
+tests and builds the default configuration on Ubuntu, checks the CPU-only desktop and
+lints with every feature (profiling included); profiling tests and builds remain
+available locally and do not run in CI. Further jobs lint and test on macOS and Windows,
+check the declared minimum (Rust 1.95) and the release configuration with it, render
+the interface screenshots and run the GPU parity tests on lavapipe. Use the latest supported major version tags for GitHub
 Actions, rather than commit hashes. For actions without version tags, follow the
 maintained upstream branch. Keep Rust toolchain versions explicit.
 
@@ -154,7 +157,7 @@ file dialogs, or packaging. Run the following manual checks for affected areas:
   totals, arc geometry, grid, labels, aircraft/weather and scale bar must agree
   with the displayed model. Exercise poles/dateline, anchored zoom, pending frames
   during a switch, restore defaults and restart persistence in both languages.
-  WGS 84 must use the CPU renderer even with the GPU diagnostic preference.
+  Both models must look the same with the GPU renderer on and off.
   Add two ruler points, check the last segment's initial true-north bearing;
   add/remove/edit points and verify the bearing updates. Coincident or antipodal
   points must show an undefined bearing rather than an arbitrary direction.
@@ -334,7 +337,7 @@ Explain the concrete behavior affected, why the owning module is correct, and
 what ran. Keep imports explicit and public APIs small. Prefer a module to a new
 crate when code shares the same responsibility and dependency requirements.
 Update architecture docs when ownership or dependency direction changes. Update
-both READMEs when changing user-facing setup or feature descriptions. Stage
+the README when changing user-facing setup or feature descriptions. Stage
 explicit files and keep generated output out of commits.
 
 ## Dependency changes and memory measurements

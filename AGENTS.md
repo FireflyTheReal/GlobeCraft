@@ -10,7 +10,8 @@ User instructions and the requested scope take precedence over these defaults.
   Native menu callbacks enqueue commands and wake egui; apply actions and open
   dialogs only from the app update. Keep menu objects on the window thread,
   localize captions in both catalogs, and reuse the existing file services.
-  Workspace code forbids unsafe Rust. Native menus are macOS-only; Windows and
+  Workspace code forbids unsafe Rust (the phone crate's JNI and C interfaces are the
+  one exception). Native menus are macOS-only; Windows and
   Linux use the app's in-window menus and sidebar controls.
 - `crates/globecraft-core` owns geometry, camera operations, language selection,
   embedded localization, and placemark values. It may use `emath` for screen geometry; keep network,
@@ -36,6 +37,9 @@ User instructions and the requested scope take precedence over these defaults.
 - `crates/globecraft-render` owns rasterization, frame coordination, geographic
   overlay projection/visibility/occupancy and tile request prioritization.
   It depends on core and data, never on the desktop application.
+- `crates/globecraft-mobile` and `mobile/` (branch `mobile/phase0` only) own the Android
+  and iPad apps on the same core, data and render crates. A Cargo feature the crate needs
+  goes in its own `Cargo.toml`: a workspace build unifies features and hides a missing one.
 - Dependencies flow downward. Do not create cycles, import app code into libraries,
   or add a crate just to shorten a file. Use modules for related implementation.
 
@@ -127,63 +131,9 @@ User instructions and the requested scope take precedence over these defaults.
   data; use pooled reqwest clients and async I/O. Keep CPU rasterization on Rayon,
   large decoding/projection on bounded blocking workers, and UI access on egui's
   thread. Completion must wake the UI, including the last background job.
-- Run KML I/O and screenshot encoding on the bounded data-owned file service.
-  Capture save/export snapshots at submission, preserve dropped-file ordering,
-  wake the UI on both success and failure, and apply results only in the app.
-  Native dialogs remain app-owned; never wait on a file job in egui.
-  Retain displayed RGBA through shared immutable ownership for screenshots;
-  never copy the entire frame on submission or recycle a buffer with readers.
-- Keep whole-frame rasterization on the render-owned coordinator with the
-  Rayon pool. Bound pending/completed frames; coalesce pending camera requests.
-  Reject incompatible provider/style/size results and align overlays with the
-  displayed frame's camera. Keep texture upload on egui's thread; never wait there
-  for a raster job or create a pool per frame.
-  Prepare backend CPU images and camera-matched overlay geometry before frame
-  publication. Keep backend types in the app-provided preparation callback;
-  render must not depend on egui. Preserve unchanged-view geometry reuse.
-- Keep overlay caching scoped to one displayed view. Invalidate on boundary
-  patches, camera/projection, viewport, DPI, visible layers, language and map
-  text scale. Keep ruler and placemark edits immediate. Screen-space label
-  indexing must preserve stable priority/rank order, touching-edge rejection,
-  padding and the 500-label limit; do not use spatial traversal order as priority.
-  Build boundary indexes, cull/project geometry and sort label candidates off
-  the UI thread. Coalesce stationary overlay jobs and reject stale views/data.
-  Keep font layout, final occupancy and label shapes on the UI thread. Border
-  meshes are tessellated in white by the app-provided step on the overlay and
-  frame workers; the UI only tints them with the current fades. Keep label
-  galleys across rebuilds and bound new layouts per rebuild. Publish geometry
-  with moving raster frames so coalescing cannot starve overlays during motion.
-  Merge boundary patches and build immutable name snapshots in data's processor;
-  UI application of a result should swap shared snapshots, not clone/dedupe datasets.
-  Coalesce settings/language writes on the persistence worker, report failures,
-  and flush pending writes only at final shutdown. Preserve filenames and JSON.
-- Bound decoded tiles by pixel bytes, not only tile counts. The Moka `sync` cache
-  uses a 256 MiB best-effort weighted target and LRU eviction; brief overshoot is
-  expected, so do not describe it as a hard RAM ceiling. Do not wrap ready-cache
-  reads in an application mutex or force maintenance on every frame. Request
-  admission and retry metadata remain separately synchronized. Preserve retry policy
-  and disk fallback. Stream large GeoJSON feature collections; share immutable
-  coordinate lines and request municipal data only when its layers are visible.
-  Account for temporary references separately when measuring.
-- Persist imagery through MBTiles and the single tokio-rusqlite worker. Keep
-  provider/release/encoded-format identities separate, convert XYZ rows to TMS,
-  retain legacy-file fallback/migration and respect the disk epoch on writeback.
-  The 1 GiB default disk target (Settings → Cache) counts managed file bytes, including SQLite overhead;
-  reclaim pages when evicting and prefer coarse overview retention. Publish tiles
-  before optional persistence. Keep SQLite out of UI/pixel loops. Clear only owned
-  tile directories, preserve other data and report actual usage. R-tree/FTS5
-  belong to a separate auxiliary catalog, not imagery's exact-key hot path.
-- Keep startup overview warming bounded and subordinate to visible requests. Use
-  the cache budget and disk loader; avoid pinning a second unaccounted
-  tile set. Respect provider prefetch policies; the public OSM service stays on
-  demand. Measure CPU frame time separately from network readiness and GUI work.
-  Renderer batch-local tile handles must be released after their batch, rather
-  than accumulating a persistent duplicate cache.
-- Keep loaded-name prefix indexes in data. Build normalized FST snapshots off
-  the UI thread and coalesce pending revisions. Preserve both languages, Unicode
-  folding, rank/kind/name-byte ordering, stable source ties and remote merging.
-  Never use lexical trie traversal as result priority. Keep a scan fallback while
-  rebuilding and do not add a duplicate SQLite text index without a new workload.
+- Before touching the frame coordinator, overlay caching, the tile caches, imagery on
+  disk, startup warming, the name index or the file service (KML, screenshots), read
+  "Frame, caching, overlay and file rules" in `docs/ARCHITECTURE.md`.
 - UI translations live in `crates/globecraft-core/locales/{en,pt-BR}.ftl`.
   Add the same semantic ID and named variables to both catalogs. Use `Lang::text`
   for static labels and `Lang::format` for whole messages; do not assemble translated
@@ -204,9 +154,10 @@ User instructions and the requested scope take precedence over these defaults.
   marker keeps a start that crashed from repeating. `GLOBECRAFT_RENDERER=auto|gpu|cpu`
   overrides both. Keep adapter initialization,
   texture uploads, compute dispatch, waits and readback on the frame coordinator.
-  Retain a CPU fallback on initialization/readback/device errors. Close and exact-grid
-  views use the double-precision CPU path; GPU sky/horizon/tile seams use precise
-  CPU repair. Check GPU memory bounds, software adapters, device loss and render
+  Retain a CPU fallback on initialization/readback/device errors. Close and relief
+  views are the GPU's too; views with the grid use the double-precision CPU path, and
+  what the GPU leaves (tile seams, polar caps) gets precise CPU repair. Check GPU
+  memory bounds, software adapters, device loss and render
   parity before widening hardware support. See `docs/features/GPU_RENDERER.md`.
   Changing egui's presentation backend alone does not accelerate rasterization.
 - Performance claims need workload-specific evidence. Opt-in profiling uses a
@@ -222,6 +173,8 @@ Run from the repository root:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+cargo clippy -p globecraft --no-default-features --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
 ```
@@ -236,4 +189,7 @@ cargo build --workspace --locked
   limitations. Never claim a platform, live service, packaging step, or GUI check
   passed unless it actually ran.
 - Do not commit generated `target/` output, local settings, or unrelated user work.
-  Stage explicit file groups. Commit/push/open PRs only when requested.
+  Stage explicit file groups; never force-push.
+- The owner's own sessions work without pull requests: once the checks above pass, commit
+  and push desktop work to `main` and phone work to `mobile/phase0`. Everyone else opens
+  a pull request. Ask the owner before new dependencies, releases, tags and big refactors.
