@@ -234,7 +234,7 @@ jobs:
           attribution='<a href="https://openmaptiles.org/">&copy; OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>'
           # Only the attributes GlobeCraft reads (its languages' names): OpenMapTiles carries a name in every
           # language (name:xx), which made up most of a city's places tile.
-          names='-y name -y name_en -y name:latin -y name_de -y name:de -y name:pt'
+          names='-y name -y name_en -y name:latin -y name_de -y name:de -y name:pt -y name:es -y name:fr -y name:ja'
           case '${{ inputs.set }}' in
             borders)
               ./tippecanoe/tile-join --force --no-tile-size-limit --maximum-zoom=12 \

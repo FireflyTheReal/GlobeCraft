@@ -96,7 +96,7 @@ impl CountryRing {
 pub(crate) struct CountryRegion {
     iso3: String,
     /// The country's name in English, Portuguese and German, when the source gives one.
-    names: Option<[String; 3]>,
+    names: Option<[String; Lang::ALL.len()]>,
     rings: Vec<CountryRing>,
     bounds: GeoBounds,
 }
@@ -113,7 +113,7 @@ impl CountryRegion {
             bounds,
         })
     }
-    pub(super) fn with_names(mut self, names: [String; 3]) -> Self {
+    pub(super) fn with_names(mut self, names: [String; Lang::ALL.len()]) -> Self {
         self.names = Some(names);
         self
     }
@@ -144,7 +144,7 @@ impl BoundaryData {
     }
     /// The name of the country containing the point, in `lang`.
     pub fn country_name_at(&self, lat: f64, lon: f64, lang: Lang) -> Option<&str> {
-        let [en, pt, de] = self
+        let [en, pt, de, es] = self
             .country_regions
             .iter()
             .find(|region| region.contains(lat, lon))?
@@ -154,6 +154,7 @@ impl BoundaryData {
             Lang::En => en,
             Lang::PtBr => pt,
             Lang::De => de,
+            Lang::Es => es,
         })
     }
     /// Geographic bounds of the country containing the point, so a frontend can
@@ -234,6 +235,7 @@ pub struct MapLabel {
     pub en: String,
     pub pt: String,
     pub de: String,
+    pub es: String,
     pub kind: LabelKind,
     pub rank: u8,
     pub big: bool,
@@ -247,6 +249,7 @@ impl MapLabel {
             Lang::En => &self.en,
             Lang::PtBr => &self.pt,
             Lang::De => &self.de,
+            Lang::Es => &self.es,
         }
     }
     /// Whether the label should be shown at the given camera altitude (km), with

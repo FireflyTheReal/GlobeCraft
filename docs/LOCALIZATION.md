@@ -1,20 +1,21 @@
 # Localization / Localização
 
 GlobeCraft embeds [English](../crates/globecraft-core/locales/en.ftl),
-[Brazilian Portuguese](../crates/globecraft-core/locales/pt-BR.ftl) and
-[German](../crates/globecraft-core/locales/de.ftl) (2026-12-22, waiting for a native
+[Brazilian Portuguese](../crates/globecraft-core/locales/pt-BR.ftl),
+[Spanish](../crates/globecraft-core/locales/es.ftl) (2026-12-23) and
+[German](../crates/globecraft-core/locales/de.ftl) (2026-12-22, both waiting for a native
 speaker's review) Fluent catalogs. The map's names of countries, states and places
-follow the language too (`MapLabel`); roads, airports and places of interest have
-English or local names only.
+follow the language too (`MapLabel`), and so do roads, airports and places of interest
+(`map_names`) as far as the published map data has the names.
 Editing them requires rebuilding; no translation files need to be installed next
 to the executable. **Settings → Language** defaults to **System Locale** and
 resolves the OS locale at startup and when the selection changes. Portuguese
-locales use Brazilian Portuguese, German ones German; unsupported or unknown locales use English.
+locales use Brazilian Portuguese, German ones German, Spanish ones Spanish; unsupported or unknown locales use English.
 The System option includes the resolved language, for example **System locale
 (English)** or **System locale (Português (Brasil))**, even when an explicit
 override is active. Unsupported or unknown locales show **System locale
 (English — fallback)**. These whole labels are localized in both catalogs.
-The existing `lang.txt` file stores `system`, `en`, `pt-BR` or `de`. Existing `en` and
+The existing `lang.txt` file stores `system`, `en`, `pt-BR`, `de` or `es`. Existing `en` and
 `pt-BR` values remain explicit overrides, while missing/unknown preferences select
 System Locale. Persist the preference, never the system choice's resolved language,
 so a later OS language change is respected on the next launch. Resolution belongs
