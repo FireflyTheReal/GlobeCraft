@@ -74,7 +74,8 @@ mod tests {
                 })
                 .collect();
             assert_eq!(labels.len(), 4);
-            let north = labels.iter().find(|t| t.galley.job.text == "N").unwrap();
+            let north = lang.text("compass-north");
+            let north = labels.iter().find(|t| t.galley.job.text == north).unwrap();
             assert!(north.pos.x + north.galley.size().x < 100.0);
             assert!(
                 labels

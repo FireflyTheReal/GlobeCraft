@@ -3,26 +3,29 @@
 GlobeCraft embeds [English](../crates/globecraft-core/locales/en.ftl),
 [Brazilian Portuguese](../crates/globecraft-core/locales/pt-BR.ftl),
 [Spanish](../crates/globecraft-core/locales/es.ftl),
-[French](../crates/globecraft-core/locales/fr.ftl) (both 2026-12-23) and
-[German](../crates/globecraft-core/locales/de.ftl) (2026-12-22, all three waiting for a native
+[French](../crates/globecraft-core/locales/fr.ftl),
+[Japanese](../crates/globecraft-core/locales/ja.ftl) (all 2026-12-23) and
+[German](../crates/globecraft-core/locales/de.ftl) (2026-12-22, all four waiting for a native
 speaker's review) Fluent catalogs. The map's names of countries, states and places
 follow the language too (`MapLabel`), and so do roads, airports and places of interest
 (`map_names`) as far as the published map data has the names.
 Editing them requires rebuilding; no translation files need to be installed next
 to the executable. **Settings → Language** defaults to **System Locale** and
 resolves the OS locale at startup and when the selection changes. Portuguese
-locales use Brazilian Portuguese, German ones German, Spanish ones Spanish, French ones French; unsupported or unknown locales use English.
+locales use Brazilian Portuguese, German ones German, Spanish ones Spanish, French ones French, Japanese ones Japanese; unsupported or unknown locales use English.
 The System option includes the resolved language, for example **System locale
 (English)** or **System locale (Português (Brasil))**, even when an explicit
 override is active. Unsupported or unknown locales show **System locale
 (English — fallback)**. These whole labels are localized in both catalogs.
-The existing `lang.txt` file stores `system`, `en`, `pt-BR`, `de`, `es` or `fr`. Existing `en` and
+The existing `lang.txt` file stores `system`, `en`, `pt-BR`, `de`, `es`, `fr` or `ja`. Existing `en` and
 `pt-BR` values remain explicit overrides, while missing/unknown preferences select
 System Locale. Persist the preference, never the system choice's resolved language,
 so a later OS language change is respected on the next launch. Resolution belongs
 to core; OS detection stays in the desktop and file I/O stays in data.
 
-French sets a no-break space (U+00A0) before `: ; ? ! %` and inside « ».
+French sets a no-break space (U+00A0) before `: ; ? ! %` and inside « ». Japanese has no plural: a
+selector on a count needs only `*[other]`, or `[1]` for one exactly (`[one]` never
+matches). Its letters come from an installed font (`apps/globecraft/src/app/fonts.rs`).
 
 Name keys after the feature and message role: `settings-title`,
 `search-input-placeholder`, `wayback-fallback-help`. A key stays the same when
@@ -39,7 +42,7 @@ search-navigation-status = Going to { $destination }
 # pt-BR.ftl
 search-navigation-status = Indo para { $destination }
 
-# de.ftl (and es, fr)
+# de.ftl (and es, fr, ja)
 search-navigation-status = Auf dem Weg nach { $destination }
 ```
 

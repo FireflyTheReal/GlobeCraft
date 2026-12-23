@@ -734,6 +734,7 @@ mod tests {
             de: en.into(),
             es: en.into(),
             fr: en.into(),
+            ja: en.into(),
             kind: LabelKind::City,
             rank,
             big: false,
