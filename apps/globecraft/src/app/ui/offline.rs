@@ -21,6 +21,7 @@ pub(in crate::app) struct OfflineDialog {
     name: String,
     radius_km: f64,
     buildings: bool,
+    models: bool,
     /// The region the plan was made for, and the plan.
     planned: Option<(Region, packs::Plan)>,
     /// The region whose Remove was clicked once.
@@ -34,7 +35,7 @@ fn place_text(lat: f64, lon: f64) -> String {
 
 impl App {
     /// The square round the view's centre that the view shows, about.
-    fn view_region(&self, radius_km: Option<f64>, buildings: bool) -> Region {
+    fn view_region(&self, radius_km: Option<f64>, buildings: bool, models: bool) -> Region {
         let radius_km = radius_km.unwrap_or_else(|| {
             // Straight down the screen shows this much either side of its middle.
             let shown = self.cam.alt * globecraft_core::fov::half_tan() * 1.5;
@@ -45,6 +46,7 @@ impl App {
             lon: self.cam.lon,
             radius_km,
             buildings,
+            models,
         }
     }
 
@@ -52,7 +54,7 @@ impl App {
         let text = |error: globecraft_data::Error| error.to_string();
         Ok(match command {
             OfflineCommand::Open => {
-                let radius_km = self.view_region(None, true).radius_km;
+                let radius_km = self.view_region(None, true, true).radius_km;
                 self.windows.offline = Some(OfflineDialog {
                     name: String::new(),
                     radius_km: if radius_km < 10.0 {
@@ -61,13 +63,18 @@ impl App {
                         (radius_km / 5.0).ceil() * 5.0
                     },
                     buildings: true,
+                    models: true,
                     planned: None,
                     removing: None,
                 });
                 json!({})
             }
             OfflineCommand::Save(p) => {
-                let mut region = self.view_region(p.radius_km, p.buildings.unwrap_or(true));
+                let mut region = self.view_region(
+                    p.radius_km,
+                    p.buildings.unwrap_or(true),
+                    p.models.unwrap_or(true),
+                );
                 region.lat = p.lat.unwrap_or(region.lat);
                 region.lon = p.lon.unwrap_or(region.lon);
                 let name = p
@@ -81,7 +88,9 @@ impl App {
                 let plan = packs::plan(&region);
                 json!({"id": id, "name": name, "tiles": plan.tiles(),
                        "about_bytes": plan.estimated_bytes(),
-                       "buildings": plan.has_buildings()})
+                       "buildings": plan.has_buildings(),
+                       "models": region.building_models().iter().map(|m| m.code)
+                           .collect::<Vec<_>>()})
             }
             OfflineCommand::List => {
                 let regions: Vec<Value> = packs()
@@ -194,8 +203,24 @@ impl App {
                 ui.label("");
                 ui.checkbox(&mut dialog.buildings, lang.text("offline-buildings"));
                 ui.end_row();
+                // Offered where a country has them.
+                let models = self
+                    .view_region(Some(dialog.radius_km), dialog.buildings, true)
+                    .building_models();
+                if !models.is_empty() {
+                    let names: Vec<_> = models
+                        .iter()
+                        .map(|model| lang.text(model.name_key).to_string())
+                        .collect();
+                    ui.label("");
+                    ui.checkbox(
+                        &mut dialog.models,
+                        lang.format("offline-models", &[("names", names.join(", ").into())]),
+                    );
+                    ui.end_row();
+                }
             });
-        let region = self.view_region(Some(dialog.radius_km), dialog.buildings);
+        let region = self.view_region(Some(dialog.radius_km), dialog.buildings, dialog.models);
         if dialog
             .planned
             .as_ref()
@@ -228,11 +253,19 @@ impl App {
                     .weak(),
             );
         }
+        if !region.building_models().is_empty() {
+            let size = cache_size_text(packs::MAX_MODEL_BYTES);
+            ui.label(
+                RichText::new(lang.format("offline-models-size", &[("size", size.into())]))
+                    .size(SMALL_PRINT_POINTS)
+                    .weak(),
+            );
+        }
         if ui.button(lang.text("offline-download")).clicked() {
             self.run_reporting(
                 "offline.save",
                 json!({"name": dialog.name.trim(), "radius_km": dialog.radius_km,
-                       "buildings": dialog.buildings}),
+                       "buildings": dialog.buildings, "models": dialog.models}),
             );
             dialog.name.clear();
         }

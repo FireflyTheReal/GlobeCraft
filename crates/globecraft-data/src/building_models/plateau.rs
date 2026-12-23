@@ -291,16 +291,30 @@ const LOD2_OF: [Option<usize>; ROOTS.len()] = [
 /// Whether root `root` of `spec` is within the eye's range: PLATEAU's prefectures by
 /// their boxes; the other sources have one root, always.
 pub(super) fn in_range(spec: &ModelSource, root: usize, eye: &Eye) -> bool {
-    if !is_plateau(spec) {
-        return true;
-    }
     let margin = eye.range_m / globecraft_core::METERS_PER_DEGREE;
-    BOXES.get(root).is_none_or(|&[west, south, east, north]| {
-        eye.lat >= south - margin
-            && eye.lat <= north + margin
-            && eye.lon >= west - margin
-            && eye.lon <= east + margin
-    })
+    meets(
+        spec,
+        root,
+        [
+            eye.lon - margin,
+            eye.lat - margin,
+            eye.lon + margin,
+            eye.lat + margin,
+        ],
+    )
+}
+
+/// Whether root `root` of `spec` has buildings in a box (west, south, east, north), or is
+/// the LoD2 root that a LoD1 root there waits for (`lod2_of`): Hokkaido's LoD2 is Sapporo
+/// alone, its LoD1 other cities too.
+pub(super) fn meets(spec: &ModelSource, root: usize, place: [f64; 4]) -> bool {
+    let meets = |root: usize| {
+        BOXES.get(root).is_none_or(|&[west, south, east, north]| {
+            place[0] <= east && place[2] >= west && place[1] <= north && place[3] >= south
+        })
+    };
+    let mut lod1 = (0..ROOTS.len()).filter(|&lod1| LOD2_OF[lod1] == Some(root));
+    !is_plateau(spec) || meets(root) || lod1.any(meets)
 }
 
 /// Where the root `address` is read: PLATEAU publishes its LoD2 with photographs too.
@@ -363,6 +377,18 @@ pub(super) fn lod1_fill(lod1: &mut super::tileset::Tileset, lod2: &super::tilese
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lod1_city_far_from_its_prefecture_s_lod2_has_both_read() {
+        let plateau = &super::super::SOURCES[3];
+        // Obihiro: in Hokkaido's LoD1 (root 44), 150 km from Sapporo's LoD2 (root 0).
+        let obihiro = [143.1, 42.85, 143.2, 42.95];
+        let read: Vec<usize> = (0..ROOTS.len())
+            .filter(|&root| meets(plateau, root, obihiro))
+            .collect();
+        assert_eq!(read, [0, 44]);
+        assert!(!meets(plateau, 0, [139.7, 35.6, 139.8, 35.7]));
+    }
 
     #[test]
     fn cities_with_lod2_are_left_out_of_lod1() {

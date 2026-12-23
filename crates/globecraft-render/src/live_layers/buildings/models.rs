@@ -39,11 +39,14 @@ pub(in crate::live_layers) fn runs(
                 .then_some(FACADE_PHOTO | index as u32);
             tile.buildings
                 .par_chunks(MODEL_BUILDINGS_PER_JOB)
-                .map(move |run| (facade, run))
+                .map(move |run| (facade, index >= snapshot.stand_ins, run))
         })
-        .map(|(facade, run)| {
+        .map(|(facade, stands_in, run)| {
             let (mut faces, mut scratch) = (Faces::keeping(keep_world), ModelScratch::default());
             for building in run {
+                if stands_in && snapshot.replaces_model(building) {
+                    continue;
+                }
                 model(
                     building,
                     facade,

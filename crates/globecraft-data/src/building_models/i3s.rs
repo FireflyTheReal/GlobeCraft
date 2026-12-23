@@ -22,8 +22,8 @@ const SCREEN_ERROR_POINTS: f64 = super::tileset::MAX_SCREEN_ERROR_POINTS;
 /// A layer read whole: its node pages as tiles (node `i` is tile `i`, the root 0),
 /// each tile with a mesh holding its Draco geometry's address and its box centre in
 /// L-EST97 (the transform's translation, for `decode`).
-pub(super) async fn read_layer(layer: &str) -> Result<Tileset, Error> {
-    let description = super::disk::cached(layer, super::disk::Order::ServerFirst).await?;
+pub(super) async fn read_layer(files: &super::disk::Files, layer: &str) -> Result<Tileset, Error> {
+    let description = files(layer.to_owned(), super::disk::Order::ServerFirst).await?;
     let description: Value = serde_json::from_slice(&description)?;
     let draco = draco_buffers(&description, layer)?;
     let per_page = description["nodePages"]["nodesPerPage"]
@@ -35,10 +35,8 @@ pub(super) async fn read_layer(layer: &str) -> Result<Tileset, Error> {
         let mut reads = tokio::task::JoinSet::new();
         for page in first..first + PAGES_AT_ONCE {
             let address = format!("{layer}/nodepages/{page}");
-            reads.spawn(async move {
-                let bytes = super::disk::cached(&address, super::disk::Order::DiskFirst).await;
-                (page, bytes)
-            });
+            let read = files(address, super::disk::Order::DiskFirst);
+            reads.spawn(async move { (page, read.await) });
         }
         let mut pages = Vec::new();
         while let Some(read) = reads.join_next().await {

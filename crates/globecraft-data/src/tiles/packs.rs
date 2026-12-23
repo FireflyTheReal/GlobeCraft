@@ -1,5 +1,5 @@
 //! Offline regions: the open satellite imagery (Sentinel-2), the terrain and the map
-//! (`map`: borders, names, roads, buildings…) of a place, downloaded once and kept until
+//! (`map`: borders, names, roads, buildings…; `models`: the national 3D buildings) of a place, downloaded once and kept until
 //! the user removes them, for work without a network.
 //! Only sources that allow copies are taken (`TileSource::offline`): Esri's terms allow
 //! its imagery offline in its own packages and software alone, OpenStreetMap's tile
@@ -16,6 +16,9 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
 
 mod map;
+mod models;
+
+pub use models::MAX_BYTES as MAX_MODEL_BYTES;
 
 /// The most tiles a region takes; a wider one stops at a coarser level.
 const MAX_TILES: usize = 20_000;
@@ -58,9 +61,34 @@ pub struct Region {
     /// Regions of before 2026-12-23 have none.
     #[serde(default)]
     pub buildings: bool,
+    /// With the buildings, the national 3D models of them where there are any. Regions
+    /// of before the afternoon of 2026-12-23 have none.
+    #[serde(default)]
+    pub models: bool,
 }
 
 impl Region {
+    /// Its box: west, south, east and north (degrees; past 180° over the date line).
+    pub fn place(&self) -> [f64; 4] {
+        let reach_lat = self.radius_km / (globecraft_core::METERS_PER_DEGREE / 1_000.0);
+        let reach_lon = reach_lat / self.lat.to_radians().cos().max(0.01);
+        [
+            self.lon - reach_lon,
+            self.lat - reach_lat,
+            self.lon + reach_lon,
+            self.lat + reach_lat,
+        ]
+    }
+
+    /// The national 3D models kept with it.
+    pub fn building_models(&self) -> Vec<&'static crate::building_models::ModelSource> {
+        if models::wanted(self) {
+            crate::building_models::sources_in(self.place())
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Its columns (more than one run over the date line) and rows of tiles at `zoom`.
     fn tiles(&self, zoom: u8) -> (Vec<Range>, Range) {
         let n = f64::from(1u32 << zoom);
@@ -231,6 +259,9 @@ struct Description {
     /// shows as incomplete until it is resumed.
     #[serde(default)]
     map: u32,
+    /// How many files of national building models it has.
+    #[serde(default)]
+    model_files: usize,
 }
 
 struct Pack {
@@ -239,7 +270,9 @@ struct Pack {
     folder: PathBuf,
     disk: DiskCache,
     map: map::MapTiles,
+    /// Its tiles, and its national models' files, known once their tilesets are read.
     tiles: usize,
+    models: AtomicUsize,
     done: AtomicUsize,
     bytes: AtomicU64,
     running: AtomicBool,
@@ -257,7 +290,12 @@ impl Pack {
             map: map::MapTiles::new(&folder),
             folder,
             tiles,
-            done: AtomicUsize::new(if complete { tiles } else { 0 }),
+            models: AtomicUsize::new(about.model_files),
+            done: AtomicUsize::new(if complete {
+                tiles + about.model_files
+            } else {
+                0
+            }),
             bytes: AtomicU64::new(about.bytes),
             running: AtomicBool::new(false),
             stop: AtomicBool::new(false),
@@ -275,6 +313,7 @@ impl Pack {
             about.complete = self.complete.load(Ordering::Acquire);
             about.bytes = self.bytes.load(Ordering::Acquire);
             about.map = map::FORMAT;
+            about.model_files = self.models.load(Ordering::Acquire);
             about.clone()
         };
         let text = serde_json::to_vec_pretty(&about)?;
@@ -286,6 +325,7 @@ impl Pack {
             .about
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let tiles = self.tiles + self.models.load(Ordering::Acquire);
         PackInfo {
             id: about.id,
             name: about.name.clone(),
@@ -297,8 +337,8 @@ impl Pack {
             } else {
                 PackState::Incomplete
             },
-            tiles: self.tiles,
-            done: self.done.load(Ordering::Acquire).min(self.tiles),
+            tiles,
+            done: self.done.load(Ordering::Acquire).min(tiles),
             bytes: self.bytes.load(Ordering::Acquire),
         }
     }
@@ -427,6 +467,7 @@ impl Packs {
                 complete: false,
                 bytes: 0,
                 map: map::FORMAT,
+                model_files: 0,
             },
         ));
         pack.describe()?;
@@ -527,11 +568,12 @@ impl Packs {
     }
 }
 
-/// Downloads what `pack` lacks: imagery, terrain and map side by side.
+/// Downloads what `pack` lacks: imagery, terrain, map and building models side by side.
 async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
     let keys = plan(&pack.region).keys;
     let missed = Arc::new(AtomicUsize::new(0));
     let map = tokio::spawn(map::download(pack.clone(), wake.clone()));
+    let models = tokio::spawn(models::download(pack.clone(), wake.clone()));
     let mut workers = tokio::task::JoinSet::new();
     for provider in [Provider::Sentinel2, Provider::TerrainDem] {
         let queue: Vec<TileKey> = keys
@@ -565,7 +607,8 @@ async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
     }
     while workers.join_next().await.is_some() {}
     let map_whole = map.await.is_ok_and(|missed| missed == 0);
-    let whole = !pack.stopped() && map_whole && missed.load(Ordering::Acquire) == 0;
+    let models_whole = models.await.is_ok_and(|missed| missed == 0);
+    let whole = !pack.stopped() && map_whole && models_whole && missed.load(Ordering::Acquire) == 0;
     pack.complete.store(whole, Ordering::Release);
     if let Ok(bytes) = pack.disk.usage_bytes().await {
         // The map's files lie in the same folder; the imagery's count leaves them out.
@@ -648,6 +691,7 @@ mod tests {
         lon: 7.1,
         radius_km: 10.0,
         buildings: false,
+        models: false,
     };
 
     #[test]
@@ -691,6 +735,7 @@ mod tests {
             lon: 179.9,
             radius_km: 50.0,
             buildings: false,
+            models: false,
         };
         let (columns, _) = fiji.tiles(10);
         assert_eq!(columns.len(), 2, "{columns:?}");
@@ -714,6 +759,7 @@ mod tests {
                 complete: true,
                 bytes: 42,
                 map: map::FORMAT,
+                model_files: 0,
             },
         );
         pack.describe().unwrap();
@@ -776,6 +822,7 @@ mod tests {
                 Region {
                     radius_km: 4.0,
                     buildings: true,
+                    models: true,
                     ..BONN
                 },
                 || {},
