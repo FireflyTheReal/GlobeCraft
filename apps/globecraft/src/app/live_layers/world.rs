@@ -23,6 +23,8 @@ const VESSEL_REFERENCE_LENGTH_M: f32 = 120.0;
 const VESSEL_SIZE_RANGE: (f32, f32) = (0.7, 1.6);
 /// The symbols are this much longer than the triangle they replace, being slimmer.
 const VESSEL_SYMBOL_LENGTH: f32 = 1.3;
+/// Half a usual ship's length, as `globecraft_render` projects it.
+const SELECTED_SHIP_POINTS: f32 = 8.0;
 /// The line from a satellite down to the point below it, when that is this long and
 /// the satellite in a low orbit (from the navigation satellites' 20,000 km, the lines
 /// only crossed the screen).
@@ -168,6 +170,45 @@ pub(in crate::app) fn vessel_symbol(class: VesselClass, center: Pos2, size: f32)
         1.0,
     );
     Shape::mesh(mesh)
+}
+
+/// The selected ship: as the others, `bow` its direction on screen, but amber and larger,
+/// as the selected plane is.
+pub(in crate::app) fn selected_ship(
+    class: VesselClass,
+    (centre, bow): (Pos2, Vec2),
+    length_m: Option<f64>,
+    scale: f32,
+) -> Shape {
+    let mut mesh = egui::Mesh::default();
+    let bow = if bow.length_sq() > 1e-6 {
+        bow.normalized()
+    } else {
+        Vec2::new(0.0, -1.0)
+    };
+    add_symbol_mesh(
+        &mut mesh,
+        (centre, bow),
+        SELECTED_SHIP_POINTS * super::shapes::SELECTED_SCALE * scale / 12.0
+            * VESSEL_SYMBOL_LENGTH
+            * size_of(length_m),
+        class.symbol(),
+        (
+            super::shapes::SELECTED_FILL,
+            super::shapes::SELECTED_OUTLINE,
+        ),
+        1.0,
+    );
+    Shape::mesh(mesh)
+}
+
+/// A ship's size on the map against the usual one, from its length.
+fn size_of(length_m: Option<f64>) -> f32 {
+    length_m.map_or(1.0, |length| {
+        (length as f32 / VESSEL_REFERENCE_LENGTH_M)
+            .sqrt()
+            .clamp(VESSEL_SIZE_RANGE.0, VESSEL_SIZE_RANGE.1)
+    })
 }
 
 /// The dark edge around a symbol of this colour.
@@ -335,11 +376,7 @@ fn build_vessels(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Shape>
     for (index, projected) in geometry.vessels.iter().enumerate() {
         let vessel = &vessels[projected.source_index];
         let class = VesselClass::from_code(vessel.ship_type);
-        let size = vessel.length_m.map_or(1.0, |length| {
-            (length as f32 / VESSEL_REFERENCE_LENGTH_M)
-                .sqrt()
-                .clamp(VESSEL_SIZE_RANGE.0, VESSEL_SIZE_RANGE.1)
-        });
+        let size = size_of(vessel.length_m);
         // The projection gives the bow's direction and the usual half length.
         let bow = projected.icon[0] - projected.position;
         let mut mesh = egui::Mesh::default();

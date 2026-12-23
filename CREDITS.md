@@ -53,7 +53,7 @@ the app shows the matching attribution on screen while a source is in use.
 | --- | --- | --- |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | Every border from country to municipality, disputed lines, place names | ODbL |
 | [OpenMapTiles](https://openmaptiles.org/) schema, served by [OpenFreeMap](https://openfreemap.org/) | Vector tiles carrying those borders and names | OpenMapTiles CC BY 4.0; OpenFreeMap free service, attribution shown in the app |
-| [Natural Earth](https://www.naturalearthdata.com/) | Countries and major cities (1:110m, bundled), shown before the first tile arrives and used to find the country under the camera; Antarctica's land and ice shelves (1:50m), which the time zone workflow divides into the continent's time sectors; France's outline (1:10m, simplified, bundled), which keeps IGN's relief inside France | Public domain |
+| [Natural Earth](https://www.naturalearthdata.com/) | Countries and major cities (1:110m, bundled), shown before the first tile arrives and used to find the country under the camera; Antarctica's land and ice shelves (1:50m), which the time zone workflow divides into the continent's time sectors; France's outline (1:10m, simplified, bundled), which keeps IGN's relief inside France; the map of the sea (1:10m land, 1:50m lakes, bundled) a ship's way is worked out on | Public domain |
 | [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) | Time zones (from OpenStreetMap), simplified by the time zone workflow | ODbL |
 | [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) buildings: OpenStreetMap contributors, Microsoft ML Building Footprints, Google Open Buildings, Esri Community Maps and national sources | The Buildings layer: outlines, heights and floor counts, streamed from Overture's PMTiles | ODbL; attribution shown in the app |
 | [Panoramax](https://panoramax.fr/) contributors | The Street-level photos layer: where photos were taken, and a picked photo | Mostly CC BY-SA 4.0 (each photo's licence and producers are shown with it) |
@@ -117,6 +117,7 @@ the app shows the matching attribution on screen while a source is in use.
 | [EUMETSAT](https://www.eumetsat.int/) | Meteosat (MTG) lightning flashes with the user's own key, and live MTG GeoColour pictures (EUMETView) | EUMETSAT data policy |
 | [Open Waters AIS](https://openwaters.io/ais/) (Open Water Software, LLC) | Ship (AIS) positions in and around the view when OpenSeaFeed fails, without an account; each source's attribution (AISHub, aisstream.io, BarentsWatch under NLOD, …) is shown with its ships | Per source; personal use free |
 | [AISStream.io](https://aisstream.io/) | Ship (AIS) positions when OpenSeaFeed and Open Waters fail, with the user's own key (closes 31 Dec 2026) | Service terms |
+| [Wikidata](https://www.wikidata.org/) | The world's ports: UN/LOCODEs, positions and names (bundled), which a ship's reported destination is matched with | CC0 |
 | [Fintraffic Digitraffic](https://www.digitraffic.fi/) | Finnish ship positions (fallback) | CC BY 4.0 |
 | [RainViewer](https://www.rainviewer.com/) | Precipitation radar | Free for personal, educational and small community use; attribution |
 | [Matt Eason's cloud map](https://clouds.matteason.co.uk/) (from EUMETSAT and other satellite data) | Global clouds | Attribution |

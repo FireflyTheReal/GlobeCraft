@@ -5,12 +5,12 @@
 //! tiles, where every ship is exact. A tile holds a ship in every few pixels at most, so
 //! the coarse levels thin out crowded waters. A picked ship is asked for by itself, as
 //! tiles leave out destinations. Its limit is 600 tiles a minute an address.
-use super::{MAX_REPORT_AGE_SECS, Vessel, measurement, number, ship_type, text, valid_position};
+use super::{MAX_REPORT_AGE_SECS, Vessel, valid_position};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-const VESSELS_URL: &str = "https://ais.openwaters.io/v1/vessels";
+pub(super) const VESSELS_URL: &str = "https://ais.openwaters.io/v1/vessels";
 const LAYER: &str = "vessels";
 /// The world is shown from this level as soon as it is here (4,000 ships, 0.25 MB)…
 const FIRST_ZOOM: u8 = 2;
@@ -33,8 +33,6 @@ const PARALLEL: usize = 16;
 const MAX_A_MINUTE: usize = 400;
 /// While tiles arrive, the ships shown are put together again this often.
 const MERGE_EVERY: Duration = Duration::from_millis(500);
-/// The picked ship's details are asked for this often.
-const DETAIL_REFRESH: Duration = Duration::from_secs(60);
 /// A coarser tile's report replaces a finer one's when it is this much newer: a report's
 /// time is known to about 10 s, and a coarse tile's place to a kilometre.
 const CLEARLY_NEWER_SECS: f64 = 90.0;
@@ -62,7 +60,6 @@ enum Arrived {
     /// The network asks to wait; the tile is asked for again.
     Wait(Key, Duration),
     Merged(Ships),
-    Detail(Option<Box<Vessel>>),
 }
 
 /// The tiles held, asked for and to come.
@@ -79,9 +76,6 @@ pub(super) struct OpenWaters {
     changed: bool,
     merging: bool,
     merged_at: Option<Instant>,
-    detail: Option<Box<Vessel>>,
-    /// The ship whose details were asked for, and when.
-    detail_asked: Option<(String, Instant)>,
     channel: (mpsc::Sender<Arrived>, mpsc::Receiver<Arrived>),
 }
 
@@ -98,8 +92,6 @@ impl Default for OpenWaters {
             changed: false,
             merging: false,
             merged_at: None,
-            detail: None,
-            detail_asked: None,
             channel: mpsc::channel(),
         }
     }
@@ -107,12 +99,11 @@ impl Default for OpenWaters {
 
 impl OpenWaters {
     /// Asks for the tiles that are due, nearest the need first; the ships put together
-    /// anew, when they were. `picked` is the ship whose details are wanted.
+    /// anew, when they were.
     pub(super) fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
         view: crate::ViewQuery,
-        picked: Option<&str>,
         repaint: impl Fn() + Clone + Send + Sync + 'static,
     ) -> Option<Ships> {
         let shown = self.receive();
@@ -137,7 +128,6 @@ impl OpenWaters {
                 repaint();
             });
         }
-        self.ask_detail(runtime, picked, repaint.clone());
         self.merge(runtime, repaint);
         shown
     }
@@ -168,14 +158,6 @@ impl OpenWaters {
                 Arrived::Merged(ships) => {
                     self.merging = false;
                     shown = Some(ships);
-                }
-                Arrived::Detail(ship) => {
-                    // An answer for a ship no longer picked is dropped.
-                    let wanted = self.detail_asked.as_ref().map(|(mmsi, _)| mmsi);
-                    if let Some(ship) = ship.filter(|ship| Some(&ship.mmsi) == wanted) {
-                        self.detail = Some(ship);
-                        self.changed = true;
-                    }
                 }
             }
         }
@@ -224,42 +206,6 @@ impl OpenWaters {
             && self.paused_until.is_none_or(|until| now >= until)
     }
 
-    fn ask_detail(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        picked: Option<&str>,
-        repaint: impl Fn() + Send + Sync + 'static,
-    ) {
-        let Some(mmsi) = picked else {
-            (self.detail, self.detail_asked) = (None, None);
-            return;
-        };
-        if self
-            .paused_until
-            .is_some_and(|until| Instant::now() < until)
-        {
-            return;
-        }
-        let asked = self.detail_asked.as_ref();
-        if asked.is_some_and(|(of, at)| of == mmsi && at.elapsed() < DETAIL_REFRESH) {
-            return;
-        }
-        if asked.is_some_and(|(of, _)| of != mmsi) {
-            self.detail = None;
-        }
-        self.detail_asked = Some((mmsi.to_owned(), Instant::now()));
-        let (send, mmsi) = (self.channel.0.clone(), mmsi.to_owned());
-        runtime.spawn(async move {
-            // Without them the ship keeps what its tile says.
-            let ship = detail(&mmsi).await.unwrap_or_else(|error| {
-                crate::log_line!("Ships: no details of {mmsi}: {error}");
-                None
-            });
-            let _ = send.send(Arrived::Detail(ship.map(Box::new)));
-            repaint();
-        });
-    }
-
     /// Puts the ships of all tiles together, away from the interface's thread.
     fn merge(
         &mut self,
@@ -277,11 +223,11 @@ impl OpenWaters {
             .iter()
             .map(|(key, held)| (key.0, held.ships.clone()))
             .collect();
-        let (send, detail) = (self.channel.0.clone(), self.detail.clone());
+        let send = self.channel.0.clone();
         runtime.spawn(async move {
             let ships = crate::cpu::run(crate::cpu::Service::Features, move || {
                 let now = globecraft_core::math::now_unix();
-                Ok(together(tiles, detail.as_deref(), now))
+                Ok(together(tiles, now))
             })
             .await
             .unwrap_or_default();
@@ -354,9 +300,8 @@ fn view_tiles(view: crate::ViewQuery) -> Vec<Key> {
 }
 
 /// The ships of tiles of different levels, each ship once: from the finest tile that
-/// has it, unless a coarser one's report is clearly newer. `detail` is the picked
-/// ship's own answer.
-fn together(mut tiles: Vec<(u8, Ships)>, detail: Option<&Vessel>, now: f64) -> Ships {
+/// has it, unless a coarser one's report is clearly newer.
+fn together(mut tiles: Vec<(u8, Ships)>, now: f64) -> Ships {
     tiles.sort_by_key(|(zoom, _)| std::cmp::Reverse(*zoom));
     let mut best: HashMap<&str, &Vessel> = HashMap::new();
     for ship in tiles.iter().flat_map(|(_, ships)| ships.vessels.iter()) {
@@ -374,15 +319,6 @@ fn together(mut tiles: Vec<(u8, Ships)>, detail: Option<&Vessel>, now: f64) -> S
     let mut vessels: Vec<Vessel> = best.into_values().cloned().collect();
     // In a fixed order, so names do not jump between ships as tiles come.
     vessels.sort_unstable_by(|a, b| a.mmsi.cmp(&b.mmsi));
-    if let Some(detail) = detail
-        && let Some(ship) = vessels.iter_mut().find(|ship| ship.mmsi == detail.mmsi)
-    {
-        let tile = std::mem::replace(ship, detail.clone());
-        if tile.observed_unix > detail.observed_unix + CLEARLY_NEWER_SECS {
-            (ship.lat, ship.lon, ship.course) = (tile.lat, tile.lon, tile.course);
-            (ship.speed_knots, ship.observed_unix) = (tile.speed_knots, tile.observed_unix);
-        }
-    }
     Ships {
         vessels: vessels.into(),
         sources: tiles
@@ -392,7 +328,7 @@ fn together(mut tiles: Vec<(u8, Ships)>, detail: Option<&Vessel>, now: f64) -> S
     }
 }
 
-fn request(url: &str) -> Result<reqwest::RequestBuilder, crate::Error> {
+pub(super) fn request(url: &str) -> Result<reqwest::RequestBuilder, crate::Error> {
     Ok(crate::http::client(crate::http::Policy::Vessels)?
         .get(url)
         .header(
@@ -478,46 +414,6 @@ fn read_tile(bytes: &[u8], (zoom, x, y): Key, now: f64) -> Option<Ships> {
 }
 
 /// One ship with what tiles leave out; `None` when its report is too old.
-async fn detail(mmsi: &str) -> Result<Option<Vessel>, crate::Error> {
-    if !mmsi.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Ok(None);
-    }
-    let answer = request(&format!("{VESSELS_URL}/{mmsi}"))?;
-    let json = crate::http::parse_json(crate::http::body(answer, MAX_TILE_BYTES).await?).await?;
-    Ok(read_detail(&json, globecraft_core::math::now_unix()))
-}
-
-fn read_detail(feature: &serde_json::Value, now: f64) -> Option<Vessel> {
-    let coords = feature.pointer("/geometry/coordinates")?.as_array()?;
-    let (lon, lat) = (number(coords.first())?, number(coords.get(1))?);
-    let p = &feature["properties"];
-    let seen = chrono::DateTime::parse_from_rfc3339(p["seen"].as_str()?).ok()?;
-    let observed = seen.timestamp_millis() as f64 / 1000.0;
-    if !valid_position(lat, lon, observed, now) {
-        return None;
-    }
-    let mmsi = number(p.get("mmsi")).or_else(|| number(feature.get("id")))?;
-    Some(Vessel {
-        mmsi: format!("{mmsi:.0}"),
-        name: text(p.get("name")).unwrap_or_default(),
-        lat,
-        lon,
-        course: number(p.get("cog"))
-            .filter(|cog| *cog < 360.0)
-            .or_else(|| number(p.get("heading")).filter(|heading| *heading < 360.0))
-            .unwrap_or(0.0),
-        speed_knots: number(p.get("sog")).filter(|s| (0.0..=102.2).contains(s)),
-        ship_type: ship_type(p.get("type")),
-        // "@" fills the unused characters of AIS text; "__" is no destination.
-        destination: text(p.get("destination")).filter(|d| d.chars().any(char::is_alphanumeric)),
-        eta: text(p.get("eta")),
-        draught_m: measurement(p.get("draught")),
-        length_m: measurement(p.get("length")),
-        beam_m: measurement(p.get("beam")),
-        observed_unix: observed,
-    })
-}
-
 /// What each source asks to be credited with (openwaters.io/ais/faq/license, read
 /// 2026-12-22), each text once; a source not known here by its own name.
 pub(super) fn credits(sources: &BTreeSet<String>) -> Vec<String> {
@@ -644,25 +540,11 @@ mod tests {
             "station:a",
         );
         let fine = ships(&[ship("1", 54.01, 40.0), ship("2", 54.01, 600.0)], "udp:b");
-        let all = together(vec![(3, coarse), (9, fine)], None, NOW);
+        let all = together(vec![(3, coarse), (9, fine)], NOW);
         let lat: Vec<f64> = all.vessels.iter().map(|ship| ship.lat).collect();
         assert_eq!(lat, [54.01, 54.0, 0.0]);
         // Two kinds of volunteers, one credit.
         assert_eq!(credits(&all.sources).len(), 1);
-    }
-
-    #[test]
-    fn a_picked_ship_takes_its_own_details_and_the_newer_place() {
-        let tiles = || vec![(3, ships(&[ship("1", 54.0, 10.0)], "aishub"))];
-        let mut own = ship("1", 54.02, 20.0);
-        own.destination = Some("RIO".into());
-        let all = together(tiles(), Some(&own), NOW);
-        assert_eq!(all.vessels[0].lat, 54.02);
-        assert_eq!(all.vessels[0].destination.as_deref(), Some("RIO"));
-        own.observed_unix = NOW - 900.0;
-        let all = together(tiles(), Some(&own), NOW);
-        assert_eq!(all.vessels[0].lat, 54.0);
-        assert_eq!(all.vessels[0].destination.as_deref(), Some("RIO"));
     }
 
     #[test]
@@ -700,28 +582,5 @@ mod tests {
         assert!(waters.may_ask(now + Duration::from_secs(61)));
         waters.paused_until = Some(now + Duration::from_secs(90));
         assert!(!waters.may_ask(now + Duration::from_secs(61)));
-    }
-
-    #[test]
-    fn a_ships_own_answer_reads_its_destination() {
-        let mut json = serde_json::json!({
-            "geometry": {"coordinates": [104.97, -1.92], "type": "Point"}, "id": 525_022_305,
-            "properties": {"beam": 15, "cog": 315.7, "destination": "L.GAUNG/DUMAI",
-                "draught": 2.5, "eta": "12-26 14:00", "length": 95, "mmsi": 525_022_305,
-                "name": "MT SP1 BSI", "seen": "2026-12-22T20:52:10Z", "sog": 2.2, "type": 80}
-        });
-        let now = chrono::DateTime::parse_from_rfc3339("2026-12-22T20:53:10Z")
-            .unwrap()
-            .timestamp() as f64;
-        let ship = read_detail(&json, now).unwrap();
-        assert_eq!(ship.mmsi, "525022305");
-        assert_eq!(ship.destination.as_deref(), Some("L.GAUNG/DUMAI"));
-        assert_eq!(
-            (ship.draught_m, ship.observed_unix),
-            (Some(2.5), now - 60.0)
-        );
-        json["properties"]["destination"] = "__".into();
-        assert_eq!(read_detail(&json, now).unwrap().destination, None);
-        assert!(read_detail(&json, now + 7_200.0).is_none());
     }
 }

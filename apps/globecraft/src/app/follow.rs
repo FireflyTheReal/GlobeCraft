@@ -177,14 +177,12 @@ impl App {
                 })
             }
             Craft::Vessel => {
-                let ship = self.selected_vessel_now()?;
-                let at =
-                    super::selected_vessel::sailed_on(&ship, globecraft_core::math::now_unix());
+                let (at, heading, report_unix) = self.followed_vessel()?;
                 Some(CraftNow {
                     at,
                     height_km: SHIP_BRIDGE_KM,
-                    heading: ship.course,
-                    report_unix: Some(ship.observed_unix),
+                    heading,
+                    report_unix: Some(report_unix),
                 })
             }
             Craft::Satellite => {
@@ -348,16 +346,6 @@ impl App {
         });
         self.update_follow(&self.ctx.clone());
         Ok(json!({"following": true, "cockpit": cockpit}))
-    }
-
-    fn selected_vessel_now(&self) -> Option<globecraft_data::vessels::Vessel> {
-        let mmsi = self.picked.vessel.selected()?;
-        self.live
-            .vessels
-            .snapshot()
-            .iter()
-            .find(|ship| ship.mmsi == mmsi)
-            .cloned()
     }
 
     pub(super) fn following(&self) -> bool {
