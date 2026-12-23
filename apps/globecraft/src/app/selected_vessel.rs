@@ -3,19 +3,14 @@
 //! nobody heard it on, both ports, the ship itself in amber above the others, which are
 //! dimmed, and a tab with its route and what it is. Its position comes every few seconds.
 use super::App;
-use super::live_layers::{VesselClass, selected_ship};
+use super::live_layers::selected_ship;
 use super::selected_flight::{details_heading, halo_text, screen_runs, track_color};
-mod card;
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, Vec2};
-use globecraft_core::{
-    camera::Basis,
-    commands::VesselCommand,
-    layers::MapLayer,
-    math::{great_circle, haversine_km, now_unix, v3_to_ll},
-};
+use globecraft_core::{camera::Basis, commands::VesselCommand, layers::MapLayer, math::now_unix};
 use globecraft_data::vessels::{
-    Vessel,
-    voyage::{SelectedShip, ShipSelection},
+    Vessel, card,
+    class::VesselClass,
+    voyage::{SelectedShip, ShipSelection, along_globe, sailed_on, speed_share},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -38,16 +33,8 @@ const PORT_POINTS: f32 = 5.0;
 const PORT_FILL: Color32 = Color32::from_rgb(255, 205, 110);
 const HALO: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 200);
 const LABEL_POINTS: f32 = 12.0;
-/// Long lines get a point every this many km, to lie on the globe.
-const STEP_KM: f64 = 40.0;
-/// The track's colours run to this speed, and step every this much.
-pub(super) const TOP_KNOTS: f64 = 25.0;
+/// The track's colours step every this much.
 const SPEED_BAND_KNOTS: f64 = 1.0;
-/// Slower than this a ship lies still: grey.
-const STILL_KNOTS: f64 = 0.5;
-/// A report is sailed on along its course for at most this long.
-const MAX_SAIL_ON_SECS: f64 = 30.0 * 60.0;
-const KM_PER_NAUTICAL_MILE: f64 = 1.852;
 /// The bow's direction is taken from a point this far ahead.
 const BOW_KM: f64 = 2.0;
 
@@ -120,38 +107,10 @@ impl VesselSelection {
     }
 }
 
-/// Where `ship` is at `unix`: its report sailed on along its course at its speed.
-pub(super) fn sailed_on(ship: &Vessel, unix: f64) -> (f64, f64) {
-    let age = (unix - ship.observed_unix).clamp(0.0, MAX_SAIL_ON_SECS);
-    let km = ship.speed_knots.unwrap_or_default() * KM_PER_NAUTICAL_MILE * age / 3600.0;
-    if km <= 0.0 {
-        return (ship.lat, ship.lon);
-    }
-    globecraft_core::math::destination(ship.lat, ship.lon, ship.course, km)
-}
-
 /// The track's colour at a speed: orange when slow through green and blue to violet at
 /// `TOP_KNOTS`, grey lying still or unknown.
 pub(super) fn speed_color(knots: Option<f64>) -> Color32 {
-    track_color(
-        knots
-            .filter(|knots| *knots >= STILL_KNOTS)
-            .map(|knots| knots / TOP_KNOTS),
-    )
-}
-
-/// `line` with points between its own, so that long pieces follow the globe.
-fn along_globe(line: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    let mut points: Vec<(f64, f64)> = line.first().copied().into_iter().collect();
-    for pair in line.windows(2) {
-        let steps = (haversine_km(pair[0], pair[1]) / STEP_KM).ceil() as usize;
-        if steps > 1 {
-            let between = great_circle(pair[0], pair[1], steps);
-            points.extend(between.into_iter().skip(1).take(steps - 1).map(v3_to_ll));
-        }
-        points.push(pair[1]);
-    }
-    points
+    track_color(speed_share(knots))
 }
 
 fn dashed(

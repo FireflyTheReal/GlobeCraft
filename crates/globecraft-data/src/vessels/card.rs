@@ -1,12 +1,12 @@
-//! The words of the selected ship's tab: where it comes from and goes to, what it is,
+//! The words of the selected ship's tab (the phone's card too): where it comes from and goes to, what it is,
 //! what it reports and how far it has come.
-use super::super::live_layers::VesselClass;
+use super::class::VesselClass;
+use super::{Vessel, sea_route::length_km, voyage::SelectedShip};
 use globecraft_core::{
     compass::heading_text,
     language::Lang,
     units::{DistanceUnits, KMH_PER_KNOT},
 };
-use globecraft_data::vessels::{Vessel, sea_route::length_km, voyage::SelectedShip};
 
 const KM_PER_MILE: f64 = 1.609_344;
 /// Below this distance to go, tenths are told.
@@ -24,7 +24,7 @@ const STATUSES: [&str; 9] = [
     "ship-status-sailing",
 ];
 
-pub(super) struct CardLines {
+pub struct CardLines {
     pub title: String,
     pub route: String,
     pub details: Vec<String>,
@@ -81,7 +81,7 @@ fn dimensions(ship: &Vessel, units: DistanceUnits) -> Option<String> {
 }
 
 /// `at`: where the ship is now; `now`: that time (Unix seconds).
-pub(super) fn lines(
+pub fn lines(
     selected: &SelectedShip,
     at: Option<(f64, f64)>,
     now: f64,
@@ -213,7 +213,7 @@ pub(super) fn lines(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use globecraft_data::vessels::{
+    use crate::vessels::{
         ports,
         voyage::{ShipDetails, ShipPoint},
     };

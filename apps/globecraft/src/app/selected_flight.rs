@@ -69,14 +69,10 @@ pub(super) fn altitude_color(altitude_feet: Option<f64>) -> Color32 {
     track_color(altitude_feet.map(|feet| feet / 40_000.0))
 }
 
-/// The colours of a track, from orange (0) through green and blue to violet (1); grey
-/// where there is nothing to tell.
+/// The colours of a track (`track_rgb`).
 pub(super) fn track_color(share: Option<f64>) -> Color32 {
-    let Some(share) = share else {
-        return Color32::from_gray(150);
-    };
-    let hue = 30.0 + share.clamp(0.0, 1.0) * 250.0;
-    egui::ecolor::Hsva::new((hue / 360.0) as f32, 0.8, 0.95, 1.0).into()
+    let [r, g, b] = globecraft_core::math::track_rgb(share);
+    Color32::from_rgb(r, g, b)
 }
 
 /// A line on screen: projected, cut where it leaves the view or the visible side.
@@ -560,6 +556,20 @@ fn track_shapes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_track_s_colours_are_hues_of_one_strength() {
+        for step in 0..=50 {
+            let share = f64::from(step) / 50.0;
+            let hue = ((30.0 + share * 250.0) / 360.0) as f32;
+            let same: Color32 = egui::ecolor::Hsva::new(hue, 0.8, 0.95, 1.0).into();
+            let ours = track_color(Some(share));
+            for (a, b) in ours.to_array().into_iter().zip(same.to_array()) {
+                assert!(a.abs_diff(b) <= 1, "{share}: {ours:?} {same:?}");
+            }
+        }
+        assert_eq!(track_color(None), Color32::from_gray(150));
+    }
 
     #[test]
     fn the_track_is_coloured_by_altitude() {

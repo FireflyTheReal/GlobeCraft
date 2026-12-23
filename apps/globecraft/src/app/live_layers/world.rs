@@ -5,7 +5,7 @@ use globecraft_core::language::Lang;
 use globecraft_core::units::{DistanceUnits, KMH_PER_KNOT};
 use globecraft_data::{
     satellites::{Satellite, SatelliteGroup},
-    vessels::Vessel,
+    vessels::{Vessel, class::VesselClass},
 };
 use globecraft_render::live_layers::{LiveGeometry, ProjectedSatellite, ProjectedVessel};
 use std::sync::{Arc, OnceLock};
@@ -32,89 +32,15 @@ const LEASH_MIN_POINTS: f32 = 6.0;
 const LEASH_MAX_ALTITUDE_KM: f64 = 2_000.0;
 const LEASH_ALPHA: f32 = 0.3;
 
-/// What kind of ship it is, from its AIS ship-and-cargo type: each kind its colour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::app) enum VesselClass {
-    Cargo,
-    Tanker,
-    Passenger,
-    Fishing,
-    HighSpeed,
-    Tug,
-    Service,
-    Military,
-    Pleasure,
-    Other,
-    Unknown,
-}
-
-impl VesselClass {
-    pub const ALL: [Self; 11] = [
-        Self::Cargo,
-        Self::Tanker,
-        Self::Passenger,
-        Self::Fishing,
-        Self::HighSpeed,
-        Self::Tug,
-        Self::Service,
-        Self::Military,
-        Self::Pleasure,
-        Self::Other,
-        Self::Unknown,
-    ];
-
-    /// The AIS ship-and-cargo groups (ITU-R M.1371, table 53).
-    pub fn from_code(code: Option<u16>) -> Self {
-        match code {
-            Some(30) => Self::Fishing,
-            Some(31 | 32 | 52) => Self::Tug,
-            Some(35 | 55) => Self::Military,
-            Some(36 | 37) => Self::Pleasure,
-            Some(40..=49) => Self::HighSpeed,
-            Some(50 | 51 | 53 | 54 | 58 | 59) => Self::Service,
-            Some(60..=69) => Self::Passenger,
-            Some(70..=79) => Self::Cargo,
-            Some(80..=89) => Self::Tanker,
-            Some(90..=99) => Self::Other,
-            _ => Self::Unknown,
-        }
-    }
-
-    /// The selector the tooltip's message chooses its wording by.
-    fn selector(self) -> &'static str {
-        match self {
-            Self::Cargo => "cargo",
-            Self::Tanker => "tanker",
-            Self::Passenger => "passenger",
-            Self::Fishing => "fishing",
-            Self::HighSpeed => "high_speed",
-            Self::Tug => "tug",
-            Self::Service => "service",
-            Self::Military => "military",
-            Self::Pleasure => "pleasure",
-            Self::Other => "other",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Cargo => "vessel-class-cargo",
-            Self::Tanker => "vessel-class-tanker",
-            Self::Passenger => "vessel-class-passenger",
-            Self::Fishing => "vessel-class-fishing",
-            Self::HighSpeed => "vessel-class-high-speed",
-            Self::Tug => "vessel-class-tug",
-            Self::Service => "vessel-class-service",
-            Self::Military => "vessel-class-military",
-            Self::Pleasure => "vessel-class-pleasure",
-            Self::Other => "vessel-class-other",
-            Self::Unknown => "vessel-class-unknown",
-        }
-    }
-
+/// How the desktop draws a kind of ship.
+pub(in crate::app) trait ShipLook {
     /// Its symbol: a hull for most ships, and its own for passenger ships, fishing
     /// boats with their booms, sailing boats, tugs, catamarans and warships.
+    fn symbol(self) -> &'static Symbol;
+    fn colour(self) -> Color32;
+}
+
+impl ShipLook for VesselClass {
     fn symbol(self) -> &'static Symbol {
         static SYMBOLS: OnceLock<[Symbol; 7]> = OnceLock::new();
         let symbols = SYMBOLS.get_or_init(|| {
@@ -140,20 +66,9 @@ impl VesselClass {
         }]
     }
 
-    pub fn colour(self) -> Color32 {
-        match self {
-            Self::Cargo => Color32::from_rgb(112, 216, 96),
-            Self::Tanker => Color32::from_rgb(240, 92, 92),
-            Self::Passenger => Color32::from_rgb(84, 154, 255),
-            Self::Fishing => Color32::from_rgb(255, 162, 92),
-            Self::HighSpeed => Color32::from_rgb(255, 224, 72),
-            Self::Tug => Color32::from_rgb(52, 224, 229),
-            Self::Service => Color32::from_rgb(40, 178, 150),
-            Self::Military => Color32::from_rgb(176, 136, 255),
-            Self::Pleasure => Color32::from_rgb(255, 112, 204),
-            Self::Other => Color32::from_rgb(222, 222, 222),
-            Self::Unknown => Color32::from_rgb(160, 168, 178),
-        }
+    fn colour(self) -> Color32 {
+        let [r, g, b] = self.rgb();
+        Color32::from_rgb(r, g, b)
     }
 }
 
