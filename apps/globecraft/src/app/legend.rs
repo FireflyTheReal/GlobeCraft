@@ -4,14 +4,13 @@
 //! with its ✕, and `ui.legend` (View tab, Command Search) brings it back.
 //! Each key takes its colours from the code that draws them, so the two never differ.
 use super::App;
-use super::live_layers::{
-    PoiGroup, VesselClass, aurora_colour, class_symbol, satellite_symbol, vessel_symbol,
-};
+use super::live_layers::{PoiGroup, aurora_colour, class_symbol, satellite_symbol, vessel_symbol};
 use super::webcams::WebcamKind;
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, Vec2};
 use globecraft_core::units::DistanceUnits;
 use globecraft_core::{commands::LegendCommand, layers::MapLayer};
 use globecraft_data::settings::workspace::PaneTab;
+use globecraft_data::vessels::class::VesselClass;
 use globecraft_data::{
     aircraft::AircraftClass, live_maps::RADAR_BANDS, satellites::SatelliteGroup,
 };
@@ -132,7 +131,7 @@ fn altitude_ticks(units: DistanceUnits) -> [(f32, &'static str); 5] {
     }
 }
 
-/// The ship speed ramp's marks (it runs to `selected_vessel::TOP_KNOTS`).
+/// The ship speed ramp's marks (it runs to `voyage::TOP_KNOTS`).
 fn speed_ticks(units: DistanceUnits) -> [(f32, &'static str); 4] {
     let (speeds, knots) = match units {
         DistanceUnits::Metric => (
@@ -145,7 +144,7 @@ fn speed_ticks(units: DistanceUnits) -> [(f32, &'static str); 4] {
         ),
     };
     speeds.map(|(speed, text)| {
-        let share = speed / knots / super::selected_vessel::TOP_KNOTS;
+        let share = speed / knots / globecraft_data::vessels::voyage::TOP_KNOTS;
         (share as f32, text)
     })
 }
@@ -495,7 +494,7 @@ impl App {
                     ramp(
                         ui,
                         |t| {
-                            let knots = f64::from(t) * super::selected_vessel::TOP_KNOTS;
+                            let knots = f64::from(t) * globecraft_data::vessels::voyage::TOP_KNOTS;
                             super::selected_vessel::speed_color(Some(knots.max(1.0)))
                         },
                         &speed_ticks(units),

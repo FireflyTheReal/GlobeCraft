@@ -174,6 +174,28 @@ pub fn destination(lat_deg: f64, lon_deg: f64, heading_deg: f64, km: f64) -> (f6
     )
 }
 
+/// The colours of a track, from orange (0) through green and blue to violet (1); grey
+/// where there is nothing to tell. Red, green, blue (sRGB).
+pub fn track_rgb(share: Option<f64>) -> [u8; 3] {
+    const SATURATION: f64 = 0.8;
+    const VALUE: f64 = 0.95;
+    let Some(share) = share else {
+        return [150; 3];
+    };
+    let hue = (30.0 + share.clamp(0.0, 1.0) * 250.0) / 60.0;
+    // A channel is full within 60° of its hue and gone past 120°.
+    [0.0, 2.0, 4.0].map(|middle: f64| {
+        let away = (hue - middle).abs().min(6.0 - (hue - middle).abs());
+        let linear = VALUE * (1.0 - SATURATION * (1.0 - (2.0 - away).clamp(0.0, 1.0)));
+        let encoded = if linear <= 0.003_130_8 {
+            12.92 * linear
+        } else {
+            1.055 * linear.powf(1.0 / 2.4) - 0.055
+        };
+        (encoded * 255.0).round() as u8
+    })
+}
+
 #[cfg(test)]
 mod destination_tests {
     use super::*;

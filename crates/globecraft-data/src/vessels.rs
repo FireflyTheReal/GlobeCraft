@@ -5,6 +5,8 @@
 //! closes on 31 Dec 2026), else Finnish AIS stands in. OpenSeaFeed, the source until
 //! December 2026, is gone, its domain no longer registered (22 Dec 2026).
 mod aisstream;
+pub mod card;
+pub mod class;
 mod openwaters;
 pub mod ports;
 pub mod sea_route;

@@ -36,6 +36,16 @@ const CLEARLY_NEWER_SECS: f64 = 90.0;
 /// Slower than this a ship lies still.
 const STILL_KNOTS: f64 = 0.8;
 
+/// Long lines get a point every this many km, to lie on the globe.
+const STEP_KM: f64 = 40.0;
+/// The track's colours run to this speed.
+pub const TOP_KNOTS: f64 = 25.0;
+/// Slower than this its track is grey.
+const GREY_KNOTS: f64 = 0.5;
+/// A report is sailed on along its course for at most this long.
+const MAX_SAIL_ON_SECS: f64 = 30.0 * 60.0;
+const KM_PER_NAUTICAL_MILE: f64 = 1.852;
+
 /// One position of a ship's track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShipPoint {
@@ -106,6 +116,44 @@ impl SelectedShip {
         };
         std::iter::once(at).chain(corners.iter().copied()).collect()
     }
+}
+
+/// Where `ship` is at `unix`: its report sailed on along its course at its speed.
+pub fn sailed_on(ship: &Vessel, unix: f64) -> (f64, f64) {
+    let age = (unix - ship.observed_unix).clamp(0.0, MAX_SAIL_ON_SECS);
+    let km = ship.speed_knots.unwrap_or_default() * KM_PER_NAUTICAL_MILE * age / 3600.0;
+    if km <= 0.0 {
+        return (ship.lat, ship.lon);
+    }
+    globecraft_core::math::destination(ship.lat, ship.lon, ship.course, km)
+}
+
+/// `line` with points between its own, so that long pieces follow the globe.
+pub fn along_globe(line: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut points: Vec<(f64, f64)> = line.first().copied().into_iter().collect();
+    for pair in line.windows(2) {
+        let steps = (haversine_km(pair[0], pair[1]) / STEP_KM).ceil() as usize;
+        if steps > 1 {
+            let between = globecraft_core::math::great_circle(pair[0], pair[1], steps);
+            points.extend(
+                between
+                    .into_iter()
+                    .skip(1)
+                    .take(steps - 1)
+                    .map(globecraft_core::math::v3_to_ll),
+            );
+        }
+        points.push(pair[1]);
+    }
+    points
+}
+
+/// How fast `knots` is for the track's colours, 0 to 1 at `TOP_KNOTS`; none lying still
+/// or unknown.
+pub fn speed_share(knots: Option<f64>) -> Option<f64> {
+    knots
+        .filter(|knots| *knots >= GREY_KNOTS)
+        .map(|knots| (knots / TOP_KNOTS).min(1.0))
 }
 
 fn bearing(a: (f64, f64), b: (f64, f64)) -> f64 {
