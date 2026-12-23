@@ -262,6 +262,7 @@ mod tests {
             pt: "Centro".into(),
             de: "Centro".into(),
             es: "Centro".into(),
+            fr: "Centro".into(),
             kind: LabelKind::Country,
             rank: 0,
             big: false,

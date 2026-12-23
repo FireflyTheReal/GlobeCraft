@@ -38,6 +38,7 @@ struct NameIndex {
     pt: fst::Map<Vec<u8>>,
     de: fst::Map<Vec<u8>>,
     es: fst::Map<Vec<u8>>,
+    fr: fst::Map<Vec<u8>>,
 }
 impl NameIndex {
     fn new(labels: Arc<Vec<MapLabel>>) -> Result<Self, crate::Error> {
@@ -65,12 +66,14 @@ impl NameIndex {
         let pt = build(&labels, Lang::PtBr)?;
         let de = build(&labels, Lang::De)?;
         let es = build(&labels, Lang::Es)?;
+        let fr = build(&labels, Lang::Fr)?;
         Ok(Self {
             labels,
             en,
             pt,
             de,
             es,
+            fr,
         })
     }
     fn merge(&self, query: &str, lang: Lang, remote: &[Suggestion]) -> Vec<Suggestion> {
@@ -82,6 +85,7 @@ impl NameIndex {
                 Lang::PtBr => &self.pt,
                 Lang::De => &self.de,
                 Lang::Es => &self.es,
+                Lang::Fr => &self.fr,
             };
             let mut stream = index.search(Str::new(&prefix).starts_with()).into_stream();
             let mut hits = BinaryHeap::with_capacity(MAX_LOCAL_SUGGESTIONS);

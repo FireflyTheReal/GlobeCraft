@@ -92,6 +92,7 @@ mod tests {
             pt: name.into(),
             de: name.into(),
             es: name.into(),
+            fr: name.into(),
             kind,
             rank,
             big: false,

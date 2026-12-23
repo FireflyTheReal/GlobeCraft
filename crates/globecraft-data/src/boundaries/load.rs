@@ -138,6 +138,7 @@ async fn load_country_polygons(log: &StatusLog) -> Option<Patch> {
             let pt = feature_name(f, &["NAME_PT", "name_pt", "NAME", "ADMIN"]);
             let de = feature_name(f, &["NAME_DE", "name_de", "NAME", "ADMIN"]);
             let es = feature_name(f, &["NAME_ES", "name_es", "NAME", "ADMIN"]);
+            let fr = feature_name(f, &["NAME_FR", "name_fr", "NAME", "ADMIN"]);
             if let Some(iso3) = country_iso3(f)
                 && let Some(region) = CountryRegion::new(iso3, rings)
             {
@@ -149,6 +150,7 @@ async fn load_country_polygons(log: &StatusLog) -> Option<Patch> {
                         or_english(&pt, en),
                         or_english(&de, en),
                         or_english(&es, en),
+                        or_english(&fr, en),
                     ]),
                     None => region,
                 });
@@ -157,6 +159,7 @@ async fn load_country_polygons(log: &StatusLog) -> Option<Patch> {
                 let pt = pt.unwrap_or_else(|| en.clone());
                 let de = de.unwrap_or_else(|| en.clone());
                 let es = es.unwrap_or_else(|| en.clone());
+                let fr = fr.unwrap_or_else(|| en.clone());
                 out.labels.push(MapLabel {
                     lat,
                     lon,
@@ -164,6 +167,7 @@ async fn load_country_polygons(log: &StatusLog) -> Option<Patch> {
                     pt,
                     de,
                     es,
+                    fr,
                     kind: LabelKind::Country,
                     rank: 0,
                     big: false,
@@ -208,6 +212,7 @@ async fn load_places(log: &StatusLog, sources: &[FeatureSource]) -> Option<Patch
             let pt = feature_name(f, &["NAME_PT", "name_pt"]).unwrap_or_else(|| en.clone());
             let de = feature_name(f, &["NAME_DE", "name_de"]).unwrap_or_else(|| en.clone());
             let es = feature_name(f, &["NAME_ES", "name_es"]).unwrap_or_else(|| en.clone());
+            let fr = feature_name(f, &["NAME_FR", "name_fr"]).unwrap_or_else(|| en.clone());
             let rank = f
                 .get("properties")
                 .and_then(|p| p.get("SCALERANK").or_else(|| p.get("scalerank")))
@@ -221,6 +226,7 @@ async fn load_places(log: &StatusLog, sources: &[FeatureSource]) -> Option<Patch
                 pt,
                 de,
                 es,
+                fr,
                 kind: LabelKind::City,
                 rank,
                 big: false,

@@ -8,15 +8,17 @@ pub enum Lang {
     PtBr,
     De,
     Es,
+    Fr,
 }
 impl Lang {
-    pub const ALL: [Lang; 4] = [Lang::En, Lang::PtBr, Lang::De, Lang::Es];
+    pub const ALL: [Lang; 5] = [Lang::En, Lang::PtBr, Lang::De, Lang::Es, Lang::Fr];
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
             Lang::PtBr => "pt-BR",
             Lang::De => "de",
             Lang::Es => "es",
+            Lang::Fr => "fr",
         }
     }
     pub fn label(self) -> &'static str {
@@ -25,6 +27,7 @@ impl Lang {
             Lang::PtBr => "Português (Brasil)",
             Lang::De => "Deutsch",
             Lang::Es => "Español",
+            Lang::Fr => "Français",
         }
     }
     /// An embedded, cached label with English fallback.
@@ -46,12 +49,13 @@ pub enum LanguagePreference {
 }
 
 impl LanguagePreference {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::System,
         Self::Explicit(Lang::En),
         Self::Explicit(Lang::PtBr),
         Self::Explicit(Lang::De),
         Self::Explicit(Lang::Es),
+        Self::Explicit(Lang::Fr),
     ];
 
     pub fn code(self) -> &'static str {
@@ -86,6 +90,7 @@ impl LanguagePreference {
             "pt" => Some(Lang::PtBr),
             "de" => Some(Lang::De),
             "es" => Some(Lang::Es),
+            "fr" => Some(Lang::Fr),
             _ => None,
         }
     }
@@ -145,10 +150,13 @@ mod tests {
         for locale in ["es", "es-ES", "es_MX.UTF-8", "es-419"] {
             assert_eq!(preference.resolve(locale), Lang::Es, "{locale}");
         }
+        for locale in ["fr", "fr-FR", "fr_CA.UTF-8", "fr-CH"] {
+            assert_eq!(preference.resolve(locale), Lang::Fr, "{locale}");
+        }
         for locale in [
             "en-US",
             "en_GB.UTF-8",
-            "fr-FR",
+            "it-IT",
             "ja-JP",
             "",
             "C",
@@ -178,7 +186,7 @@ mod tests {
                 "System locale (Português (Brasil))"
             );
         }
-        for locale in ["fr-FR", "ja-JP", "", "C", "bad_locale"] {
+        for locale in ["it-IT", "ja-JP", "", "C", "bad_locale"] {
             assert_eq!(
                 system.label(Lang::En, locale),
                 "System locale (English — fallback)"

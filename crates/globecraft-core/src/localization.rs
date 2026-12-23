@@ -8,6 +8,7 @@ const EN: &str = include_str!("../locales/en.ftl");
 const PT: &str = include_str!("../locales/pt-BR.ftl");
 const DE: &str = include_str!("../locales/de.ftl");
 const ES: &str = include_str!("../locales/es.ftl");
+const FR: &str = include_str!("../locales/fr.ftl");
 struct Catalog {
     bundle: FluentBundle<FluentResource>,
     labels: HashMap<String, String>,
@@ -65,6 +66,7 @@ fn catalog(lang: Lang) -> &'static Catalog {
         Lang::PtBr => (1, PT),
         Lang::De => (2, DE),
         Lang::Es => (3, ES),
+        Lang::Fr => (4, FR),
     };
     CATALOGS[index].get_or_init(|| Catalog::new(lang.code(), source))
 }
