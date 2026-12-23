@@ -134,7 +134,7 @@ User instructions and the requested scope take precedence over these defaults.
 - Before touching the frame coordinator, overlay caching, the tile caches, imagery on
   disk, startup warming, the name index or the file service (KML, screenshots), read
   "Frame, caching, overlay and file rules" in `docs/ARCHITECTURE.md`.
-- UI translations live in `crates/globecraft-core/locales/{en,pt-BR}.ftl`.
+- UI translations live in `crates/globecraft-core/locales/{en,pt-BR,de,es,fr}.ftl`.
   Add the same semantic ID and named variables to both catalogs. Use `Lang::text`
   for static labels and `Lang::format` for whole messages; do not assemble translated
   fragments in Rust. Preserve number precision and whitespace when changing message handling.

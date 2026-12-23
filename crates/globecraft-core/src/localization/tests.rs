@@ -68,6 +68,7 @@ fn catalogs_have_matching_keys_variables_and_format_every_message() {
     assert_eq!(en, schema(PT));
     assert_eq!(en, schema(DE));
     assert_eq!(en, schema(ES));
+    assert_eq!(en, schema(FR));
     for (id, variables) in en {
         let args: FluentArgs = variables
             .iter()

@@ -1,8 +1,9 @@
 //! The map over an offline region's imagery: borders and names, roads, railways and
 //! airports, and places of interest, from GlobeCraft's own archives (OpenStreetMap
-//! data, ODbL: copies are allowed). Kept as the layers' own disk caches keep them, one
+//! data, ODbL: copies are allowed); where asked for, the buildings and trees too, from
+//! Overture Maps' archives (ODbL as well). Kept as the layers' own disk caches keep them, one
 //! file per set, and read by those caches for any tile they lack (`DiskStore::read`).
-use super::{ATTEMPTS, Pack, RETRY_AFTER, Region};
+use super::{ATTEMPTS, Pack, RETRY_AFTER, Region, count};
 use crate::boundaries::osm_tiles::store::{DiskStore, Stored};
 use crate::tile_grid::TileKey;
 use std::path::Path;
@@ -13,6 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const MAX_TILES: usize = 20_000;
 /// The whole world's borders and names are kept to this level.
 const WORLD_BORDERS_ZOOM: u8 = 4;
+/// A region of more level-14 tiles than this is kept without its buildings: a city's
+/// take up to a megabyte each.
+const MAX_BUILDING_TILES: usize = 1_600;
 const EQUATOR_KM: f64 = 40_075.0;
 /// Tiles read together: neighbours in the archive share a request.
 const BATCH_TILES: usize = 64;
@@ -24,42 +28,64 @@ struct Set {
     name: &'static str,
     /// Further archives of the same set (`map_data::banded_template`).
     bands: &'static [&'static str],
+    /// Overture's theme, for a set that is not in GlobeCraft's archives: kept only with
+    /// a region's buildings.
+    overture: Option<&'static str>,
     zooms: std::ops::RangeInclusive<u8>,
     /// What a tile takes, about (bytes): measured round Bonn, 2026-12-22.
     tile_bytes: u64,
 }
 
 const BORDERS: usize = 0;
-const SETS: [Set; 5] = [
+const SETS: [Set; 7] = [
     Set {
         name: "borders",
         bands: &[],
+        overture: None,
         zooms: 0..=12,
         tile_bytes: 3_000,
     },
     Set {
         name: "places",
         bands: &[],
+        overture: None,
         zooms: 13..=14,
         tile_bytes: 600,
     },
     Set {
         name: "roads",
         bands: &["roads13", "roads14"],
+        overture: None,
         zooms: 4..=14,
         tile_bytes: 15_000,
     },
     Set {
         name: "transport",
         bands: &[],
+        overture: None,
         zooms: 5..=14,
         tile_bytes: 1_000,
     },
     Set {
         name: "poi",
         bands: &[],
+        overture: None,
         zooms: 4..=14,
         tile_bytes: 18_000,
+    },
+    Set {
+        name: "buildings",
+        bands: &[],
+        overture: Some("buildings"),
+        zooms: 14..=14,
+        tile_bytes: 250_000,
+    },
+    Set {
+        name: "trees",
+        bands: &[],
+        overture: Some("base"),
+        zooms: 13..=13,
+        tile_bytes: 600_000,
     },
 ];
 
@@ -67,8 +93,35 @@ const SETS: [Set; 5] = [
 type SetTile = (usize, TileKey);
 
 /// The map tiles of `region`, coarse levels first: every level of every set, as fine as
-/// `MAX_TILES` allows.
+/// `MAX_TILES` allows; and its buildings, if it is to have them and is small enough.
 pub(super) fn plan(region: &Region) -> Vec<SetTile> {
+    let mut tiles = plan_map(region);
+    let level = |z: u8| -> Vec<TileKey> {
+        let (columns, rows) = region.tiles(z);
+        rows.flat_map(|y| {
+            let columns = columns.iter().cloned().flatten();
+            columns.map(move |x| TileKey { z, x, y })
+        })
+        .collect()
+    };
+    if region.buildings && region.tile_count(14) <= MAX_BUILDING_TILES {
+        for (index, set) in SETS.iter().enumerate() {
+            if set.overture.is_some() {
+                let keys = set.zooms.clone().flat_map(level);
+                tiles.extend(keys.map(|key| (index, key)));
+            }
+        }
+        tiles.sort_by_key(|(_, key)| key.z);
+    }
+    tiles
+}
+
+/// Whether `plan` made tiles of buildings.
+pub(super) fn has_buildings(tiles: &[SetTile]) -> bool {
+    tiles.iter().any(|&(set, _)| SETS[set].overture.is_some())
+}
+
+fn plan_map(region: &Region) -> Vec<SetTile> {
     let mut tiles: Vec<SetTile> = Vec::new();
     for z in 0..=14 {
         // Further out than the region is wide, the tiles round it too: no square of roads
@@ -82,7 +135,7 @@ pub(super) fn plan(region: &Region) -> Vec<SetTile> {
         for (index, _) in SETS
             .iter()
             .enumerate()
-            .filter(|(_, set)| set.zooms.contains(&z))
+            .filter(|(_, set)| set.overture.is_none() && set.zooms.contains(&z))
         {
             let everywhere = 0..=(1u32 << z) - 1;
             let (columns, rows) = if index == BORDERS && z <= WORLD_BORDERS_ZOOM {
@@ -90,8 +143,7 @@ pub(super) fn plan(region: &Region) -> Vec<SetTile> {
             } else {
                 around.tiles(z)
             };
-            let count =
-                columns.iter().map(|run| run.clone().count()).sum::<usize>() * rows.clone().count();
+            let count = count(&columns, &rows);
             if tiles.len() + level.len() + count > MAX_TILES {
                 return tiles;
             }
@@ -226,9 +278,16 @@ async fn fetch(
     set: usize,
     keys: &[TileKey],
 ) -> Result<(String, Vec<(TileKey, Vec<u8>)>), crate::Error> {
-    let Set { name, bands, .. } = SETS[set];
+    let Set {
+        name,
+        bands,
+        overture,
+        ..
+    } = SETS[set];
     // The borders' archives are two sets of layers, which bands would join.
-    let template = if set == BORDERS {
+    let template = if let Some(theme) = overture {
+        crate::buildings::overture(theme).await?
+    } else if set == BORDERS {
         crate::map_data::template(name).await?
     } else {
         crate::map_data::banded_template(name, bands).await?
@@ -299,8 +358,15 @@ mod tests {
             lat: 50.73,
             lon: 7.1,
             radius_km: 10.0,
+            buildings: true,
         };
         let tiles = plan(&bonn);
+        assert!(has_buildings(&tiles));
+        let without = plan(&Region {
+            buildings: false,
+            ..bonn
+        });
+        assert!(!has_buildings(&without) && without.len() < tiles.len());
         assert!(tiles.is_sorted_by_key(|(_, key)| key.z));
         for (index, set) in SETS.iter().enumerate() {
             for z in 0..=14 {
@@ -317,6 +383,7 @@ mod tests {
             radius_km: 1_000.0,
             ..bonn
         });
+        assert!(!has_buildings(&wide));
         let finest = wide.last().unwrap().1.z;
         assert!(wide.len() <= MAX_TILES && (7..=11).contains(&finest));
         assert!((0..SETS.len()).all(|index| {

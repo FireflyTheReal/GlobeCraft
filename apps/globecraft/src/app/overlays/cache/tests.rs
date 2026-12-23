@@ -50,6 +50,7 @@ fn label(text: &str, kind: LabelKind, rank: u8) -> MapLabel {
         pt: format!("PT {text}"),
         de: format!("PT {text}"),
         es: format!("PT {text}"),
+        fr: format!("PT {text}"),
         kind,
         rank,
         big: true,
