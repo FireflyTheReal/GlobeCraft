@@ -455,6 +455,7 @@ params! {
         pub name: Option<String>,
         pub radius_km: Option<f64>,
         pub buildings: Option<bool>,
+        pub models: Option<bool>,
         pub lat: Option<f64>,
         pub lon: Option<f64>,
     }

@@ -135,11 +135,21 @@ airports and places of interest from GlobeCraft's own archives on GitHub (ODbL),
 20,000 tiles, 64 to a batch and two batches at once; and, unless switched off, the
 buildings and trees from Overture Maps' tiles (ODbL), the archives the building layer
 reads anyway, for regions of up to 1,600 level-14 tiles (about 30 km from the middle in
-mid-latitudes). The national building models are not kept. It stops while Work Offline is on. No
-other source is taken: Esri allows its basemaps offline only as its own packages in its own
+mid-latitudes). It stops while Work Offline is on. No other
+source is taken: Esri allows its basemaps offline only as its own packages in its own
 software, and OpenStreetMap's and OpenTopoMap's tile servers forbid bulk downloads
 (`offline` in `sources.json`; checked 2026-12-22). They live in the settings folder
 (`offline/`), not the cache.
+
+With its buildings, a region up to about 30 km from middle to side also keeps the national
+3D building models there, unless they are left out (`models` in `offline.save`): the
+tilesets and every level of detail, without photographs, from the hosts of "3D building
+models" above, three files at a time from the middle outwards, up to 2 GB or 6,000 files.
+A server that answers 429 or 503 is waited for as it asks; one that answers 403 is not asked
+again. All five allow copies with credit (checked 2026-12-23): 3D BAG, basemap.de and
+PLATEAU are CC BY 4.0; [swisstopo](https://www.swisstopo.admin.ch/ogd-conditions) and
+[Maa- ja Ruumiamet](https://geoportaal.maaruum.ee/opendata-licence) have open licences of
+their own.
 
 ## ArcGIS Living Atlas
 

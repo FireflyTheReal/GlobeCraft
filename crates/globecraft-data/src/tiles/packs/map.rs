@@ -16,7 +16,7 @@ const MAX_TILES: usize = 20_000;
 const WORLD_BORDERS_ZOOM: u8 = 4;
 /// A region of more level-14 tiles than this is kept without its buildings: a city's
 /// take up to a megabyte each.
-const MAX_BUILDING_TILES: usize = 1_600;
+pub(super) const MAX_BUILDING_TILES: usize = 1_600;
 const EQUATOR_KM: f64 = 40_075.0;
 /// Tiles read together: neighbours in the archive share a request.
 const BATCH_TILES: usize = 64;
@@ -169,11 +169,14 @@ pub(super) const FORMAT: u32 =
 /// A region's map, one file per set in `folder`.
 pub(super) struct MapTiles {
     stores: [DiskStore; SETS.len()],
+    /// The national building models' files (`super::models`).
+    pub(super) models: DiskStore,
 }
 
 impl MapTiles {
     pub(super) fn new(folder: &Path) -> Self {
         Self {
+            models: crate::building_models::disk::store_in(folder),
             stores: std::array::from_fn(|index| match index {
                 BORDERS => DiskStore::borders_in(folder),
                 _ => DiskStore::vector_set_in(folder, SETS[index].name),
@@ -183,7 +186,7 @@ impl MapTiles {
 
     /// The store that stands behind the disk cache `file`, if the region has one.
     fn behind(&self, file: &std::ffi::OsStr) -> Option<&DiskStore> {
-        let mut stores = self.stores.iter();
+        let mut stores = self.stores.iter().chain([&self.models]);
         stores.find(|store| store.file_name() == Some(file) && store.exists())
     }
 
@@ -202,7 +205,8 @@ impl MapTiles {
     }
 
     pub(super) fn bytes(&self) -> u64 {
-        self.stores.iter().map(DiskStore::usage).sum()
+        let stores = self.stores.iter().chain([&self.models]);
+        stores.map(DiskStore::usage).sum()
     }
 }
 
@@ -359,6 +363,7 @@ mod tests {
             lon: 7.1,
             radius_km: 10.0,
             buildings: true,
+            models: false,
         };
         let tiles = plan(&bonn);
         assert!(has_buildings(&tiles));

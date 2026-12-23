@@ -6,7 +6,8 @@
 //! for again, and kept if the server cannot be reached.
 use crate::boundaries::osm_tiles::store::DiskStore;
 use crate::tile_grid::TileKey;
-use std::sync::LazyLock;
+use std::pin::Pin;
+use std::sync::{Arc, LazyLock};
 
 const FILE_NAME: &str = "building_models.sqlite";
 /// What the rows hold: files as downloaded.
@@ -17,8 +18,13 @@ const LIMIT_PER_MAP_DATA: u64 = 4;
 /// Every key's zoom: the store's keys are tiles; a file's are its address's hash.
 const KEY_ZOOM: u8 = 0;
 
-static STORE: LazyLock<DiskStore> =
-    LazyLock::new(|| DiskStore::at(crate::paths::cache_dir().join(FILE_NAME), FORMAT));
+static STORE: LazyLock<DiskStore> = LazyLock::new(|| store_in(&crate::paths::cache_dir()));
+
+/// The models' files kept in `folder`: this cache's, or an offline region's, which the
+/// cache reads for what it lacks (`DiskStore::read`).
+pub(crate) fn store_in(folder: &std::path::Path) -> DiskStore {
+    DiskStore::at(folder.join(FILE_NAME), FORMAT)
+}
 
 /// The file's size (bytes), for the settings page.
 pub(crate) fn usage() -> u64 {
@@ -29,9 +35,48 @@ pub(crate) fn usage() -> u64 {
 /// once and for all), or from the server first (a root, which names the newest
 /// release and changes in place).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Order {
+pub(crate) enum Order {
     DiskFirst,
     ServerFirst,
+}
+
+type Reading = Pin<Box<dyn Future<Output = Result<Vec<u8>, crate::Error>> + Send>>;
+/// Where a model's files are read from: this cache for the view (`cache`), a region's own
+/// store for its download (`tiles::packs`).
+pub(crate) type Files = Arc<dyn Fn(String, Order) -> Reading + Send + Sync>;
+
+pub(super) fn cache() -> Files {
+    Arc::new(|address, order| Box::pin(async move { cached(&address, order).await }))
+}
+
+/// Sees that `store` holds this quarter's file at `address` and returns it: its own, the
+/// cache's, or `download`ed; a file of an earlier quarter if that fails.
+pub(crate) async fn keep(
+    store: &DiskStore,
+    address: &str,
+    order: Order,
+    download: impl Future<Output = Result<Vec<u8>, crate::Error>>,
+) -> Result<Vec<u8>, crate::Error> {
+    let (key, version) = (key(address), format!("{address} {}", quarter(now_secs())));
+    let own = store.read_own(key, version.clone()).await?;
+    if order == Order::DiskFirst
+        && let Some(own) = own.as_ref().filter(|own| own.current)
+    {
+        return Ok(own.bytes.clone());
+    }
+    let cached = match order {
+        Order::DiskFirst => STORE.read_own(key, version.clone()).await.ok().flatten(),
+        Order::ServerFirst => None,
+    };
+    let bytes = match cached.filter(|cached| cached.current) {
+        Some(cached) => cached.bytes,
+        None => match download.await {
+            Ok(bytes) => bytes,
+            Err(error) => return own.map(|own| own.bytes).ok_or(error),
+        },
+    };
+    store.write(key, version, bytes.clone(), u64::MAX).await?;
+    Ok(bytes)
 }
 
 /// The file at `address`: from disk or the server, as `order` says, and kept on disk.

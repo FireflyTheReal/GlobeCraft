@@ -682,7 +682,7 @@ fn block(
     if input
         .models
         .as_deref()
-        .is_some_and(|models| models.covers(lat, lon))
+        .is_some_and(|models| models.replaces((lat, lon), outline))
     {
         return;
     }

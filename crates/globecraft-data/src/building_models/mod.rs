@@ -3,13 +3,14 @@
 //! otherwise extrudes Overture's footprints. Each source's tileset is read when the
 //! view comes within its country; the tiles the view needs load nearest first, are
 //! cut into buildings (`shape`) and stood on the app's own ground by the renderer.
-//! shortcut: contents are kept in memory only (`MAX_CACHE_BYTES`), not on disk.
-mod disk;
+pub(crate) mod disk;
 mod draco;
 pub mod facade;
+mod footprint;
 pub mod gltf;
 mod i3s;
 mod meshopt;
+pub(crate) mod region;
 pub mod shape;
 pub mod tileset;
 
@@ -51,7 +52,13 @@ pub const SOURCES: [ModelSource; 5] = [
         format: ModelFormat::Tiles3d,
         name_key: "buildings-model-3dbag",
         roots: &["https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json"],
-        coverage: &[[3.2, 50.7, 7.3, 53.7]],
+        // Without the Rhineland: Bonn is no nearer than 60 km.
+        coverage: &[
+            [3.2, 51.1, 6.3, 51.8],
+            [3.2, 51.7, 6.9, 53.7],
+            [6.9, 52.1, 7.3, 53.7],
+            [5.5, 50.7, 6.3, 51.2],
+        ],
         credit: "3D BAG by tudelft3d and 3DGI (CC BY 4.0)",
     },
     ModelSource {
@@ -59,7 +66,8 @@ pub const SOURCES: [ModelSource; 5] = [
         format: ModelFormat::Tiles3d,
         name_key: "buildings-model-basemap-de",
         roots: &["https://sgx.geodatenzentrum.de/gdz_basemapde_3d_gebaeude/lod2_4326_null.json"],
-        coverage: &[[5.8, 47.2, 15.1, 55.1]],
+        // South of 47.5° only Bavaria: not Zurich.
+        coverage: &[[5.8, 47.5, 15.1, 55.1], [9.5, 47.2, 13.2, 47.6]],
         credit: "© basemap.de / BKG (CC BY 4.0)",
     },
     ModelSource {
@@ -151,11 +159,13 @@ pub struct ModelTile {
     pub buildings: Vec<ModelBuilding>,
     /// The photographs of their walls and roofs.
     pub facade: Option<Arc<facade::Facade>>,
-    /// Its buildings' box on the ground: Overture's blocks inside are not drawn.
+    /// Its buildings' box on the ground, and where in it they stand: Overture's blocks
+    /// there are not drawn.
     pub west: f64,
     pub south: f64,
     pub east: f64,
     pub north: f64,
+    footprint: footprint::Footprint,
     /// Its source (index into `SOURCES`).
     pub source: usize,
     pub triangles: usize,
@@ -185,8 +195,11 @@ impl ModelTile {
                 + building.places.len() * 24
                 + building.faces.len() * std::mem::size_of::<ModelFace>();
         }
+        let footprint = footprint::Footprint::new(&buildings, [west, south, east, north]);
+        bytes += footprint.bytes();
         Self {
             buildings,
+            footprint,
             facade: None,
             west,
             south,
@@ -204,16 +217,20 @@ impl ModelTile {
         self
     }
 
-    /// Whether (`lat`, `lon`) is among its buildings.
+    /// Whether one of its buildings stands at (`lat`, `lon`).
     pub fn covers(&self, lat: f64, lon: f64) -> bool {
-        lat >= self.south && lat <= self.north && lon >= self.west && lon <= self.east
+        self.footprint.covers(lat, lon)
     }
 }
 
 /// The model tiles a view shows.
 #[derive(Debug, Default)]
 pub struct ModelSnapshot {
+    /// The tiles, then those that stand in for tiles still loading (`stand_ins`).
     pub tiles: Vec<Arc<ModelTile>>,
+    /// Where the stand-ins begin in `tiles`: each of their buildings is drawn until a
+    /// better one stands there (`replaces_model`).
+    pub stand_ins: usize,
     /// Each grid cell's tiles (indices into `tiles`), for `covers`: it is asked once
     /// per Overture building on each projection.
     cells: HashMap<(i32, i32), Vec<u32>>,
@@ -236,6 +253,12 @@ fn cover_cell(lat: f64, lon: f64) -> (i32, i32) {
 
 impl ModelSnapshot {
     pub fn new(tiles: Vec<Arc<ModelTile>>) -> Self {
+        let stand_ins = tiles.len();
+        Self::with_stand_ins(tiles, stand_ins)
+    }
+
+    /// `tiles`, of which those from `stand_ins` on stand in for better ones.
+    fn with_stand_ins(tiles: Vec<Arc<ModelTile>>, stand_ins: usize) -> Self {
         let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         let mut wide = Vec::new();
         for (index, tile) in tiles.iter().enumerate() {
@@ -256,18 +279,64 @@ impl ModelSnapshot {
                 }
             }
         }
-        Self { tiles, cells, wide }
+        Self {
+            tiles,
+            stand_ins,
+            cells,
+            wide,
+        }
     }
 
-    /// Whether a model shows buildings at (`lat`, `lon`): Overture's block there is
-    /// left out.
+    /// Whether a model shows Overture's block of this `outline` round `middle`: the
+    /// block is left out. A block round a courtyard has no building at its middle, so
+    /// half its corners do too.
+    pub fn replaces(&self, middle: (f64, f64), outline: &[(f64, f64)]) -> bool {
+        self.stands(middle, outline.iter().copied(), self.tiles.len())
+    }
+
+    /// Whether a better model shows `building`, one of a stand-in's.
+    pub fn replaces_model(&self, building: &ModelBuilding) -> bool {
+        let lat_m = globecraft_core::METERS_PER_DEGREE;
+        let lon_m = lat_m * building.lat.to_radians().cos().max(0.01);
+        let corners = building.points.iter().map(|point| {
+            (
+                building.lat + f64::from(point[1]) / lat_m,
+                building.lon + f64::from(point[0]) / lon_m,
+            )
+        });
+        self.stands((building.lat, building.lon), corners, self.stand_ins)
+    }
+
+    /// Whether the first `tiles` have a building at `middle` or at half its `corners`.
+    fn stands(
+        &self,
+        middle: (f64, f64),
+        corners: impl ExactSizeIterator<Item = (f64, f64)>,
+        tiles: usize,
+    ) -> bool {
+        if tiles == 0 {
+            return false;
+        }
+        let covered = |(lat, lon): (f64, f64)| self.covered(lat, lon, tiles);
+        covered(middle) || {
+            let count = corners.len();
+            count > 0 && 2 * corners.filter(|&corner| covered(corner)).count() >= count
+        }
+    }
+
+    /// Whether a model shows a building at (`lat`, `lon`).
     pub fn covers(&self, lat: f64, lon: f64) -> bool {
+        self.covered(lat, lon, self.tiles.len())
+    }
+
+    fn covered(&self, lat: f64, lon: f64, tiles: usize) -> bool {
         self.cells
             .get(&cover_cell(lat, lon))
             .into_iter()
             .flatten()
             .chain(&self.wide)
-            .any(|&index| self.tiles[index as usize].covers(lat, lon))
+            .map(|&index| index as usize)
+            .any(|index| index < tiles && self.tiles[index].covers(lat, lon))
     }
 
     /// The sources whose buildings show.
@@ -316,8 +385,12 @@ enum Arrival {
 /// A source's tilesets and loads.
 #[derive(Default)]
 struct SourceState {
-    /// One per root, read once the view comes in range.
+    /// One per root, read once the view comes in range; then one per root for the
+    /// models without photographs, which stand in for those with (`standing_in`).
     tilesets: Vec<Option<Tileset>>,
+    /// Roots whose photographed models could not be had: the plain ones show until
+    /// they can.
+    standing_in: std::collections::HashSet<usize>,
     /// Roots asked for (and when, for a retry).
     roots_asked: HashMap<usize, Instant>,
     /// External tilesets asked for (tile index per root): when, or `None` while the
@@ -327,6 +400,31 @@ struct SourceState {
     roots_loading: std::collections::HashSet<usize>,
     loading: usize,
     error: Option<String>,
+}
+
+impl SourceState {
+    /// The LoD2 tileset read for root `pair` of `roots`: the photographed one, or the
+    /// plain one that stands in for it.
+    fn lod2(&self, pair: usize, roots: usize) -> Option<&Tileset> {
+        let read = |slot: usize| self.tilesets.get(slot).and_then(Option::as_ref);
+        read(pair).or_else(|| read(roots + pair))
+    }
+}
+
+/// A tile a view shows.
+struct Shown {
+    distance: f64,
+    tile: Arc<ModelTile>,
+    /// Until a better model stands there (`ModelSnapshot::stand_ins`).
+    stand_in: bool,
+}
+
+/// What one tileset shows of a view.
+struct Chosen {
+    tiles: Vec<Shown>,
+    /// The files the view still lacks, and whether any of them failed.
+    lacking: usize,
+    failed: bool,
 }
 
 /// The detailed building models round the view.
@@ -342,6 +440,8 @@ pub struct BuildingModels {
     photos: bool,
     chosen_at: Option<Instant>,
     changed: bool,
+    /// Past this distance (metres) the view has no room for more models.
+    full_beyond_m: f64,
 }
 
 impl Default for BuildingModels {
@@ -357,6 +457,7 @@ impl Default for BuildingModels {
             photos: false,
             chosen_at: None,
             changed: false,
+            full_beyond_m: f64::INFINITY,
         }
     }
 }
@@ -400,6 +501,9 @@ impl BuildingModels {
             return;
         }
         self.changed = false;
+        if self.chosen_for != Some((view, on)) {
+            self.full_beyond_m = f64::INFINITY;
+        }
         self.chosen_for = Some((view, on));
         self.chosen_at = Some(Instant::now());
         let range_m =
@@ -412,23 +516,38 @@ impl BuildingModels {
             }
             shown.extend(self.choose(runtime, source, &eye, repaint.clone()));
         }
-        shown.sort_by(|a: &(f64, Arc<ModelTile>), b| a.0.total_cmp(&b.0));
-        let mut triangles = 0;
-        let tiles: Vec<Arc<ModelTile>> = shown
-            .into_iter()
-            .take(MAX_SHOWN_CONTENTS)
-            .take_while(|(_, tile)| {
-                triangles += tile.triangles;
-                triangles <= MAX_SHOWN_TRIANGLES
-            })
-            .map(|(_, tile)| tile)
-            .collect();
+        // The better models first: they have the room before what stands in for them.
+        shown.sort_by(|a: &Shown, b| {
+            (a.stand_in.cmp(&b.stand_in)).then(a.distance.total_cmp(&b.distance))
+        });
+        let (mut triangles, mut fit) = (0, 0);
+        for shown in &shown {
+            triangles += shown.tile.triangles;
+            if fit == MAX_SHOWN_CONTENTS || triangles > MAX_SHOWN_TRIANGLES {
+                break;
+            }
+            fit += 1;
+        }
+        // What lies beyond the last that fits is not asked for: it would be let go
+        // unseen, and asked for again. (A tile round the camera itself says nothing: finer
+        // ones may yet take its place.)
+        if let Some(first_out) = shown
+            .get(fit)
+            .filter(|shown| !shown.stand_in && shown.distance > 0.0)
+        {
+            self.full_beyond_m = self.full_beyond_m.min(first_out.distance);
+        }
+        shown.truncate(fit);
+        let stand_ins = shown.partition_point(|shown| !shown.stand_in);
+        let tiles: Vec<Arc<ModelTile>> = shown.into_iter().map(|shown| shown.tile).collect();
         let same = self.snapshot.as_ref().is_some_and(|old| {
-            old.tiles.len() == tiles.len()
+            old.stand_ins == stand_ins
+                && old.tiles.len() == tiles.len()
                 && old.tiles.iter().zip(&tiles).all(|(a, b)| Arc::ptr_eq(a, b))
         });
         if !same {
-            self.snapshot = Some(Arc::new(ModelSnapshot::new(tiles)));
+            let snapshot = ModelSnapshot::with_stand_ins(tiles, stand_ins);
+            self.snapshot = Some(Arc::new(snapshot));
         }
         self.evict();
     }
@@ -466,10 +585,10 @@ impl BuildingModels {
                     match result {
                         Ok(mut tileset) => {
                             let spec = &SOURCES[source];
-                            state.tilesets.resize_with(spec.roots.len(), || None);
+                            state.tilesets.resize_with(2 * spec.roots.len(), || None);
                             // PLATEAU's LoD1 for the cities without LoD2.
                             if let Some(lod2) = plateau::lod2_of(spec, root)
-                                .and_then(|pair| state.tilesets[pair].as_ref())
+                                .and_then(|pair| state.lod2(pair, spec.roots.len()))
                             {
                                 plateau::lod1_fill(&mut tileset, lod2);
                             }
@@ -482,6 +601,9 @@ impl BuildingModels {
                                 chain(&error)
                             );
                             state.error = Some(error.to_string());
+                            if root < SOURCES[source].roots.len() {
+                                state.standing_in.insert(root);
+                            }
                         }
                     }
                 }
@@ -540,148 +662,226 @@ impl BuildingModels {
         }
     }
 
-    /// The tiles of `source` the view shows (with their distance), asking for the
-    /// rest.
+    /// The tiles of `source` the view shows, asking for the rest. Where the photographed
+    /// models cannot be had (offline, a region keeps the plain ones), the plain ones
+    /// stand in, each building until its photographed one is there.
     fn choose(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
         source: usize,
         eye: &Eye,
         repaint: impl Fn() + Clone + Send + Sync + 'static,
-    ) -> Vec<(f64, Arc<ModelTile>)> {
-        let spec = &SOURCES[source];
+    ) -> Vec<Shown> {
+        let roots = SOURCES[source].roots.len();
+        self.sources[source]
+            .tilesets
+            .resize_with(2 * roots, || None);
         let mut shown = Vec::new();
+        for root in 0..roots {
+            let chosen = self.choose_root(runtime, source, root, eye, repaint.clone());
+            let standing_in = &mut self.sources[source].standing_in;
+            match &chosen {
+                Some(chosen) if chosen.failed => {
+                    standing_in.insert(root);
+                }
+                Some(chosen) if chosen.lacking == 0 => {
+                    standing_in.remove(&root);
+                }
+                _ => {}
+            }
+            let plain = standing_in
+                .contains(&root)
+                .then(|| self.choose_root(runtime, source, roots + root, eye, repaint.clone()))
+                .flatten();
+            shown.extend(chosen.into_iter().chain(plain).flat_map(|c| c.tiles));
+        }
+        shown
+    }
+
+    /// The tiles of one tileset of `source` the view shows: root `slot`'s, or, past the
+    /// roots, the one without photographs that stands in for it. None until it is read,
+    /// or if there is none.
+    fn choose_root(
+        &mut self,
+        runtime: &crate::runtime::ServiceRuntime,
+        source: usize,
+        slot: usize,
+        eye: &Eye,
+        repaint: impl Fn() + Clone + Send + Sync + 'static,
+    ) -> Option<Chosen> {
+        let spec = &SOURCES[source];
+        let root = slot % spec.roots.len();
+        let plain = spec.roots[root];
+        let mut address = plateau::root_address(plain, self.photos);
+        if slot != root {
+            if address == plain {
+                return None;
+            }
+            address = plain.to_owned();
+        }
         let state = &mut self.sources[source];
-        state.tilesets.resize_with(spec.roots.len(), || None);
-        for (root, address) in spec.roots.iter().enumerate() {
-            let Some(tileset) = &state.tilesets[root] else {
-                // A root not read: ask for it, unless the last try is recent.
-                // PLATEAU's LoD1 waits for the LoD2 it leaves cities out for.
-                let waits =
-                    plateau::lod2_of(spec, root).is_some_and(|pair| state.tilesets[pair].is_none());
-                let due = !waits
-                    && !state.roots_loading.contains(&root)
-                    && state
-                        .roots_asked
-                        .get(&root)
-                        .is_none_or(|at| at.elapsed() >= RETRY);
-                if due && state.loading < PARALLEL_LOADS && root_in_range(spec, root, eye) {
-                    state.roots_asked.insert(root, Instant::now());
-                    state.roots_loading.insert(root);
+        let Some(tileset) = &state.tilesets[slot] else {
+            // A root not read: ask for it, unless the last try is recent.
+            // PLATEAU's LoD1 waits for the LoD2 it leaves cities out for.
+            let waits = plateau::lod2_of(spec, slot)
+                .is_some_and(|pair| state.lod2(pair, spec.roots.len()).is_none());
+            let due = !waits
+                && !state.roots_loading.contains(&slot)
+                && state
+                    .roots_asked
+                    .get(&slot)
+                    .is_none_or(|at| at.elapsed() >= RETRY);
+            if due && state.loading < PARALLEL_LOADS && root_in_range(spec, root, eye) {
+                state.roots_asked.insert(slot, Instant::now());
+                state.roots_loading.insert(slot);
+                state.loading += 1;
+                let (tx, repaint) = (self.tx.clone(), repaint.clone());
+                runtime.spawn(async move {
+                    let result = read_root(&disk::cache(), source, address).await;
+                    let _ = tx.send(Arrival::Root {
+                        source,
+                        root: slot,
+                        result,
+                    });
+                    repaint();
+                });
+            }
+            return None;
+        };
+        let contents = &self.contents;
+        // Those loaded that the view needs, shown yet or waiting for their neighbours.
+        let needed = std::cell::RefCell::new(Vec::new());
+        let ready = |tile: usize| match &tileset.tiles[tile].content {
+            Content::Model(address)
+                if matches!(contents.get(address), Some(Loaded::Ready { .. })) =>
+            {
+                needed.borrow_mut().push(tile);
+                true
+            }
+            _ => false,
+        };
+        let selection = tileset.select(eye, &ready);
+        let now = Instant::now();
+        for tile in needed.into_inner() {
+            if let Content::Model(address) = &tileset.tiles[tile].content
+                && eye_distance(eye, &tileset.tiles[tile].region) < self.full_beyond_m
+                && let Some(Loaded::Ready { shown, .. }) = self.contents.get_mut(address)
+            {
+                *shown = now;
+            }
+        }
+        let mut shown = Vec::new();
+        let now = Instant::now();
+        for &tile in &selection.shown {
+            if let Content::Model(address) = &tileset.tiles[tile].content
+                && let Some(Loaded::Ready {
+                    tile: model,
+                    shown: at,
+                }) = self.contents.get_mut(address)
+            {
+                *at = now;
+                let distance = eye_distance(eye, &tileset.tiles[tile].region);
+                shown.push(Shown {
+                    distance,
+                    tile: model.clone(),
+                    stand_in: slot != root,
+                });
+            }
+        }
+        // Contents there is no room for are not asked for.
+        let wanted: Vec<usize> = selection
+            .wanted
+            .iter()
+            .map(|&(tile, _)| tile)
+            .filter(|&tile| {
+                !matches!(tileset.tiles[tile].content, Content::Model(_))
+                    || eye_distance(eye, &tileset.tiles[tile].region) < self.full_beyond_m
+            })
+            .collect();
+        for &tile in &wanted {
+            if state.loading >= PARALLEL_LOADS {
+                break;
+            }
+            match &tileset.tiles[tile].content {
+                Content::Model(address) => {
+                    let due = match self.contents.get(address) {
+                        None => true,
+                        Some(Loaded::Failed(at)) => at.elapsed() >= RETRY,
+                        _ => false,
+                    };
+                    if !due {
+                        continue;
+                    }
+                    self.contents.insert(address.clone(), Loaded::Loading);
                     state.loading += 1;
-                    let (tx, repaint, address) = (
-                        self.tx.clone(),
-                        repaint.clone(),
-                        plateau::root_address(address, self.photos),
-                    );
+                    let (tx, repaint, address) =
+                        (self.tx.clone(), repaint.clone(), address.clone());
+                    let transform = tileset.tiles[tile].transform;
+                    let photos = self.photos;
                     runtime.spawn(async move {
-                        let result = match SOURCES[source].format {
-                            ModelFormat::Tiles3d => {
-                                read_tileset(
-                                    address,
-                                    glam::DMat4::IDENTITY,
-                                    false,
-                                    disk::Order::ServerFirst,
-                                )
-                                .await
-                            }
-                            ModelFormat::I3s => i3s::read_layer(&address).await,
-                        };
-                        let _ = tx.send(Arrival::Root {
+                        let result = load(&address, transform, source, photos).await;
+                        let _ = tx.send(Arrival::Content {
                             source,
-                            root,
+                            address,
                             result,
                         });
                         repaint();
                     });
                 }
-                continue;
-            };
-            let contents = &self.contents;
-            let ready = |tile: usize| match &tileset.tiles[tile].content {
-                Content::Model(address) => {
-                    matches!(contents.get(address), Some(Loaded::Ready { .. }))
-                }
-                _ => false,
-            };
-            let selection = tileset.select(eye, &ready);
-            let now = Instant::now();
-            for &tile in &selection.shown {
-                if let Content::Model(address) = &tileset.tiles[tile].content
-                    && let Some(Loaded::Ready {
-                        tile: model,
-                        shown: at,
-                    }) = self.contents.get_mut(address)
-                {
-                    *at = now;
-                    let distance = eye_distance(eye, &tileset.tiles[tile].region);
-                    shown.push((distance, model.clone()));
-                }
-            }
-            for &(tile, _) in &selection.wanted {
-                if state.loading >= PARALLEL_LOADS {
-                    break;
-                }
-                match &tileset.tiles[tile].content {
-                    Content::Model(address) => {
-                        let due = match self.contents.get(address) {
-                            None => true,
-                            Some(Loaded::Failed(at)) => at.elapsed() >= RETRY,
-                            _ => false,
-                        };
-                        if !due {
-                            continue;
-                        }
-                        self.contents.insert(address.clone(), Loaded::Loading);
-                        state.loading += 1;
-                        let (tx, repaint, address) =
-                            (self.tx.clone(), repaint.clone(), address.clone());
-                        let transform = tileset.tiles[tile].transform;
-                        let photos = self.photos;
-                        runtime.spawn(async move {
-                            let result = load(&address, transform, source, photos).await;
-                            let _ = tx.send(Arrival::Content {
-                                source,
-                                address,
-                                result,
-                            });
-                            repaint();
-                        });
+                Content::Tileset(address) => {
+                    let key = (slot, tile);
+                    // Not asked for yet, or failed long enough ago.
+                    let due = match state.grafts_asked.get(&key) {
+                        None => true,
+                        Some(Some(failed)) => failed.elapsed() >= RETRY,
+                        Some(None) => false,
+                    };
+                    if !due {
+                        continue;
                     }
-                    Content::Tileset(address) => {
-                        let key = (root, tile);
-                        // Not asked for yet, or failed long enough ago.
-                        let due = match state.grafts_asked.get(&key) {
-                            None => true,
-                            Some(Some(failed)) => failed.elapsed() >= RETRY,
-                            Some(None) => false,
-                        };
-                        if !due {
-                            continue;
-                        }
-                        state.grafts_asked.insert(key, None);
-                        state.loading += 1;
-                        let (tx, repaint, address) =
-                            (self.tx.clone(), repaint.clone(), address.clone());
-                        let (frame, adds) =
-                            (tileset.tiles[tile].transform, tileset.tiles[tile].adds);
-                        let tile = (root << TILE_BITS) | tile;
-                        runtime.spawn(async move {
-                            let result =
-                                read_tileset(address, frame, adds, disk::Order::DiskFirst).await;
-                            let _ = tx.send(Arrival::Tileset {
-                                source,
-                                tile,
-                                result,
-                            });
-                            repaint();
+                    state.grafts_asked.insert(key, None);
+                    state.loading += 1;
+                    let (tx, repaint, address) =
+                        (self.tx.clone(), repaint.clone(), address.clone());
+                    let (frame, adds) = (tileset.tiles[tile].transform, tileset.tiles[tile].adds);
+                    let tile = (slot << TILE_BITS) | tile;
+                    runtime.spawn(async move {
+                        let result = read_tileset(
+                            &disk::cache(),
+                            address,
+                            frame,
+                            adds,
+                            disk::Order::DiskFirst,
+                        )
+                        .await;
+                        let _ = tx.send(Arrival::Tileset {
+                            source,
+                            tile,
+                            result,
                         });
-                    }
-                    Content::None => {}
+                        repaint();
+                    });
                 }
+                Content::None => {}
             }
         }
-        shown
+        let mut failed = false;
+        for &tile in &wanted {
+            failed |= match &tileset.tiles[tile].content {
+                Content::Model(address) => {
+                    matches!(self.contents.get(address), Some(Loaded::Failed(_)))
+                }
+                Content::Tileset(_) => {
+                    matches!(state.grafts_asked.get(&(slot, tile)), Some(Some(_)))
+                }
+                Content::None => false,
+            };
+        }
+        Some(Chosen {
+            tiles: shown,
+            lacking: wanted.len(),
+            failed,
+        })
     }
 
     /// Drops the contents least recently shown past `MAX_CACHE_BYTES`.
@@ -698,6 +898,9 @@ impl BuildingModels {
         if total <= MAX_CACHE_BYTES {
             return;
         }
+        // What this view needs stays, even over the limit: let go, it would be asked for
+        // again at once.
+        ready.retain(|r| self.chosen_at.is_none_or(|at| r.0 < at));
         ready.sort_by_key(|r| r.0);
         let in_view: std::collections::HashSet<*const ModelTile> = self
             .snapshot
@@ -767,19 +970,55 @@ fn eye_distance(eye: &Eye, region: &Region) -> f64 {
     east.hypot(north)
 }
 
+/// As `fetch`, telling a server that asks to wait from one that fails.
+pub(crate) async fn fetch_or_wait(address: &str) -> Result<crate::http::Fetched, crate::Error> {
+    let client = crate::http::client(crate::http::Policy::BuildingModels)?;
+    crate::http::body_or_retry_after(client.get(address), MAX_FILE_BYTES).await
+}
+
+/// The sources with a model in a box (west, south, east, north), by their boxes.
+pub fn sources_in(place: [f64; 4]) -> Vec<&'static ModelSource> {
+    region::sources(place)
+        .into_iter()
+        .map(|source| &SOURCES[source])
+        .collect()
+}
+
 async fn fetch(address: &str) -> Result<Vec<u8>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::BuildingModels)?;
     crate::http::body(client.get(address), MAX_FILE_BYTES).await
 }
 
+/// A source's root, read as its format has it.
+async fn read_root(
+    files: &disk::Files,
+    source: usize,
+    address: String,
+) -> Result<Tileset, crate::Error> {
+    match SOURCES[source].format {
+        ModelFormat::Tiles3d => {
+            read_tileset(
+                files,
+                address,
+                glam::DMat4::IDENTITY,
+                false,
+                disk::Order::ServerFirst,
+            )
+            .await
+        }
+        ModelFormat::I3s => i3s::read_layer(files, &address).await,
+    }
+}
+
 /// A tileset, fetched and read off the interface's thread.
 async fn read_tileset(
+    files: &disk::Files,
     address: String,
     frame: glam::DMat4,
     adds: bool,
     order: disk::Order,
 ) -> Result<Tileset, crate::Error> {
-    let json = disk::cached(&address, order).await?;
+    let json = files(address.clone(), order).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
         Tileset::parse_under(&json, &address, frame, adds)
     })
@@ -914,12 +1153,15 @@ mod tests {
 
     #[test]
     fn the_grid_finds_the_tile_over_a_place() {
+        // A square house, its corners on the circle of `radius_m`.
         let building = |lat: f64, lon: f64, radius_m: f32| ModelBuilding {
             lat,
             lon,
-            points: Vec::new(),
+            points: [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .map(|(x, y)| [x, y, 0.0f32].map(|v: f32| v * radius_m * 0.5f32.sqrt()))
+                .to_vec(),
             places: Vec::new(),
-            triangles: Vec::new(),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
             faces: Vec::new(),
             height_m: 10.0,
             radius_m,
@@ -935,9 +1177,81 @@ mod tests {
         assert!(snapshot.covers(52.0098, 4.3571));
         assert!(snapshot.covers(52.0101, 4.3571));
         assert!(!snapshot.covers(52.0098, 4.3600));
-        assert!(snapshot.covers(47.3, 8.2));
+        // In the house's circle, past its wall.
+        assert!(!snapshot.covers(52.0098 + 48.0 / globecraft_core::METERS_PER_DEGREE, 4.3571));
+        assert!(snapshot.covers(47.2, 8.2));
         assert!(!snapshot.covers(48.0, 8.0));
         assert_eq!(snapshot.wide.len(), 1);
+    }
+
+    #[test]
+    fn a_model_replaces_the_blocks_it_has_and_leaves_the_others() {
+        let square = |lat: f64, lon: f64, half_m: f64| {
+            let (dlat, dlon) = (
+                half_m / globecraft_core::METERS_PER_DEGREE,
+                half_m / globecraft_core::METERS_PER_DEGREE / lat.to_radians().cos(),
+            );
+            [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)]
+                .map(|(y, x)| (lat + y * dlat, lon + x * dlon))
+        };
+        // Two houses 200 m apart in one tile.
+        let house = |lat: f64| ModelBuilding {
+            lat,
+            lon: 11.0,
+            points: vec![
+                [-10.0, -10.0, 8.0],
+                [10.0, -10.0, 8.0],
+                [10.0, 10.0, 8.0],
+                [-10.0, 10.0, 8.0],
+            ],
+            places: Vec::new(),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            faces: Vec::new(),
+            height_m: 8.0,
+            radius_m: 14.2,
+        };
+        let snapshot = ModelSnapshot::new(vec![Arc::new(ModelTile::new(
+            vec![house(48.0), house(48.0018)],
+            0,
+        ))]);
+        let replaced =
+            |lat: f64, half_m: f64| snapshot.replaces((lat, 11.0), &square(lat, 11.0, half_m));
+        assert!(replaced(48.0, 10.0) && replaced(48.0018, 9.0));
+        // The house the model lacks, between them in the same tile: it stays.
+        assert!(!replaced(48.0009, 10.0));
+        // Its corners alone: a block round a courtyard, 3 m off in the other survey.
+        let courtyard = square(48.0, 11.0, 13.0);
+        assert!(snapshot.replaces((48.0009, 11.0), &courtyard));
+        assert!(!ModelSnapshot::default().replaces((48.0, 11.0), &courtyard));
+    }
+
+    #[test]
+    fn a_stand_in_s_building_goes_when_its_better_one_is_there() {
+        let house = |lat: f64| ModelBuilding {
+            lat,
+            lon: 139.7,
+            points: vec![
+                [-10.0, -10.0, 0.0],
+                [10.0, -10.0, 0.0],
+                [10.0, 10.0, 0.0],
+                [-10.0, 10.0, 0.0],
+            ],
+            places: Vec::new(),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            faces: Vec::new(),
+            height_m: 8.0,
+            radius_m: 14.2,
+        };
+        let (here, there) = (house(35.66), house(35.661));
+        let better = Arc::new(ModelTile::new(vec![here.clone()], 3));
+        let plain = Arc::new(ModelTile::new(vec![here.clone(), there.clone()], 3));
+        let snapshot = ModelSnapshot::with_stand_ins(vec![better, plain.clone()], 1);
+        assert!(snapshot.replaces_model(&here) && !snapshot.replaces_model(&there));
+        // Overture's blocks go for either.
+        assert!(snapshot.replaces((35.66, 139.7), &[]) && snapshot.replaces((35.661, 139.7), &[]));
+        // Nothing better loaded: both plain ones are drawn.
+        let alone = ModelSnapshot::with_stand_ins(vec![plain], 0);
+        assert!(!alone.replaces_model(&here) && !alone.replaces_model(&there));
     }
 
     #[test]
@@ -991,6 +1305,8 @@ mod tests {
             ("Delft", 52.0116, 4.3571),
             // LoD1 alone (PLATEAU's Miyazaki prefecture).
             ("Nobeoka", 32.5823, 131.6650),
+            // LoD1 alone, in a prefecture whose LoD2 is Sapporo's, 100 km away.
+            ("Muroran", 42.3480, 141.0250),
             ("Tallinn", 59.4372, 24.7454),
             ("Davos", 46.8027, 9.8360),
             ("Erfurt", 50.9727, 11.0386),
@@ -1072,7 +1388,14 @@ mod tests {
                 assert!(tallest < 100.0, "{tallest}");
             }
             assert!(buildings > 500, "{name}");
-            assert!(snapshot.covers(lat, lon), "{name}");
+            // The middle of the view may be a street.
+            let near = (-10..=10).flat_map(|y| (-10..=10).map(move |x| (y, x)));
+            let covered = near
+                .filter(|&(y, x)| {
+                    snapshot.covers(lat + f64::from(y) * 1e-4, lon + f64::from(x) * 1e-4)
+                })
+                .count();
+            assert!(covered > 20, "{name}: {covered} of 441");
         }
     }
 }
