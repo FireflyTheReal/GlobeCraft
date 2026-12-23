@@ -6,6 +6,7 @@
 //! shortcut: contents are kept in memory only (`MAX_CACHE_BYTES`), not on disk.
 mod disk;
 mod draco;
+pub mod facade;
 pub mod gltf;
 mod i3s;
 mod meshopt;
@@ -121,6 +122,9 @@ pub struct ModelBuilding {
     pub lon: f64,
     pub points: Vec<[f32; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    /// Each triangle's corners' places on its content's photographs (shares from their
+    /// left and top); empty without any.
+    pub places: Vec<[[f32; 2]; 3]>,
     pub faces: Vec<ModelFace>,
     /// Its highest point over its lowest, and its farthest corner from its middle on
     /// the ground (metres).
@@ -136,6 +140,8 @@ pub struct ModelFace {
     pub roof: bool,
     /// Drawn from both sides: its winding says nothing of which is outside.
     pub two_sided: bool,
+    /// Shown by its content's photographs (`ModelTile::facade`).
+    pub photographed: bool,
     pub triangles: std::ops::Range<u32>,
 }
 
@@ -143,6 +149,8 @@ pub struct ModelFace {
 #[derive(Debug)]
 pub struct ModelTile {
     pub buildings: Vec<ModelBuilding>,
+    /// The photographs of their walls and roofs.
+    pub facade: Option<Arc<facade::Facade>>,
     /// Its buildings' box on the ground: Overture's blocks inside are not drawn.
     pub west: f64,
     pub south: f64,
@@ -174,10 +182,12 @@ impl ModelTile {
             bytes += std::mem::size_of::<ModelBuilding>()
                 + building.points.len() * 12
                 + building.triangles.len() * 12
+                + building.places.len() * 24
                 + building.faces.len() * std::mem::size_of::<ModelFace>();
         }
         Self {
             buildings,
+            facade: None,
             west,
             south,
             east,
@@ -186,6 +196,12 @@ impl ModelTile {
             triangles,
             bytes,
         }
+    }
+
+    fn with_facade(mut self, facade: facade::Facade) -> Self {
+        self.bytes += facade.bytes();
+        self.facade = Some(Arc::new(facade));
+        self
     }
 
     /// Whether (`lat`, `lon`) is among its buildings.
@@ -322,6 +338,8 @@ pub struct BuildingModels {
     snapshot: Option<Arc<ModelSnapshot>>,
     /// The view and switches last chosen for, and whether anything arrived since.
     chosen_for: Option<(crate::ViewQuery, [bool; SOURCES.len()])>,
+    /// Whether models that have photographs of their walls are read with them.
+    photos: bool,
     chosen_at: Option<Instant>,
     changed: bool,
 }
@@ -336,6 +354,7 @@ impl Default for BuildingModels {
             rx,
             snapshot: None,
             chosen_for: None,
+            photos: false,
             chosen_at: None,
             changed: false,
         }
@@ -343,6 +362,19 @@ impl Default for BuildingModels {
 }
 
 impl BuildingModels {
+    /// Reads the models that have photographs of their buildings' walls and roofs
+    /// (PLATEAU) with them or without: what was read the other way is let go.
+    pub fn set_photos(&mut self, photos: bool) {
+        if self.photos == photos {
+            return;
+        }
+        let fresh = Self {
+            photos,
+            ..Self::default()
+        };
+        *self = fresh;
+    }
+
     /// Takes in what arrived, and chooses and asks for the tiles of `view` from the
     /// sources switched `on` (in the order of `SOURCES`) when `enabled`.
     pub fn update(
@@ -537,8 +569,11 @@ impl BuildingModels {
                     state.roots_asked.insert(root, Instant::now());
                     state.roots_loading.insert(root);
                     state.loading += 1;
-                    let (tx, repaint, address) =
-                        (self.tx.clone(), repaint.clone(), address.to_string());
+                    let (tx, repaint, address) = (
+                        self.tx.clone(),
+                        repaint.clone(),
+                        plateau::root_address(address, self.photos),
+                    );
                     runtime.spawn(async move {
                         let result = match SOURCES[source].format {
                             ModelFormat::Tiles3d => {
@@ -602,8 +637,9 @@ impl BuildingModels {
                         let (tx, repaint, address) =
                             (self.tx.clone(), repaint.clone(), address.clone());
                         let transform = tileset.tiles[tile].transform;
+                        let photos = self.photos;
                         runtime.spawn(async move {
-                            let result = load(&address, transform, source).await;
+                            let result = load(&address, transform, source, photos).await;
                             let _ = tx.send(Arrival::Content {
                                 source,
                                 address,
@@ -755,14 +791,24 @@ async fn load(
     address: &str,
     transform: glam::DMat4,
     source: usize,
+    photos: bool,
 ) -> Result<ModelTile, crate::Error> {
     let bytes = disk::cached(address, disk::Order::DiskFirst).await?;
     crate::cpu::run(crate::cpu::Service::Features, move || {
         let triangles = match SOURCES[source].format {
-            ModelFormat::Tiles3d => gltf::decode(&bytes, transform)?,
+            ModelFormat::Tiles3d => gltf::decode(&bytes, transform, photos)?,
             ModelFormat::I3s => i3s::decode(&bytes, transform)?,
         };
-        Ok(ModelTile::new(shape::buildings(&triangles), source))
+        let tile = ModelTile::new(shape::buildings(&triangles), source);
+        // A picture that cannot be read leaves the buildings in their plain colours.
+        Ok(match triangles.photo.as_deref().map(facade::Facade::read) {
+            Some(Ok(facade)) => tile.with_facade(facade),
+            Some(Err(error)) => {
+                crate::log_line!("Building models: {}: {error}", SOURCES[source].code);
+                tile
+            }
+            None => tile,
+        })
     })
     .await
 }
@@ -777,7 +823,7 @@ mod tests {
             .join("tests/fixtures")
             .join(name);
         let bytes = std::fs::read(path).unwrap();
-        let triangles = gltf::decode(&bytes, transform).unwrap();
+        let triangles = gltf::decode(&bytes, transform, false).unwrap();
         ModelTile::new(shape::buildings(&triangles), 0)
     }
 
@@ -872,6 +918,7 @@ mod tests {
             lat,
             lon,
             points: Vec::new(),
+            places: Vec::new(),
             triangles: Vec::new(),
             faces: Vec::new(),
             height_m: 10.0,
@@ -939,6 +986,7 @@ mod tests {
         for (name, lat, lon) in [
             ("Zurich", 47.3769, 8.5417),
             ("Ikebukuro", 35.7295, 139.7109),
+            ("Minato", 35.6586, 139.7454),
             ("Munich", 48.1374, 11.5755),
             ("Delft", 52.0116, 4.3571),
             // LoD1 alone (PLATEAU's Miyazaki prefecture).
@@ -951,6 +999,7 @@ mod tests {
         .filter(|(name, ..)| only.is_empty() || only == *name)
         {
             let mut models = BuildingModels::default();
+            models.set_photos(true);
             let view = crate::ViewQuery {
                 latitude: lat,
                 longitude: lon,
@@ -991,6 +1040,25 @@ mod tests {
                 started.elapsed(),
                 snapshot.covers(lat, lon),
                 models.errors().collect::<Vec<_>>()
+            );
+            let facades: Vec<_> = snapshot
+                .tiles
+                .iter()
+                .filter_map(|t| t.facade.as_ref())
+                .collect();
+            let pixels: u64 = facades
+                .iter()
+                .map(|f| u64::from(f.width) * u64::from(f.height))
+                .sum();
+            println!(
+                "{name}: {} photographs, {} MP",
+                facades.len(),
+                pixels / 1_000_000
+            );
+            assert_eq!(
+                facades.is_empty(),
+                name != "Ikebukuro" && name != "Minato",
+                "{name}"
             );
             // Nothing in Erfurt stands 100 m tall (its cathedral: 83 m); basemap.de's
             // building by the main station hung 137 m up on a spike (11 Dec).

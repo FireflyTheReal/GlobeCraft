@@ -208,6 +208,7 @@ pub(super) fn decode(bytes: &[u8], transform: DMat4) -> Result<super::gltf::Tria
         two_sided: vec![true; triangles.len()],
         points,
         triangles,
+        ..Default::default()
     })
 }
 

@@ -619,6 +619,7 @@ impl eframe::App for App {
                 roads: self.layer(MapLayer::Roads),
                 buildings: self.layer(MapLayer::Buildings),
                 building_models: self.settings.layers.building_models_off.switches(),
+                building_photos: self.settings.layers.building_photos,
                 photos: self.layer(MapLayer::StreetPhotos),
             },
         );

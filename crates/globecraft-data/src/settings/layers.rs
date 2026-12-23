@@ -65,6 +65,9 @@ pub struct LayerPreferences {
         deserialize_with = "deserialize_models"
     )]
     pub building_models_off: BuildingModelsOff,
+    /// The building models' own photographs of walls and roofs, where they have them
+    /// (`data.buildingPhotos`).
+    pub building_photos: bool,
     /// The regional models' surface (DSM: roofs, trees and bridges as measured)
     /// instead of their bare ground, where they have one (`layer.surface`).
     pub terrain_surface: bool,
@@ -349,6 +352,7 @@ impl Default for LayerPreferences {
             webcams_switched: WebcamSwitches::default(),
             regional_terrain_off: RegionalTerrainOff::default(),
             building_models_off: BuildingModelsOff::default(),
+            building_photos: true,
             terrain_surface: false,
             seafloor: false,
             lidar_view: LidarViewPreferences::default(),

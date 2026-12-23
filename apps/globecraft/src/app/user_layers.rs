@@ -814,6 +814,11 @@ impl super::App {
                 switches.set(index, on);
                 json!({"source": models[index].code, "on": on})
             }
+            DataCommand::BuildingPhotos(p) => {
+                let photos = &mut self.settings.layers.building_photos;
+                *photos = p.on.unwrap_or(!*photos);
+                json!({"on": *photos, "drawn": self.map_data.buildings.photographs()})
+            }
             DataCommand::Show(p) => {
                 let index = self.user_layer_index(p.id)?;
                 let layer = &mut self.settings.user_layers[index];

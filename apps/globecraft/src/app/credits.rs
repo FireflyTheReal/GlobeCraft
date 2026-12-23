@@ -75,6 +75,9 @@ impl App {
             && let Some(models) = &self.map_data.buildings.models_current
         {
             names.extend(models.sources().map(|source| lg.text(source.name_key)));
+            if models.tiles.iter().any(|tile| tile.facade.is_some()) {
+                names.push(lg.text("buildings-model-photos"));
+            }
         }
         names
     }

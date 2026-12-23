@@ -1,7 +1,8 @@
 //! Detailed buildings from national 3D models (`globecraft_data::building_models`):
 //! each stood on the ground under its middle, its flat parts lit as the blocks' walls
 //! and roofs are, roofs photographed from the frame on an imagery basemap and walls
-//! with windows, into the same mesh as the blocks.
+//! with windows, or both with the model's own photographs, into the same mesh as the
+//! blocks.
 use super::underfoot::Underfoot;
 use super::*;
 use globecraft_data::building_models::{ModelBuilding, ModelSnapshot};
@@ -13,6 +14,9 @@ const AXIS_STEP_DEG: f64 = 1e-5;
 /// The nearest a corner may be in front of the camera to be drawn as it is; a
 /// triangle with one nearer is cut by `face` (Earth radii: two metres).
 const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
+/// How much of the difference between a face in the sun and one turned from it a
+/// photographed one shows: its picture has the light of its day already.
+const FACADE_SHADE_SHARE: f32 = 0.5;
 /// The models' faces, in runs as the blocks' are.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::live_layers) fn runs(
@@ -29,12 +33,20 @@ pub(in crate::live_layers) fn runs(
     let runs: Vec<Faces> = snapshot
         .tiles
         .par_iter()
-        .flat_map(|tile| tile.buildings.par_chunks(MODEL_BUILDINGS_PER_JOB))
-        .map(|run| {
+        .enumerate()
+        .flat_map(|(index, tile)| {
+            let facade = (tile.facade.is_some() && index < MAX_FACADES)
+                .then_some(FACADE_PHOTO | index as u32);
+            tile.buildings
+                .par_chunks(MODEL_BUILDINGS_PER_JOB)
+                .map(move |run| (facade, run))
+        })
+        .map(|(facade, run)| {
             let (mut faces, mut scratch) = (Faces::keeping(keep_world), ModelScratch::default());
             for building in run {
                 model(
                     building,
+                    facade,
                     input,
                     ground,
                     imagery,
@@ -73,6 +85,7 @@ struct ModelScratch {
 #[allow(clippy::too_many_arguments)]
 fn model(
     building: &ModelBuilding,
+    facade: Option<u32>,
     input: &LiveInput,
     ground: Option<&dyn Ground>,
     imagery: Option<(&TileCache, super::super::BuildingImagery)>,
@@ -233,7 +246,21 @@ fn model(
             normal = -normal;
         }
         let steep = normal.dot(up) < WALL_LIKE_SLOPE_COS;
-        let (colour_of, paint_kind) = if face.roof && !steep {
+        // Its own photographs, taken by day: dimmed at dusk as the imagery is, and a
+        // side turned from the sun darker than one facing it.
+        let facade = facade.filter(|_| face.photographed);
+        let (colour_of, paint_kind) = if let Some(facade) = facade {
+            let (by_day, on_face) = (light.on_imagery(1.0), light.on(normal, up, 1.0));
+            let lighting: [f32; 3] = std::array::from_fn(|channel| {
+                let turned = on_face[channel] / flat[channel].max(MIN_LIGHT);
+                by_day[channel] * (1.0 + (turned.min(1.0) - 1.0) * FACADE_SHADE_SHARE)
+            });
+            let plain = if face.roof { roof } else { wall };
+            (
+                colour(plain, lighting, alpha),
+                Some((facade, colour([1.0; 3], lighting, alpha))),
+            )
+        } else if face.roof && !steep {
             let on_slope = light.on(normal, up, 1.0);
             let lighting: [f32; 3] = match photo {
                 Some(_) => std::array::from_fn(|channel| {
@@ -265,12 +292,31 @@ fn model(
         scratch.corners_world.clear();
         scratch.triangles.clear();
         let mut middle = DVec3::ZERO;
-        for &[a, b, c] in triangles {
+        for (number, &[a, b, c]) in triangles.iter().enumerate() {
             if !face.two_sided && !(facing(a) || facing(b) || facing(c)) {
                 continue;
             }
             let corners = [a, b, c].map(|i| i as usize);
-            if corners.iter().all(|&i| scratch.seen[i].is_some()) {
+            let on_photo = facade.and_then(|facade| {
+                let places = building
+                    .places
+                    .get(face.triangles.start as usize + number)?;
+                Some((facade, places))
+            });
+            let whole = corners.iter().all(|&i| scratch.seen[i].is_some());
+            if let (Some((facade, places)), true) = (on_photo, whole) {
+                // Corners shared by triangles lie apart on the photograph.
+                for (&i, &[x, y]) in corners.iter().zip(places) {
+                    scratch.triangles.push(scratch.corners.len() as u32);
+                    scratch.corners.push(scratch.seen[i].expect("seen"));
+                    scratch.places.push(([x, y, 0.0], facade));
+                    if out.keep_world {
+                        let world = scratch.world[i];
+                        scratch.corners_world.push((world, world));
+                    }
+                    middle += scratch.world[i];
+                }
+            } else if whole {
                 for &i in &corners {
                     if scratch.taken[i].0 != stamp {
                         scratch.taken[i] = (stamp, scratch.corners.len() as u32);
@@ -294,10 +340,13 @@ fn model(
                 let world = corners.map(|i| scratch.world[i]);
                 let seen = corners.map(|i| scratch.seen[i]);
                 let ground = corners.map(under);
-                let on_wall = corners.map(|i| {
-                    let [e, n, u] = building.points[i].map(f64::from);
-                    [DVec3::new(e, n, 0.0).dot(along), u]
-                });
+                let on_wall = match on_photo {
+                    Some((_, places)) => places.map(|place| place.map(f64::from)),
+                    None => corners.map(|i| {
+                        let [e, n, u] = building.points[i].map(f64::from);
+                        [DVec3::new(e, n, 0.0).dot(along), u]
+                    }),
+                };
                 let photo = paint_kind.map(|(kind, tint)| Photo {
                     at: if kind == FRAME_PHOTO {
                         PhotoAt::Ground(&ground)

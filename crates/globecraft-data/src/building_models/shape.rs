@@ -278,6 +278,9 @@ fn merged(points: Vec<[f32; 3]>) -> (Vec<[f32; 3]>, Vec<u32>) {
     (kept, remap)
 }
 
+/// A triangle's corners, and their places on the content's photographs.
+type Placed = ([u32; 3], [[f32; 2]; 3]);
+
 fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
     // Its corners, renumbered, with their places on the ground.
     let mut local: HashMap<u32, u32> = HashMap::new();
@@ -331,7 +334,8 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
     // three times fewer for the renderer to place and project.
     let (points, remap) = merged(points);
     // Each triangle's face: how it is turned, and whether a roof.
-    let mut faces: HashMap<(i32, i32, i32, bool), Vec<[u32; 3]>> = HashMap::new();
+    let mut faces: HashMap<(i32, i32, i32, bool, bool), Vec<Placed>> = HashMap::new();
+    let mut any_photo = false;
     for &index in members {
         let [a, b, c] =
             triangles.triangles[index as usize].map(|corner| remap[local[&corner] as usize]);
@@ -356,21 +360,35 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
             normal = -normal;
         }
         let step = |v: f32| (v * NORMAL_STEPS).round() as i32;
+        let photographed = triangles.photographed.get(index as usize) == Some(&true);
+        any_photo |= photographed;
+        let places = if photographed {
+            triangles.triangles[index as usize].map(|corner| triangles.places[corner as usize])
+        } else {
+            [[0.0; 2]; 3]
+        };
         faces
-            .entry((step(normal.x), step(normal.y), step(normal.z), two_sided))
+            .entry((
+                step(normal.x),
+                step(normal.y),
+                step(normal.z),
+                two_sided,
+                photographed,
+            ))
             .or_default()
-            .push([a, b, c]);
+            .push(([a, b, c], places));
     }
     if faces.is_empty() {
         return None;
     }
     let mut out_triangles = Vec::new();
+    let mut out_places = Vec::new();
     let mut out_faces = Vec::new();
-    for ((x, y, z, two_sided), list) in faces {
+    for ((x, y, z, two_sided, photographed), list) in faces {
         let first = out_triangles.len() as u32;
         // The face's normal: the mean of its triangles' (they round alike).
         let mut sum = Vec3::ZERO;
-        for &[a, b, c] in &list {
+        for &([a, b, c], _) in &list {
             let [pa, pb, pc] = [a, b, c].map(|i| Vec3::from(points[i as usize]));
             // Turned as it was to be grouped: a two-sided triangle wound the other
             // way would cancel its neighbours and leave the face's normal pointing
@@ -388,11 +406,15 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
         if two_sided && normal.z < 0.0 {
             normal = -normal;
         }
-        out_triangles.extend(list);
+        if any_photo {
+            out_places.extend(list.iter().map(|(_, places)| *places));
+        }
+        out_triangles.extend(list.into_iter().map(|(triangle, _)| triangle));
         out_faces.push(ModelFace {
             normal: normal.to_array(),
             roof: normal.z.abs() > ROOF_UP_SHARE,
             two_sided,
+            photographed,
             triangles: first..out_triangles.len() as u32,
         });
     }
@@ -403,6 +425,7 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
         lon,
         points,
         triangles: out_triangles,
+        places: out_places,
         faces: out_faces,
         height_m,
         radius_m,

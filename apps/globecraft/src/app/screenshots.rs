@@ -38,6 +38,15 @@ fn harness(theme: ThemePreference) -> Harness<'static, App> {
 
 /// The harness with `settings` from its first frame (a pane's width, say, which egui
 /// keeps once it has drawn the pane).
+/// The harness's GPU, with what the app asks of the interface's.
+fn renderer() -> WgpuTestRenderer {
+    let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+    if let egui_wgpu::WgpuSetup::CreateNew(create_new) = &mut setup {
+        crate::presentation::with_compressed_textures(create_new);
+    }
+    WgpuTestRenderer::from_setup(setup)
+}
+
 fn harness_with(settings: Settings) -> Harness<'static, App> {
     hold_the_harness_lock();
     // GLOBECRAFT_SHOT_SIZE ("1190x775") and _PPP reproduce a user's window.
@@ -56,7 +65,7 @@ fn harness_with(settings: Settings) -> Harness<'static, App> {
         .with_size(size)
         .with_pixels_per_point(ppp)
         .with_step_dt(0.1)
-        .renderer(WgpuTestRenderer::new())
+        .renderer(renderer())
         .build_eframe(move |cc| App::new(cc, settings, Arc::new(RestartRequest::default())))
 }
 

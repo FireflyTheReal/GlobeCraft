@@ -31,8 +31,20 @@ pub(crate) fn configuration(uncap_fps: bool) -> WgpuConfiguration {
     if let WgpuSetup::CreateNew(create_new) = &mut configuration.wgpu_setup {
         let descriptor = &mut create_new.instance_descriptor;
         descriptor.backends = interface_backends(descriptor.backends);
+        with_compressed_textures(create_new);
     }
     configuration
+}
+
+/// The 3D models' photographs are BC1 textures (`app::buildings::facades`): asked of
+/// the interface's GPU where it reads them, as every desktop's does.
+pub(crate) fn with_compressed_textures(create_new: &mut egui_wgpu::WgpuSetupCreateNew) {
+    let before = create_new.device_descriptor.clone();
+    create_new.device_descriptor = std::sync::Arc::new(move |adapter| {
+        let mut descriptor = before(adapter);
+        descriptor.required_features |= adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        descriptor
+    });
 }
 
 /// Whether a failed start with `renderer` should be retried with glow: wgpu found
