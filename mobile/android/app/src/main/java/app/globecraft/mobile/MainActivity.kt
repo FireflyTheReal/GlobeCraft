@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
                 measuring = false
                 globe.call("measure_clear")
             }
+            leaveShip()
             refreshMarkers()
         }
         sheet.onHeight = { h ->
@@ -427,6 +428,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     private val liveTick = object : Runnable {
         override fun run() {
             globeView?.resume()
+            refreshShip()
             refreshMarkers()
             main.postDelayed(this, liveRefreshMs)
         }
@@ -466,7 +468,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globeView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         when (marker.optString("k")) {
             "plane" -> showPlane(marker)
-            "info" -> showInfo(marker)
+            "info" -> marker.optString("ship").takeIf { it.isNotEmpty() && it != "null" }?.let { showShip(it, marker) } ?: showInfo(marker)
             "station" -> askPasses()
             "place" -> {
                 val content = sheet.open(marker.optString("name"), Sheet.Height.PEEK)
@@ -715,6 +717,50 @@ class MainActivity : ComponentActivity(), ChromeHost {
             sheet.moveTo(Sheet.Height.PEEK)
             globeView?.resume()
         }
+    }
+
+    // --- A ship ----------------------------------------------------------------------
+
+    /** The selected ship's lines on its card, filled anew as it sails. */
+    private var shipLines: LinearLayout? = null
+
+    /** Selects a ship: its voyage on the globe, and its card until the sheet shows something else. */
+    private fun showShip(mmsi: String, marker: JSONObject) {
+        val card = globe.call("select_ship", "mmsi" to mmsi)?.let { JSONObject(it) } ?: return showInfo(marker)
+        val content = sheet.open(card.optString("title"), Sheet.Height.PEEK)
+        content.tag = mmsi
+        val lines = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shipLines = lines
+        content.addView(lines)
+        fillShip(lines, card)
+        content.addView(action(getString(R.string.follow)) { follow("ship:$mmsi") })
+        marker.optString("url").takeIf { it.startsWith("http") }?.let { url ->
+            content.addView(action(getString(R.string.open_link)) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            })
+        }
+        refreshMarkers()
+    }
+
+    private fun fillShip(into: LinearLayout, card: JSONObject) {
+        into.removeAllViews()
+        val lines = card.optJSONArray("lines") ?: return
+        for (n in 0 until lines.length()) into.addView(note(lines.optString(n)))
+    }
+
+    /** The card as the ship stands now; once the sheet shows something else, the ship is let go. */
+    private fun refreshShip() {
+        val lines = shipLines ?: return
+        if (sheet.content.tag == null) return leaveShip()
+        val card = globe.call("ship_card")?.let { JSONObject(it) } ?: return
+        sheet.title.text = card.optString("title")
+        fillShip(lines, card)
+    }
+
+    private fun leaveShip() {
+        if (shipLines == null) return
+        shipLines = null
+        globe.call("select_ship", "mmsi" to "")
     }
 
     /** A point of a live feed or the library: its name, what is known, and its page. */

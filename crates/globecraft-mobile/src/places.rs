@@ -351,6 +351,7 @@ impl Globe {
         let mut marks = self
             .extras
             .marks(&self.cam, unix, Self::now_unix(), self.lang);
+        marks.extend(self.extras.ship_marks(unix, Self::now_unix(), self.lang));
         // The Antarctic claims' names go with the place names, as on the desktop.
         if self.layers.labels && self.cam.lat < ANTARCTIC_NAMES_NORTH_OF_DEG {
             marks.extend(
@@ -386,6 +387,7 @@ impl Globe {
     /// it goes behind the globe.
     pub fn paths_json(&self) -> String {
         let mut paths = self.extras.paths(self.scene_unix());
+        paths.extend(self.extras.ship_paths(self.scene_unix(), Self::now_unix()));
         for place in &self.kml_paths {
             let [r, g, b, _] = place.style.line;
             let mut points = place.points.clone();
@@ -671,7 +673,7 @@ impl Globe {
                     "k": "info", "title": mark.info.title, "lines": mark.info.lines,
                     "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
                     "follow": mark.info.follow, "norad": mark.info.norad,
-                    "board": mark.info.board,
+                    "board": mark.info.board, "ship": mark.info.ship,
                 }),
             );
         }

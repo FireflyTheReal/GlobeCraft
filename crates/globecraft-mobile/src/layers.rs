@@ -52,6 +52,8 @@ pub(crate) struct Info {
     pub(crate) norad: Option<String>,
     /// An airport's code: its board of flights can be asked for.
     pub(crate) board: Option<String>,
+    /// A ship's MMSI: it can be selected, and then has a card of its own.
+    pub(crate) ship: Option<String>,
 }
 
 /// A line on the ground.
@@ -85,7 +87,9 @@ const AIRPORTS_LARGE_KM: f64 = 3_000.0;
 pub(crate) struct Extras {
     pub(crate) on: BTreeSet<String>,
     satellites: LiveSatellites,
-    vessels: LiveVessels,
+    pub(crate) vessels: LiveVessels,
+    /// The ship picked on the globe (`ships`).
+    pub(crate) ship: globecraft_data::vessels::voyage::ShipSelection,
     cyclones: LiveCyclones,
     lightning: LiveLightning,
     airports: LiveAirports,
@@ -529,12 +533,17 @@ impl Extras {
                         follow: Some(format!("sat:{}", sat.norad)),
                         norad: Some(sat.norad.clone()),
                         board: None,
+                        ship: None,
                     },
                 });
             }
         }
         if self.is_on("ships") {
+            let selected = self.ship.selected().map(|ship| ship.mmsi.as_str());
             for ship in nearest_ships(self.vessels.snapshot(), cam) {
+                if selected == Some(ship.mmsi.as_str()) {
+                    continue; // Drawn by itself (`ships`).
+                }
                 let mut lines = Vec::new();
                 if let Some(knots) = ship.speed_knots {
                     lines.push(format!("{knots:.1} kt · {:.0}°", ship.course));
@@ -546,16 +555,19 @@ impl Extras {
                 marks.push(Mark {
                     lat: ship.lat,
                     lon: ship.lon,
-                    colour: [90, 200, 250],
+                    // The others step back while one is selected.
+                    colour: if selected.is_some() {
+                        [50, 105, 130]
+                    } else {
+                        [90, 200, 250]
+                    },
                     size: 2.5,
                     label: None,
                     info: Info {
                         title: ship.name.clone(),
                         lines,
-                        url: Some(format!(
-                            "https://www.marinetraffic.com/en/ais/details/ships/mmsi:{}",
-                            ship.mmsi
-                        )),
+                        url: Some(crate::ships::page(&ship.mmsi)),
+                        ship: Some(ship.mmsi.clone()),
                         ..Info::default()
                     },
                 });

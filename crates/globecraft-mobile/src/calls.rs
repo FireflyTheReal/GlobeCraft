@@ -243,6 +243,8 @@ impl Globe {
                 return None;
             }
             "follow" => json!({ "ok": self.follow(text(&args, "id")) }),
+            "select_ship" => return self.select_ship(text(&args, "mmsi")),
+            "ship_card" => return self.ship_card(),
             "satellite_passes" => return self.satellite_passes(text(&args, "norad")),
             "viewshed" => {
                 let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {

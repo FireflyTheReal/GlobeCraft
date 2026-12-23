@@ -111,6 +111,7 @@ class Sheet(context: Context, private val onClosed: () -> Unit) : LinearLayout(c
     /** Opens with [heading] at [h], its content emptied for the caller to fill. */
     fun open(heading: String, h: Height = Height.HALF): LinearLayout {
         title.text = heading
+        content.tag = null
         content.removeAllViews()
         scroll.scrollTo(0, 0)
         moveTo(h)

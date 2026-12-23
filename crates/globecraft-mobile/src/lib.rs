@@ -56,6 +56,7 @@ pub mod offline;
 pub mod overlays;
 mod places;
 mod planes;
+mod ships;
 mod sky;
 mod vectors;
 pub mod wind;
@@ -224,6 +225,8 @@ impl Default for Layers {
 enum Follow {
     Plane(String),
     Satellite(String),
+    /// The selected ship.
+    Ship(String),
 }
 
 /// What the frame worker hands back with a frame: its overlays' screen geometry.
@@ -1358,13 +1361,15 @@ impl Globe {
         self.tour = None;
     }
 
-    /// Rides with `id` (`plane:<hex>` or `sat:<norad>`) until a finger moves the
+    /// Rides with `id` (`plane:<hex>`, `sat:<norad>` or `ship:<mmsi>`) until a finger moves the
     /// globe; false if it is not known.
     pub fn follow(&mut self, id: &str) -> bool {
         let follow = if let Some(hex) = id.strip_prefix("plane:") {
             Follow::Plane(hex.to_owned())
         } else if let Some(norad) = id.strip_prefix("sat:") {
             Follow::Satellite(norad.to_owned())
+        } else if let Some(mmsi) = id.strip_prefix("ship:") {
+            Follow::Ship(mmsi.to_owned())
         } else {
             return false;
         };
@@ -1383,6 +1388,10 @@ impl Globe {
         match follow {
             Follow::Plane(hex) => self.planes.position(hex, Self::now_unix()),
             Follow::Satellite(norad) => self.extras.satellite_position(norad, self.scene_unix()),
+            Follow::Ship(mmsi) => {
+                self.extras
+                    .ship_position(mmsi, self.scene_unix(), Self::now_unix())
+            }
         }
     }
 
@@ -1393,6 +1402,22 @@ impl Globe {
             .location
             .map_or((self.cam.lat, self.cam.lon), |(lat, lon, _)| (lat, lon));
         self.extras.passes(norad, lat, lon, Self::now_unix())
+    }
+
+    /// Selects the ship with this MMSI (its voyage shows until another or none, an empty
+    /// one, is), and its card.
+    pub fn select_ship(&mut self, mmsi: &str) -> Option<String> {
+        if !self.extras.select_ship(mmsi) {
+            return None;
+        }
+        self.extras.update_ship(&self.runtime);
+        self.ship_card()
+    }
+
+    /// The selected ship's card as it stands, for the hosts to ask again.
+    pub fn ship_card(&self) -> Option<String> {
+        let card = self.extras.ship_card(Self::now_unix(), self.lang)?;
+        Some(card.to_string())
     }
 
     /// The live feeds and the library: what the Layers sheet lists.
@@ -1601,6 +1626,7 @@ impl Globe {
         let unix = self.scene_unix();
         self.extras
             .update(&self.runtime, &self.cam, unix, &date, self.metered);
+        self.extras.update_ship(&self.runtime);
         let revision = self.extras.frame_revision();
         if revision != self.extras_revision {
             self.extras_revision = revision;

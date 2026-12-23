@@ -642,3 +642,60 @@ fn a_pinch_let_go_keeps_zooming_without_moving() {
     );
     assert!((g.cam.lat - lat).abs() < 1e-6 && (g.cam.lon - lon).abs() < 1e-6);
 }
+
+/// Live check (`cargo test -p globecraft-mobile live_ship -- --ignored --nocapture`): a
+/// ship under way off the Netherlands is picked, and its card and voyage arrive.
+#[test]
+#[ignore = "asks the public ship network"]
+fn live_ship_shows_its_voyage() {
+    let mut g = globe();
+    g.cam = Cam {
+        lat: 51.95,
+        lon: 3.6,
+        heading: 0.0,
+        alt: 120.0,
+        tilt: 0.0,
+        look_up: 0.0,
+    };
+    g.call("metered", r#"{"on":false}"#);
+    assert!(g.set_extra("ships", true));
+    let wait = |g: &mut Globe, done: &dyn Fn(&Globe) -> bool| {
+        let started = Instant::now();
+        while !done(g) && started.elapsed() < Duration::from_secs(60) {
+            g.tick();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(done(g), "nothing after {:?}", started.elapsed());
+    };
+    wait(&mut g, &|g| !g.extras.vessels.snapshot().is_empty());
+    let ship = g
+        .extras
+        .vessels
+        .snapshot()
+        .iter()
+        .filter(|ship| ship.ship_type.is_some_and(|kind| (70..90).contains(&kind)))
+        .find(|ship| ship.speed_knots.is_some_and(|knots| knots > 8.0))
+        .expect("a cargo ship under way")
+        .clone();
+    let picked = g.call("select_ship", &format!(r#"{{"mmsi":"{}"}}"#, ship.mmsi));
+    assert!(picked.is_some());
+    wait(&mut g, &|g| {
+        g.extras
+            .ship
+            .selected()
+            .is_some_and(|ship| ship.track_known)
+    });
+    let now = Globe::now_unix();
+    println!("{}", g.call("ship_card", "{}").unwrap());
+    let paths = g.extras.ship_paths(now, now);
+    println!(
+        "{} lines, {} dashed, {} points",
+        paths.len(),
+        paths.iter().filter(|path| path.dashed).count(),
+        paths.iter().map(|path| path.points.len()).sum::<usize>()
+    );
+    assert!(!paths.is_empty());
+    assert!(g.follow(&format!("ship:{}", ship.mmsi)));
+    g.call("select_ship", r#"{"mmsi":""}"#);
+    assert!(g.ship_card().is_none() && g.extras.ship_paths(now, now).is_empty());
+}
