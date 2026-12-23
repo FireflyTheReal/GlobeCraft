@@ -630,7 +630,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "save",
         File,
         Files,
-        r#"{"type":"object","properties":{"name":{"type":"string"},"radius_km":{"type":"number","description":"From the middle to the sides, 1 to 1000; left out, what the view shows"},"lat":{"type":"number","description":"Left out, the view's centre"},"lon":{"type":"number"}}}"#
+        r#"{"type":"object","properties":{"name":{"type":"string"},"radius_km":{"type":"number","description":"From the middle to the sides, 1 to 1000; left out, what the view shows"},"buildings":{"type":"boolean","description":"With the 3D buildings and trees, up to about 30 km; left out, yes"},"lat":{"type":"number","description":"Left out, the view's centre"},"lon":{"type":"number"}}}"#
     ),
     command!(
         "offline.list",

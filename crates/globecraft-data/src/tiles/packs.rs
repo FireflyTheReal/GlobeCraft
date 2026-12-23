@@ -1,5 +1,6 @@
 //! Offline regions: the open satellite imagery (Sentinel-2), the terrain and the map
-//! (`map`: borders, names, roads…) of a place, downloaded once and kept until the user removes them, for work without a network.
+//! (`map`: borders, names, roads, buildings…) of a place, downloaded once and kept until
+//! the user removes them, for work without a network.
 //! Only sources that allow copies are taken (`TileSource::offline`): Esri's terms allow
 //! its imagery offline in its own packages and software alone, OpenStreetMap's tile
 //! policy forbids bulk downloads. Regions live in the settings folder, which cache
@@ -45,23 +46,23 @@ const NO_LIMIT_BYTES: u64 = 1 << 50;
 const DESCRIPTION: &str = "region.json";
 const MERCATOR_MAX_LAT_DEG: f64 = 85.051_128;
 
-/// The place a region covers: a square round a point.
+type Range = std::ops::RangeInclusive<u32>;
+
+/// The place a region covers: a square round a point; and whether its buildings and
+/// trees are kept with it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Region {
     pub lat: f64,
     pub lon: f64,
     pub radius_km: f64,
+    /// Regions of before 2026-12-23 have none.
+    #[serde(default)]
+    pub buildings: bool,
 }
 
 impl Region {
     /// Its columns (more than one run over the date line) and rows of tiles at `zoom`.
-    fn tiles(
-        &self,
-        zoom: u8,
-    ) -> (
-        Vec<std::ops::RangeInclusive<u32>>,
-        std::ops::RangeInclusive<u32>,
-    ) {
+    fn tiles(&self, zoom: u8) -> (Vec<Range>, Range) {
         let n = f64::from(1u32 << zoom);
         let last = (1u32 << zoom) - 1;
         let reach_lat = self.radius_km / (globecraft_core::METERS_PER_DEGREE / 1_000.0);
@@ -95,10 +96,20 @@ impl Region {
         (columns, rows)
     }
 
+    fn tile_count(&self, zoom: u8) -> usize {
+        let (columns, rows) = self.tiles(zoom);
+        count(&columns, &rows)
+    }
+
     fn holds(&self, zoom: u8, x: u32, y: u32) -> bool {
         let (columns, rows) = self.tiles(zoom);
         rows.contains(&y) && columns.iter().any(|run| run.contains(&x))
     }
+}
+
+/// The tiles in these columns and rows.
+fn count(columns: &[Range], rows: &Range) -> usize {
+    columns.iter().map(|run| run.clone().count()).sum::<usize>() * rows.clone().count()
 }
 
 /// What a region would download.
@@ -124,6 +135,10 @@ impl Plan {
             })
             .sum::<u64>()
             + map::estimated_bytes(&self.map)
+    }
+    /// Whether the buildings are in it: a wide region goes without.
+    pub fn has_buildings(&self) -> bool {
+        map::has_buildings(&self.map)
     }
     /// The imagery's finest pixels on the ground at `lat` (metres).
     pub fn imagery_pixel_m(&self, lat: f64) -> f64 {
@@ -161,8 +176,7 @@ pub fn plan(region: &Region) -> Plan {
             } else {
                 region.tiles(zoom)
             };
-            let count =
-                columns.iter().map(|run| run.clone().count()).sum::<usize>() * rows.clone().count();
+            let count = count(&columns, &rows);
             if plan.keys.len() + count > MAX_TILES {
                 return plan;
             }
@@ -633,6 +647,7 @@ mod tests {
         lat: 50.73,
         lon: 7.1,
         radius_km: 10.0,
+        buildings: false,
     };
 
     #[test]
@@ -675,6 +690,7 @@ mod tests {
             lat: -17.0,
             lon: 179.9,
             radius_km: 50.0,
+            buildings: false,
         };
         let (columns, _) = fiji.tiles(10);
         assert_eq!(columns.len(), 2, "{columns:?}");
@@ -759,6 +775,7 @@ mod tests {
                 "Bonn",
                 Region {
                     radius_km: 4.0,
+                    buildings: true,
                     ..BONN
                 },
                 || {},
