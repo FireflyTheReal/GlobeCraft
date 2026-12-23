@@ -210,6 +210,7 @@ impl App {
             Lang::PtBr => 167.0,
             Lang::En => 177.0,
             Lang::De => 187.0,
+            Lang::Es => 177.0,
         };
         let close_rect = Rect::from_min_size(
             Pos2::new(

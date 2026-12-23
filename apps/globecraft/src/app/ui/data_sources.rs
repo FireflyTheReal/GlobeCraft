@@ -207,6 +207,27 @@ impl App {
                 self.run_reporting("data.buildings", json!({"source": source.code, "on": !on}));
             }
         }
+        // Not where the interface's GPU cannot draw them.
+        if self.map_data.buildings.photographs() {
+            let on = self.settings.layers.building_photos;
+            let name = lang.text("buildings-model-photos");
+            let mut clicked = false;
+            ui.horizontal(|ui| {
+                ui.add_space(REGIONAL_INDENT_POINTS);
+                clicked = switch(ui, on, name).clicked();
+                ui.vertical(|ui| {
+                    ui.label(name);
+                    ui.label(
+                        egui::RichText::new(lang.text("buildings-model-photos-help"))
+                            .size(SMALL_PRINT_POINTS)
+                            .weak(),
+                    );
+                });
+            });
+            if clicked {
+                self.run_reporting("data.buildingPhotos", json!({"on": !on}));
+            }
+        }
         ui.add_space(4.0);
     }
 

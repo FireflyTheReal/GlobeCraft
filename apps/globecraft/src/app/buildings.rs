@@ -6,6 +6,8 @@
 //! finest imagery tiles were tried 2026-11-27 and taken back 2026-11-30: Julien, "was
 //! better before"); the OpenGL fallback draws the faces far to near in their colours,
 //! which big roofs can get wrong.
+mod facades;
+
 use super::lidar_view::{LidarColours, LidarView};
 use eframe::egui;
 use globecraft_data::buildings::BuildingSnapshot;
@@ -117,6 +119,8 @@ pub(super) struct ShownFrame {
 struct Tools {
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
+    /// The 3D models' own photographs.
+    facades: facades::Facades,
     /// The LiDAR view's shading (`lidar_shading.wgsl`), made when first used.
     shading: Option<wgpu::RenderPipeline>,
 }
@@ -138,6 +142,13 @@ struct Picture {
 }
 
 impl BuildingOverlay {
+    /// Whether the 3D models' own photographs can be drawn.
+    pub(super) fn photographs(&self) -> bool {
+        self.gpu
+            .as_ref()
+            .is_some_and(|gpu| facades::supported(&gpu.device))
+    }
+
     /// Lets go of the picture: as large as the window several times over (about 200 MB
     /// at 2880×1800), it is not kept while no blocks are drawn. With the layer off it
     /// stayed for the rest of the session (audit 2026-12-01).
@@ -309,7 +320,8 @@ fn premultiplied([r, g, b, a]: [u8; 4]) -> egui::Color32 {
 
 /// Readies `mesh` for drawing into the picture (made, or made again at a new size):
 /// the pass to run when egui paints, the texture showing the picture, and whether
-/// its roofs show the frame's picture (not while it is not on the GPU at its size).
+/// its roofs show the frame's picture (not while it is not on the GPU at its size) and
+/// its models all their photographs.
 fn render(
     gpu: &egui_wgpu::RenderState,
     picture: &mut Option<Picture>,
@@ -368,6 +380,7 @@ fn render(
     let tools = tools.get_or_insert_with(|| Tools {
         pipeline: pipeline(device),
         sampler: photo_sampler(device),
+        facades: facades::Facades::new(device),
         shading: None,
     });
     // The LiDAR view's split in the picture's pixels; past its right edge while off.
@@ -393,7 +406,12 @@ fn render(
         );
         (shading, group)
     });
+    let (facades, all_there) =
+        tools
+            .facades
+            .bind(device, &gpu.queue, &tools.pipeline, &mesh.facades);
     let pass = BuildingPass {
+        facades,
         pipeline: tools.pipeline.clone(),
         photograph: photograph(device, &tools.pipeline, photo, &tools.sampler, settings),
         shading,
@@ -404,7 +422,7 @@ fn render(
         depth: picture.depth.clone(),
         shown: picture.shown.clone(),
     };
-    Some((pass, picture.id, photographed))
+    Some((pass, picture.id, photographed && all_there))
 }
 
 /// The frame's photograph bound for the pass.
@@ -540,6 +558,7 @@ fn shading_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
 struct BuildingPass {
     pipeline: wgpu::RenderPipeline,
     photograph: wgpu::BindGroup,
+    facades: wgpu::BindGroup,
     /// The LiDAR view's shading, drawn after the blocks.
     shading: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     /// The buffers and the bytes of them in use.
@@ -563,7 +582,7 @@ impl egui_wgpu::CallbackTrait for BuildingPass {
         draw_pass(
             encoder,
             &self.pipeline,
-            &self.photograph,
+            [&self.photograph, &self.facades],
             Targets {
                 samples: &self.samples,
                 depth: &self.depth,
@@ -608,7 +627,7 @@ struct Drawn<'a> {
 fn draw_pass(
     encoder: &mut wgpu::CommandEncoder,
     pipeline: &wgpu::RenderPipeline,
-    photograph: &wgpu::BindGroup,
+    [photograph, facades]: [&wgpu::BindGroup; 2],
     targets: Targets<'_>,
     drawn: Drawn<'_>,
     shading: Option<&(wgpu::RenderPipeline, wgpu::BindGroup)>,
@@ -643,6 +662,7 @@ fn draw_pass(
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, photograph, &[]);
+        pass.set_bind_group(1, facades, &[]);
         pass.set_vertex_buffer(0, drawn.corners.0.slice(..drawn.corners.1));
         pass.set_index_buffer(
             drawn.triangles.0.slice(..drawn.triangles.1),
@@ -869,7 +889,11 @@ mod tests {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        pollster::block_on(adapter.request_device(&Default::default())).ok()
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+            ..Default::default()
+        }))
+        .ok()
     }
 
     /// A corner as `GpuCorner` lays it out: its colour and tint, its place (a roof's
@@ -1033,6 +1057,9 @@ mod tests {
             &photo_sampler(&device),
             pass_settings(1.0, f32::MAX, None),
         );
+        let no_facades = facades::Facades::new(&device)
+            .bind(&device, &queue, &pipeline, &[])
+            .0;
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
         let depth = texture(DEPTH_FORMAT, SAMPLES, attachment).create_view(&Default::default());
@@ -1046,7 +1073,7 @@ mod tests {
         draw_pass(
             &mut encoder,
             &pipeline,
-            &roofs,
+            [&roofs, &no_facades],
             Targets {
                 samples: &samples,
                 depth: &depth,
@@ -1119,6 +1146,19 @@ mod tests {
         frame: Option<(&wgpu::TextureView, f32)>,
         lidar: Option<(LidarView, LidarRelief)>,
     ) -> Vec<[u8; 4]> {
+        drawn_with(device, queue, corners, size, frame, lidar, &[])
+    }
+
+    /// As `drawn_alone_on`, with the models' photographs.
+    fn drawn_with(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        corners: &[u8],
+        size: u32,
+        frame: Option<(&wgpu::TextureView, f32)>,
+        lidar: Option<(LidarView, LidarRelief)>,
+        facades: &[Option<Arc<globecraft_data::building_models::facade::Facade>>],
+    ) -> Vec<[u8; 4]> {
         let texture = |format, samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
@@ -1158,6 +1198,9 @@ mod tests {
             .iter()
             .flat_map(|index| index.to_le_bytes())
             .collect();
+        let no_facades = facades::Facades::new(device)
+            .bind(device, queue, &pipeline, facades)
+            .0;
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let samples = texture(COLOUR_FORMAT, SAMPLES, attachment).create_view(&Default::default());
         let depth = texture(
@@ -1191,7 +1234,7 @@ mod tests {
         draw_pass(
             &mut encoder,
             &pipeline,
-            &roofs,
+            [&roofs, &no_facades],
             Targets {
                 samples: &samples,
                 depth: &depth,
@@ -1234,6 +1277,67 @@ mod tests {
                 [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
             })
             .collect()
+    }
+
+    #[test]
+    fn a_models_own_photograph_shows_where_it_is_and_the_plain_colour_where_not() {
+        use globecraft_data::building_models::facade::Facade;
+        use globecraft_render::live_layers::FACADE_PHOTO;
+        let Some((device, queue)) = device() else {
+            eprintln!("No GPU adapter: skipped");
+            return;
+        };
+        if !facades::supported(&device) {
+            eprintln!("No BC1 textures: skipped");
+            return;
+        }
+        // Two pictures, red over blue and green alone: the wall shows the first, half
+        // lit; another asks for one that is not there.
+        let red_over_blue = image::RgbImage::from_fn(64, 64, |_, y| {
+            image::Rgb(if y < 32 { [255, 0, 0] } else { [0, 0, 255] })
+        });
+        let green = image::RgbImage::from_pixel(256, 128, image::Rgb([0, 255, 0]));
+        let facades = [
+            Some(Arc::new(Facade::of(green))),
+            Some(Arc::new(Facade::of(red_over_blue))),
+        ];
+        let quad = |[x0, x1]: [f32; 2], picture: u32| -> Vec<u8> {
+            [
+                ([x0, -1.0], [0.0, 1.0, 0.0]),
+                ([x1, -1.0], [1.0, 1.0, 0.0]),
+                ([x1, 1.0], [1.0, 0.0, 0.0]),
+                ([x0, 1.0], [0.0, 0.0, 0.0]),
+            ]
+            .into_iter()
+            .flat_map(|(at, place)| {
+                Laid {
+                    at,
+                    nearness: 0.5,
+                    colour: [90, 90, 90, 255],
+                    tint: [128, 128, 128, 255],
+                    place,
+                    roof: FACADE_PHOTO | picture,
+                }
+                .bytes()
+            })
+            .collect()
+        };
+        let corners = [
+            quad([-1.0, 0.0], 1),
+            quad([0.0, 0.5], 0),
+            quad([0.5, 1.0], 2),
+        ]
+        .concat();
+        let picture = drawn_with(&device, &queue, &corners, 16, None, None, &facades);
+        let near = |x: usize, y: usize, expected: [u8; 3]| {
+            let found = picture[y * 16 + x];
+            let close = (0..3).all(|c| found[c].abs_diff(expected[c]) <= 6);
+            assert!(close, "({x}, {y}): {found:?}, not {expected:?}");
+        };
+        near(3, 3, [128, 0, 0]);
+        near(3, 12, [0, 0, 128]);
+        near(9, 8, [0, 128, 0]);
+        near(14, 8, [90, 90, 90]);
     }
 
     #[test]

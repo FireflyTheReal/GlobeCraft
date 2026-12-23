@@ -181,6 +181,7 @@ mod tests {
             en: name.into(),
             pt: name.into(),
             de: name.into(),
+            es: name.into(),
             kind: LabelKind::City,
             rank,
             big: false,

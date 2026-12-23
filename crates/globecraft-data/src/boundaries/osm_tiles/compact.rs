@@ -12,8 +12,8 @@ use globecraft_core::language::Lang;
 pub(super) const EXTENT: i32 = 4096;
 /// Bumped when the stored layout changes; rows of other versions are ignored.
 /// 4: coast lines; state names keep their class on disk.
-/// 6: German names, never in letters a German cannot read.
-pub(super) const FORMAT_VERSION: u8 = 6;
+/// 7: German and Spanish names, never in letters their readers cannot read.
+pub(super) const FORMAT_VERSION: u8 = 7;
 /// How close to a tile's edge (tile units, of `EXTENT`) a coast segment along it is
 /// taken as the edge: the polygon's cut, not the coast.
 const EDGE_SLACK_UNITS: i32 = 2;
@@ -98,6 +98,7 @@ pub(super) struct FilteredPlace {
     pub(super) name_en: Option<String>,
     pub(super) name_pt: Option<String>,
     pub(super) name_de: Option<String>,
+    pub(super) name_es: Option<String>,
 }
 
 /// The kept part of one tile.
@@ -202,6 +203,7 @@ impl Filtered {
                                 name_en: name_en.filter(|en| *en != name).map(str::to_owned),
                                 name_pt: text("name:pt").map(str::to_owned),
                                 name_de: crate::map_names::own(Lang::De, text).map(str::to_owned),
+                                name_es: crate::map_names::own(Lang::Es, text).map(str::to_owned),
                             });
                         }
                     }
@@ -239,7 +241,12 @@ impl Filtered {
             varint(zigzag(place.y), &mut out);
             out.push(place.rank);
             text(&place.name, &mut out);
-            for optional in [&place.name_en, &place.name_pt, &place.name_de] {
+            for optional in [
+                &place.name_en,
+                &place.name_pt,
+                &place.name_de,
+                &place.name_es,
+            ] {
                 match optional {
                     Some(name) => {
                         out.push(1);
@@ -300,7 +307,8 @@ impl Filtered {
                     _ => Some(Some(read_text(&mut r)?)),
                 }
             };
-            let (name_en, name_pt, name_de) = (optional()?, optional()?, optional()?);
+            let (name_en, name_pt) = (optional()?, optional()?);
+            let (name_de, name_es) = (optional()?, optional()?);
             out.places.push(FilteredPlace {
                 class,
                 x,
@@ -310,6 +318,7 @@ impl Filtered {
                 name_en,
                 name_pt,
                 name_de,
+                name_es,
             });
         }
         r.done().then_some(out)
@@ -453,6 +462,7 @@ mod tests {
                             ("name:en", TestValue::Text("Munich")),
                             ("name:pt", TestValue::Text("Munique")),
                             ("name:de", TestValue::Text("München")),
+                            ("name:es", TestValue::Text("Múnich")),
                         ],
                         kind: 1,
                         parts: vec![vec![(10, 4000)]],
@@ -494,6 +504,7 @@ mod tests {
         assert_eq!(names, ["Fais", "München"]);
         assert_eq!(filtered.places[1].name_en.as_deref(), Some("Munich"));
         assert_eq!(filtered.places[1].name_de.as_deref(), Some("München"));
+        assert_eq!(filtered.places[1].name_es.as_deref(), Some("Múnich"));
         assert_eq!(filtered.places[1].name_pt.as_deref(), Some("Munique"));
     }
 

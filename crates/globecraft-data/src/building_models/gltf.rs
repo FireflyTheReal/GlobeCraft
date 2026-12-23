@@ -1,8 +1,9 @@
 //! The glTF inside a 3D Tiles content (`.glb`, or `.b3dm` around one): its triangles
 //! in Earth-centred coordinates, each with the feature (building) it belongs to.
 //! Reads only what buildings need: positions, indices and feature ids, with
-//! `KHR_mesh_quantization`, `EXT_meshopt_compression` and `KHR_draco_mesh_compression`;
-//! normals, textures and materials but `doubleSided` are left alone.
+//! `KHR_mesh_quantization`, `EXT_meshopt_compression` and `KHR_draco_mesh_compression`,
+//! and when asked the photographs on them (one picture, as PLATEAU has); normals and
+//! materials but `doubleSided` are left alone.
 use crate::Error;
 use glam::{DMat4, DQuat, DVec3};
 use serde_json::Value;
@@ -36,10 +37,17 @@ pub struct Triangles {
     pub triangles: Vec<[u32; 3]>,
     /// Each triangle drawn from both sides: its winding says nothing of outside.
     pub two_sided: Vec<bool>,
+    /// The picture its photographed triangles show (WebP, JPEG or PNG), if asked for.
+    pub photo: Option<Vec<u8>>,
+    /// Each corner's place on it (shares from its left and top), each triangle
+    /// photographed: both empty without one.
+    pub places: Vec<[f32; 2]>,
+    pub photographed: Vec<bool>,
 }
 
-/// The triangles of a `.b3dm` or `.glb` content, placed by the tile's `transform`.
-pub fn decode(bytes: &[u8], transform: DMat4) -> Result<Triangles, Error> {
+/// The triangles of a `.b3dm` or `.glb` content, placed by the tile's `transform`, and
+/// with `photos` the photographs on them.
+pub fn decode(bytes: &[u8], transform: DMat4, photos: bool) -> Result<Triangles, Error> {
     let (glb, rtc, batch_ids) = match bytes.get(..4) {
         Some(b"b3dm") => b3dm(bytes)?,
         Some(b"glTF") => (bytes, None, None),
@@ -61,7 +69,12 @@ pub fn decode(bytes: &[u8], transform: DMat4) -> Result<Triangles, Error> {
     });
     let place = transform * DMat4::from_translation(rtc.unwrap_or(DVec3::ZERO)) * Y_UP_TO_Z_UP;
     let names = batch_ids.or_else(|| gltf.property_table_names(0));
-    let mut out = Triangles::default();
+    let photo = photos.then(|| gltf.photo()).flatten();
+    let mut out = Triangles {
+        photo: photo.as_ref().map(|(_, picture)| picture.to_vec()),
+        ..Triangles::default()
+    };
+    let photo = photo.map(|(image, _)| image);
     let scene = json
         .get("scene")
         .and_then(Value::as_u64)
@@ -90,7 +103,7 @@ pub fn decode(bytes: &[u8], transform: DMat4) -> Result<Triangles, Error> {
         }
         let matrix = parent * node_matrix(node);
         if let Some(mesh) = node.get("mesh").and_then(Value::as_u64) {
-            gltf.mesh(mesh as usize, matrix, &mut out)?;
+            gltf.mesh(mesh as usize, matrix, photo, &mut out)?;
         }
         for child in node
             .get("children")
@@ -332,7 +345,41 @@ impl<'a> Gltf<'a> {
         Ok(values)
     }
 
-    fn mesh(&self, mesh: usize, matrix: DMat4, out: &mut Triangles) -> Result<(), Error> {
+    /// The first picture inside the file, and its number.
+    fn photo(&self) -> Option<(usize, Cow<'_, [u8]>)> {
+        let images = array(self.json, "images").iter().enumerate();
+        images
+            .filter_map(|(number, image)| {
+                let view = image.get("bufferView")?.as_u64()?;
+                Some((number, self.view(view as usize).ok()?.0))
+            })
+            .next()
+    }
+
+    /// The picture a primitive's material shows.
+    fn material_photo(&self, primitive: &Value) -> Option<usize> {
+        let material = primitive.get("material")?.as_u64()? as usize;
+        let texture = array(self.json, "materials")
+            .get(material)?
+            .pointer("/pbrMetallicRoughness/baseColorTexture")?;
+        // The one set of places that is read.
+        if texture.get("texCoord").and_then(Value::as_u64).unwrap_or(0) != 0 {
+            return None;
+        }
+        let texture = array(self.json, "textures").get(texture.get("index")?.as_u64()? as usize)?;
+        let image = texture
+            .pointer("/extensions/EXT_texture_webp/source")
+            .or_else(|| texture.get("source"))?;
+        Some(image.as_u64()? as usize)
+    }
+
+    fn mesh(
+        &self,
+        mesh: usize,
+        matrix: DMat4,
+        photo: Option<usize>,
+        out: &mut Triangles,
+    ) -> Result<(), Error> {
         let Some(mesh) = array(self.json, "meshes").get(mesh) else {
             return Ok(());
         };
@@ -352,11 +399,16 @@ impl<'a> Gltf<'a> {
                 .and_then(|m| m.get("doubleSided"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let (positions, features, indices) =
-                match primitive.pointer("/extensions/KHR_draco_mesh_compression") {
-                    Some(draco) => self.draco(draco)?,
-                    None => self.plain(primitive)?,
-                };
+            let photographed = photo.is_some() && self.material_photo(primitive) == photo;
+            let super::draco::Corners {
+                positions,
+                features,
+                places,
+                indices,
+            } = match primitive.pointer("/extensions/KHR_draco_mesh_compression") {
+                Some(draco) => self.draco(draco, photographed)?,
+                None => self.plain(primitive, photographed)?,
+            };
             let first = out.points.len() as u32;
             for point in positions.chunks_exact(3) {
                 out.points
@@ -365,6 +417,13 @@ impl<'a> Gltf<'a> {
             let count = positions.len() / 3;
             out.building
                 .extend((0..count).map(|corner| features.as_ref().map_or(u32::MAX, |f| f[corner])));
+            let places = places.filter(|places| places.len() == count);
+            if photo.is_some() {
+                match &places {
+                    Some(places) => out.places.extend(places),
+                    None => out.places.resize(out.points.len(), [0.0; 2]),
+                }
+            }
             let indices = indices.unwrap_or_else(|| (0..count as u32).collect());
             for triangle in indices.chunks_exact(3) {
                 if triangle.iter().all(|&corner| (corner as usize) < count) {
@@ -374,18 +433,17 @@ impl<'a> Gltf<'a> {
                         first + triangle[2],
                     ]);
                     out.two_sided.push(two_sided);
+                    if photo.is_some() {
+                        out.photographed.push(places.is_some());
+                    }
                 }
             }
         }
         Ok(())
     }
 
-    /// Positions (x, y, z), feature ids and indices of a primitive as stored.
-    #[allow(clippy::type_complexity)]
-    fn plain(
-        &self,
-        primitive: &Value,
-    ) -> Result<(Vec<f64>, Option<Vec<u32>>, Option<Vec<u32>>), Error> {
+    /// A primitive's corners as stored.
+    fn plain(&self, primitive: &Value, photographed: bool) -> Result<super::draco::Corners, Error> {
         let attribute = |name: &str| {
             primitive
                 .pointer(&format!("/attributes/{name}"))
@@ -412,14 +470,24 @@ impl<'a> Gltf<'a> {
             .map(|accessor| self.read(accessor as usize, 1))
             .transpose()?
             .map(|i| i.into_iter().map(|v| v as u32).collect());
-        Ok((positions, features, indices))
+        let places = attribute("TEXCOORD_0")
+            .filter(|_| photographed)
+            .map(|accessor| self.read(accessor as usize, 2))
+            .transpose()?
+            .map(|p| {
+                p.chunks_exact(2)
+                    .map(|p| [p[0] as f32, p[1] as f32])
+                    .collect()
+            });
+        Ok(super::draco::Corners {
+            positions,
+            features,
+            places,
+            indices,
+        })
     }
 
-    #[allow(clippy::type_complexity)]
-    fn draco(
-        &self,
-        draco: &Value,
-    ) -> Result<(Vec<f64>, Option<Vec<u32>>, Option<Vec<u32>>), Error> {
+    fn draco(&self, draco: &Value, photographed: bool) -> Result<super::draco::Corners, Error> {
         let view = draco
             .get("bufferView")
             .and_then(Value::as_u64)
@@ -434,6 +502,7 @@ impl<'a> Gltf<'a> {
             &bytes,
             ids("POSITION"),
             ids("_BATCHID").or_else(|| ids("_FEATURE_ID_0")),
+            ids("TEXCOORD_0").filter(|_| photographed),
         )
     }
 

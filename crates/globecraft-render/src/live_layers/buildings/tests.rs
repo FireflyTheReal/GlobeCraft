@@ -805,6 +805,7 @@ pub(super) fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models:
         normal,
         roof: normal[2] > 0.5,
         two_sided: false,
+        photographed: false,
         triangles: first..first + 2,
     };
     ModelBuilding {
@@ -812,6 +813,7 @@ pub(super) fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models:
         lon,
         points,
         triangles,
+        places: Vec::new(),
         faces: vec![
             face([0.0, 0.0, 1.0], 0),
             face([0.0, -1.0, 0.0], 2),
@@ -858,6 +860,41 @@ fn a_model_building_shows_the_faces_turned_to_the_camera_in_place_of_the_block()
 }
 
 #[test]
+fn a_photographed_wall_carries_its_places_on_the_picture() {
+    use globecraft_data::building_models::{ModelSnapshot, ModelTile, facade::Facade};
+    // The south wall (triangles 2 and 3) on the picture's lower left quarter.
+    let mut building = model_box(48.0, 11.0);
+    let quarter = [
+        [[0.0, 1.0], [0.5, 1.0], [0.5, 0.5]],
+        [[0.0, 1.0], [0.5, 0.5], [0.0, 0.5]],
+    ];
+    building.places = vec![[[0.0; 2]; 3]; building.triangles.len()];
+    building.places[2..4].copy_from_slice(&quarter);
+    building.faces[1].photographed = true;
+    let mut tile = ModelTile::new(vec![building], 0);
+    tile.facade = Some(Arc::new(Facade::of(image::RgbImage::new(64, 64))));
+    let mut input = view(60.0, 0.0);
+    input.buildings = None;
+    input.models = Some(Arc::new(ModelSnapshot::new(vec![Arc::new(tile)])));
+    let mesh = project(&input, None, None);
+    assert!(mesh.facades[0].is_some());
+    let photographed: Vec<[f32; 3]> = mesh
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.roof == FACADE_PHOTO)
+        .map(|vertex| vertex.roof_at)
+        .collect();
+    let expected: Vec<[f32; 3]> = quarter
+        .iter()
+        .flatten()
+        .map(|p| [p[0], p[1], 0.0])
+        .collect();
+    assert_eq!(photographed, expected);
+    // The roof beside it keeps its own colour.
+    assert!(mesh.vertices.iter().any(|vertex| vertex.roof == NO_ROOF));
+}
+
+#[test]
 fn each_triangle_of_a_model_face_is_culled_on_its_own() {
     use globecraft_data::building_models::{ModelBuilding, ModelFace, ModelSnapshot, ModelTile};
     // Two south-facing walls drawn as one face, 50 m either side of the camera's
@@ -878,10 +915,12 @@ fn each_triangle_of_a_model_face_is_culled_on_its_own() {
         points,
         // Wound to face south (towards -north).
         triangles: vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
+        places: Vec::new(),
         faces: vec![ModelFace {
             normal: [0.0, -1.0, 0.0],
             roof: false,
             two_sided: false,
+            photographed: false,
             triangles: 0..4,
         }],
         height_m: 20.0,

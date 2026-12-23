@@ -7,6 +7,7 @@ use std::{collections::HashMap, sync::OnceLock};
 const EN: &str = include_str!("../locales/en.ftl");
 const PT: &str = include_str!("../locales/pt-BR.ftl");
 const DE: &str = include_str!("../locales/de.ftl");
+const ES: &str = include_str!("../locales/es.ftl");
 struct Catalog {
     bundle: FluentBundle<FluentResource>,
     labels: HashMap<String, String>,
@@ -63,6 +64,7 @@ fn catalog(lang: Lang) -> &'static Catalog {
         Lang::En => (0, EN),
         Lang::PtBr => (1, PT),
         Lang::De => (2, DE),
+        Lang::Es => (3, ES),
     };
     CATALOGS[index].get_or_init(|| Catalog::new(lang.code(), source))
 }

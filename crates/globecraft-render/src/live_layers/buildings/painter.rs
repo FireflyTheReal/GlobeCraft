@@ -2,7 +2,9 @@
 //! desktop's depth pass (`buildings_depth.wgsl`) draws, for a frontend that shows the
 //! frame as pixels (the phone). Roofs show the frame's own photograph of the ground
 //! under them, walls their windows; the LiDAR view is not painted here.
-use super::{BuildingMesh, BuildingVertex, FRAME_PHOTO, LIDAR_POINT, NO_ROOF, WALL_FACE};
+use super::{
+    BuildingMesh, BuildingVertex, FACADE_PHOTO, FRAME_PHOTO, LIDAR_POINT, NO_ROOF, WALL_FACE,
+};
 use super::{WALL_SEEDS, WALL_STOREYS_SHIFT};
 use emath::Rect;
 use rayon::prelude::*;
@@ -248,7 +250,10 @@ fn paint_triangle(
                 continue;
             }
             let colour: [f32; 4] = std::array::from_fn(|k| mix3(w, &|v| v.colour[k]));
-            let shown = if kind == NO_ROOF || kind == LIDAR_POINT {
+            // The models' own photographs are not painted here: their plain colours.
+            let plain =
+                kind == NO_ROOF || kind == LIDAR_POINT || (FACADE_PHOTO..WALL_FACE).contains(&kind);
+            let shown = if plain {
                 colour
             } else if kind >= WALL_FACE {
                 let metres = |w: [f32; 3]| (mix3(w, &|v| v.roof_at[0]), mix3(w, &|v| v.roof_at[1]));

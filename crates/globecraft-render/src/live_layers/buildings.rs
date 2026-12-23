@@ -28,6 +28,12 @@ pub const NO_ROOF: u32 = u32::MAX;
 /// where its ground lies past the frame's edge or behind the camera: there the roof
 /// shows its plain colour.
 pub const FRAME_PHOTO: u32 = 0;
+/// A corner of a face shown by its model's own photographs: this and the picture's
+/// place in `BuildingMesh::facades`, `roof_at` the corner's place on the picture
+/// (shares from its left and top), `tint` its light.
+pub const FACADE_PHOTO: u32 = 0x4000_0000;
+/// Pictures a mesh shows at most: as many as models' contents are shown.
+pub const MAX_FACADES: usize = 160;
 /// A LiDAR point's corner: drawn in `colour` in the view, and in the LiDAR view
 /// (right of its split) from `roof_at`: the point's height (metres above the sea, as
 /// the LiDAR view's ground is coloured) and its ASPRS class; `tint` its hillshade
@@ -50,6 +56,7 @@ use super::{LiveInput, altitude_fade};
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect};
 use glam::DVec3;
+use globecraft_data::building_models::facade::Facade;
 use globecraft_data::buildings::{Building, MAX_ALTITUDE_KM, WallBend};
 use globecraft_data::tiles::TileCache;
 use rayon::prelude::*;
@@ -87,6 +94,8 @@ pub const LIDAR_LEGEND_CLASSES: [u8; 9] = [2, 3, 4, 5, 6, 9, 17, 64, 1];
 pub struct BuildingMesh {
     pub vertices: Vec<BuildingVertex>,
     pub indices: Vec<u32>,
+    /// The photographs its `FACADE_PHOTO` corners show, nearest content first.
+    pub facades: Vec<Option<std::sync::Arc<Facade>>>,
     /// Each corner's place in the world, when the mesh was made to be seen again from
     /// elsewhere (`LivePreparer::keeping_world`, `reprojected`); empty otherwise.
     world: Vec<WorldCorner>,
@@ -170,6 +179,7 @@ impl BuildingMesh {
         Self {
             vertices,
             indices,
+            facades: self.facades.clone(),
             world: Vec::new(),
             gpu: Vec::new(),
         }
@@ -205,7 +215,8 @@ pub struct BuildingVertex {
     /// ground under it (see there); a renderer that samples the frame draws the roof as
     /// it, times `tint`, and as `colour` where its ground is not in the frame. A wall's
     /// corner is `WALL_FACE` with its block's storeys and seed, at its place on the
-    /// wall (metres along, metres up, 0), for windows. Others: `NO_ROOF`.
+    /// wall (metres along, metres up, 0), for windows. A face with its model's own
+    /// photograph: `FACADE_PHOTO`. Others: `NO_ROOF`.
     pub roof: u32,
     pub roof_at: [f32; 3],
     /// The light on a photographed roof, with the block's opacity; on a wall, the
@@ -493,9 +504,14 @@ pub(super) fn project_keeping(
     } else {
         Vec::new()
     };
+    let facades = models.map_or(Vec::new(), |models| {
+        let tiles = models.tiles.iter().take(MAX_FACADES);
+        tiles.map(|tile| tile.facade.clone()).collect()
+    });
     let mut mesh = BuildingMesh {
         vertices,
         indices,
+        facades,
         world,
         gpu: Vec::new(),
     };

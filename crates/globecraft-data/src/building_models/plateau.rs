@@ -1,7 +1,8 @@
 //! PLATEAU (Japan's MLIT): one composite tileset per prefecture and level of detail,
 //! from the data catalogue (`api.plateauview.mlit.go.jp/datacatalog/plateau-datasets`,
-//! checked 2026-12-09): LoD2 without textures (44 prefectures), then LoD1 (45), whose
-//! cities with LoD2 are left out once both are read (`lod1_fill`). Their `latest`
+//! checked 2026-12-09): LoD2 (44 prefectures; with photographs of walls and roofs or
+//! without, `root_address`), then LoD1 (45), whose cities with LoD2 are left out once
+//! both are read (`lod1_fill`). Their `latest`
 //! addresses stay as the cities' data is renewed each year.
 use super::{ModelSource, tileset::Eye};
 
@@ -300,6 +301,15 @@ pub(super) fn in_range(spec: &ModelSource, root: usize, eye: &Eye) -> bool {
             && eye.lon >= west - margin
             && eye.lon <= east + margin
     })
+}
+
+/// Where the root `address` is read: PLATEAU publishes its LoD2 with photographs too.
+pub(super) fn root_address(address: &str, photos: bool) -> String {
+    if photos {
+        address.replace("-lod2-notexture-", "-lod2-texture-")
+    } else {
+        address.to_owned()
+    }
 }
 
 fn is_plateau(spec: &ModelSource) -> bool {

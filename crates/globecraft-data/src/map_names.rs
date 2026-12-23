@@ -33,6 +33,7 @@ pub(crate) fn own<T: PartialEq>(lang: Lang, text: impl Fn(&str) -> Option<T>) ->
     let own = match lang {
         Lang::En => return None,
         Lang::PtBr => text("name:pt"),
+        Lang::Es => text("name:es"),
         // `name_de` falls back to the local name, in whatever letters.
         Lang::De => {
             text("name:de").or_else(|| text("name_de").filter(|_| text("name_de") != text("name")))

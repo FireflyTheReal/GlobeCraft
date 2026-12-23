@@ -706,6 +706,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"source":{"type":"string","enum":["models_3dbag","models_basemap_de","models_swisstopo","models_plateau","models_estonia"],"description":"A national 3D building model (roofs as built) drawn by the Buildings layer in place of Overture's blocks where it has buildings: Netherlands 3D BAG, Germany basemap.de LoD2, Switzerland swissBUILDINGS3D, Japan PLATEAU, Estonia Maa- ja Ruumiamet"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["source"]}"#
     ),
     command!(
+        "data.buildingPhotos",
+        "data-building-photos",
+        "building",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"Omit to toggle"}}}"#
+    ),
+    command!(
         "data.terrain",
         "data-terrain",
         "terrain",
@@ -1360,7 +1368,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "globe_lang",
         View,
         View,
-        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de"]}},"required":["language"]}"#
+        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de","es"]}},"required":["language"]}"#
     ),
     command!(
         "style.line",

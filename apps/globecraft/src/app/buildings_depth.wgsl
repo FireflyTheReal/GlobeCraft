@@ -73,6 +73,35 @@ struct Settings {
 }
 @group(0) @binding(2) var<uniform> settings: Settings;
 
+// The 3D models' own photographs (`FACADE_PHOTO` and the picture's place in the list):
+// `roof_at.xy` is the corner's place on its picture. Each picture's corner and size as
+// shares of its layer, then its layer and its size in pixels; no size: not there.
+const FACADE_PHOTO: u32 = 0x40000000u;
+const FACADE_INDEX: u32 = 0x0fffffffu;
+struct Facade {
+    place: vec4<f32>,
+    layer: vec4<f32>,
+}
+@group(1) @binding(0) var facades: texture_2d_array<f32>;
+@group(1) @binding(1) var facades_sampler: sampler;
+@group(1) @binding(2) var<uniform> facade_list: array<Facade, 160>;
+
+// A face as its model's photograph shows it, in its light.
+fn photographed(corner: Corner, across: vec2<f32>, down: vec2<f32>) -> vec4<f32> {
+    let facade = facade_list[min(corner.roof & FACADE_INDEX, 159u)];
+    if (facade.layer.y < 1.0) {
+        return corner.colour;
+    }
+    // Half a pixel in from its sides, or its neighbour would shine through.
+    let edge = 0.5 / facade.layer.yz;
+    let at = clamp(corner.roof_at.xy, edge, 1.0 - edge);
+    let photo = textureSampleGrad(
+        facades, facades_sampler, facade.place.xy + at * facade.place.zw,
+        i32(facade.layer.x), across * facade.place.zw, down * facade.place.zw,
+    ).rgb;
+    return vec4<f32>(photo * corner.tint.rgb, corner.colour.a);
+}
+
 struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) colour: vec4<f32>,
@@ -150,6 +179,8 @@ fn lidar_colour(height_m: f32, shade: f32) -> vec3<f32> {
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     // Derivatives only in uniform control flow: taken before any branch.
     let metres = corner.roof_at.xy;
+    let across = dpdx(metres);
+    let down = dpdy(metres);
     let bays = fwidth(metres / vec2<f32>(BAY_M, STOREY_M));
     let detail = 1.0 - smoothstep(WINDOW_FADE.x, WINDOW_FADE.y, max(bays.x, bays.y));
     // The LiDAR view: points alone (the ground's only, when asked), opaque.
@@ -170,6 +201,9 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     }
     if (corner.roof >= WALL_FACE) {
         return windowed(corner, metres, detail);
+    }
+    if (corner.roof >= FACADE_PHOTO) {
+        return photographed(corner, across, down);
     }
     // A photographed roof: the frame where it shows the ground under it, its plain
     // colour where the frame does not. Colour and tint are premultiplied.
