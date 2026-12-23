@@ -1368,7 +1368,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "globe_lang",
         View,
         View,
-        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de","es","fr"]}},"required":["language"]}"#
+        r#"{"type":"object","properties":{"language":{"type":"string","enum":["system","en","pt-BR","de","es","fr","ja"]}},"required":["language"]}"#
     ),
     command!(
         "style.line",

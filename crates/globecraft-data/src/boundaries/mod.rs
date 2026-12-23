@@ -144,7 +144,7 @@ impl BoundaryData {
     }
     /// The name of the country containing the point, in `lang`.
     pub fn country_name_at(&self, lat: f64, lon: f64, lang: Lang) -> Option<&str> {
-        let [en, pt, de, es, fr] = self
+        let [en, pt, de, es, fr, ja] = self
             .country_regions
             .iter()
             .find(|region| region.contains(lat, lon))?
@@ -156,6 +156,7 @@ impl BoundaryData {
             Lang::De => de,
             Lang::Es => es,
             Lang::Fr => fr,
+            Lang::Ja => ja,
         })
     }
     /// Geographic bounds of the country containing the point, so a frontend can
@@ -238,6 +239,7 @@ pub struct MapLabel {
     pub de: String,
     pub es: String,
     pub fr: String,
+    pub ja: String,
     pub kind: LabelKind,
     pub rank: u8,
     pub big: bool,
@@ -253,6 +255,7 @@ impl MapLabel {
             Lang::De => &self.de,
             Lang::Es => &self.es,
             Lang::Fr => &self.fr,
+            Lang::Ja => &self.ja,
         }
     }
     /// Whether the label should be shown at the given camera altitude (km), with

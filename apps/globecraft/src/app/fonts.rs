@@ -1,6 +1,7 @@
 //! One bounded frontend worker discovers installed fonts and loads selected faces.
 use eframe::egui;
 use fontdb::{Database, Family, Query};
+use globecraft_core::language::Lang;
 use std::sync::{Arc, mpsc};
 const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
 const MAP_FAMILY: &str = "globecraft-map";
@@ -18,6 +19,19 @@ const FALLBACK_FAMILIES: [&str; 9] = [
     "Nirmala UI",
     "Noto Sans",
 ];
+/// Tried before those in Japanese: many characters have another shape in Chinese faces.
+const JAPANESE_FAMILIES: [&str; 10] = [
+    "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI",
+    "Yu Gothic",
+    "Meiryo",
+    "MS Gothic",
+    "Noto Sans CJK JP",
+    "Noto Sans JP",
+    "IPAexGothic",
+    "IPAGothic",
+];
 /// At most this many fallback faces, and this many bytes of them in memory.
 const MAX_FALLBACK_FACES: usize = 2;
 const MAX_FALLBACK_BYTES: usize = 40 * 1024 * 1024;
@@ -25,6 +39,7 @@ const MAX_FALLBACK_BYTES: usize = 40 * 1024 * 1024;
 struct Request {
     ui: String,
     map: String,
+    lang: Lang,
 }
 #[derive(Clone)]
 struct Face {
@@ -70,7 +85,7 @@ impl FontService {
                 if responses.send(Response::Families(families)).is_err() {
                     return;
                 }
-                let fallbacks = fallback_faces(&db);
+                let mut fallbacks: Option<(Lang, Vec<Face>)> = None;
                 ctx.request_repaint();
                 while let Ok(mut request) = requests.recv() {
                     while let Ok(newer) = requests.try_recv() {
@@ -89,13 +104,16 @@ impl FontService {
                     // without one falls back to its nearest weight.
                     let ui_semibold = load(&request.ui, fontdb::Weight::SEMIBOLD);
                     let map = load(&request.map, fontdb::Weight::NORMAL);
+                    if fallbacks.as_ref().is_none_or(|(of, _)| *of != request.lang) {
+                        fallbacks = Some((request.lang, fallback_faces(&db, request.lang)));
+                    }
                     if responses
                         .send(Response::Loaded {
                             request,
                             ui,
                             ui_semibold,
                             map,
-                            fallbacks: fallbacks.clone(),
+                            fallbacks: fallbacks.iter().flat_map(|(_, f)| f.clone()).collect(),
                             errors,
                         })
                         .is_err()
@@ -122,10 +140,17 @@ impl FontService {
             error,
         }
     }
-    pub(super) fn poll(&mut self, ctx: &egui::Context, ui_family: &str, map_family: &str) -> bool {
+    pub(super) fn poll(
+        &mut self,
+        ctx: &egui::Context,
+        ui_family: &str,
+        map_family: &str,
+        lang: Lang,
+    ) -> bool {
         let desired = Request {
             ui: ui_family.into(),
             map: map_family.into(),
+            lang,
         };
         if self.wanted.as_ref() != Some(&desired) {
             self.wanted = Some(desired.clone());
@@ -193,13 +218,22 @@ fn use_system_ui_font(db: &mut Database) {
     let _ = db;
 }
 
-/// The installed faces that cover the scripts the bundled fonts lack, best first.
-fn fallback_faces(db: &Database) -> Vec<Face> {
+/// The installed faces that cover the scripts the bundled fonts lack, best first: in
+/// Japanese one Japanese face, then the others.
+fn fallback_faces(db: &Database, lang: Lang) -> Vec<Face> {
+    let japanese: &[&str] = match lang {
+        Lang::Ja => &JAPANESE_FAMILIES,
+        _ => &[],
+    };
     let mut faces: Vec<Face> = Vec::new();
     let mut bytes = 0;
-    for family in FALLBACK_FAMILIES {
-        if faces.len() >= MAX_FALLBACK_FACES {
-            break;
+    let families = japanese.iter().map(|family| (family, 1));
+    let others = FALLBACK_FAMILIES
+        .iter()
+        .map(|family| (family, MAX_FALLBACK_FACES));
+    for (family, most) in families.chain(others) {
+        if faces.len() >= most {
+            continue;
         }
         let Ok(Some(face)) = load_face(db, family, fontdb::Weight::NORMAL) else {
             continue;
@@ -298,10 +332,17 @@ fn definitions(
         }
     }
     // Fallbacks go last everywhere: they only draw what nothing before them can.
+    let first = definitions.families[&egui::FontFamily::Proportional]
+        .first()
+        .and_then(|name| definitions.font_data.get(name))
+        .and_then(|data| heights(&data.font, data.index));
     for (i, face) in fallbacks.iter().enumerate() {
         let name = format!("installed-fallback-{i}");
         let mut data = egui::FontData::from_owned(face.bytes.clone());
         data.index = face.index;
+        if let (Some(first), Some(own)) = (first, heights(&face.bytes, face.index)) {
+            data.tweak.y_offset_factor = baseline_shift(first, own);
+        }
         definitions.font_data.insert(name.clone(), Arc::new(data));
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             if let Some(fonts) = definitions.families.get_mut(&family) {
@@ -317,6 +358,21 @@ fn definitions(
     definitions.families.insert(semibold_family, semibold_fonts);
     definitions
 }
+/// A face's height over the baseline and its line's height, in font sizes.
+fn heights(bytes: &[u8], index: u32) -> Option<(f32, f32)> {
+    use ab_glyph::Font as _;
+    let font = ab_glyph::FontRef::try_from_slice_and_index(bytes, index).ok()?;
+    let em = font.units_per_em()?;
+    let line = font.ascent_unscaled() - font.descent_unscaled() + font.line_gap_unscaled();
+    Some((font.ascent_unscaled() / em, line / em))
+}
+
+/// How far down (in font sizes) a face's letters go to stand on the baseline of the
+/// `first` face: egui puts the middles of their lines together instead.
+fn baseline_shift(first: (f32, f32), own: (f32, f32)) -> f32 {
+    first.0 - (own.0 + (first.1 - own.1) / 2.0)
+}
+
 pub(super) fn map_font(ctx: &egui::Context, size: f32) -> egui::FontId {
     let family = egui::FontFamily::Name(MAP_FAMILY.into());
     let available = ctx.fonts(|fonts| fonts.definitions().families.contains_key(&family));
@@ -333,6 +389,16 @@ pub(super) fn map_font(ctx: &egui::Context, size: f32) -> egui::FontId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_fallback_stands_on_the_first_faces_baseline() {
+        // Helvetica-like, and Noto Sans CJK: 1.16 up, 1.45 in all.
+        let (first, own) = ((0.95, 1.2), (1.16, 1.45));
+        let shift = baseline_shift(first, own);
+        // Where egui puts the baseline of a face within the first one's line.
+        let baseline = own.0 + (first.1 - own.1) / 2.0;
+        assert!((baseline + shift - first.0).abs() < 1e-6);
+        assert_eq!(baseline_shift(first, first), 0.0);
+    }
     #[test]
     fn missing_font_falls_back_and_map_family_is_independent() {
         let db = Database::new();

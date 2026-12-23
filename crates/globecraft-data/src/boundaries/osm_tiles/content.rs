@@ -104,6 +104,7 @@ impl TileContent {
                 de: place.name_de.clone().unwrap_or_else(|| en.clone()),
                 es: place.name_es.clone().unwrap_or_else(|| en.clone()),
                 fr: place.name_fr.clone().unwrap_or_else(|| en.clone()),
+                ja: place.name_ja.clone().unwrap_or_else(|| en.clone()),
                 en,
                 kind,
                 rank,

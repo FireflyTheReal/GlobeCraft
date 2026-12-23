@@ -537,6 +537,7 @@ impl eframe::App for App {
             ctx,
             &self.settings.appearance.ui_font,
             &self.settings.appearance.map_font,
+            self.lang,
         ) {
             self.invalidate_font_layout();
         }

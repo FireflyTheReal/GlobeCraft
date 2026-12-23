@@ -82,6 +82,7 @@ fn overlay_projection_and_label_occupancy_time() {
             de: format!("Ort {i}"),
             es: format!("Ort {i}"),
             fr: format!("Ort {i}"),
+            ja: format!("Ort {i}"),
             kind: LabelKind::Country,
             rank: (i % 10) as u8,
             big: true,

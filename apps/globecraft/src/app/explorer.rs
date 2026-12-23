@@ -96,6 +96,7 @@ fn speak(text: &str, _lang: globecraft_core::language::Lang) -> Result<(), Strin
                 globecraft_core::language::Lang::De => "de",
                 globecraft_core::language::Lang::Es => "es",
                 globecraft_core::language::Lang::Fr => "fr",
+                globecraft_core::language::Lang::Ja => "ja",
                 globecraft_core::language::Lang::En => "en",
             },
             text,
