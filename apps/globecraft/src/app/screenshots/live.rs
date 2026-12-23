@@ -659,7 +659,7 @@ fn live_ships_screenshot() {
         .run("vessel.select", json!({"mmsi": picked.mmsi}))
         .unwrap();
     settle(&mut h, 6.0);
-    println!("picked: {:?}", h.state_mut().selected_vessel());
+    println!("picked: {:?}", h.state().picked.vessel.selected());
     save(&mut h, &dir, "35-ships-picked");
 }
 

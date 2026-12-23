@@ -6,6 +6,9 @@
 //! December 2026, is gone, its domain no longer registered (22 Dec 2026).
 mod aisstream;
 mod openwaters;
+pub mod ports;
+pub mod sea_route;
+pub mod voyage;
 use globecraft_core::math::now_unix;
 use std::{
     sync::Arc,
@@ -67,23 +70,19 @@ pub struct LiveVessels {
     open_waters_credit: Vec<String>,
 }
 impl LiveVessels {
-    /// Loads the ships for `view` while `enabled`; `picked` is the ship whose details
-    /// (destination, arrival, draught) are wanted too.
+    /// Loads the ships for `view` while `enabled`.
     pub fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
         enabled: bool,
         view: crate::ViewQuery,
-        picked: Option<&str>,
         repaint: impl Fn() + Clone + Send + Sync + 'static,
     ) {
         let enabled = crate::live::ENABLED && enabled;
         let custom = std::env::var("GLOBECRAFT_AIS_GEOJSON_URL").ok();
         if enabled
             && custom.is_none()
-            && let Some(ships) = self
-                .open_waters
-                .update(runtime, view, picked, repaint.clone())
+            && let Some(ships) = self.open_waters.update(runtime, view, repaint.clone())
         {
             self.current = ships.vessels;
             self.open_waters_credit = openwaters::credits(&ships.sources);
@@ -159,6 +158,10 @@ impl LiveVessels {
     /// then keeps asking.
     pub fn loading(&self) -> bool {
         self.open_waters.loading()
+    }
+    /// Whether the ships are the user's own feed's, which no other network is asked about.
+    pub fn own_feed(&self) -> bool {
+        self.source == Source::Custom
     }
     pub fn snapshot(&self) -> &[Vessel] {
         if self.loaded.is_some_and(|t| t.elapsed() <= MAX_CACHE_AGE) {

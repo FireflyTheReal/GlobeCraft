@@ -72,6 +72,7 @@ pub(super) enum LegendKind {
     Vessels,
     Satellites,
     FlightAltitude,
+    ShipSpeed,
     Radar,
     Aurora,
     Wind,
@@ -129,6 +130,24 @@ fn altitude_ticks(units: DistanceUnits) -> [(f32, &'static str); 5] {
             ]
         }
     }
+}
+
+/// The ship speed ramp's marks (it runs to `selected_vessel::TOP_KNOTS`).
+fn speed_ticks(units: DistanceUnits) -> [(f32, &'static str); 4] {
+    let (speeds, knots) = match units {
+        DistanceUnits::Metric => (
+            [(0.0, "0"), (15.0, "15"), (30.0, "30"), (45.0, "45 km/h")],
+            globecraft_core::units::KMH_PER_KNOT,
+        ),
+        DistanceUnits::Imperial => (
+            [(0.0, "0"), (9.0, "9"), (18.0, "18"), (27.0, "27 mph")],
+            globecraft_core::units::KMH_PER_KNOT / 1.609_344,
+        ),
+    };
+    speeds.map(|(speed, text)| {
+        let share = speed / knots / super::selected_vessel::TOP_KNOTS;
+        (share as f32, text)
+    })
 }
 
 fn ramp(ui: &mut egui::Ui, colour: impl Fn(f32) -> Color32, ticks: &[(f32, &str)]) {
@@ -298,6 +317,10 @@ impl App {
                 LegendKind::FlightAltitude,
                 self.layer(MapLayer::Flights) && self.picked.flight.selected().is_some(),
             ),
+            (
+                LegendKind::ShipSpeed,
+                self.layer(MapLayer::Vessels) && self.picked.vessel.selected().is_some(),
+            ),
             (LegendKind::Radar, self.layer(MapLayer::Radar)),
             (LegendKind::Aurora, self.layer(MapLayer::Aurora)),
             (LegendKind::Wind, self.layer(MapLayer::Wind)),
@@ -466,6 +489,23 @@ impl App {
                         super::selected_flight::altitude_color(None),
                         lang.text("legend-on-ground"),
                     );
+                }
+                LegendKind::ShipSpeed => {
+                    ui.strong(lang.text("legend-ship-speed"));
+                    ramp(
+                        ui,
+                        |t| {
+                            let knots = f64::from(t) * super::selected_vessel::TOP_KNOTS;
+                            super::selected_vessel::speed_color(Some(knots.max(1.0)))
+                        },
+                        &speed_ticks(units),
+                    );
+                    swatch(
+                        ui,
+                        super::selected_vessel::speed_color(None),
+                        lang.text("legend-ship-still"),
+                    );
+                    ui.small(lang.text("legend-ship-dashes"));
                 }
                 LegendKind::Radar => {
                     ui.strong(lang.text("legend-radar"));

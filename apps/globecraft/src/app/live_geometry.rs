@@ -149,7 +149,7 @@ impl App {
                 ),
             vessels: self
                 .layer(globecraft_core::layers::MapLayer::Vessels)
-                .then(|| self.live.vessels.shared_snapshot())
+                .then(|| self.other_vessels())
                 .flatten(),
             satellites: self
                 .layer(globecraft_core::layers::MapLayer::Satellites)

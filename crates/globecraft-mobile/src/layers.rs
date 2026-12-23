@@ -254,7 +254,6 @@ impl Extras {
             runtime,
             ships,
             globecraft_data::ViewQuery::from(*cam),
-            None,
             || {},
         );
         self.cyclones.update(runtime, storms, || {});

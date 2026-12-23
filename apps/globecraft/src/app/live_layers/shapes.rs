@@ -60,9 +60,9 @@ const AIRPLANE_OUTLINE: Color32 = Color32::from_rgb(22, 52, 72);
 const LABEL_COLOR: Color32 = Color32::from_rgb(227, 245, 255);
 const TRAIL_RGBA: [u8; 4] = [114, 211, 249, 90];
 /// The selected plane: amber, a third larger, drawn above everything else.
-const SELECTED_FILL: Color32 = Color32::from_rgb(255, 196, 61);
-const SELECTED_OUTLINE: Color32 = Color32::from_rgb(46, 28, 0);
-const SELECTED_SCALE: f32 = 1.35;
+pub(super) const SELECTED_FILL: Color32 = Color32::from_rgb(255, 196, 61);
+pub(super) const SELECTED_OUTLINE: Color32 = Color32::from_rgb(46, 28, 0);
+pub(super) const SELECTED_SCALE: f32 = 1.35;
 
 pub(super) struct Symbol {
     // Each SVG polygon is convex, allowing efficient, indexed triangle fans.

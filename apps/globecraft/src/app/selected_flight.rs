@@ -66,10 +66,16 @@ pub(super) const KM_PER_FOOT: f64 = 0.000_304_8;
 /// The track's colour at an altitude: orange near the ground, through green and
 /// blue to violet at cruise, grey on the ground.
 pub(super) fn altitude_color(altitude_feet: Option<f64>) -> Color32 {
-    let Some(feet) = altitude_feet else {
+    track_color(altitude_feet.map(|feet| feet / 40_000.0))
+}
+
+/// The colours of a track, from orange (0) through green and blue to violet (1); grey
+/// where there is nothing to tell.
+pub(super) fn track_color(share: Option<f64>) -> Color32 {
+    let Some(share) = share else {
         return Color32::from_gray(150);
     };
-    let hue = 30.0 + (feet / 40_000.0).clamp(0.0, 1.0) * 250.0;
+    let hue = 30.0 + share.clamp(0.0, 1.0) * 250.0;
     egui::ecolor::Hsva::new((hue / 360.0) as f32, 0.8, 0.95, 1.0).into()
 }
 
@@ -111,7 +117,7 @@ pub(super) fn screen_runs(
     runs
 }
 
-fn halo_text(
+pub(super) fn halo_text(
     shapes: &mut Vec<Shape>,
     painter: &egui::Painter,
     at: Pos2,

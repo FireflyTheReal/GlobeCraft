@@ -116,7 +116,9 @@ jobs:
           echo "maxzoom=$maxzoom" >> "$GITHUB_OUTPUT"
           echo "names=$names" >> "$GITHUB_OUTPUT"
 
+      # Under a minute; it once hung for five hours (2026-12-23).
       - name: Build tippecanoe and fetch pmtiles
+        timeout-minutes: 15
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq build-essential libsqlite3-dev zlib1g-dev aria2 sqlite3 > /dev/null
           git clone -q --depth 1 --branch "$TIPPECANOE_REF" https://github.com/felt/tippecanoe /work/tippecanoe

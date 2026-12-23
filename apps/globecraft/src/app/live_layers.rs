@@ -10,8 +10,8 @@ mod poi;
 mod poi_icons;
 pub(super) use poi_icons::Group as PoiGroup;
 pub(super) use world::{
-    VesselClass, lit_satellite_symbol, satellite_colour, satellite_symbol, vessel_symbol,
-    vessel_tooltip,
+    VesselClass, lit_satellite_symbol, satellite_colour, satellite_symbol, selected_ship,
+    vessel_symbol, vessel_tooltip,
 };
 mod poi_memory;
 mod shapes;
@@ -40,8 +40,8 @@ use std::{sync::Arc, time::Duration};
 /// repaint at their motion step, and new reports wake the window themselves.
 pub(super) const FLIGHT_REPAINT_INTERVAL: Duration = Duration::from_secs(10);
 const HOVER_RADIUS_POINTS: f32 = 15.0;
-/// The other planes' opacity while a flight is selected.
-const OTHER_PLANES_OPACITY: f32 = 0.55;
+/// The other planes' (or ships') opacity while one is selected.
+const OTHERS_OPACITY: f32 = 0.55;
 const HOVER_FONT_POINTS: f32 = 12.0;
 const HOVER_OFFSET_POINTS: Vec2 = Vec2::new(18.0, 12.0);
 const HOVER_EDGE_MARGIN_POINTS: f32 = 16.0;
@@ -220,7 +220,7 @@ impl App {
             let selected = self.picked.flight.selected().is_some();
             // Aircraft away from now: replayed from the last hour seen, dimmed before it.
             let dim = self.time_dim(MapLayer::Flights);
-            let opacity = if selected { OTHER_PLANES_OPACITY } else { 1.0 } * dim;
+            let opacity = if selected { OTHERS_OPACITY } else { 1.0 } * dim;
             self.live
                 .aircraft_overlay
                 .draw(painter, input, self.lang, opacity);
@@ -243,13 +243,22 @@ impl App {
         if self.layer(MapLayer::Vessels)
             && let Some(geometry) = geometry
         {
-            // Ships have only the present: dimmed while another time is shown.
+            // Ships have only the present: dimmed while another time is shown, and beside
+            // a selected one, whose track tells where it was then.
+            let selected = self.picked.vessel.selected().is_some();
             let mut dimmed = painter.clone();
             dimmed.multiply_opacity(self.time_dim(MapLayer::Vessels));
-            self.draw_vessel_overlay(&dimmed, geometry);
+            if selected {
+                dimmed.multiply_opacity(OTHERS_OPACITY);
+            }
+            self.draw_vessel_overlay(painter, &dimmed, geometry);
+            let mut step = geometry.input.view.vessel_step();
+            if selected {
+                step = step.min(motion::SELECTED_MAX_STEP_SECS);
+            }
             painter
                 .ctx()
-                .request_repaint_after(motion::repaint_after(geometry.input.view.vessel_step()));
+                .request_repaint_after(motion::repaint_after(step));
         }
         if self.layer(MapLayer::Satellites)
             && let Some(geometry) = geometry
@@ -400,6 +409,7 @@ impl App {
     fn draw_vessel_overlay(
         &mut self,
         painter: &egui::Painter,
+        dimmed: &egui::Painter,
         geometry: &globecraft_render::live_layers::LiveGeometry,
     ) {
         let rect = geometry.input.view.rect;
@@ -410,7 +420,7 @@ impl App {
         let hover = painter.ctx().pointer_hover_pos();
         let mut nearest: Option<(&globecraft_data::vessels::Vessel, egui::Pos2)> = None;
         let mut distance = (14.0 * ms).powi(2);
-        painter.extend(
+        dimmed.extend(
             self.live
                 .world_shapes
                 .vessels(painter, geometry)

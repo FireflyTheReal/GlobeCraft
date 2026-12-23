@@ -115,8 +115,8 @@ Parameters are a JSON object; none is required unless marked.
 | `flight.select` | Select a Flight | Follows one plane: its track so far, where it flies from and to, and its position every few seconds. | `callsign` (string): Its callsign, for its route; left out, the one it reports<br>`hex` (string), required: The plane's transponder (ICAO 24-bit) address, 6 hex digits | yes |
 | `satellite.select` | Select a Satellite | Shows one full revolution of a satellite's orbit at its height, predicted from its orbital elements, and a card with its height and speed. | `norad` (string), required: The satellite's NORAD catalogue number, e.g. 25544 for the ISS | yes |
 | `satellite.clear` | Close the Satellite | Hides the selected satellite's orbit and card. | — | yes |
-| `vessel.select` | Select a Ship | Shows a ship's details and the track it has sailed since you selected it. | `mmsi` (string), required: The ship's MMSI, 9 digits | yes |
-| `vessel.clear` | Close the Ship | Hides the selected ship's track and details. | — | yes |
+| `vessel.select` | Select a Ship | Shows a ship as a selected plane is shown: its voyage since it left port, the way still ahead by sea, both ports, and what it is. | `mmsi` (string), required: The ship's MMSI, 9 digits | yes |
+| `vessel.clear` | Close the Ship | Hides the selected ship's voyage and details. | — | yes |
 | `airport.board` | Airport Board | Shows the planes coming to an airport and leaving it, from the live flights near it. | `code` (string), required: The airport's IATA or ICAO code, such as FRA or EDDF | yes |
 | `airport.clear` | Close the Airport Board | Hides the airport board. | — | yes |
 | `flight.clear` | Close the Flight | Stops following the selected plane. | — | yes |

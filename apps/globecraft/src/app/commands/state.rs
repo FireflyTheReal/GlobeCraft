@@ -125,6 +125,14 @@ impl App {
                 enabled: earth && self.layer(MapLayer::Satellites),
                 checked: false,
             },
+            "vessel.clear" => CommandState {
+                enabled: self.picked.vessel.selected().is_some(),
+                checked: false,
+            },
+            "vessel.select" => CommandState {
+                enabled: earth,
+                checked: false,
+            },
             "flight.clear" => CommandState {
                 enabled: self.picked.flight.selected().is_some(),
                 checked: false,
