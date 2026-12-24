@@ -827,7 +827,7 @@ pub(crate) fn eye_weight(height_km: f32) -> f32 {
     1.0 - smoothstep((height_km - from) / (to - from))
 }
 
-fn smoothstep(x: f32) -> f32 {
+pub(crate) fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }

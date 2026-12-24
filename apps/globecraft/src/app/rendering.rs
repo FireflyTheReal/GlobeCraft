@@ -733,6 +733,7 @@ impl App {
                 basis: frame.request.basis.screen(),
                 backdrop: cfg.sky.clone(),
                 stars: cfg.stars,
+                air: globecraft_render::stars::AirLight::of(cfg),
             });
         self.frame.renderer.displayed_credits = frame
             .request

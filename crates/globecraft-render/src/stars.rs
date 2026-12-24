@@ -69,6 +69,47 @@ const MIN_LIGHT: f32 = 0.08;
 const BRIGHT_MAGNITUDE: f32 = 1.5;
 const BRIGHTEST_MAGNITUDE: f32 = 0.0;
 
+/// The drawn light of the sky (0 to 1, its brightest channel) up to which stars and
+/// planets show whole, and from which they are gone: a clear day's sky is 0.4 to 0.7.
+/// Behind the frame their light adds to the air's as drawn, so faint ones still stood
+/// in the blue (Julien, 24 Dec 2026: "you can see faint stars in daylight").
+const SKY_HIDES_STARS: [f32; 2] = [0.08, 0.35];
+
+/// The air's light the stars are seen against: how the frame's air is lit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirLight {
+    sun: Option<DVec3>,
+    night: bool,
+}
+
+impl AirLight {
+    /// The air of a frame drawn with `cfg`, when it has any.
+    pub fn of(cfg: &crate::RenderCfg) -> Option<Self> {
+        cfg.atmo.then(|| Self {
+            sun: cfg.sun,
+            night: cfg.night_everywhere(),
+        })
+    }
+
+    /// The share of a star's or planet's light that shows, by its direction from the
+    /// camera at `basis`.
+    fn showing(self, basis: &Basis) -> impl Fn(DVec3) -> f32 {
+        let radius = crate::rays::RayCaster::new(1, 1, basis)
+            .camera_len_squared
+            .sqrt();
+        let air = crate::atmosphere::Frame::new(basis.c, radius, self.sun, self.night);
+        let up = basis.c.normalize();
+        move |direction| {
+            let Some(air) = air.sky(direction, direction.dot(up) as f32) else {
+                return 1.0;
+            };
+            let [from, to] = SKY_HIDES_STARS;
+            let light = air.behind().truncate().max_element();
+            1.0 - crate::atmosphere::smoothstep((light - from) / (to - from))
+        }
+    }
+}
+
 /// A star where it shows in a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StarDot {
@@ -125,24 +166,32 @@ impl StarDot {
 
 /// The stars a camera at `basis` sees at `frame`'s moment, in a `width` × `height`
 /// pixel picture, then the planets and the Moon (F4). `pixel_scale` is how many of its
-/// pixels make a screen point: the dots grow with it.
+/// pixels make a screen point: the dots grow with it. All but the Moon go out where
+/// `air` is bright.
 pub fn seen(
     basis: &Basis,
     frame: CelestialFrame,
     width: f64,
     height: f64,
     pixel_scale: f64,
+    air: Option<AirLight>,
 ) -> Vec<StarDot> {
     let view_from_world = basis.rotation_from_view().transpose();
+    let showing = air.map(|air| air.showing(basis));
+    let showing = |direction| showing.as_ref().map_or(1.0, |share| share(direction));
     let base = pixel_scale.max(1.0) as f32;
     let margin = 2.0 * base as f64;
     CATALOGUE
         .iter()
         .filter_map(|star| {
-            let local = view_from_world * frame.earth_fixed(star.direction);
-            let at = project(basis, local, width, height)?;
+            let direction = frame.earth_fixed(star.direction);
+            let at = project(basis, view_from_world * direction, width, height)?;
             let (x, y) = (f64::from(at.x), f64::from(at.y));
             if !(-margin..width + margin).contains(&x) || !(-margin..height + margin).contains(&y) {
+                return None;
+            }
+            let share = showing(direction);
+            if share <= 0.0 {
                 return None;
             }
             let size = base
@@ -156,11 +205,11 @@ pub fn seen(
             Some(StarDot {
                 centre: at,
                 size,
-                light: (star.colour * light(star.magnitude)).to_array(),
+                light: (star.colour * light(star.magnitude) * share).to_array(),
                 lit: None,
             })
         })
-        .chain(bodies::seen(basis, frame, width, height, base))
+        .chain(bodies::seen(basis, frame, width, height, base, showing))
         .collect()
 }
 
@@ -201,7 +250,14 @@ pub(crate) fn paint_behind(
     let mut light = vec![Vec3::ZERO; width * rows.len()];
     if let Some(frame) = cfg.stars {
         let scale = height as f64 / STILL_POINTS_HIGH;
-        for dot in seen(basis, frame, width as f64, height as f64, scale) {
+        for dot in seen(
+            basis,
+            frame,
+            width as f64,
+            height as f64,
+            scale,
+            AirLight::of(cfg),
+        ) {
             add_dot(&mut light, width, rows.clone(), dot);
         }
     }
@@ -313,6 +369,50 @@ mod tests {
     }
 
     #[test]
+    fn stars_go_out_in_a_daylit_sky_and_the_moon_stays() {
+        let frame = CelestialFrame::at_unix(1_763_000_000.0).unwrap();
+        let moon = frame.earth_fixed(frame.sky_bodies()[0].position_km);
+        // Looking level toward the Moon from 3 km up, where it stands 20° high.
+        let to = |degrees: f64| moon.normalize().rotate_z(degrees.to_radians());
+        let (lat, lon) = globecraft_core::math::v3_to_ll(to(-70.0));
+        let up = globecraft_core::math::ll_to_v3(lat, lon);
+        let height = moon.normalize().dot(up).asin().to_degrees();
+        assert!(height > 5.0, "the Moon is up: {height}");
+        let cam = Cam {
+            lat,
+            lon,
+            heading: 90.0,
+            alt: 6.0,
+            tilt: 60.0,
+            look_up: 45.0,
+        };
+        let basis = cam.basis(1.5);
+        let dots = |sun: Option<DVec3>, night| {
+            let air = Some(AirLight { sun, night });
+            seen(&basis, frame, 1500.0, 1000.0, 1.0, air)
+        };
+        let all = seen(&basis, frame, 1500.0, 1000.0, 1.0, None);
+        assert!(all.len() > 100 && all.iter().any(|dot| dot.lit.is_some()));
+        // Under a high sun, or evenly lit without one: the Moon alone.
+        for sun in [Some(up), None] {
+            let day = dots(sun, false);
+            assert!(day.len() == 1 && day[0].lit.is_some(), "{}", day.len());
+        }
+        // By night, and in the dark without a sun, every one as before.
+        assert_eq!(dots(Some(-up), false), all);
+        assert_eq!(dots(None, true), all);
+        // With the sun setting some are left.
+        let east = DVec3::Z.cross(up).normalize();
+        let dusk = |below: f64| (up * -below.to_radians().sin() - east).normalize();
+        let light = |dots: &[StarDot]| dots.iter().map(|dot| dot.light[1]).sum::<f32>();
+        let falling: Vec<f32> = [0.0, 6.0, 12.0, 18.0]
+            .map(|below| light(&dots(Some(dusk(below)), false)))
+            .to_vec();
+        assert!(falling.is_sorted(), "{falling:?}");
+        assert!(falling[0] < 0.2 * falling[3], "{falling:?}");
+    }
+
+    #[test]
     fn stars_land_on_the_picture_where_the_camera_looks() {
         // From space looking straight at the north celestial pole region.
         let cam = Cam {
@@ -326,7 +426,7 @@ mod tests {
         let basis = cam.basis(1.5);
         let frame = CelestialFrame::at_unix(1_763_000_000.0).unwrap();
         let (width, height) = (1500.0, 1000.0);
-        let dots = seen(&basis, frame, width, height, 1.0);
+        let dots = seen(&basis, frame, width, height, 1.0, None);
         // Looking down at the Earth from 30,000 km, the sky around it fills the
         // edges: some hundreds of stars, every one on its ray.
         assert!(dots.len() > 50, "{}", dots.len());

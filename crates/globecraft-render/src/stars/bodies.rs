@@ -31,13 +31,15 @@ fn colour(kind: SkyBodyKind) -> Vec3 {
 }
 
 /// The Moon and planets a camera at `basis` sees, in a `width` × `height` picture of
-/// `base` pixels a point.
+/// `base` pixels a point; `showing` tells the share of a planet's light that shows in
+/// a direction.
 pub(super) fn seen(
     basis: &Basis,
     frame: CelestialFrame,
     width: f64,
     height: f64,
     base: f32,
+    showing: impl Fn(glam::DVec3) -> f32,
 ) -> Vec<StarDot> {
     let view_from_world = basis.rotation_from_view().transpose();
     let eye_km = basis.c * EARTH_RADIUS_KM;
@@ -52,13 +54,15 @@ pub(super) fn seen(
         .filter_map(|body| {
             let place = frame.earth_fixed(body.position_km);
             let to = place - eye_km;
-            let at = project(basis, view_from_world * to.normalize(), width, height)?;
+            let direction = to.normalize();
+            let at = project(basis, view_from_world * direction, width, height)?;
             if body.kind != SkyBodyKind::Moon {
                 let size = PLANET_POINTS * base;
-                return in_picture(at, size).then(|| StarDot {
+                let share = showing(direction);
+                return (in_picture(at, size) && share > 0.0).then(|| StarDot {
                     centre: at,
                     size,
-                    light: (colour(body.kind) * light(body.magnitude as f32)).to_array(),
+                    light: (colour(body.kind) * light(body.magnitude as f32) * share).to_array(),
                     lit: None,
                 });
             }
@@ -124,7 +128,7 @@ mod tests {
             let frame = CelestialFrame::at_unix(unix).unwrap();
             let moon = frame.earth_fixed(frame.sky_bodies()[0].position_km);
             let basis = looking_at(moon, 1_000.0);
-            let dots = seen(&basis, frame, 1600.0, 1000.0, 1.0);
+            let dots = seen(&basis, frame, 1600.0, 1000.0, 1.0, |_| 1.0);
             let dot = dots.iter().find(|dot| dot.lit.is_some()).expect("the Moon");
             // Half a degree wide, in the middle of the view.
             let expected =

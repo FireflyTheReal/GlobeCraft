@@ -9,6 +9,7 @@ use globecraft_core::held::Held;
 use globecraft_core::{camera::Basis, celestial::CelestialFrame};
 use globecraft_data::sky::SkyImage;
 use globecraft_render::celestial::SkyBackdrop;
+use globecraft_render::stars::AirLight;
 use std::sync::Arc;
 
 /// Cell size of the Milky Way's mesh, in points. The picture is mapped straight
@@ -22,6 +23,8 @@ pub(super) struct SkyBehind {
     pub(super) backdrop: Option<SkyBackdrop>,
     /// The stars at this moment of the sky, when shown.
     pub(super) stars: Option<CelestialFrame>,
+    /// The frame's air, whose light the stars go out in.
+    pub(super) air: Option<AirLight>,
 }
 
 #[derive(Default)]
@@ -41,6 +44,7 @@ struct SkyKey {
     /// The Milky Way's picture, its visibility (bits) and the moment of the sky.
     backdrop: Option<(Held<SkyImage>, u32, CelestialFrame)>,
     stars: Option<CelestialFrame>,
+    air: Option<AirLight>,
 }
 
 impl SkyLayer {
@@ -64,20 +68,33 @@ impl SkyLayer {
                 )
             }),
             stars: sky.stars,
+            air: sky.air,
         };
         let Some(backdrop) = &sky.backdrop else {
             let [r, g, b] = globecraft_render::space_color().map(|c| (c * 255.0) as u8);
             painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
             if let Some(frame) = sky.stars {
-                painter.add(stars(rect, &sky.basis, frame, ctx.pixels_per_point()));
+                painter.add(stars(
+                    rect,
+                    &sky.basis,
+                    frame,
+                    ctx.pixels_per_point(),
+                    sky.air,
+                ));
             }
             return;
         };
         if !self.drawn.as_ref().is_some_and(|(drawn, ..)| *drawn == key) {
             let milky_way = Arc::new(self.milky_way(ctx, rect, &sky.basis, backdrop));
-            let stars = sky
-                .stars
-                .map(|frame| Arc::new(stars(rect, &sky.basis, frame, ctx.pixels_per_point())));
+            let stars = sky.stars.map(|frame| {
+                Arc::new(stars(
+                    rect,
+                    &sky.basis,
+                    frame,
+                    ctx.pixels_per_point(),
+                    sky.air,
+                ))
+            });
             self.drawn = Some((key, milky_way, stars));
         }
         let (_, milky_way, stars) = self.drawn.as_ref().expect("made above");
@@ -156,14 +173,20 @@ impl SkyLayer {
 
 /// The stars as whole-pixel squares: a star smaller than a pixel lights one pixel
 /// with its light spread over it, so none blinks as the view moves.
-fn stars(rect: Rect, basis: &Basis, frame: CelestialFrame, pixels_per_point: f32) -> Mesh {
+fn stars(
+    rect: Rect,
+    basis: &Basis,
+    frame: CelestialFrame,
+    pixels_per_point: f32,
+    air: Option<AirLight>,
+) -> Mesh {
     let scale = f64::from(pixels_per_point);
     let (width, height) = (
         f64::from(rect.width()) * scale,
         f64::from(rect.height()) * scale,
     );
     let mut mesh = Mesh::default();
-    for dot in globecraft_render::stars::seen(basis, frame, width, height, scale) {
+    for dot in globecraft_render::stars::seen(basis, frame, width, height, scale, air) {
         if dot.lit.is_some() {
             disc(&mut mesh, rect, pixels_per_point, &dot);
             continue;
@@ -246,9 +269,9 @@ mod tests {
         let frame = CelestialFrame::at_unix(1_763_000_000.0).unwrap();
         let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(800.0, 500.0));
         let scale = 2.0;
-        let mesh = stars(rect, &basis, frame, scale);
+        let mesh = stars(rect, &basis, frame, scale, None);
         // The stars come first, a square each; the Moon, if in view, after them.
-        let dots: Vec<_> = globecraft_render::stars::seen(&basis, frame, 1600.0, 1000.0, 2.0)
+        let dots: Vec<_> = globecraft_render::stars::seen(&basis, frame, 1600.0, 1000.0, 2.0, None)
             .into_iter()
             .filter(|dot| dot.lit.is_none())
             .collect();
