@@ -60,6 +60,12 @@ pub fn near(airport: &BoardAirport, aircraft: &[Aircraft]) -> Vec<(Aircraft, f64
     near
 }
 
+/// The planes round `airport` now, for a board while no flights are listed.
+pub async fn around(airport: &BoardAirport) -> Result<std::sync::Arc<[Aircraft]>, crate::Error> {
+    let base = super::worker::Endpoints::default().local;
+    super::decode::download_local(base, airport.lat, airport.lon).await
+}
+
 /// The board from a `routeset` answer for `near` (entries by callsign): each plane
 /// whose route starts or ends at `airport`, arrivals and departures nearest first.
 pub fn parse_board(

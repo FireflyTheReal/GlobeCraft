@@ -51,13 +51,17 @@ const MERCATOR_MAX_LAT_DEG: f64 = 85.051_128;
 
 type Range = std::ops::RangeInclusive<u32>;
 
-/// The place a region covers: a square round a point; and whether its buildings and
+/// The place a region covers: a square round a point, or (`across_km`) a box; and whether its buildings and
 /// trees are kept with it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Region {
     pub lat: f64,
     pub lon: f64,
     pub radius_km: f64,
+    /// From its middle to its western and eastern sides, where that is another distance
+    /// (the phone's upright frame).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub across_km: Option<f64>,
     /// Regions of before 2026-12-23 have none.
     #[serde(default)]
     pub buildings: bool,
@@ -68,10 +72,20 @@ pub struct Region {
 }
 
 impl Region {
+    /// How many degrees it reaches north and south, and as many of a great circle east
+    /// and west.
+    fn reach_deg(&self) -> (f64, f64) {
+        let degree_km = globecraft_core::METERS_PER_DEGREE / 1_000.0;
+        (
+            self.radius_km / degree_km,
+            self.across_km.unwrap_or(self.radius_km) / degree_km,
+        )
+    }
+
     /// Its box: west, south, east and north (degrees; past 180° over the date line).
     pub fn place(&self) -> [f64; 4] {
-        let reach_lat = self.radius_km / (globecraft_core::METERS_PER_DEGREE / 1_000.0);
-        let reach_lon = reach_lat / self.lat.to_radians().cos().max(0.01);
+        let (reach_lat, across) = self.reach_deg();
+        let reach_lon = across / self.lat.to_radians().cos().max(0.01);
         [
             self.lon - reach_lon,
             self.lat - reach_lat,
@@ -93,11 +107,11 @@ impl Region {
     fn tiles(&self, zoom: u8) -> (Vec<Range>, Range) {
         let n = f64::from(1u32 << zoom);
         let last = (1u32 << zoom) - 1;
-        let reach_lat = self.radius_km / (globecraft_core::METERS_PER_DEGREE / 1_000.0);
+        let (reach_lat, across) = self.reach_deg();
         let (south, north) = (self.lat - reach_lat, self.lat + reach_lat);
         // As wide as asked where the region is widest in degrees: nearer the pole.
         let widest = south.abs().max(north.abs()).min(MERCATOR_MAX_LAT_DEG);
-        let reach_lon = reach_lat / widest.to_radians().cos();
+        let reach_lon = across / widest.to_radians().cos();
         let row = |lat: f64| {
             let lat = lat
                 .clamp(-MERCATOR_MAX_LAT_DEG, MERCATOR_MAX_LAT_DEG)
@@ -441,7 +455,8 @@ impl Packs {
     ) -> Result<u64, crate::Error> {
         if !(region.lat.abs() <= MERCATOR_MAX_LAT_DEG
             && region.lon.abs() <= 180.0
-            && RADIUS_KM.contains(&region.radius_km))
+            && RADIUS_KM.contains(&region.radius_km)
+            && region.across_km.is_none_or(|km| RADIUS_KM.contains(&km)))
         {
             return Err(crate::Error::msg(format!(
                 "an offline region is {} to {} km round a point between 85° south and north",
@@ -690,6 +705,7 @@ mod tests {
         lat: 50.73,
         lon: 7.1,
         radius_km: 10.0,
+        across_km: None,
         buildings: false,
         models: false,
     };
@@ -729,11 +745,27 @@ mod tests {
     }
 
     #[test]
+    fn a_box_is_as_wide_as_asked_and_a_square_is_written_as_before() {
+        let narrow = Region {
+            across_km: Some(5.0),
+            ..BONN
+        };
+        let ([w, s, e, n], [west, south, east, north]) = (narrow.place(), BONN.place());
+        assert_eq!((s, n), (south, north));
+        assert!(((e - w) / (east - west) - 0.5).abs() < 1e-9);
+        assert!(narrow.tile_count(14) < BONN.tile_count(14) * 2 / 3);
+        let text = serde_json::to_string(&BONN).unwrap();
+        assert!(!text.contains("across"), "{text}");
+        assert_eq!(serde_json::from_str::<Region>(&text).unwrap(), BONN);
+    }
+
+    #[test]
     fn a_region_over_the_date_line_has_both_sides() {
         let fiji = Region {
             lat: -17.0,
             lon: 179.9,
             radius_km: 50.0,
+            across_km: None,
             buildings: false,
             models: false,
         };
@@ -821,6 +853,7 @@ mod tests {
                 "Bonn",
                 Region {
                     radius_km: 4.0,
+                    across_km: None,
                     buildings: true,
                     models: true,
                     ..BONN

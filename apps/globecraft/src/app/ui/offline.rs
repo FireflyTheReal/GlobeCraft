@@ -45,6 +45,7 @@ impl App {
             lat: self.cam.lat,
             lon: self.cam.lon,
             radius_km,
+            across_km: None,
             buildings,
             models,
         }
