@@ -73,7 +73,7 @@ fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = 
         when {
             page != null -> PageTray(page, trayMax)
             ui.tray == Tray.SEARCH -> SearchTray(ui, host, trayMax)
-            ui.area != null -> AreaCard()
+            ui.area != null -> AreaCard(ui, host)
             ui.measured != null -> MeasureCard(ui, host)
             else -> {
                 ui.card?.let { CardTray(ui, host, it, trayMax) }
@@ -294,39 +294,25 @@ private fun MeasureCard(ui: ChromeState, host: ChromeHost) = Column {
 // --- Saving an area ---------------------------------------------------------------
 
 @Composable
-private fun AreaCard() = Column {
+private fun AreaCard(ui: ChromeState, host: ChromeHost) = Column {
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)) {
         Words(stringResource(R.string.save_area), 18.sp, weight = FontWeight.SemiBold)
         Words(stringResource(R.string.save_area_help), 15.sp, Color(0xFFC3D0D4), lines = 3, modifier = Modifier.padding(top = 2.dp))
     }
+    if (ui.areaHasRoom) Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
+        ToggleLine(stringResource(R.string.buildings), ui.areaBuildings, host::setAreaBuildings)
+    } else Words(stringResource(R.string.area_too_wide), 15.sp, Color(0xFFC3D0D4), lines = 2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
     Rule()
 }
 
-/** A tile of imagery or heights is about this large. */
-private const val TILE_KB = 20
-
-/** The download's progress where the ruler is, or how large it would be. */
+/** How large the area would be, where the ruler is, and Save. */
 @Composable
 private fun RowScope.AreaLine(ui: ChromeState, host: ChromeHost) {
-    val download = ui.download
     IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { host.setArea(null) }
-    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(5.dp).clip(CircleShape).background(Color(0xFF2C4256))) {
-            val share = download?.let { it.done.toFloat() / it.total.coerceAtLeast(1) } ?: 0f
-            Box(Modifier.fillMaxWidth(share).height(5.dp).background(Light))
-        }
-        Words(
-            when {
-                download == null -> stringResource(R.string.about_mb, (ui.areaTiles * TILE_KB + 999) / 1000)
-                download.waiting -> stringResource(R.string.waits_for_wifi)
-                else -> stringResource(R.string.saving, 100 * download.done / download.total.coerceAtLeast(1))
-            },
-            weight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 7.dp),
-        )
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        Words(stringResource(R.string.about_mb, ui.areaMb), weight = FontWeight.Medium)
     }
-    if (download == null) WordButton(stringResource(R.string.save)) { host.saveArea() }
-    else WordButton(stringResource(R.string.stop)) { host.cancelDownload() }
+    WordButton(stringResource(R.string.save)) { host.saveArea() }
 }
 
 // --- Pages of lines ----------------------------------------------------------------

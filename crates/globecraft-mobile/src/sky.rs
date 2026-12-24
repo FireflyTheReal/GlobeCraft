@@ -95,6 +95,11 @@ impl Station {
         self.iss()?.ground_position(now_unix)
     }
 
+    /// The station while its layer shows.
+    pub(crate) fn shown(&self) -> Option<globecraft_data::satellites::Satellite> {
+        self.enabled.then(|| self.iss().cloned()).flatten()
+    }
+
     /// Whether a CelesTrak answer arrived since the last call.
     pub(crate) fn take_arrival(&self) -> bool {
         self.arrived.swap(false, Ordering::AcqRel)

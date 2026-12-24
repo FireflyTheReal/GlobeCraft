@@ -15,6 +15,8 @@ private val GLOBE_LAYERS = listOf(
     "night_lights" to R.string.night_lights, "clouds" to R.string.clouds, "stars" to R.string.stars,
 )
 private val LIVE_LAYERS = listOf("aircraft" to R.string.aircraft, "station" to R.string.station)
+/** Aircraft and satellites at their real height, or on the ground below them. */
+internal const val HEIGHTS = "heights"
 private val WEATHER_LAYERS = listOf("radar" to R.string.radar)
 
 /** The catalogue's groups in the pane's; storms, flashes and air are weather here. */
@@ -53,13 +55,21 @@ internal fun MainActivity.layerGroups(): List<LayerGroup> {
     return listOf(
         LayerGroup(MAPS, getString(R.string.basemap), maps),
         LayerGroup("globe", getString(R.string.globe_section), own(GLOBE_LAYERS) + more("globe")),
-        LayerGroup("live", getString(R.string.group_live), own(LIVE_LAYERS) + more("live")),
+        LayerGroup("live", getString(R.string.group_live), own(LIVE_LAYERS) + more("live") + realHeight()),
         LayerGroup("weather", getString(R.string.group_weather), own(WEATHER_LAYERS) + more("weather")),
         LayerGroup("hazards", getString(R.string.group_hazards), more("hazards")),
         LayerGroup("details", getString(R.string.group_map), more("details")),
         LayerGroup("sea", getString(R.string.group_ocean), more("sea")),
         LayerGroup("earth", getString(R.string.group_earth), more("earth")),
     )
+}
+
+private fun MainActivity.realHeight(): Layer {
+    val options = JSONObject(globe.call("globe_options") ?: "{}")
+    return Layer(HEIGHTS, getString(R.string.real_height), getString(R.string.real_height_help), options.optBoolean(HEIGHTS, true)) {
+        setGlobeOption(HEIGHTS, it)
+        layersChanged()
+    }
 }
 
 /** Every layer by name, for search. */
@@ -101,7 +111,8 @@ internal fun MainActivity.setExtra(id: String, on: Boolean) {
     val kept = prefs().getStringSet("extras", emptySet())!!.toMutableSet()
     if (on) kept.add(id) else kept.remove(id)
     prefs().edit().putStringSet("extras", kept).apply()
-    if (id == "ships" && !on && ui.card?.id?.startsWith("ship:") == true) letGo()
+    val picked = mapOf("ships" to "ship:", "satellites" to "sat:")[id]
+    if (!on && picked != null && ui.card?.id?.startsWith(picked) == true) letGo()
     layersChanged()
 }
 

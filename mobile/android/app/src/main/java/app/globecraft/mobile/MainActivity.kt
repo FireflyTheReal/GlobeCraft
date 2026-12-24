@@ -217,7 +217,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     private fun frameShown() {
-        overlay.update(GlobeNative.lines(handle), globe.call("labels"), globe.call("markers"), globe.call("paths"))
+        overlay.take(handle, globe.call("names"))
+        if (windy) overlay.updateWind(GlobeNative.wind(handle))
         readCamera()
     }
 
@@ -238,7 +239,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     internal fun refreshMarkers() {
-        overlay.updateMarkers(globe.call("markers"), globe.call("paths"))
+        globe.call("refresh")
+        overlay.take(handle, globe.call("names"))
     }
 
     // --- What the globe tells ----------------------------------------------------------
@@ -263,16 +265,15 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     /** The place's name at the top, and under it what loads, saves or is wrong. */
-    private fun tellNote() {
+    internal fun tellNote() {
         val view = globe.call("view")?.let { JSONObject(it) } ?: return
         ui.place = if (view.optBoolean("earth")) getString(R.string.earth) else view.words("name") ?: ""
         val saving = globe.call("download_status")?.let { JSONObject(it) }
-        ui.download = saving?.let { Download(it.optInt("total") - it.optInt("left"), it.optInt("total"), it.optBoolean("metered")) }
+        ui.download = saving?.let { Download(it.optInt("done"), it.optInt("total"), it.optBoolean("metered")) }
         val download = ui.download
         ui.note = when {
             !online -> getString(R.string.no_connection)
-            // The area's own line tells it while that is open.
-            download != null && ui.area == null ->
+            download != null ->
                 if (download.waiting) getString(R.string.waits_for_wifi) else getString(R.string.saving, 100 * download.done / download.total.coerceAtLeast(1))
             view.optBoolean("buildings") -> getString(R.string.loading_buildings)
             else -> null
@@ -328,7 +329,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     override fun tools() = listOf(
         Act(getString(R.string.measure), Icons.RULER) { startMeasure() },
-        Act(getString(R.string.offline_download), Icons.DOWN) { chooseArea() },
+        Act(getString(R.string.offline_download), Icons.DOWN) { savedAreas()?.let { open(it) } ?: chooseArea() },
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
         Act(getString(R.string.passes_button), Icons.ORBIT) { askPasses() },
@@ -356,21 +357,21 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     /**
-     * While planes, ships or other live layers show, the globe is looked at again on a
-     * timer: planes move every second, the station every few seconds, and a cloud map
-     * that arrived is drawn.
+     * While live layers show, the globe is looked at again on a timer: aircraft, ships and
+     * satellites move every second, and a cloud map that arrived is drawn.
      */
-    private var liveRefreshMs = STATION_REFRESH_MS
+    private var liveRefreshMs = FEED_REFRESH_MS
     private val liveTick = object : Runnable {
         override fun run() {
             wake()
-            refreshPicked()
+            refreshPicked(draw = false)
             refreshMarkers()
             main.postDelayed(this, liveRefreshMs)
         }
     }
 
     /** While the wind shows, its particles move on thirty times a second. */
+    private var windy = false
     private val windTick = object : Runnable {
         override fun run() {
             overlay.updateWind(GlobeNative.wind(handle))
@@ -381,12 +382,13 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal fun keepLiveMoving(layers: JSONObject) {
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
-        val aircraft = layers.optBoolean("aircraft")
-        liveRefreshMs = if (aircraft) PLANE_REFRESH_MS else STATION_REFRESH_MS
         val live = globe.call("live")?.let { JSONObject(it) }
-        if (live?.optBoolean("wind") == true) main.post(windTick) else overlay.updateWind(null)
-        val moving = listOf("station", "clouds", "radar", "buildings", "trees").any { layers.optBoolean(it) }
-        if (aircraft || moving || live?.optBoolean("live") == true) main.postDelayed(liveTick, liveRefreshMs)
+        val craft = layers.optBoolean("aircraft") || layers.optBoolean("station") || live?.optBoolean("craft") == true
+        liveRefreshMs = if (craft) CRAFT_REFRESH_MS else FEED_REFRESH_MS
+        windy = live?.optBoolean("wind") == true
+        if (windy) main.post(windTick) else overlay.updateWind(null)
+        val moving = listOf("clouds", "radar", "buildings", "trees").any { layers.optBoolean(it) }
+        if (craft || moving || live?.optBoolean("live") == true) main.postDelayed(liveTick, liveRefreshMs)
     }
 
     // --- What is picked ------------------------------------------------------------------
@@ -405,6 +407,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
             card.id == "viewshed" -> globe.call("clear_viewshed")
             card.id.startsWith("ship:") -> globe.call("select_ship", "mmsi" to "")
             card.id.startsWith("plane:") -> globe.call("select_plane", "hex" to "")
+            card.id.startsWith("sat:") -> globe.call("select_satellite", "norad" to "")
         }
         // A trip's past or future ends with it.
         if (card != null && (card.id.startsWith("ship:") || card.id.startsWith("plane:")) && ui.offset != 0.0) {
@@ -451,7 +454,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     // --- Saving an area --------------------------------------------------------------------
 
     /** The frame first round the middle of the screen, clear of the height scale and the pill. */
-    private fun chooseArea() {
+    internal fun chooseArea() {
         letGo()
         val view = globeView ?: return
         val density = resources.displayMetrics.density
@@ -459,28 +462,48 @@ class MainActivity : ComponentActivity(), ChromeHost {
         setArea(Rect(wide * 0.1f, high * 0.16f, wide * 0.78f, high * 0.66f))
     }
 
-    private fun JSONObject?.tiles() = this?.optInt("tiles") ?: 0
     private fun askArea(call: String, area: Rect) = globe.call(
         call, "x0" to area.left.toDouble(), "y0" to area.top.toDouble(), "x1" to area.right.toDouble(), "y1" to area.bottom.toDouble(),
-    )?.let { JSONObject(it) }.tiles()
+        "buildings" to ui.areaBuildings, "name" to ui.place,
+    )?.let { JSONObject(it) }
 
     override fun setArea(area: Rect?) {
         ui.area = area
-        ui.areaTiles = area?.let { askArea("region_tiles", it) } ?: 0
+        val plan = area?.let { askArea("area_plan", it) }
+        ui.areaMb = plan?.optInt("mb") ?: 0
+        ui.areaHasRoom = plan?.optBoolean("buildings") ?: true
         tellNote()
+    }
+
+    override fun setAreaBuildings(on: Boolean) {
+        ui.areaBuildings = on
+        setArea(ui.area)
     }
 
     override fun saveArea() {
         val area = ui.area ?: return
-        if (askArea("download_region", area) == 0) toast(getString(R.string.offline_none))
+        val id = askArea("save_area", area)?.takeIf { !it.isNull("id") }?.getLong("id")
+            ?: return toast(getString(R.string.offline_none))
+        feel(HapticFeedbackConstants.CONFIRM)
+        setArea(null)
         layersChanged()
-        wake()
-        tellNote()
+        showArea(id, fly = false)
+        watchDownload()
     }
 
-    override fun cancelDownload() {
-        globe.call("cancel_download")
-        tellNote()
+    /** Looks at the download each second, its app asleep or not. */
+    private val watch = object : Runnable {
+        override fun run() {
+            wake()
+            tellNote()
+            refreshArea()
+            if (ui.download != null) main.postDelayed(this, FEED_WATCH_MS)
+        }
+    }
+
+    internal fun watchDownload() {
+        main.removeCallbacks(watch)
+        main.post(watch)
     }
 
     // --- Settings ----------------------------------------------------------------------------
@@ -680,6 +703,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        globeView?.close()
         globeView = null
         if (handle != 0L) {
             GlobeNative.destroy(handle)
@@ -695,8 +719,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
         const val MAX_RECENT = 8
         /** The view's name and the notes are asked for this often. */
         const val POLL_MS = 400L
-        const val STATION_REFRESH_MS = 3_000L
-        const val PLANE_REFRESH_MS = 1_000L
+        const val FEED_REFRESH_MS = 3_000L
+        const val FEED_WATCH_MS = 1_000L
+        const val CRAFT_REFRESH_MS = 1_000L
         const val WIND_STEP_MS = 33L
         /** Look-around: the view turns this much per degree the phone turns or tilts sideways. */
         const val LOOK_TURN_GAIN = 1.3f

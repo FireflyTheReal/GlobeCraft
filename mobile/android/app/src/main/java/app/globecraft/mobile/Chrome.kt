@@ -125,7 +125,10 @@ class ChromeState {
     var profileHeight by mutableStateOf<String?>(null)
     /** The area to save, in dp on the screen; null while none is chosen. */
     var area by mutableStateOf<Rect?>(null)
-    var areaTiles by mutableIntStateOf(0)
+    /** About how large it is, whether 3D buildings are wanted, and whether it is small enough for them. */
+    var areaMb by mutableIntStateOf(0)
+    var areaBuildings by mutableStateOf(true)
+    var areaHasRoom by mutableStateOf(true)
     var download by mutableStateOf<Download?>(null)
 
     var query by mutableStateOf("")
@@ -186,7 +189,7 @@ interface ChromeHost {
     fun endMeasure()
     fun setArea(area: Rect?)
     fun saveArea()
-    fun cancelDownload()
+    fun setAreaBuildings(on: Boolean)
     fun showCredits()
 }
 

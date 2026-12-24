@@ -284,6 +284,11 @@ private val PowerPlants = Symbol(
     "M14 44V28l11 6v-6l11 6v-6l11 6 2-24h7l3 34z",
     "",
 )
+private val RealHeight = Symbol(
+    0xFF3F5C7A, 0xFFFFFFFF, 0xFFFFFFFF,
+    "M38 7l3 7h12l-12 4-3 4-3-4-12-4h12z",
+    "M12 44h52M38 39V27M33 32l5-5 5 5",
+)
 /** A layer without a symbol of its own: the globe. */
 private val Other = Yesterday
 
@@ -309,6 +314,7 @@ private val SYMBOLS = mapOf(
     "ships" to Ships,
     "station" to SpaceStation,
     "satellites" to Satellites,
+    HEIGHTS to RealHeight,
     "airports" to Airports,
     "webcams" to Webcams,
     "traffic" to Traffic,

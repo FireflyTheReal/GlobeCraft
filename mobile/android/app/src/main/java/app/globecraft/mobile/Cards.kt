@@ -158,7 +158,7 @@ private fun MainActivity.craftCard(id: String, card: JSONObject, url: String?): 
 }
 
 /** The picked craft's card and trip as they stand now. */
-internal fun MainActivity.refreshPicked() {
+internal fun MainActivity.refreshPicked(draw: Boolean = true) {
     val card = ui.card ?: return
     val now = when {
         card.id.startsWith("plane:") -> globe.call("plane_card")
@@ -172,7 +172,7 @@ internal fun MainActivity.refreshPicked() {
         val at = System.currentTimeMillis() / 1000.0
         if (ui.offset != 0.0 && (at + ui.offset < trip.start || at + ui.offset > trip.end)) setOffset(0.0, sliding = false)
     }
-    refreshMarkers()
+    if (draw) refreshMarkers()
 }
 
 private fun trip(json: JSONObject): Trip {
@@ -189,7 +189,9 @@ internal fun MainActivity.pickInfo(info: JSONObject) {
     letGo()
     val lines = info.optJSONArray("lines").lines()
     val acts = mutableListOf<Act>()
-    info.words("norad")?.let { norad ->
+    val norad = info.words("norad")
+    norad?.let {
+        globe.call("select_satellite", "norad" to norad)
         acts += Act(getString(R.string.passes), Icons.ORBIT) {
             globe.call("satellite_passes", "norad" to norad)?.let { showPasses(JSONObject(it)) }
         }
@@ -205,9 +207,10 @@ internal fun MainActivity.pickInfo(info: JSONObject) {
     link(info.words("url"))?.let { acts += it }
     val follow = info.words("follow")
     pick(
-        Card("info", info.optString("title"), lines.firstOrNull(), lines.drop(1), main = followAct(follow), acts = acts),
+        Card(norad?.let { "sat:$it" } ?: "info", info.optString("title"), lines.firstOrNull(), lines.drop(1), main = followAct(follow), acts = acts),
         open = lines.size > 1 || acts.isNotEmpty(),
     )
+    refreshMarkers()
 }
 
 // --- Measuring ----------------------------------------------------------------------

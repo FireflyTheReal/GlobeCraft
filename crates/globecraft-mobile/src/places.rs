@@ -1,8 +1,8 @@
 //! The user's places on the globe: their position, search, KML files, the space
 //! station's passes, offline areas, picking, markers, sharing and links.
 
-use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
-use emath::{Rect, pos2};
+use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, scene::Hit};
+use emath::pos2;
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
 use std::sync::Arc;
 
@@ -47,23 +47,6 @@ const MAX_VIEWSHED_SWEEPS: u8 = 4;
 const SIGHT_SAMPLES: usize = 400;
 
 /// A colour as `#rrggbb`.
-fn hex([r, g, b]: [u8; 3]) -> String {
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
-/// A finger this close to a marker (points) picks it.
-const MARKER_REACH_POINTS: f32 = 24.0;
-
-struct PlaneOnScreen {
-    x: f32,
-    y: f32,
-    angle: f32,
-    class: globecraft_data::aircraft::AircraftClass,
-    hex: String,
-    details: serde_json::Value,
-    picked: bool,
-}
-
 impl Globe {
     /// The user's position from the device, with its accuracy in metres; NaN clears it.
     pub fn set_location(&mut self, lat: f64, lon: f64, accuracy_m: f64) {
@@ -116,75 +99,6 @@ impl Globe {
             .map_or((self.cam.lat, self.cam.lon), |(lat, lon, _)| (lat, lon));
         self.station.want_passes(lat, lon);
         self.changed = true;
-    }
-
-    /// The box of the globe that `part` of the frame shown (points; all of it when
-    /// none) covers, and how wide the view is (km); None where it shows no ground.
-    fn region_shown(&self, part: Option<Rect>) -> Option<(offline::Region, f64)> {
-        let shown = self.shown.as_ref()?;
-        let rect = part.map_or(shown.rect, |part| part.intersect(shown.rect));
-        let placer = self.placer()?;
-        let corners = [
-            rect.left_top(),
-            rect.right_top(),
-            rect.left_bottom(),
-            rect.right_bottom(),
-            rect.center(),
-        ];
-        let points: Vec<_> = corners.iter().filter_map(|&at| placer.pick(at)).collect();
-        if points.is_empty() {
-            return None;
-        }
-        let (mut south, mut north) = (90.0_f64, -90.0_f64);
-        let (mut west, mut east) = (180.0_f64, -180.0_f64);
-        for &(lat, lon) in &points {
-            south = south.min(lat);
-            north = north.max(lat);
-            west = west.min(lon);
-            east = east.max(lon);
-        }
-        // A view over the antimeridian: the box runs east from the western points.
-        if east - west > 180.0 {
-            let lons = points.iter().map(|p| p.1);
-            west = lons.clone().filter(|&l| l > 0.0).fold(180.0, f64::min);
-            east = lons.filter(|&l| l < 0.0).fold(-180.0, f64::max);
-        }
-        let view_km = (north - south).max(0.01) * 111.0;
-        let region = offline::Region {
-            south,
-            west,
-            north,
-            east,
-        };
-        // A part of the frame is kept as finely as the whole of it would be.
-        let across = if part.is_some() {
-            view_km
-        } else {
-            view_km.max(shown.alt_km)
-        };
-        Some((region, across))
-    }
-
-    /// The tiles [`Self::download_region`] would take for `part` of the frame.
-    pub fn region_tiles(&self, part: Option<Rect>) -> usize {
-        self.region_shown(part).map_or(0, |(region, across)| {
-            offline::region_keys(region, across).len()
-        })
-    }
-
-    /// Fetches the imagery and elevation around the view, or in `part` of its frame, for
-    /// use offline; returns the tiles it takes (0 when it shows no ground).
-    pub fn download_region(&mut self, part: Option<Rect>) -> usize {
-        let Some((region, across)) = self.region_shown(part) else {
-            return 0;
-        };
-        // Shown as it is kept: the open imagery, not the basemap chosen before.
-        self.set_basemap(globecraft_data::tiles::Provider::Sentinel2.code());
-        self.offline.start(region, across)
-    }
-
-    pub fn cancel_download(&mut self) {
-        self.offline.cancel();
     }
 
     /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
@@ -302,74 +216,13 @@ impl Globe {
         self.sight = on;
     }
 
-    /// Markers on the frame shown, as JSON `[{"x","y","k","t"}]`: `k` is `me` (with
-    /// `r`, the accuracy radius in points), `pin`, `place` or `station`.
-    pub fn markers_json(&self) -> String {
-        let mut out = Vec::new();
-        let Some(placer) = self.placer() else {
-            return "[]".to_owned();
-        };
-        if let Some((lat, lon, accuracy)) = self.location
-            && let Some((x, y)) = placer.on_frame(lat, lon)
-        {
-            let points_per_km = self.shown.as_ref().map_or(0.0, |s| {
-                f64::from(s.rect.height()) / (s.alt_km.max(0.01) * 1.15)
-            });
-            let r = accuracy / 1000.0 * points_per_km;
-            out.push(serde_json::json!({ "x": x, "y": y, "k": "me", "r": r }));
-        }
-        if let Some((lat, lon)) = self.pin
-            && let Some((x, y)) = placer.on_frame(lat, lon)
-        {
-            out.push(serde_json::json!({ "x": x, "y": y, "k": "pin" }));
-        }
-        for place in self.places.iter().chain(&self.my_places) {
-            if let Some((x, y)) = placer.on_frame(place.lat, place.lon) {
-                out.push(serde_json::json!({ "x": x, "y": y, "k": "place", "t": place.name }));
-            }
-        }
-        if let Some((lat, lon)) = self.station.position(Self::now_unix())
-            && let Some((x, y)) = placer.on_frame(lat, lon)
-        {
-            out.push(serde_json::json!({ "x": x, "y": y, "k": "station", "t": "ISS" }));
-        }
-        for plane in self.planes_on_screen() {
-            out.push(serde_json::json!({
-                "x": plane.x, "y": plane.y, "k": "plane", "a": plane.angle,
-                "c": crate::planes::kind(plane.class), "i": plane.hex, "s": plane.picked,
-            }));
-        }
-        for (x, y, mark) in self.marks_on_screen() {
-            let mut dot = serde_json::json!({
-                "x": x, "y": y, "k": "dot", "c": hex(mark.colour), "r": mark.size,
-            });
-            if let Some(label) = &mark.label {
-                dot["t"] = label.clone().into();
-            }
-            out.push(dot);
-        }
-        for &(lat, lon) in self.ruler.points() {
-            if let Some((x, y)) = placer.on_frame(lat, lon) {
-                out.push(
-                    serde_json::json!({ "x": x, "y": y, "k": "dot", "c": "#ffffff", "r": 4.0 }),
-                );
-            }
-        }
-        if let Some((lat, lon)) = self.profile_mark
-            && let Some((x, y)) = placer.on_frame(lat, lon)
-        {
-            out.push(serde_json::json!({ "x": x, "y": y, "k": "dot", "c": "#ffbe3c", "r": 7.0 }));
-        }
-        serde_json::Value::Array(out).to_string()
-    }
-
-    /// The live feeds' and the library's points on the frame shown.
-    fn marks_on_screen(&self) -> Vec<(f32, f32, crate::layers::Mark)> {
+    /// The live feeds' and the library's points.
+    pub(crate) fn marks(&self) -> Vec<crate::layers::Mark> {
         let unix = self.scene_unix();
         let mut marks = self
             .extras
             .marks(&self.cam, unix, Self::now_unix(), self.lang);
-        marks.extend(self.extras.ship_marks(unix, Self::now_unix(), self.lang));
+        marks.extend(self.extras.ship_marks(self.lang));
         if let Some(flight) = self.picked_flight.selected() {
             marks.extend(crate::flights::marks(flight));
         }
@@ -394,22 +247,12 @@ impl Globe {
                     }),
             );
         }
-        let Some(placer) = self.placer() else {
-            return Vec::new();
-        };
         marks
-            .into_iter()
-            .filter_map(|mark| {
-                let (x, y) = placer.on_frame(mark.lat, mark.lon)?;
-                Some((x, y, mark))
-            })
-            .collect()
     }
 
-    /// Lines on the frame shown, as screen polylines: `[{"c","w","d","p":[x,y,…]}]`
-    /// (storm tracks, the library's lines, the measuring ruler). A line is cut where
-    /// it goes behind the globe.
-    pub fn paths_json(&self) -> String {
+    /// Lines on the ground: storm tracks, the library's lines, a ship's voyage, the
+    /// measuring ruler.
+    pub(crate) fn paths(&self) -> Vec<crate::layers::Path> {
         let mut paths = self.extras.paths(self.scene_unix());
         paths.extend(self.extras.ship_paths(self.scene_unix(), Self::now_unix()));
         for place in &self.kml_paths {
@@ -469,42 +312,7 @@ impl Globe {
                 dashed: false,
             });
         }
-        let mut out = Vec::new();
-        let Some(placer) = self.placer() else {
-            return "[]".to_owned();
-        };
-        for path in &paths {
-            let mut run: Vec<f32> = Vec::new();
-            let mut flush = |run: &mut Vec<f32>| {
-                if run.len() >= 4 {
-                    out.push(serde_json::json!({
-                        "c": hex(path.colour), "w": path.width, "d": path.dashed, "p": run,
-                    }));
-                }
-                run.clear();
-            };
-            for &(lat, lon) in &path.points {
-                match placer.anywhere(lat, lon) {
-                    Some((x, y)) => run.extend_from_slice(&[x, y]),
-                    None => flush(&mut run),
-                }
-            }
-            flush(&mut run);
-        }
-        for path in self.flight_paths() {
-            let mut run: Vec<f32> = Vec::new();
-            for &(lat, lon, height_km) in &path.points {
-                if let Some((x, y)) = placer.in_the_air(lat, lon, height_km) {
-                    run.extend_from_slice(&[x, y]);
-                }
-            }
-            if run.len() >= 4 {
-                out.push(serde_json::json!({
-                    "c": hex(path.colour), "w": path.width, "d": path.dashed, "p": run,
-                }));
-            }
-        }
-        serde_json::Value::Array(out).to_string()
+        paths
     }
 
     // --- Measure -------------------------------------------------------------------
@@ -610,62 +418,6 @@ impl Globe {
         })
     }
 
-    /// The planes on the frame shown: where, which way they point on screen (degrees
-    /// clockwise from up) and which they are.
-    fn planes_on_screen(&self) -> Vec<PlaneOnScreen> {
-        if !self.layers.aircraft {
-            return Vec::new();
-        }
-        let (aircraft, placed) = self
-            .planes
-            .now(Self::now_unix(), self.cam.lat, self.cam.lon);
-        let Some(placer) = self.placer() else {
-            return Vec::new();
-        };
-        let picked = self.picked_flight.selected().map(|flight| &*flight.hex);
-        // At another time the picked aircraft is where its track had it then.
-        let then = self.picked_then();
-        let place = |lat: f64, lon: f64, height_km: f64, heading: f64| {
-            let at = placer
-                .in_the_air(lat, lon, height_km)
-                .filter(|&at| placer.contains(at))?;
-            // A point a kilometre ahead gives its heading on screen, tilted or not.
-            let (ahead_lat, ahead_lon) = globecraft_core::math::destination(lat, lon, heading, 1.0);
-            let angle = placer
-                .in_the_air(ahead_lat, ahead_lon, height_km)
-                .map_or(heading as f32, |(ax, ay)| {
-                    (ax - at.0).atan2(-(ay - at.1)).to_degrees()
-                });
-            Some((at, angle))
-        };
-        placed
-            .iter()
-            .filter_map(|at| {
-                let plane = &aircraft[at.index];
-                let picked = picked == Some(&*plane.hex);
-                let ((x, y), angle) = match (picked, &then) {
-                    (true, Some(then)) => {
-                        place(then.lat, then.lon, then.height_km, then.heading_deg)?
-                    }
-                    _ => {
-                        let feet = plane.altitude_feet.unwrap_or(0.0).max(0.0);
-                        let height_km = feet * crate::flights::KM_PER_FOOT;
-                        place(at.lat, at.lon, height_km, plane.heading_deg)?
-                    }
-                };
-                Some(PlaneOnScreen {
-                    x,
-                    y,
-                    angle,
-                    class: plane.class,
-                    hex: plane.hex.to_string(),
-                    details: crate::planes::details(plane),
-                    picked,
-                })
-            })
-            .collect()
-    }
-
     /// Keeps the place (`lat`, `lon`) as `name` in the user's places; their list.
     pub fn save_place(&mut self, name: &str, lat: f64, lon: f64) -> String {
         if lat.is_finite() && lon.is_finite() {
@@ -736,67 +488,102 @@ impl Globe {
     /// What is under the point (`x`, `y`) within a finger's reach: a plane (its
     /// details), the station, a place or the pin; None for the bare globe.
     pub fn marker_at(&self, x: f32, y: f32) -> Option<String> {
-        let near = |mx: f32, my: f32| {
-            let d = (mx - x).hypot(my - y);
-            (d <= MARKER_REACH_POINTS).then_some(d)
+        let scene = &self.drawn.scene;
+        let ship = |mmsi: &str, name: &str| {
+            serde_json::json!({
+                "k": "info", "title": name, "lines": [], "ship": mmsi,
+                "url": crate::ships::page(mmsi),
+            })
         };
-        let mut best: Option<(f32, serde_json::Value)> = None;
-        let mut offer = |d: Option<f32>, value: serde_json::Value| {
-            if let Some(d) = d
-                && best.as_ref().is_none_or(|(b, _)| d < *b)
-            {
-                best = Some((d, value));
+        let value = match self.drawn.at(x, y)? {
+            Hit::Plane(index) => {
+                let (planes, _) = scene.planes.as_ref()?;
+                let mut details = crate::planes::details(planes.get(index)?);
+                details["k"] = "plane".into();
+                details
             }
-        };
-        for plane in self.planes_on_screen() {
-            let mut details = plane.details;
-            details["k"] = "plane".into();
-            offer(near(plane.x, plane.y), details);
-        }
-        for (mx, my, mark) in self.marks_on_screen() {
-            offer(
-                near(mx, my),
+            Hit::PickedPlane => {
+                serde_json::json!({ "k": "plane", "hex": scene.picked_plane.as_ref()?.id })
+            }
+            Hit::Ship(index) => {
+                let (ships, _) = scene.ships.as_ref()?;
+                let picked = ships.get(index)?;
+                ship(&picked.mmsi, &picked.name)
+            }
+            Hit::PickedShip => {
+                let picked = scene.picked_ship.as_ref()?;
+                ship(&picked.id, &picked.name)
+            }
+            Hit::Satellite(index) => {
+                let satellite = scene.satellites.as_ref()?.get(index)?;
+                self.extras
+                    .satellite_info(satellite, self.scene_unix(), self.lang)
+            }
+            Hit::Station => {
+                let (lat, lon) = self.station.position(Self::now_unix())?;
+                serde_json::json!({ "k": "station", "lat": lat, "lon": lon })
+            }
+            Hit::Mark(index) => {
+                let mark = scene.marks.get(index)?;
                 serde_json::json!({
                     "k": "info", "title": mark.info.title, "lines": mark.info.lines,
                     "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
                     "follow": mark.info.follow, "norad": mark.info.norad,
                     "board": mark.info.board, "ship": mark.info.ship,
-                }),
-            );
-        }
-        if let Some((lat, lon)) = self.station.position(Self::now_unix())
-            && let Some((sx, sy)) = self.project(lat, lon)
-        {
-            offer(
-                near(sx, sy),
-                serde_json::json!({ "k": "station", "lat": lat, "lon": lon }),
-            );
-        }
-        let files = self.places.iter().map(|place| (place, None));
-        let mine = self.my_places.iter().enumerate();
-        for (place, mine) in files.chain(mine.map(|(n, place)| (place, Some(n)))) {
-            if let Some((px, py)) = self.project(place.lat, place.lon) {
-                offer(
-                    near(px, py),
-                    serde_json::json!({
-                        "k": "place", "name": place.name, "desc": place.desc,
-                        "lat": place.lat, "lon": place.lon, "mine": mine,
-                    }),
-                );
+                })
             }
-        }
-        best.map(|(_, value)| value.to_string())
+            Hit::Place(index) => {
+                let place = scene.places.get(index)?;
+                serde_json::json!({
+                    "k": "place", "name": place.name, "desc": place.about,
+                    "lat": place.lat, "lon": place.lon, "mine": place.mine,
+                })
+            }
+            Hit::Pin | Hit::Me => return None,
+        };
+        Some(value.to_string())
+    }
+
+    /// Where the things on the frame are, `[{"x","y","k","i"}]` (tests and the bench).
+    pub fn markers_json(&self) -> String {
+        let scene = &self.drawn.scene;
+        let id = |hit: &Hit| -> Option<String> {
+            Some(match *hit {
+                Hit::Plane(index) => scene.planes.as_ref()?.0.get(index)?.hex.to_string(),
+                Hit::PickedPlane => scene.picked_plane.as_ref()?.id.clone(),
+                Hit::Ship(index) => scene.ships.as_ref()?.0.get(index)?.mmsi.clone(),
+                Hit::PickedShip => scene.picked_ship.as_ref()?.id.clone(),
+                Hit::Satellite(index) => scene.satellites.as_ref()?.get(index)?.norad.clone(),
+                Hit::Mark(index) => scene.marks.get(index)?.info.title.clone(),
+                Hit::Place(index) => scene.places.get(index)?.name.clone(),
+                Hit::Station | Hit::Pin | Hit::Me => return None,
+            })
+        };
+        let list: Vec<_> = self
+            .drawn
+            .hits
+            .iter()
+            .map(|(at, hit)| {
+                let kind = match hit {
+                    Hit::Plane(_) | Hit::PickedPlane => "plane",
+                    Hit::Ship(_) | Hit::PickedShip => "ship",
+                    Hit::Satellite(_) => "satellite",
+                    Hit::Station => "station",
+                    Hit::Mark(_) => "dot",
+                    Hit::Place(_) => "place",
+                    Hit::Pin => "pin",
+                    Hit::Me => "me",
+                };
+                serde_json::json!({ "x": at.x, "y": at.y, "k": kind, "i": id(hit) })
+            })
+            .collect();
+        serde_json::Value::Array(list).to_string()
     }
 
     /// The next answer for the host (search results, passes, places, errors), oldest
     /// first.
     pub fn take_message(&mut self) -> Option<String> {
         (!self.messages.is_empty()).then(|| self.messages.remove(0))
-    }
-
-    /// The offline download's progress, while one runs.
-    pub fn download_status(&self) -> Option<String> {
-        self.offline.status(self.metered)
     }
 
     /// A link to the view (`globecraft://view?…`) with the place in words, to share.

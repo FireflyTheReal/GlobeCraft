@@ -108,6 +108,40 @@ fn borders_and_names_arrive_with_frames() {
     }
 }
 
+/// While the globe moves, what lies over a frame is where that frame's camera has it.
+#[test]
+fn a_frame_and_what_lies_over_it_arrive_as_one() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false,"stars":false}"#,
+    );
+    g.call("set_pin", r#"{"lat":48.1,"lon":10.1}"#);
+    first_frame(&mut g);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut places = std::collections::BTreeSet::new();
+    while places.len() < 5 {
+        assert!(Instant::now() < deadline, "only {} frames", places.len());
+        g.pan(3.0, 1.0);
+        if g.tick() {
+            let markers: serde_json::Value =
+                serde_json::from_str(&g.call("markers", "").unwrap()).unwrap();
+            let pin = markers
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|marker| marker["k"] == "pin")
+                .expect("the pin is drawn");
+            let (x, y) = g.project(48.1, 10.1).unwrap();
+            let far = (pin["x"].as_f64().unwrap() - f64::from(x))
+                .hypot(pin["y"].as_f64().unwrap() - f64::from(y));
+            assert!(far < 0.01, "{far} points beside the frame's own place");
+            places.insert((x * 10.0) as i32);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 /// Calls from the hosts: layers, flights, markers, picking, links and bad input.
 #[test]
 fn calls_answer_the_hosts() {
@@ -192,6 +226,7 @@ fn kml_places_open() {
     };
     assert!(message.contains("Ulm"), "{message}");
     first_frame(&mut g);
+    g.call("refresh", "");
     assert!(g.call("markers", "").unwrap().contains("Ulm"));
     // A missing file answers with its error.
     g.call("open_kml", r#"{"path":"/nonexistent/x.kml"}"#);
@@ -279,10 +314,14 @@ fn measuring_takes_points_on_the_globe() {
     let closed: serde_json::Value =
         serde_json::from_str(&g.call("measure_close", r#"{"closed":true}"#).unwrap()).unwrap();
     assert!(closed["area_km2"].as_f64().unwrap() > 1000.0, "{closed}");
-    assert!(g.call("paths", "").unwrap().contains("#ffffff"));
+    g.call("refresh", "");
+    let white = |g: &Globe| g.mesh().parts.iter().any(|part| part.colours.contains(&-1));
+    assert!(white(&g), "the ruler's line and points");
     let cleared: serde_json::Value =
         serde_json::from_str(&g.call("measure_clear", "").unwrap()).unwrap();
     assert_eq!(cleared["points"], 0);
+    g.call("refresh", "");
+    assert!(!white(&g), "gone with it");
 }
 
 /// The catalogue switches live feeds and library layers; options and terrain answer.
@@ -357,10 +396,8 @@ fn kml_paths_and_tours_and_follow() {
     };
     assert!(message.contains("Hop"), "{message}");
     first_frame(&mut g);
-    assert!(
-        g.call("paths", "").unwrap().contains("\"p\""),
-        "the line is drawn"
-    );
+    g.call("refresh", "");
+    assert!(!g.mesh().parts.is_empty(), "the line is drawn");
     let played: serde_json::Value =
         serde_json::from_str(&g.call("play_tour", r#"{"index":0}"#).unwrap()).unwrap();
     assert_eq!(played["ok"], true);
@@ -398,10 +435,12 @@ fn viewshed_sight_and_ground_overlay() {
 
     g.call("measure_add", r#"{"x":100,"y":75}"#);
     g.call("measure_add", r#"{"x":104,"y":78}"#);
-    let paths = g.call("sight", r#"{"on":true}"#).unwrap();
+    g.call("sight", r#"{"on":true}"#);
     assert!(
-        paths.contains("#3cdc5a") || paths.contains("#d22828"),
-        "{paths}"
+        g.paths()
+            .iter()
+            .any(|path| [[60, 220, 90], [210, 40, 40]].contains(&path.colour)),
+        "seen or hidden, the line has its colour"
     );
 
     let dir =
@@ -740,7 +779,10 @@ fn the_view_answers_the_controls() {
     assert!(view["name"].is_null());
     assert!(g.call("trip", "").is_none());
     assert!(g.call("select_plane", r#"{"hex":""}"#).is_none());
-    assert_eq!(g.call("region_tiles", "").unwrap(), r#"{"tiles":0}"#);
+    // No frame yet, so no area; and no area kept.
+    assert!(g.call("area_plan", "").is_none());
+    assert_eq!(g.call("areas", "").unwrap(), "[]");
+    assert!(g.call("download_status", "").is_none());
 }
 
 /// In a tilted view of the Alps a place stands where its name does, and picking there
@@ -821,5 +863,5 @@ fn live_aircraft_shows_its_track() {
     }
     let trip = g.trip_json().unwrap();
     println!("{}", &trip[..trip.len().min(400)]);
-    assert!(g.flight_paths().len() > 1);
+    assert!(g.flight_paths(None).len() > 1);
 }

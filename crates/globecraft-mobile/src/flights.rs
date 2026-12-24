@@ -30,6 +30,7 @@ const AIRPORT_POINTS: f32 = 4.0;
 pub(crate) const NOW_SECS: f64 = 60.0;
 
 /// A line in the air: (latitude, longitude, km over the sea).
+#[derive(Clone)]
 pub(crate) struct AirPath {
     pub(crate) points: Vec<(f64, f64, f64)>,
     pub(crate) colour: [u8; 3],
@@ -375,22 +376,10 @@ impl Globe {
     }
 
     /// The picked aircraft's lines at the time shown.
-    pub(crate) fn flight_paths(&self) -> Vec<AirPath> {
-        let Some(flight) = self.picked_flight.selected() else {
-            return Vec::new();
-        };
-        let (unix, now) = (self.scene_unix(), Self::now_unix());
-        let here = self.picked_then().or_else(|| {
-            let position = flight.position.as_ref()?;
-            let (lat, lon) = self.planes.position(&flight.hex, now)?;
-            Some(At {
-                lat,
-                lon,
-                height_km: height_km(position.altitude_feet),
-                heading_deg: position.heading_deg,
-            })
-        });
-        paths(flight, here.as_ref(), unix, now)
+    pub(crate) fn flight_paths(&self, here: Option<&At>) -> Vec<AirPath> {
+        self.picked_flight.selected().map_or(Vec::new(), |flight| {
+            paths(flight, here, self.scene_unix(), Self::now_unix())
+        })
     }
 
     /// The time ruler's trip while a ship or an aircraft is picked:

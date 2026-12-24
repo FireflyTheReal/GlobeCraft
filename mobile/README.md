@@ -7,11 +7,17 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   renderer, layers, flights, markers, lifecycle).
 - [`src/calls.rs`](../crates/globecraft-mobile/src/calls.rs): one string interface
   (`call(name, json)`) for everything but gestures and frames, shared by both apps.
-- [`src/overlays.rs`](../crates/globecraft-mobile/src/overlays.rs): borders and names,
-  prepared with each frame by the desktop's own overlay code and drawn by the apps.
+- [`src/scene.rs`](../crates/globecraft-mobile/src/scene.rs): everything over the globe
+  (borders, lines, the symbols of aircraft, ships and satellites, dots, names), drawn by
+  the render worker for each frame's own camera into one mesh
+  ([`src/mesh.rs`](../crates/globecraft-mobile/src/mesh.rs)). The host's thread gathers
+  it four times a second ([`src/gather.rs`](../crates/globecraft-mobile/src/gather.rs)).
+  Android draws the frame, its mesh and its names in one pass, so nothing drags behind.
+- [`src/areas.rs`](../crates/globecraft-mobile/src/areas.rs): areas saved for use
+  offline, the desktop's offline regions.
 - [`src/offline.rs`](../crates/globecraft-mobile/src/offline.rs), [`src/sky.rs`](../crates/globecraft-mobile/src/sky.rs),
   [`src/jobs.rs`](../crates/globecraft-mobile/src/jobs.rs), [`src/budgets.rs`](../crates/globecraft-mobile/src/budgets.rs):
-  offline regions, the space station, search and KML files, memory budgets.
+  the startup overview, the space station, search and KML files, memory budgets.
 - [`src/android.rs`](../crates/globecraft-mobile/src/android.rs): JNI functions; draws
   into a `Surface`.
 - [`src/ffi.rs`](../crates/globecraft-mobile/src/ffi.rs) and
@@ -37,10 +43,13 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
 - **Search:** places by name (Nominatim), a pasted `globecraft://view` link, and every
   layer and tool by its name.
 - **Borders and names**, drawn by the app over the frame, in the system's text size.
-- The iPad app still has the older controls (buttons and a sheet).
+- **Real height** (Live): aircraft and satellites where they fly, or on the ground below.
+- The iPad app is not developed further: it still has the older controls, and no lines
+  or symbols over the globe.
 - **Phone features:** your location; the compass; the space station's position and its
-  next passes over you (from CelesTrak's orbit, computed on the device); offline areas
-  (the imagery and relief around the view, a few levels finer, kept in the disk cache);
+  next passes over you (from CelesTrak's orbit, computed on the device); saved
+  areas (open imagery, relief, the map, 3D buildings and trees of a framed place, kept
+  until removed; without the national 3D models, which take up to 2 GB);
   KML and KMZ files from Files, mail or a browser; `globecraft://view` links; sharing
   the view as a link or a picture; haptics; looking around by holding the phone up.
 - **Live and sky layers:** aircraft round the view (tap one for its flight), today's
@@ -56,8 +65,8 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   decoded tiles go (the disk keeps them). The startup overview and offline areas wait
   for an unmetered network.
 
-Not yet: 3D buildings in saved areas; the GPU's picture handed to the window directly
-(frames are still copied into it once); AR.
+Not yet: the GPU's picture handed to the window directly
+(frames are still copied once); AR.
 
 ## Android
 

@@ -1,11 +1,12 @@
 //! Live aircraft (the desktop's ADSB.lol and OpenSky feed) as markers: each plane flown
 //! on from its last report along its heading at its speed, so it moves between reports.
 
-use globecraft_core::{camera::Cam, math::destination};
+use globecraft_core::{camera::Cam, earth_model::EarthModel};
 use globecraft_data::{
     aircraft::{Aircraft, AircraftClass, AircraftQuery, LiveAircraft},
     runtime::ServiceRuntime,
 };
+use globecraft_render::aircraft::reckoned;
 use std::sync::Arc;
 
 /// The feed is asked for half the view's diagonal on the ground (desktop's factor).
@@ -16,18 +17,8 @@ const TILT_DOUBLE_REACH_DEG: f64 = 45.0;
 const MAX_RADIUS_KM: f64 = 2_500.0;
 /// Above this the feed is not asked: planes would be dots on a whole hemisphere.
 const MAX_ALTITUDE_KM: f64 = 6_000.0;
-/// A plane is not flown on for longer than this past its report.
-const MAX_FLY_ON_SECS: f64 = 60.0;
 /// Planes drawn at most (the nearest to the view's centre first).
-pub(crate) const MAX_SHOWN: usize = 600;
-const KNOT_KM_PER_SEC: f64 = 1.852 / 3600.0;
-
-/// Where a plane is now, by its index in the feed's snapshot.
-pub(crate) struct PlaneAt {
-    pub(crate) lat: f64,
-    pub(crate) lon: f64,
-    pub(crate) index: usize,
-}
+pub(crate) const MAX_SHOWN: usize = 1_500;
 
 pub(crate) struct Planes {
     live: LiveAircraft,
@@ -56,27 +47,20 @@ impl Planes {
         });
     }
 
-    /// The planes, and where each is now (flown on from its report) by its index,
-    /// nearest to (`lat`, `lon`) first, at most `MAX_SHOWN`.
-    pub(crate) fn now(&self, unix: f64, lat: f64, lon: f64) -> (Arc<[Aircraft]>, Vec<PlaneAt>) {
-        let snapshot = self.live.snapshot();
-        let aircraft = snapshot.aircraft.clone();
-        let mut placed: Vec<PlaneAt> = aircraft
-            .iter()
-            .enumerate()
-            .map(|(index, plane)| {
-                let (lat, lon) = fly_on(plane, unix);
-                PlaneAt { lat, lon, index }
-            })
-            .collect();
-        let far = |p: &PlaneAt| {
-            let dlat = p.lat - lat;
-            let dlon = (p.lon - lon + 540.0).rem_euclid(360.0) - 180.0;
-            dlat * dlat + dlon * dlon * lat.to_radians().cos().powi(2)
+    /// The planes, and those to draw: the nearest to (`lat`, `lon`), at most
+    /// `MAX_SHOWN`, nearest first.
+    pub(crate) fn drawn(&self, lat: f64, lon: f64) -> (Arc<[Aircraft]>, Vec<u32>) {
+        let aircraft = self.aircraft();
+        let far = |index: &u32| {
+            let plane = &aircraft[*index as usize];
+            let north = plane.latitude - lat;
+            let east = (plane.longitude - lon + 540.0).rem_euclid(360.0) - 180.0;
+            north * north + east * east * lat.to_radians().cos().powi(2)
         };
-        placed.sort_by(|a, b| far(a).total_cmp(&far(b)));
-        placed.truncate(MAX_SHOWN);
-        (aircraft, placed)
+        let mut chosen: Vec<u32> = (0..aircraft.len() as u32).collect();
+        chosen.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        chosen.truncate(MAX_SHOWN);
+        (aircraft, chosen)
     }
 
     /// The planes of the latest report.
@@ -88,26 +72,13 @@ impl Planes {
     pub(crate) fn position(&self, hex: &str, unix: f64) -> Option<(f64, f64)> {
         let snapshot = self.live.snapshot();
         let plane = snapshot.aircraft.iter().find(|plane| &*plane.hex == hex)?;
-        Some(fly_on(plane, unix))
+        let is = reckoned(EarthModel::default(), plane, unix);
+        Some((is.lat, is.lon))
     }
 
     /// The feed's error, if its last answer failed.
     pub(crate) fn error(&self) -> Option<String> {
         self.live.snapshot().error.as_ref().map(|e| e.to_string())
-    }
-}
-
-/// Where `plane` is at `unix`: its report flown on along its heading.
-fn fly_on(plane: &Aircraft, unix: f64) -> (f64, f64) {
-    let secs = (unix - plane.observed_unix).clamp(0.0, MAX_FLY_ON_SECS);
-    match plane.speed_knots {
-        Some(knots) if knots > 0.0 && secs > 0.0 => destination(
-            plane.latitude,
-            plane.longitude,
-            plane.heading_deg,
-            knots * KNOT_KM_PER_SEC * secs,
-        ),
-        _ => (plane.latitude, plane.longitude),
     }
 }
 
@@ -164,17 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn planes_fly_on_from_their_reports_for_a_minute_at_most() {
-        let p = plane(Some(450.0));
-        assert_eq!(fly_on(&p, 1_000.0), (50.0, 8.0));
-        let (lat, lon) = fly_on(&p, 1_010.0);
-        // 450 kt for 10 s: 2.3 km east.
-        assert!(
-            (lat - 50.0).abs() < 0.001 && lon > 8.03 && lon < 8.034,
-            "{lat} {lon}"
-        );
-        assert_eq!(fly_on(&p, 2_000.0), fly_on(&p, 1_060.0));
-        assert_eq!(fly_on(&plane(None), 1_010.0), (50.0, 8.0));
-        assert_eq!(details(&p)["callsign"], "DLH4X");
+    fn a_plane_s_details_leave_out_the_blanks_of_its_callsign() {
+        assert_eq!(details(&plane(Some(450.0)))["callsign"], "DLH4X");
     }
 }

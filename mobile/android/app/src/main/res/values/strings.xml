@@ -42,6 +42,8 @@
     <string name="statistics">Renderer statistics</string>
     <string name="timeline_now">Now</string>
     <string name="aircraft">Aircraft</string>
+    <string name="real_height">Real height</string>
+    <string name="real_height_help">Aircraft and satellites where they fly. Off: on the ground below them.</string>
     <string name="clouds">Clouds (on Wi-Fi)</string>
     <string name="stars">Stars, Moon and planets</string>
     <string name="timeline_pause">Pause</string>
@@ -112,6 +114,13 @@
     <string name="save_area">Save this area</string>
     <string name="save_area_help">Drag the corners. It then works without a connection.</string>
     <string name="area_corner">Corner of the area</string>
+    <string name="saved_areas">Saved areas</string>
+    <string name="new_area">Save a new area</string>
+    <string name="area_saved">%1$d MB saved</string>
+    <string name="area_stopped">Stopped at %1$d%%</string>
+    <string name="go_on">Continue</string>
+    <string name="remove_area">Remove %1$s from this phone?</string>
+    <string name="area_too_wide">Too wide for 3D buildings: they fit up to about 60 km across.</string>
     <string name="about_mb">About %1$d MB</string>
     <string name="saving">Saving, %1$d%%</string>
     <string name="waits_for_wifi">Waiting for Wi-Fi</string>

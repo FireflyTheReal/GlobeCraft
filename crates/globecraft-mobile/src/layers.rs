@@ -4,6 +4,7 @@
 //! switch in a catalogue the hosts list as they are; markers, lines and pictures on
 //! the ground come out as plain data for the hosts to draw.
 
+use crate::scene::ZoneLines;
 use globecraft_core::{camera::Cam, language::Lang};
 use globecraft_data::{
     air_quality::LiveAirQuality,
@@ -12,7 +13,7 @@ use globecraft_data::{
     cyclones::LiveCyclones,
     lightning::LiveLightning,
     runtime::ServiceRuntime,
-    satellites::{LiveSatellites, SatelliteGroup},
+    satellites::{LiveSatellites, Satellite},
     surface_weather::{
         LivePrecipitation, LivePressure, LiveTemperature, Precipitation, Pressure, Temperature,
     },
@@ -78,15 +79,19 @@ const MAX_PASSES: usize = 5;
 const MAX_POINTS_PER_LAYER: usize = 2_000;
 /// Satellites, ships and lightning drawn at most.
 const MAX_LIVE_POINTS: usize = 3_000;
+const MAX_SHIPS: usize = 3_000;
 /// Airports show below this altitude (large ones below the second).
 const AIRPORTS_SMALL_KM: f64 = 300.0;
 const AIRPORTS_LARGE_KM: f64 = 3_000.0;
+
+/// The satellites loaded, and those drawn of them.
+type LoadedAndDrawn = (Arc<[Satellite]>, Arc<[Satellite]>);
 
 /// The live feeds and library layers, and which are on.
 #[derive(Default)]
 pub(crate) struct Extras {
     pub(crate) on: BTreeSet<String>,
-    satellites: LiveSatellites,
+    pub(crate) satellites: LiveSatellites,
     pub(crate) vessels: LiveVessels,
     /// The ship picked on the globe (`ships`).
     pub(crate) ship: globecraft_data::vessels::voyage::ShipSelection,
@@ -111,6 +116,9 @@ pub(crate) struct Extras {
     /// picked place (loaded at the first pick).
     time_zones: globecraft_data::timezones::LiveTimeZones,
     zones_wanted: bool,
+    /// What is drawn of the zones and the satellites, made once from what is loaded.
+    zones_drawn: Option<(Arc<globecraft_data::timezones::TimeZones>, Arc<ZoneLines>)>,
+    satellites_drawn: Option<LoadedAndDrawn>,
 }
 
 #[derive(Default)]
@@ -462,6 +470,13 @@ impl Extras {
         ))
     }
 
+    pub(crate) fn satellite(&self, norad: &str) -> Option<&Satellite> {
+        let sats = self
+            .is_on("satellites")
+            .then(|| self.satellites.snapshot())?;
+        sats.iter().find(|sat| sat.norad == norad)
+    }
+
     /// Where the satellite `norad` is over the ground at `unix`.
     pub(crate) fn satellite_position(&self, norad: &str, unix: f64) -> Option<(f64, f64)> {
         self.satellites
@@ -499,80 +514,6 @@ impl Extras {
     /// Every point to draw now (the app's time `unix` for satellites and storms).
     pub(crate) fn marks(&self, cam: &Cam, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
         let mut marks = Vec::new();
-        if self.is_on("satellites") {
-            for sat in self.satellites.snapshot().iter().take(MAX_LIVE_POINTS) {
-                let Some(at) = sat.position(unix) else {
-                    continue;
-                };
-                let colour = match sat.group {
-                    SatelliteGroup::Station => [0, 200, 255],
-                    SatelliteGroup::Navigation => [120, 255, 140],
-                    SatelliteGroup::Weather => [255, 200, 80],
-                    SatelliteGroup::Bright => [255, 255, 255],
-                };
-                marks.push(Mark {
-                    lat: at.lat,
-                    lon: at.lon,
-                    colour,
-                    size: 2.5,
-                    label: None,
-                    info: Info {
-                        title: sat.name.clone(),
-                        lines: vec![
-                            format!(
-                                "{:.0} km · {}",
-                                at.altitude_km,
-                                lang.text(sat.group.label_key())
-                            ),
-                            format!("NORAD {}", sat.norad),
-                        ],
-                        url: Some(format!(
-                            "https://celestrak.org/satcat/table-satcat.php?CATNR={}",
-                            sat.norad
-                        )),
-                        follow: Some(format!("sat:{}", sat.norad)),
-                        norad: Some(sat.norad.clone()),
-                        board: None,
-                        ship: None,
-                    },
-                });
-            }
-        }
-        if self.is_on("ships") {
-            let selected = self.ship.selected().map(|ship| ship.mmsi.as_str());
-            for ship in nearest_ships(self.vessels.snapshot(), cam) {
-                if selected == Some(ship.mmsi.as_str()) {
-                    continue; // Drawn by itself (`ships`).
-                }
-                let mut lines = Vec::new();
-                if let Some(knots) = ship.speed_knots {
-                    lines.push(format!("{knots:.1} kt · {:.0}°", ship.course));
-                }
-                if let Some(to) = &ship.destination {
-                    lines.push(format!("→ {to}"));
-                }
-                lines.push(format!("MMSI {}", ship.mmsi));
-                marks.push(Mark {
-                    lat: ship.lat,
-                    lon: ship.lon,
-                    // The others step back while one is selected.
-                    colour: if selected.is_some() {
-                        [50, 105, 130]
-                    } else {
-                        [90, 200, 250]
-                    },
-                    size: 2.5,
-                    label: None,
-                    info: Info {
-                        title: ship.name.clone(),
-                        lines,
-                        url: Some(crate::ships::page(&ship.mmsi)),
-                        ship: Some(ship.mmsi.clone()),
-                        ..Info::default()
-                    },
-                });
-            }
-        }
         if self.is_on("cyclones")
             && let Some(storms) = self.cyclones.storms()
         {
@@ -740,20 +681,6 @@ impl Extras {
     /// Every line to draw: storms' tracks, the library's lines.
     pub(crate) fn paths(&self, unix: f64) -> Vec<Path> {
         let mut paths = self.vectors.paths();
-        if self.is_on("time_zones")
-            && let Some(zones) = self.time_zones.zones()
-        {
-            for zone in &zones.zones {
-                for ring in zone.polygons.iter().flatten() {
-                    paths.push(Path {
-                        points: ring.clone(),
-                        colour: [255, 200, 120],
-                        width: 1.0,
-                        dashed: true,
-                    });
-                }
-            }
-        }
         if self.is_on("cyclones")
             && let Some(storms) = self.cyclones.storms()
         {
@@ -864,6 +791,11 @@ impl Extras {
     pub(crate) fn live(&self) -> bool {
         !self.on.is_empty()
     }
+
+    /// Whether ships or satellites show, which move on by themselves.
+    pub(crate) fn craft(&self) -> bool {
+        self.is_on("ships") || self.is_on("satellites")
+    }
 }
 
 /// The library's entries the phone offers: all but those whose key it has not got.
@@ -967,20 +899,121 @@ fn feature_marks(features: &FeatureSet, preset: &Preset) -> Vec<Mark> {
         .collect()
 }
 
-/// The ships drawn: of the world's, those nearest the view.
-fn nearest_ships<'a>(ships: &'a [Vessel], cam: &Cam) -> Vec<&'a Vessel> {
-    let mut nearest: Vec<&Vessel> = ships.iter().collect();
-    if nearest.len() > MAX_LIVE_POINTS {
+/// The ships drawn, by index: of the world's, those nearest the view.
+fn nearest_ships(ships: &[Vessel], cam: &Cam) -> Vec<u32> {
+    let mut nearest: Vec<u32> = (0..ships.len() as u32).collect();
+    if nearest.len() > MAX_SHIPS {
         let (sin, cos) = cam.lat.to_radians().sin_cos();
         // The cosine of the angle between the two places.
-        let near = |ship: &Vessel| {
+        let near = |index: &u32| {
+            let ship = &ships[*index as usize];
             let lat = ship.lat.to_radians();
             sin * lat.sin() + cos * lat.cos() * (ship.lon - cam.lon).to_radians().cos()
         };
-        nearest.select_nth_unstable_by(MAX_LIVE_POINTS, |a, b| near(b).total_cmp(&near(a)));
-        nearest.truncate(MAX_LIVE_POINTS);
+        nearest.select_nth_unstable_by(MAX_SHIPS, |a, b| near(b).total_cmp(&near(a)));
+        nearest.truncate(MAX_SHIPS);
     }
     nearest
+}
+
+impl Extras {
+    /// The ships loaded, and those to draw.
+    pub(crate) fn drawn_ships(&self, cam: &Cam) -> Option<(Arc<[Vessel]>, Vec<u32>)> {
+        let ships = self
+            .is_on("ships")
+            .then(|| self.vessels.shared_snapshot())
+            .flatten()?;
+        let chosen = nearest_ships(&ships, cam);
+        Some((ships, chosen))
+    }
+
+    /// The satellites to draw: craft docked to each other once, as the station they are
+    /// at, `ISS (ZARYA) +7`.
+    pub(crate) fn drawn_satellites(&mut self, unix: f64) -> Option<Arc<[Satellite]>> {
+        if !self.is_on("satellites") {
+            return None;
+        }
+        let loaded = self.satellites.shared_snapshot()?;
+        if let Some((from, drawn)) = &self.satellites_drawn
+            && Arc::ptr_eq(from, &loaded)
+        {
+            return Some(drawn.clone());
+        }
+        let at: Vec<_> = loaded
+            .iter()
+            .filter_map(|sat| Some((sat, sat.position(unix)?)))
+            .collect();
+        let positions: Vec<_> = at.iter().map(|(_, at)| *at).collect();
+        let norads: Vec<&str> = at.iter().map(|(sat, _)| sat.norad.as_str()).collect();
+        let leaders = globecraft_data::satellites::together(&positions, &norads);
+        let drawn: Arc<[Satellite]> = at
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| leaders[*index] == *index)
+            .map(|(index, (sat, _))| {
+                let others = leaders.iter().filter(|leader| **leader == index).count() - 1;
+                let mut sat = (*sat).clone();
+                if others > 0 {
+                    sat.name = format!("{} +{others}", sat.name);
+                }
+                sat
+            })
+            .collect();
+        self.satellites_drawn = Some((loaded, drawn.clone()));
+        Some(drawn)
+    }
+
+    /// What a tap on a satellite shows.
+    pub(crate) fn satellite_info(
+        &self,
+        sat: &Satellite,
+        unix: f64,
+        lang: Lang,
+    ) -> serde_json::Value {
+        let units = globecraft_core::units::DistanceUnits::Metric;
+        let height = sat.position(unix).map(|at| at.altitude_km);
+        let speed = height.and_then(|km| sat.speed_km_s(km));
+        let how = [
+            height.map(|km| units.altitude(km)),
+            speed.map(|km_s| format!("{km_s:.2} km/s")),
+        ];
+        let how: Vec<String> = how.into_iter().flatten().collect();
+        let mut lines = vec![lang.text(sat.group.label_key()).to_owned(), how.join(" · ")];
+        if let Some(minutes) = sat.orbit.period_minutes() {
+            lines.push(lang.format(
+                "satellite-card-orbit",
+                &[
+                    ("period", format!("{minutes:.1}").into()),
+                    (
+                        "inclination",
+                        format!("{:.1}", sat.orbit.inclination_deg).into(),
+                    ),
+                ],
+            ));
+        }
+        lines.push(format!("NORAD {}", sat.norad));
+        serde_json::json!({
+            "k": "info", "title": sat.name, "lines": lines,
+            "url": format!("https://celestrak.org/satcat/table-satcat.php?CATNR={}", sat.norad),
+            "follow": format!("sat:{}", sat.norad), "norad": sat.norad,
+        })
+    }
+
+    /// The lines where the time changes, while the layer shows.
+    pub(crate) fn zone_lines(&mut self) -> Option<Arc<ZoneLines>> {
+        let zones = self
+            .is_on("time_zones")
+            .then(|| self.time_zones.zones())
+            .flatten()?;
+        if let Some((from, lines)) = &self.zones_drawn
+            && Arc::ptr_eq(from, &zones)
+        {
+            return Some(lines.clone());
+        }
+        let lines = Arc::new(ZoneLines::of(&zones));
+        self.zones_drawn = Some((zones, lines.clone()));
+        Some(lines)
+    }
 }
 
 #[cfg(test)]
@@ -1017,7 +1050,7 @@ mod tests {
         };
         let drawn = nearest_ships(&ships, &cam);
         assert_eq!(drawn.len(), MAX_LIVE_POINTS);
-        assert!(drawn.iter().any(|ship| ship.mmsi == "0"));
+        assert!(drawn.contains(&0));
         assert!(nearest_ships(&ships[..5], &cam).len() == 5);
     }
 

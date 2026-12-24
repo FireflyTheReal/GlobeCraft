@@ -5,24 +5,26 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.fonts.FontStyle
 import android.util.TypedValue
 import android.view.View
-import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Borders, names and markers over the globe, drawn from the frame's geometry
- * (crates/globecraft-mobile/src/overlays.rs). Names come in priority order; one that
- * would overlap a name already placed is left out. Text follows the system's size.
+ * What lies over the globe: lines and symbols as one mesh of triangles, and the names,
+ * both made by Rust for the frame under them (crates/globecraft-mobile/src/scene.rs).
+ * Names come in the order of their weight; one that would cover another is left out.
  */
 class OverlayView(context: Context) : View(context) {
+    private class Part(val positions: FloatArray, val colours: IntArray, val indices: ShortArray)
+
+    private class Name(val text: String, val kind: Int, val x: Float, val y: Float, val reach: Float)
+
     private val density = resources.displayMetrics.density
-    private var lines = FloatArray(0)
-    private var labels = JSONArray()
-    private var markers = JSONArray()
-    private var paths = JSONArray()
+    private var parts: List<Part> = emptyList()
+    private var names: List<Name> = emptyList()
+    private var covered: List<RectF> = emptyList()
     private var wind = FloatArray(0)
     private val windLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2f * density; strokeCap = Paint.Cap.ROUND
@@ -34,18 +36,8 @@ class OverlayView(context: Context) : View(context) {
     private fun sp(value: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 
-    private val countryLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 255, 255, 255); strokeWidth = 1.4f * density
-    }
-    private val stateLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(150, 255, 236, 180); strokeWidth = 1f * density
-    }
-    private val cityLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(110, 255, 255, 255); strokeWidth = 0.8f * density
-    }
-    private val disputedLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 255, 170, 120); strokeWidth = 1.2f * density
-    }
+    /** White: the corners' own colours are multiplied with it. */
+    private val mesh = Paint().apply { color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(200, 0, 0, 0)
@@ -53,7 +45,8 @@ class OverlayView(context: Context) : View(context) {
         strokeWidth = 3f * density
         strokeJoin = Paint.Join.ROUND
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val dotEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 0, 0, 0) }
     /** The controls' typeface, for the names on the map too. */
     private val plain = resources.getFont(R.font.barlow_medium)
     private val strong = resources.getFont(R.font.barlow_semibold)
@@ -63,18 +56,31 @@ class OverlayView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    /** The new frame's overlays, all in dp. */
-    fun update(lines: FloatArray?, labels: String?, markers: String?, paths: String?) {
-        this.lines = lines ?: FloatArray(0)
-        this.labels = parse(labels)
-        this.markers = parse(markers)
-        this.paths = parse(paths)
-        invalidate()
-    }
-
-    fun updateMarkers(markers: String?, paths: String?) {
-        this.markers = parse(markers)
-        this.paths = parse(paths)
+    /** Takes what Rust has drawn over the frame shown. */
+    fun take(handle: Long, namesJson: String?) {
+        parts = (0 until GlobeNative.meshParts(handle)).mapNotNull { part ->
+            Part(
+                GlobeNative.meshPositions(handle, part) ?: return@mapNotNull null,
+                GlobeNative.meshColours(handle, part) ?: return@mapNotNull null,
+                GlobeNative.meshIndices(handle, part) ?: return@mapNotNull null,
+            )
+        }
+        val json = namesJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val list = json?.optJSONArray("names")
+        names = (0 until minOf(list?.length() ?: 0, MAX_NAMES)).mapNotNull { n ->
+            val name = list?.optJSONObject(n) ?: return@mapNotNull null
+            Name(
+                name.optString("t"), name.optInt("k"),
+                name.optDouble("x").toFloat() * density, name.optDouble("y").toFloat() * density,
+                name.optDouble("r", 0.0).toFloat() * density,
+            )
+        }
+        val boxes = json?.optJSONArray("taken")
+        covered = (0 until (boxes?.length() ?: 0)).mapNotNull { n ->
+            val box = boxes?.optJSONArray(n) ?: return@mapNotNull null
+            val side = { i: Int -> box.optDouble(i).toFloat() * density }
+            RectF(side(0), side(1), side(2), side(3))
+        }
         invalidate()
     }
 
@@ -82,34 +88,6 @@ class OverlayView(context: Context) : View(context) {
     fun updateWind(strokes: FloatArray?) {
         wind = strokes ?: FloatArray(0)
         invalidate()
-    }
-
-    private fun parse(json: String?) = json?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
-
-    private val pathPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
-    }
-    private val dash = android.graphics.DashPathEffect(floatArrayOf(8f, 6f), 0f)
-
-    /** Lines on the ground: storm tracks, the library's lines, the ruler. */
-    private fun drawPaths(canvas: Canvas) {
-        val d = density
-        for (n in 0 until paths.length()) {
-            val path = paths.optJSONObject(n) ?: continue
-            val points = path.optJSONArray("p") ?: continue
-            if (points.length() < 4) continue
-            val line = Path()
-            line.moveTo(points.optDouble(0).toFloat() * d, points.optDouble(1).toFloat() * d)
-            var i = 2
-            while (i + 1 < points.length()) {
-                line.lineTo(points.optDouble(i).toFloat() * d, points.optDouble(i + 1).toFloat() * d)
-                i += 2
-            }
-            pathPaint.color = runCatching { Color.parseColor(path.optString("c")) }.getOrDefault(Color.WHITE)
-            pathPaint.strokeWidth = path.optDouble("w", 1.5).toFloat() * d
-            pathPaint.pathEffect = if (path.optBoolean("d")) dash else null
-            canvas.drawPath(line, pathPaint)
-        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -120,169 +98,60 @@ class OverlayView(context: Context) : View(context) {
             canvas.drawLine(wind[w] * d, wind[w + 1] * d, wind[w + 2] * d, wind[w + 3] * d, windLine)
             w += 8
         }
-        var i = 0
-        while (i + 4 < lines.size) {
-            val paint = when (lines[i + 4].toInt()) {
-                0 -> countryLine
-                1 -> stateLine
-                2 -> cityLine
-                else -> disputedLine
-            }
-            canvas.drawLine(lines[i] * d, lines[i + 1] * d, lines[i + 2] * d, lines[i + 3] * d, paint)
-            i += 5
+        for (part in parts) {
+            canvas.drawVertices(
+                Canvas.VertexMode.TRIANGLES, part.positions.size, part.positions, 0, null, 0,
+                part.colours, 0, part.indices, 0, part.indices.size, mesh,
+            )
         }
         placed.clear()
         placed.addAll(taken.values)
-        drawPaths(canvas)
-        drawMarkers(canvas)
-        for (n in 0 until minOf(labels.length(), MAX_LABELS)) {
-            val label = labels.optJSONObject(n) ?: continue
-            val kind = label.optInt("k")
-            val name = label.optString("t")
-            if (name.isEmpty()) continue
-            when (kind) {
-                0 -> { text.textSize = sp(14f); text.typeface = strong }
-                1 -> { text.textSize = sp(12f); text.typeface = slanted }
-                else -> { text.textSize = sp(12f); text.typeface = plain }
-            }
-            halo.textSize = text.textSize
-            halo.typeface = text.typeface
-            val x = label.optDouble("x").toFloat() * d
-            val y = label.optDouble("y").toFloat() * d
-            val width = text.measureText(name)
-            val height = text.textSize
-            // Cities sit beside their dot; countries and states are centred.
-            val left = if (kind == 2) x + 5 * d else x - width / 2
-            val box = RectF(left, y - height / 2, left + width, y + height / 2)
-            box.inset(-LABEL_PADDING_DP * d, -LABEL_PADDING_DP * d)
-            if (placed.any { RectF.intersects(it, box) }) continue
-            placed.add(box)
-            val baseline = y + height * 0.35f
-            if (kind == 2) {
-                dot.color = Color.WHITE
-                canvas.drawCircle(x, y, 2.5f * d, halo)
-                canvas.drawCircle(x, y, 2.5f * d, dot)
-            }
-            canvas.drawText(name, left, baseline, halo)
-            canvas.drawText(name, left, baseline, text)
-        }
+        placed.addAll(covered)
+        for (name in names) drawName(canvas, name)
     }
 
-    private fun drawMarkers(canvas: Canvas) {
+    private fun drawName(canvas: Canvas, name: Name) {
+        if (name.text.isEmpty()) return
         val d = density
-        for (n in 0 until markers.length()) {
-            val marker = markers.optJSONObject(n) ?: continue
-            val x = marker.optDouble("x").toFloat() * d
-            val y = marker.optDouble("y").toFloat() * d
-            when (marker.optString("k")) {
-                "me" -> {
-                    val radius = marker.optDouble("r").toFloat() * d
-                    if (radius > 8 * d) {
-                        dot.color = Color.argb(50, 66, 133, 244)
-                        canvas.drawCircle(x, y, radius, dot)
-                    }
-                    dot.color = Color.WHITE
-                    canvas.drawCircle(x, y, 9 * d, dot)
-                    dot.color = Color.rgb(66, 133, 244)
-                    canvas.drawCircle(x, y, 6.5f * d, dot)
-                }
-                "pin" -> {
-                    canvas.save()
-                    canvas.translate(x, y)
-                    canvas.scale(d, d)
-                    planeOutline.strokeWidth = 2f
-                    canvas.drawPath(pinShape, planeOutline)
-                    placed.add(RectF(x - 14 * d, y - 39 * d, x + 14 * d, y))
-                    dot.color = AMBER
-                    canvas.drawPath(pinShape, dot)
-                    dot.color = INK
-                    canvas.drawCircle(0f, -25f, 5f, dot)
-                    canvas.restore()
-                }
-                "place" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(251, 188, 4))
-                "station" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(0, 200, 255))
-                "plane" -> drawPlane(canvas, x, y, marker.optDouble("a").toFloat(), marker.optString("c"), marker.optBoolean("s"))
-                "dot" -> {
-                    val r = marker.optDouble("r", 3.0).toFloat() * d
-                    dot.color = Color.argb(160, 0, 0, 0)
-                    canvas.drawCircle(x, y, r + 1f * d, dot)
-                    dot.color = runCatching { Color.parseColor(marker.optString("c")) }.getOrDefault(Color.WHITE)
-                    canvas.drawCircle(x, y, r, dot)
-                    marker.optString("t").takeIf { it.isNotEmpty() }?.let { label ->
-                        text.textSize = sp(11f); text.typeface = strong
-                        halo.textSize = text.textSize; halo.typeface = text.typeface
-                        canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, halo)
-                        canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, text)
-                        placed.add(RectF(x - r, y - text.textSize / 2, x + r + 3 * d + text.measureText(label), y + text.textSize / 2))
-                    }
-                }
-            }
+        when (name.kind) {
+            COUNTRY -> { text.textSize = sp(14f); text.typeface = strong }
+            STATE -> { text.textSize = sp(12f); text.typeface = slanted }
+            TOWN -> { text.textSize = sp(12f); text.typeface = plain }
+            PICKED -> { text.textSize = sp(13f); text.typeface = strong }
+            else -> { text.textSize = sp(11f); text.typeface = strong }
         }
-    }
-
-    /** The pin over a picked place, its tip at the place, in dp. */
-    private val pinShape = Path().apply {
-        moveTo(0f, 0f); cubicTo(-9f, -11f, -14f, -18f, -14f, -25f)
-        arcTo(-14f, -39f, 14f, -11f, 180f, 180f, false)
-        cubicTo(14f, -18f, 9f, -11f, 0f, 0f); close()
-    }
-
-    /** A plane's outline, nose up, in a box 2 units across (scaled to its kind). */
-    private val planeShape = Path().apply {
-        moveTo(0f, -1f); lineTo(0.12f, -0.6f); lineTo(0.12f, -0.2f); lineTo(0.95f, 0.25f)
-        lineTo(0.95f, 0.4f); lineTo(0.12f, 0.15f); lineTo(0.1f, 0.65f); lineTo(0.35f, 0.85f)
-        lineTo(0.35f, 0.97f); lineTo(0f, 0.88f); lineTo(-0.35f, 0.97f); lineTo(-0.35f, 0.85f)
-        lineTo(-0.1f, 0.65f); lineTo(-0.12f, 0.15f); lineTo(-0.95f, 0.4f); lineTo(-0.95f, 0.25f)
-        lineTo(-0.12f, -0.2f); lineTo(-0.12f, -0.6f); close()
-    }
-    private val planeOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 0, 0, 0); style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
-    }
-
-    private fun drawPlane(canvas: Canvas, x: Float, y: Float, angle: Float, kind: String, picked: Boolean) {
-        val d = density
-        val size = (if (picked) 13f else when (kind) { "heavy" -> 11f; "light", "helicopter", "drone", "balloon" -> 7f; else -> 9f }) * d
-        // Amber is for the one picked; the others tell their kind.
-        dot.color = if (picked) AMBER else when (kind) {
-            "helicopter" -> Color.rgb(150, 225, 150)
-            "fast" -> Color.rgb(255, 140, 130)
-            else -> Color.rgb(207, 224, 232)
-        }
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.rotate(angle)
-        canvas.scale(size, size)
-        planeOutline.strokeWidth = 1.6f / size * d
-        canvas.drawPath(planeShape, planeOutline)
-        canvas.drawPath(planeShape, dot)
-        canvas.restore()
-    }
-
-    private fun drawNamedDot(canvas: Canvas, x: Float, y: Float, name: String, colour: Int) {
-        val d = density
-        dot.color = Color.BLACK
-        canvas.drawCircle(x, y, 6 * d, dot)
-        dot.color = colour
-        canvas.drawCircle(x, y, 4.5f * d, dot)
-        if (name.isEmpty()) return
-        text.textSize = sp(12f)
-        text.typeface = strong
         halo.textSize = text.textSize
         halo.typeface = text.typeface
-        val width = text.measureText(name)
-        val box = RectF(x + 8 * d, y - text.textSize / 2, x + 8 * d + width, y + text.textSize / 2)
+        val width = text.measureText(name.text)
+        val height = text.textSize
+        // Towns and symbols have their name beside them; the others are centred.
+        val left = when (name.kind) {
+            TOWN -> name.x + 5 * d
+            BESIDE, PICKED -> name.x + name.reach + 3 * d
+            else -> name.x - width / 2
+        }
+        val box = RectF(left, name.y - height / 2, left + width, name.y + height / 2)
+        box.inset(-NAME_PADDING_DP * d, -NAME_PADDING_DP * d)
+        if (name.kind != PICKED && placed.any { RectF.intersects(it, box) }) return
         placed.add(box)
-        canvas.drawText(name, x + 8 * d, y + text.textSize * 0.35f, halo)
-        canvas.drawText(name, x + 8 * d, y + text.textSize * 0.35f, text)
+        if (name.kind == TOWN) {
+            canvas.drawCircle(name.x, name.y, 4f * d, dotEdge)
+            canvas.drawCircle(name.x, name.y, 2.5f * d, dot)
+        }
+        val baseline = name.y + height * 0.35f
+        canvas.drawText(name.text, left, baseline, halo)
+        canvas.drawText(name.text, left, baseline, text)
     }
 
     private companion object {
-        /** The look's amber, for what is picked, and its ink (`Look.kt`). */
-        val AMBER = Color.rgb(255, 190, 60)
-        val INK = Color.rgb(18, 33, 43)
-        /** Names drawn at most, as on the desktop. */
-        const val MAX_LABELS = 500
+        /** The kinds of names (`Globe::names_json`). */
+        const val COUNTRY = 0
+        const val STATE = 1
+        const val TOWN = 2
+        const val BESIDE = 3
+        const val PICKED = 4
+        const val MAX_NAMES = 500
         /** Space kept clear round a name. */
-        const val LABEL_PADDING_DP = 3f
+        const val NAME_PADDING_DP = 3f
     }
 }

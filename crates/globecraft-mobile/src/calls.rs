@@ -17,6 +17,24 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// Calls that change nothing (or only the camera), some of them made at every refresh.
+const ONLY_ASK: [&str; 14] = [
+    "camera",
+    "download_status",
+    "fling",
+    "labels",
+    "layers",
+    "live",
+    "look",
+    "marker_at",
+    "markers",
+    "message",
+    "names",
+    "refresh",
+    "stop_fling",
+    "view",
+];
+
 impl Layers {
     fn to_json(self) -> Value {
         json!({
@@ -51,6 +69,10 @@ impl Globe {
     /// `{}`). See the match below for the names and what they answer.
     pub fn call(&mut self, name: &str, args: &str) -> Option<String> {
         let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+        if !ONLY_ASK.contains(&name) {
+            // It may change what lies over the globe: the next frame has it.
+            self.gathered = None;
+        }
         let answer = match name {
             "layers" => {
                 let mut layers = self.layers().to_json();
@@ -168,11 +190,15 @@ impl Globe {
                 self.station_passes();
                 return None;
             }
-            "download_region" => json!({ "tiles": self.download_region(part(&args)) }),
-            "region_tiles" => json!({ "tiles": self.region_tiles(part(&args)) }),
-            "cancel_download" => {
-                self.cancel_download();
-                return None;
+            "area_plan" => self.area_plan(part(&args), flag(&args, "buildings", true))?,
+            "save_area" => {
+                let buildings = flag(&args, "buildings", true);
+                json!({ "id": self.save_area(part(&args), buildings, text(&args, "name")) })
+            }
+            "areas" => return Some(self.areas_json()),
+            "change_area" => {
+                let id = number(&args, "id").filter(|id| *id >= 0.0)?;
+                json!({ "ok": self.change_area(id as u64, text(&args, "do")) })
             }
             "download_status" => return self.download_status(),
             "share_text" => return Some(self.share_text()),
@@ -193,7 +219,11 @@ impl Globe {
                 return Some(self.remove_place(index.map_or(usize::MAX, |n| n as usize)));
             }
             "my_places" => return Some(self.my_places_json()),
-            "paths" => return Some(self.paths_json()),
+            "names" => return Some(self.names_json()),
+            "refresh" => {
+                self.refresh();
+                return None;
+            }
             "catalogue" => return Some(self.catalogue_json()),
             "set_extra" => {
                 json!({ "ok": self.set_extra(text(&args, "id"), flag(&args, "on", true)) })
@@ -214,6 +244,9 @@ impl Globe {
                 );
                 if let Some(on) = args.get("municipal").and_then(Value::as_bool) {
                     self.set_lines(Some(on), None);
+                }
+                if let Some(on) = args.get("heights").and_then(Value::as_bool) {
+                    self.set_heights(on);
                 }
                 if let Some(on) = args.get("coastlines").and_then(Value::as_bool) {
                     self.set_lines(None, Some(on));
@@ -263,7 +296,13 @@ impl Globe {
             "trip" => return self.trip_json(),
             "select_plane" => return self.select_plane(text(&args, "hex")),
             "plane_card" => return self.plane_card(),
-            "live" => json!({ "live": self.live(), "wind": self.wind_on() }),
+            "select_satellite" => {
+                self.select_satellite(text(&args, "norad"));
+                return None;
+            }
+            "live" => json!({
+                "live": self.live(), "wind": self.wind_on(), "craft": self.extras.craft(),
+            }),
             "set_key" => {
                 globecraft_data::keys::set(text(&args, "id"), text(&args, "key"));
                 json!({ "ok": globecraft_data::keys::save().is_ok() })
@@ -306,7 +345,7 @@ impl Globe {
             }
             "sight" => {
                 self.set_sight(flag(&args, "on", true));
-                return Some(self.paths_json());
+                return None;
             }
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),

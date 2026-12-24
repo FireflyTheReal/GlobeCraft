@@ -44,20 +44,24 @@ use std::{
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android;
+mod areas;
 pub mod budgets;
 mod buildings;
 mod calls;
 #[allow(unsafe_code)]
 mod ffi;
 mod flights;
+mod gather;
 mod ground;
 mod jobs;
 mod layers;
-pub mod offline;
+pub mod mesh;
+mod offline;
 pub mod overlays;
 mod places;
 mod placing;
 mod planes;
+pub mod scene;
 mod ships;
 mod sky;
 mod vectors;
@@ -240,7 +244,12 @@ enum Follow {
 }
 
 /// What the frame worker hands back with a frame: its overlays' screen geometry.
-type Prepared = Option<Arc<OverlayGeometry>>;
+/// What the render worker prepares for the host with each frame: all that lies over it.
+struct Prepared {
+    geometry: Option<Arc<OverlayGeometry>>,
+    overlays: OverlayFrame,
+    drawn: scene::Drawn,
+}
 
 /// The frame on screen: its camera, for projecting markers onto it.
 struct Shown {
@@ -280,6 +289,15 @@ pub struct Globe {
     frame: Frame,
     shown: Option<Shown>,
     overlay_frame: OverlayFrame,
+    /// What lies over the frame shown, and the borders it was drawn with.
+    drawn: scene::Drawn,
+    geometry: Option<Arc<OverlayGeometry>>,
+    /// The scene the render worker draws from, and when it was gathered.
+    scene: Arc<Mutex<Arc<scene::Scene>>>,
+    gathered: Option<Instant>,
+    picked_satellite: gather::PickedSatellite,
+    /// Aircraft and satellites on the ground below them (Settings › Globe).
+    flat: bool,
     /// Microseconds the last frame took to render.
     render_us: Arc<AtomicU64>,
     flight: Option<Flight>,
@@ -316,11 +334,11 @@ pub struct Globe {
     /// Today's clouds (the desktop's live cloud map).
     maps: globecraft_data::live_maps::LiveMaps,
     maps_generation: u64,
-    offline: offline::Offline,
+    overview: offline::Overview,
+    /// Areas to be saved once the network is not metered.
+    areas_waiting: std::collections::BTreeSet<u64>,
     /// The network costs money (mobile data): no prefetching or offline downloads.
     metered: bool,
-    /// An offline region is downloading over an unmetered network.
-    downloading: bool,
     /// The user's position and its accuracy in metres, from the host.
     location: Option<(f64, f64, f64)>,
     /// A dropped pin (search result or a tapped place).
@@ -400,6 +418,8 @@ impl Globe {
         let depth: Arc<Mutex<Option<Arc<DepthMap>>>> = Arc::default();
         let depth_out = depth.clone();
         let mut preparer = OverlayPreparer::with_elevation(cache.clone());
+        let scene_kept: Arc<Mutex<Arc<scene::Scene>>> = Arc::default();
+        let (scene_in, scene_cache) = (scene_kept.clone(), cache.clone());
         // The blocks keep their places in the world: a moving frame shows the last
         // still frame's again from where the camera is (`BuildingMesh::reprojected`).
         let mut live = globecraft_render::live_layers::LivePreparer::with_elevation(cache.clone())
@@ -524,14 +544,34 @@ impl Globe {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .take();
-                request.overlays.as_ref().map(|input| {
+                let geometry = request.overlays.as_ref().map(|input| {
                     preparer.prepare(OverlayInput {
                         view: input.view,
                         data: input.data.clone(),
                         fading_out: None,
                         depth,
                     })
-                })
+                });
+                // The newest scene, seen by this frame's camera.
+                let scene = scene_in
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                Prepared {
+                    overlays: geometry
+                        .as_ref()
+                        .zip(scene.lang)
+                        .map(|(geometry, lang)| overlays::frame_overlays(geometry, lang))
+                        .unwrap_or_default(),
+                    drawn: scene::draw(
+                        &scene,
+                        &request.basis,
+                        request.cam.alt,
+                        &scene_cache,
+                        geometry.as_deref(),
+                    ),
+                    geometry,
+                }
             },
         )?;
         let boundaries = overlays::Boundaries::start(&runtime)?;
@@ -568,6 +608,12 @@ impl Globe {
             frame: Frame::default(),
             shown: None,
             overlay_frame: OverlayFrame::default(),
+            drawn: scene::Drawn::default(),
+            geometry: None,
+            scene: scene_kept,
+            gathered: None,
+            picked_satellite: gather::PickedSatellite::default(),
+            flat: false,
             render_us,
             flight: None,
             momentum: None,
@@ -591,9 +637,9 @@ impl Globe {
             atmosphere: true,
             maps: Default::default(),
             maps_generation: 0,
-            offline: offline::Offline::default(),
+            overview: offline::Overview::default(),
+            areas_waiting: Default::default(),
             metered: true,
-            downloading: false,
             location: None,
             pin: None,
             places: Vec::new(),
@@ -1334,10 +1380,16 @@ impl Globe {
         self.changed = true;
     }
 
+    /// Aircraft and satellites at their real height, or on the ground below them.
+    pub fn set_heights(&mut self, on: bool) {
+        self.flat = !on;
+        self.changed = true;
+    }
+
     pub fn globe_options_json(&self) -> String {
         serde_json::json!({
             "exaggeration": self.exaggeration, "grid": self.grid, "atmosphere": self.atmosphere,
-            "municipal": self.municipal, "coastlines": self.coastlines,
+            "municipal": self.municipal, "coastlines": self.coastlines, "heights": !self.flat,
             "seafloor": globecraft_data::tiles::regional::seafloor(),
             "surface": globecraft_data::tiles::regional::surface(),
         })
@@ -1512,10 +1564,23 @@ impl Globe {
             lat: airport.lat,
             lon: airport.lon,
         };
-        let near = globecraft_data::aircraft::board::near(&asked, &self.planes.aircraft());
+        let listed = self.layers.aircraft.then(|| self.planes.aircraft());
         let (out, code) = (self.board_out.clone(), code.to_owned());
         self.runtime.handle().spawn(async move {
-            let answer = match globecraft_data::aircraft::board::board(asked, near, airports).await {
+            use globecraft_data::aircraft::board;
+            // Without the aircraft layer nothing is listed yet.
+            let planes = match listed {
+                Some(planes) => Ok(planes),
+                None => board::around(&asked).await,
+            };
+            let flights = match planes {
+                Ok(planes) => {
+                    let near = board::near(&asked, &planes);
+                    board::board(asked, near, airports).await
+                }
+                Err(error) => Err(error),
+            };
+            let answer = match flights {
                 Ok(flights) => {
                     let flights: Vec<_> = flights
                         .iter()
@@ -1558,6 +1623,8 @@ impl Globe {
         if kml.is_some() {
             // Files share one slot too: one answer stands for all opened so far.
             self.kml_pending = false;
+            self.gathered = None;
+            self.changed = true;
         }
         match kml {
             Some(Ok(content)) => {
@@ -1682,9 +1749,13 @@ impl Globe {
         if self.station.take_arrival() {
             self.changed = true;
         }
-        self.downloading = self.offline.pump(&self.cache, self.metered) && !self.metered;
+        self.overview.pump(&self.cache, self.metered);
+        self.tend_areas();
         let settled = self.motion_frame && !self.moving(now);
         if self.changed || settled || self.tiles_arrived.swap(false, Ordering::AcqRel) {
+            if self.scene_is_old() {
+                self.gather();
+            }
             self.request(now);
         }
         let Some(done) = self.worker.take_completed(self.presentation) else {
@@ -1705,10 +1776,9 @@ impl Globe {
                 self.changed = true;
             }
         }
-        self.overlay_frame = match &done.prepared {
-            Some(geometry) => overlays::frame_overlays(geometry, self.lang),
-            None => OverlayFrame::default(),
-        };
+        self.overlay_frame = done.prepared.overlays;
+        self.drawn = done.prepared.drawn;
+        self.geometry = done.prepared.geometry;
         self.shown = Some(Shown {
             basis: done.request.basis,
             rect: self.rect(),
@@ -1744,7 +1814,6 @@ impl Globe {
             || self.search_pending
             || self.kml_pending
             || self.station.waiting()
-            || self.downloading
     }
 
     pub fn frame(&self) -> &Frame {

@@ -1,8 +1,9 @@
 //! The ship picked on the globe, shown as the desktop shows it: its voyage since it left
 //! port coloured by speed, the way by sea ahead of it and over stretches nobody heard it
 //! on, both ports, the ship itself in amber, and a card that is kept up to date.
-use crate::flights::{NOW_SECS, push_band};
+use crate::flights::{At, NOW_SECS, push_band};
 use crate::layers::{Extras, Info, Mark, Path};
+use crate::scene::Picked;
 use globecraft_core::{
     language::Lang,
     math::track_rgb,
@@ -12,6 +13,7 @@ use globecraft_data::{
     runtime::ServiceRuntime,
     vessels::{
         card,
+        class::VesselClass,
         sea_route::length_km,
         voyage::{SelectedShip, ShipPoint, along_globe, sailed_on, speed_share},
     },
@@ -24,8 +26,6 @@ const AHEAD: [u8; 3] = [235, 235, 235];
 const GAP: [u8; 3] = [170, 176, 186];
 const PORT: [u8; 3] = [255, 205, 110];
 const PORT_POINTS: f32 = 4.0;
-const SHIP: [u8; 3] = [255, 190, 60];
-const SHIP_POINTS: f32 = 6.0;
 /// The track's colour steps every this many knots.
 const SPEED_BAND_KNOTS: f64 = 1.0;
 /// Slower than this a ship's arrival is not worked out.
@@ -132,8 +132,8 @@ fn bands(ship: &SelectedShip, now: f64) -> Vec<crate::flights::Band> {
     bands
 }
 
-/// The ship's ports, and the ship itself above them.
-fn marks(ship: &SelectedShip, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
+/// The ship's ports.
+fn marks(ship: &SelectedShip, lang: Lang) -> Vec<Mark> {
     let here = ship.in_port.map(|(port, _)| port);
     let mut ports: Vec<_> = [ship.origin, ship.destination, here]
         .into_iter()
@@ -141,7 +141,7 @@ fn marks(ship: &SelectedShip, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
         .collect();
     ports.sort_by_key(|port| &port.code);
     ports.dedup_by_key(|port| &port.code);
-    let mark = |(lat, lon), colour, size, name: &str, mmsi: Option<&str>| Mark {
+    let mark = |(lat, lon), colour, size, name: &str| Mark {
         lat,
         lon,
         colour,
@@ -149,20 +149,13 @@ fn marks(ship: &SelectedShip, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
         label: Some(name.to_owned()),
         info: Info {
             title: name.to_owned(),
-            ship: mmsi.map(str::to_owned),
-            url: mmsi.map(page),
             ..Info::default()
         },
     };
-    let mut marks: Vec<Mark> = ports
+    ports
         .into_iter()
-        .map(|port| mark(port.at(), PORT, PORT_POINTS, port.name(lang), None))
-        .collect();
-    if let Some(at) = place(ship, unix, now) {
-        let name = ship.ship.as_ref().map_or("", |ship| ship.name.as_str());
-        marks.push(mark(at, SHIP, SHIP_POINTS, name, Some(&ship.mmsi)));
-    }
-    marks
+        .map(|port| mark(port.at(), PORT, PORT_POINTS, port.name(lang)))
+        .collect()
 }
 
 impl Extras {
@@ -200,10 +193,34 @@ impl Extras {
             .map_or(Vec::new(), |ship| paths(ship, unix, now))
     }
 
-    pub(crate) fn ship_marks(&self, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
+    pub(crate) fn ship_marks(&self, lang: Lang) -> Vec<Mark> {
         self.ship
             .selected()
-            .map_or(Vec::new(), |ship| marks(ship, unix, now, lang))
+            .map_or(Vec::new(), |ship| marks(ship, lang))
+    }
+
+    /// The selected ship where it is at the time shown.
+    pub(crate) fn picked_ship(&self, unix: f64, now: f64) -> Option<Picked<VesselClass>> {
+        let ship = self.ship.selected()?;
+        let (lat, lon) = place(ship, unix, now)?;
+        let known = ship.ship.as_ref();
+        let replay = (unix - now).abs() > NOW_SECS;
+        let course = replay
+            .then(|| ship.at(unix).map(|(_, _, course, _)| course))
+            .flatten()
+            .or_else(|| known.map(|ship| ship.course));
+        Some(Picked {
+            id: ship.mmsi.clone(),
+            name: known.map_or(String::new(), |ship| ship.name.clone()),
+            at: At {
+                lat,
+                lon,
+                height_km: 0.0,
+                heading_deg: course.unwrap_or(0.0),
+            },
+            class: VesselClass::from_code(known.and_then(|ship| ship.ship_type)),
+            length_m: known.and_then(|ship| ship.length_m),
+        })
     }
 
     /// The selected ship's voyage for the time ruler: its colours by speed, none where
@@ -290,11 +307,11 @@ mod tests {
         assert_eq!((of(GAP), of(AHEAD)), (1, 1));
         // At 12 knots before the stretch nobody heard it on, and after it.
         assert_eq!(lines.iter().filter(|line| !line.dashed).count(), 2);
-        let names: Vec<_> = marks(&ship, now, now, Lang::En)
+        let names: Vec<_> = marks(&ship, Lang::En)
             .into_iter()
             .map(|mark| mark.info.title)
             .collect();
-        assert_eq!(names, ["Antwerp", "Tanger-Med", "MAERSK LABERINTO"]);
+        assert_eq!(names, ["Antwerp", "Tanger-Med"]);
     }
 
     #[test]

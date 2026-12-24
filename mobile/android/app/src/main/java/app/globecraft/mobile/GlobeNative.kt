@@ -8,7 +8,7 @@ object GlobeNative {
 
     /** [tick]'s answer: keep ticking. */
     const val TICK_BUSY = 1
-    /** [tick]'s answer: a new frame is on screen, so its overlays changed. */
+    /** [tick]'s answer: a new frame is ready, with all that lies over it. */
     const val TICK_NEW_FRAME = 2
 
     /**
@@ -23,8 +23,10 @@ object GlobeNative {
         language: String,
     ): Long
     external fun destroy(handle: Long)
-    /** The Surface to draw into, or null when it is gone. */
-    external fun setSurface(handle: Long, surface: android.view.Surface?)
+    /** Copies the newest frame into [buffer]: its width shl 16 or its height, 0 if it could not. */
+    external fun frame(handle: Long, buffer: android.hardware.HardwareBuffer): Int
+    /** As [frame], into a direct buffer of [width] by [height] pixels. */
+    external fun frameInto(handle: Long, buffer: java.nio.ByteBuffer, width: Int, height: Int): Int
     external fun setSize(handle: Long, width: Int, height: Int, density: Float)
     external fun pan(handle: Long, dx: Float, dy: Float)
     external fun pinch(handle: Long, scale: Float, x: Float, y: Float)
@@ -41,8 +43,11 @@ object GlobeNative {
      * JSON object, and returns its JSON answer or null.
      */
     external fun call(handle: Long, name: String, args: String): String?
-    /** The frame's border segments in dp: x0, y0, x1, y1, kind for each. */
-    external fun lines(handle: Long): FloatArray?
+    /** The mesh over the frame, in parts: corners (x, y in px), a colour for each, triangles. */
+    external fun meshParts(handle: Long): Int
+    external fun meshPositions(handle: Long, part: Int): FloatArray?
+    external fun meshColours(handle: Long, part: Int): IntArray?
+    external fun meshIndices(handle: Long, part: Int): ShortArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }

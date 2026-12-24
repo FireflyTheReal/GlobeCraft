@@ -41,6 +41,8 @@
     <string name="statistics">Estatísticas do renderizador</string>
     <string name="timeline_now">Agora</string>
     <string name="aircraft">Aeronaves</string>
+    <string name="real_height">Altura real</string>
+    <string name="real_height_help">Aeronaves e satélites onde voam. Desligado: no chão abaixo deles.</string>
     <string name="clouds">Nuvens (no Wi-Fi)</string>
     <string name="stars">Estrelas, Lua e planetas</string>
     <string name="timeline_pause">Pausar</string>
@@ -111,6 +113,13 @@
     <string name="save_area">Salvar esta área</string>
     <string name="save_area_help">Arraste os cantos. Depois funciona sem conexão.</string>
     <string name="area_corner">Canto da área</string>
+    <string name="saved_areas">Áreas salvas</string>
+    <string name="new_area">Salvar uma nova área</string>
+    <string name="area_saved">%1$d MB salvos</string>
+    <string name="area_stopped">Parado em %1$d%%</string>
+    <string name="go_on">Continuar</string>
+    <string name="remove_area">Remover %1$s deste celular?</string>
+    <string name="area_too_wide">Larga demais para prédios 3D: cabem até cerca de 60 km de largura.</string>
     <string name="about_mb">Cerca de %1$d MB</string>
     <string name="saving">Salvando, %1$d%%</string>
     <string name="waits_for_wifi">Aguardando Wi-Fi</string>

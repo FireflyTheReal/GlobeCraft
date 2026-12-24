@@ -109,6 +109,7 @@ object Icons {
     const val SEARCH = "M10.5 4a6.5 6.5 0 1 0 .1 0zM15.300 15.300 20.500 20.500"
     const val LAYERS = "m12 3.500 8.500 4.750L12 13 3.500 8.250zM3.500 12 12 16.750 20.500 12M3.500 15.750 12 20.500l8.500-4.750"
     const val CLOSE = "M6 6l12 12M18 6 6 18"
+    const val ADD = "M12 5v14M5 12h14"
     const val BACK = "m15 5-7 7 7 7"
     const val ON = "m9 5 7 7-7 7"
     const val UP = "m6 15 6-6 6 6"
