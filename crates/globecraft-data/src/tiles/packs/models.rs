@@ -137,6 +137,7 @@ mod tests {
         lat: 52.0116,
         lon: 4.3571,
         radius_km: 1.0,
+        across_km: None,
         buildings: true,
         models: true,
     };

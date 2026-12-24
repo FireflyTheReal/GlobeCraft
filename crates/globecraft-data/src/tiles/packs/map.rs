@@ -129,6 +129,7 @@ fn plan_map(region: &Region) -> Vec<SetTile> {
         let tile_km = EQUATOR_KM * region.lat.to_radians().cos() / f64::from(1u32 << z);
         let around = Region {
             radius_km: region.radius_km.max(tile_km),
+            across_km: region.across_km.map(|km| km.max(tile_km)),
             ..*region
         };
         let mut level = Vec::new();
@@ -362,6 +363,7 @@ mod tests {
             lat: 50.73,
             lon: 7.1,
             radius_km: 10.0,
+            across_km: None,
             buildings: true,
             models: false,
         };
