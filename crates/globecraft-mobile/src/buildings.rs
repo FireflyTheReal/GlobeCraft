@@ -72,6 +72,11 @@ impl Buildings {
         self.arrived.swap(false, Ordering::AcqRel) || changed || fading
     }
 
+    /// Whether national models are still on their way.
+    pub fn loading(&self) -> bool {
+        self.models.loading()
+    }
+
     /// The input the frame worker projects them from, when any are loaded. The view
     /// is the frame's own pixels, one pixel a point.
     pub fn input(&self, look: FrameLook) -> Option<LiveInput> {

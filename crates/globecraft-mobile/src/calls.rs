@@ -37,6 +37,15 @@ impl Layers {
     }
 }
 
+/// The part of the frame `args` names by its corners (points), if it does.
+fn part(args: &Value) -> Option<emath::Rect> {
+    let at = |key: &str| number(args, key).map(|value| value as f32);
+    Some(emath::Rect::from_two_pos(
+        emath::pos2(at("x0")?, at("y0")?),
+        emath::pos2(at("x1")?, at("y1")?),
+    ))
+}
+
 impl Globe {
     /// Runs the call `name` with `args` (a JSON object; empty or invalid counts as
     /// `{}`). See the match below for the names and what they answer.
@@ -83,6 +92,12 @@ impl Globe {
                     return None;
                 };
                 self.fly_to(lat, lon, number(&args, "alt").unwrap_or(self.cam.alt));
+                return None;
+            }
+            "set_pin" => {
+                if let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) {
+                    self.pin = Some((lat, lon));
+                }
                 return None;
             }
             "clear_pin" => {
@@ -153,7 +168,8 @@ impl Globe {
                 self.station_passes();
                 return None;
             }
-            "download_region" => json!({ "tiles": self.download_region() }),
+            "download_region" => json!({ "tiles": self.download_region(part(&args)) }),
+            "region_tiles" => json!({ "tiles": self.region_tiles(part(&args)) }),
             "cancel_download" => {
                 self.cancel_download();
                 return None;
@@ -215,6 +231,12 @@ impl Globe {
                 self.measure_add(x as f32, y as f32);
                 return Some(self.measure_json());
             }
+            "measure_from" => {
+                if let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) {
+                    self.measure_from(lat, lon);
+                }
+                return None;
+            }
             "measure_undo" => {
                 self.measure_undo();
                 return Some(self.measure_json());
@@ -228,6 +250,19 @@ impl Globe {
                 return Some(self.measure_json());
             }
             "measure" => return Some(self.measure_json()),
+            "measure_mark" => return self.measure_mark(number(&args, "share").unwrap_or(0.0)),
+            "view" => return Some(self.view_json()),
+            "set_alt" => {
+                self.set_altitude(number(&args, "km").unwrap_or(0.0));
+                return None;
+            }
+            "slide_time" => {
+                self.slide_time(number(&args, "secs").unwrap_or(0.0));
+                return None;
+            }
+            "trip" => return self.trip_json(),
+            "select_plane" => return self.select_plane(text(&args, "hex")),
+            "plane_card" => return self.plane_card(),
             "live" => json!({ "live": self.live(), "wind": self.wind_on() }),
             "set_key" => {
                 globecraft_data::keys::set(text(&args, "id"), text(&args, "key"));
@@ -257,6 +292,7 @@ impl Globe {
             "fling" => {
                 let n = |key: &str| number(&args, key).unwrap_or(0.0) as f32;
                 self.fling((n("vx"), n("vy")), n("zoom"), n("x"), n("y"));
+                self.fling_turn(n("turn"), n("tilt"));
                 return None;
             }
             "stop_fling" => {

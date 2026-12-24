@@ -2,7 +2,7 @@
 //! station's passes, offline areas, picking, markers, sharing and links.
 
 use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, offline};
-use emath::pos2;
+use emath::{Rect, pos2};
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
 use std::sync::Arc;
 
@@ -32,6 +32,8 @@ pub(crate) fn read_my_places(
 /// Heights sampled along the ruler, and what picks their elevation level.
 const PROFILE_SAMPLES: usize = 120;
 const DEM_TILE_SAMPLES: f64 = 256.0;
+/// The finest elevation level a marked point's height is read at.
+const MARK_ZOOM: u8 = 14;
 const EARTH_CIRCUMFERENCE_KM: f64 = 40_075.0;
 /// The Antarctic claims' names show while the camera is south of this latitude.
 const ANTARCTIC_NAMES_NORTH_OF_DEG: f64 = -35.0;
@@ -59,6 +61,7 @@ struct PlaneOnScreen {
     class: globecraft_data::aircraft::AircraftClass,
     hex: String,
     details: serde_json::Value,
+    picked: bool,
 }
 
 impl Globe {
@@ -115,13 +118,12 @@ impl Globe {
         self.changed = true;
     }
 
-    /// Fetches the imagery and elevation around the view for use offline; returns the
-    /// tiles it takes (0 when the view shows no ground).
-    pub fn download_region(&mut self) -> usize {
-        let Some(shown) = &self.shown else {
-            return 0;
-        };
-        let rect = shown.rect;
+    /// The box of the globe that `part` of the frame shown (points; all of it when
+    /// none) covers, and how wide the view is (km); None where it shows no ground.
+    fn region_shown(&self, part: Option<Rect>) -> Option<(offline::Region, f64)> {
+        let shown = self.shown.as_ref()?;
+        let rect = part.map_or(shown.rect, |part| part.intersect(shown.rect));
+        let placer = self.placer()?;
         let corners = [
             rect.left_top(),
             rect.right_top(),
@@ -129,12 +131,9 @@ impl Globe {
             rect.right_bottom(),
             rect.center(),
         ];
-        let points: Vec<_> = corners
-            .iter()
-            .filter_map(|&p| shown.basis.pick(rect, p))
-            .collect();
+        let points: Vec<_> = corners.iter().filter_map(|&at| placer.pick(at)).collect();
         if points.is_empty() {
-            return 0;
+            return None;
         }
         let (mut south, mut north) = (90.0_f64, -90.0_f64);
         let (mut west, mut east) = (180.0_f64, -180.0_f64);
@@ -157,7 +156,28 @@ impl Globe {
             north,
             east,
         };
-        let across = view_km.max(shown.alt_km);
+        // A part of the frame is kept as finely as the whole of it would be.
+        let across = if part.is_some() {
+            view_km
+        } else {
+            view_km.max(shown.alt_km)
+        };
+        Some((region, across))
+    }
+
+    /// The tiles [`Self::download_region`] would take for `part` of the frame.
+    pub fn region_tiles(&self, part: Option<Rect>) -> usize {
+        self.region_shown(part).map_or(0, |(region, across)| {
+            offline::region_keys(region, across).len()
+        })
+    }
+
+    /// Fetches the imagery and elevation around the view, or in `part` of its frame, for
+    /// use offline; returns the tiles it takes (0 when it shows no ground).
+    pub fn download_region(&mut self, part: Option<Rect>) -> usize {
+        let Some((region, across)) = self.region_shown(part) else {
+            return 0;
+        };
         // Shown as it is kept: the open imagery, not the basemap chosen before.
         self.set_basemap(globecraft_data::tiles::Provider::Sentinel2.code());
         self.offline.start(region, across)
@@ -170,15 +190,14 @@ impl Globe {
     /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
     /// or None off the globe.
     pub fn pick(&mut self, x: f32, y: f32) -> Option<String> {
-        let shown = self.shown.as_ref()?;
-        let (lat, lon) = shown.basis.pick(shown.rect, pos2(x, y))?;
+        let (lat, lon) = self.placer()?.pick(pos2(x, y))?;
         let country = self.boundaries.data.country_name_at(lat, lon, self.lang);
         let elevation = self.cache.loaded_elevation_m(lat, lon, 14);
         let local_time = self.extras.local_time(lat, lon, self.scene_unix());
         Some(
             serde_json::json!({
                 "lat": lat, "lon": lon, "country": country, "elevation_m": elevation,
-                "local_time": local_time,
+                "local_time": local_time, "town": self.picked_town(x, y),
             })
             .to_string(),
         )
@@ -283,21 +302,15 @@ impl Globe {
         self.sight = on;
     }
 
-    /// Where (`lat`, `lon`) is on the frame shown, in points; None behind the globe.
-    pub fn project(&self, lat: f64, lon: f64) -> Option<(f32, f32)> {
-        let shown = self.shown.as_ref()?;
-        let p = shown
-            .basis
-            .project(shown.basis.surface_position(lat, lon), shown.rect)?;
-        shown.rect.contains(p).then_some((p.x, p.y))
-    }
-
     /// Markers on the frame shown, as JSON `[{"x","y","k","t"}]`: `k` is `me` (with
     /// `r`, the accuracy radius in points), `pin`, `place` or `station`.
     pub fn markers_json(&self) -> String {
         let mut out = Vec::new();
+        let Some(placer) = self.placer() else {
+            return "[]".to_owned();
+        };
         if let Some((lat, lon, accuracy)) = self.location
-            && let Some((x, y)) = self.project(lat, lon)
+            && let Some((x, y)) = placer.on_frame(lat, lon)
         {
             let points_per_km = self.shown.as_ref().map_or(0.0, |s| {
                 f64::from(s.rect.height()) / (s.alt_km.max(0.01) * 1.15)
@@ -306,24 +319,24 @@ impl Globe {
             out.push(serde_json::json!({ "x": x, "y": y, "k": "me", "r": r }));
         }
         if let Some((lat, lon)) = self.pin
-            && let Some((x, y)) = self.project(lat, lon)
+            && let Some((x, y)) = placer.on_frame(lat, lon)
         {
             out.push(serde_json::json!({ "x": x, "y": y, "k": "pin" }));
         }
         for place in self.places.iter().chain(&self.my_places) {
-            if let Some((x, y)) = self.project(place.lat, place.lon) {
+            if let Some((x, y)) = placer.on_frame(place.lat, place.lon) {
                 out.push(serde_json::json!({ "x": x, "y": y, "k": "place", "t": place.name }));
             }
         }
         if let Some((lat, lon)) = self.station.position(Self::now_unix())
-            && let Some((x, y)) = self.project(lat, lon)
+            && let Some((x, y)) = placer.on_frame(lat, lon)
         {
             out.push(serde_json::json!({ "x": x, "y": y, "k": "station", "t": "ISS" }));
         }
         for plane in self.planes_on_screen() {
             out.push(serde_json::json!({
                 "x": plane.x, "y": plane.y, "k": "plane", "a": plane.angle,
-                "c": crate::planes::kind(plane.class), "i": plane.hex,
+                "c": crate::planes::kind(plane.class), "i": plane.hex, "s": plane.picked,
             }));
         }
         for (x, y, mark) in self.marks_on_screen() {
@@ -336,11 +349,16 @@ impl Globe {
             out.push(dot);
         }
         for &(lat, lon) in self.ruler.points() {
-            if let Some((x, y)) = self.project(lat, lon) {
+            if let Some((x, y)) = placer.on_frame(lat, lon) {
                 out.push(
                     serde_json::json!({ "x": x, "y": y, "k": "dot", "c": "#ffffff", "r": 4.0 }),
                 );
             }
+        }
+        if let Some((lat, lon)) = self.profile_mark
+            && let Some((x, y)) = placer.on_frame(lat, lon)
+        {
+            out.push(serde_json::json!({ "x": x, "y": y, "k": "dot", "c": "#ffbe3c", "r": 7.0 }));
         }
         serde_json::Value::Array(out).to_string()
     }
@@ -352,6 +370,9 @@ impl Globe {
             .extras
             .marks(&self.cam, unix, Self::now_unix(), self.lang);
         marks.extend(self.extras.ship_marks(unix, Self::now_unix(), self.lang));
+        if let Some(flight) = self.picked_flight.selected() {
+            marks.extend(crate::flights::marks(flight));
+        }
         // The Antarctic claims' names go with the place names, as on the desktop.
         if self.layers.labels && self.cam.lat < ANTARCTIC_NAMES_NORTH_OF_DEG {
             marks.extend(
@@ -373,10 +394,13 @@ impl Globe {
                     }),
             );
         }
+        let Some(placer) = self.placer() else {
+            return Vec::new();
+        };
         marks
             .into_iter()
             .filter_map(|mark| {
-                let (x, y) = self.project(mark.lat, mark.lon)?;
+                let (x, y) = placer.on_frame(mark.lat, mark.lon)?;
                 Some((x, y, mark))
             })
             .collect()
@@ -428,14 +452,27 @@ impl Globe {
             .into_iter()
             .filter(|_| !self.sight)
         {
+            // Points between its ends, so the line lies on the relief.
+            let between = globecraft_core::profile::sample(
+                std::iter::once(path.as_slice()),
+                EarthModel::default(),
+                PROFILE_SAMPLES,
+            );
+            let points = match between.len() {
+                0 | 1 => path,
+                _ => between.iter().map(|point| (point.lat, point.lon)).collect(),
+            };
             paths.push(crate::layers::Path {
-                points: path,
+                points,
                 colour: [255, 255, 255],
                 width: 2.5,
                 dashed: false,
             });
         }
         let mut out = Vec::new();
+        let Some(placer) = self.placer() else {
+            return "[]".to_owned();
+        };
         for path in &paths {
             let mut run: Vec<f32> = Vec::new();
             let mut flush = |run: &mut Vec<f32>| {
@@ -447,51 +484,80 @@ impl Globe {
                 run.clear();
             };
             for &(lat, lon) in &path.points {
-                match self.project_unclipped(lat, lon) {
+                match placer.anywhere(lat, lon) {
                     Some((x, y)) => run.extend_from_slice(&[x, y]),
                     None => flush(&mut run),
                 }
             }
             flush(&mut run);
         }
+        for path in self.flight_paths() {
+            let mut run: Vec<f32> = Vec::new();
+            for &(lat, lon, height_km) in &path.points {
+                if let Some((x, y)) = placer.in_the_air(lat, lon, height_km) {
+                    run.extend_from_slice(&[x, y]);
+                }
+            }
+            if run.len() >= 4 {
+                out.push(serde_json::json!({
+                    "c": hex(path.colour), "w": path.width, "d": path.dashed, "p": run,
+                }));
+            }
+        }
         serde_json::Value::Array(out).to_string()
-    }
-
-    /// Where (`lat`, `lon`) is on the frame shown, in points, also off its edges; None
-    /// behind the globe.
-    fn project_unclipped(&self, lat: f64, lon: f64) -> Option<(f32, f32)> {
-        let shown = self.shown.as_ref()?;
-        let p = shown
-            .basis
-            .project(shown.basis.surface_position(lat, lon), shown.rect)?;
-        Some((p.x, p.y))
     }
 
     // --- Measure -------------------------------------------------------------------
 
     /// Adds the point under (`x`, `y`) to the ruler; false off the globe.
     pub fn measure_add(&mut self, x: f32, y: f32) -> bool {
-        let Some(shown) = &self.shown else {
+        let Some(at) = self.placer().and_then(|placer| placer.pick(pos2(x, y))) else {
             return false;
         };
-        let Some(at) = shown.basis.pick(shown.rect, pos2(x, y)) else {
-            return false;
-        };
+        self.profile_mark = None;
         self.ruler.add_point(at, false);
         true
     }
 
+    /// Starts the ruler anew at a known place.
+    pub fn measure_from(&mut self, lat: f64, lon: f64) {
+        self.measure_clear();
+        self.ruler.add_point((lat, lon), false);
+    }
+
     pub fn measure_undo(&mut self) {
+        self.profile_mark = None;
         self.ruler.undo();
     }
 
     pub fn measure_clear(&mut self) {
+        self.profile_mark = None;
         self.ruler.clear();
     }
 
     /// Closes the ruler's path into an area (three points or more) or opens it.
     pub fn measure_close(&mut self, closed: bool) {
         self.ruler.set_closed(closed);
+    }
+
+    /// Marks the point at `share` (0 to 1) of the height profile on the globe:
+    /// `{"m","km"}`, its height (null until loaded) and how far along it is.
+    pub fn measure_mark(&mut self, share: f64) -> Option<String> {
+        let paths = self.ruler.measured_paths();
+        let points = globecraft_core::profile::sample(
+            paths.iter().map(Vec::as_slice),
+            EarthModel::default(),
+            PROFILE_SAMPLES,
+        );
+        let last = points.len().checked_sub(1)?;
+        let point = &points[(share.clamp(0.0, 1.0) * last as f64).round() as usize];
+        self.profile_mark = Some((point.lat, point.lon));
+        let metres = self
+            .cache
+            .loaded_elevation_m(point.lat, point.lon, MARK_ZOOM);
+        Some(
+            serde_json::json!({ "m": metres.map(f32::round), "km": point.distance_km }).to_string(),
+        )
     }
 
     /// `{"points","km","area_km2"?,"closed"}`.
@@ -553,20 +619,40 @@ impl Globe {
         let (aircraft, placed) = self
             .planes
             .now(Self::now_unix(), self.cam.lat, self.cam.lon);
+        let Some(placer) = self.placer() else {
+            return Vec::new();
+        };
+        let picked = self.picked_flight.selected().map(|flight| &*flight.hex);
+        // At another time the picked aircraft is where its track had it then.
+        let then = self.picked_then();
+        let place = |lat: f64, lon: f64, height_km: f64, heading: f64| {
+            let at = placer
+                .in_the_air(lat, lon, height_km)
+                .filter(|&at| placer.contains(at))?;
+            // A point a kilometre ahead gives its heading on screen, tilted or not.
+            let (ahead_lat, ahead_lon) = globecraft_core::math::destination(lat, lon, heading, 1.0);
+            let angle = placer
+                .in_the_air(ahead_lat, ahead_lon, height_km)
+                .map_or(heading as f32, |(ax, ay)| {
+                    (ax - at.0).atan2(-(ay - at.1)).to_degrees()
+                });
+            Some((at, angle))
+        };
         placed
             .iter()
             .filter_map(|at| {
-                let (lat, lon) = (at.lat, at.lon);
                 let plane = &aircraft[at.index];
-                let (x, y) = self.project(lat, lon)?;
-                // A point a kilometre ahead gives its heading on screen, tilted or not.
-                let (ahead_lat, ahead_lon) =
-                    globecraft_core::math::destination(lat, lon, plane.heading_deg, 1.0);
-                let angle = self
-                    .project(ahead_lat, ahead_lon)
-                    .map_or(plane.heading_deg as f32, |(ax, ay)| {
-                        (ax - x).atan2(-(ay - y)).to_degrees()
-                    });
+                let picked = picked == Some(&*plane.hex);
+                let ((x, y), angle) = match (picked, &then) {
+                    (true, Some(then)) => {
+                        place(then.lat, then.lon, then.height_km, then.heading_deg)?
+                    }
+                    _ => {
+                        let feet = plane.altitude_feet.unwrap_or(0.0).max(0.0);
+                        let height_km = feet * crate::flights::KM_PER_FOOT;
+                        place(at.lat, at.lon, height_km, plane.heading_deg)?
+                    }
+                };
                 Some(PlaneOnScreen {
                     x,
                     y,
@@ -574,6 +660,7 @@ impl Globe {
                     class: plane.class,
                     hex: plane.hex.to_string(),
                     details: crate::planes::details(plane),
+                    picked,
                 })
             })
             .collect()
@@ -685,13 +772,15 @@ impl Globe {
                 serde_json::json!({ "k": "station", "lat": lat, "lon": lon }),
             );
         }
-        for place in self.places.iter().chain(&self.my_places) {
+        let files = self.places.iter().map(|place| (place, None));
+        let mine = self.my_places.iter().enumerate();
+        for (place, mine) in files.chain(mine.map(|(n, place)| (place, Some(n)))) {
             if let Some((px, py)) = self.project(place.lat, place.lon) {
                 offer(
                     near(px, py),
                     serde_json::json!({
                         "k": "place", "name": place.name, "desc": place.desc,
-                        "lat": place.lat, "lon": place.lon,
+                        "lat": place.lat, "lon": place.lon, "mine": mine,
                     }),
                 );
             }

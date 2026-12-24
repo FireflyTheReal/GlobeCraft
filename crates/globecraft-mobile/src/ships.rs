@@ -1,12 +1,18 @@
 //! The ship picked on the globe, shown as the desktop shows it: its voyage since it left
 //! port coloured by speed, the way by sea ahead of it and over stretches nobody heard it
 //! on, both ports, the ship itself in amber, and a card that is kept up to date.
+use crate::flights::{NOW_SECS, push_band};
 use crate::layers::{Extras, Info, Mark, Path};
-use globecraft_core::{language::Lang, math::track_rgb, units::DistanceUnits};
+use globecraft_core::{
+    language::Lang,
+    math::track_rgb,
+    units::{DistanceUnits, KMH_PER_KNOT},
+};
 use globecraft_data::{
     runtime::ServiceRuntime,
     vessels::{
         card,
+        sea_route::length_km,
         voyage::{SelectedShip, ShipPoint, along_globe, sailed_on, speed_share},
     },
 };
@@ -22,8 +28,8 @@ const SHIP: [u8; 3] = [255, 190, 60];
 const SHIP_POINTS: f32 = 6.0;
 /// The track's colour steps every this many knots.
 const SPEED_BAND_KNOTS: f64 = 1.0;
-/// The time shown is the present within this many seconds.
-const NOW_SECS: f64 = 60.0;
+/// Slower than this a ship's arrival is not worked out.
+const SAILING_KNOTS: f64 = 1.0;
 
 /// A ship's page on the web.
 pub(crate) fn page(mmsi: &str) -> String {
@@ -103,6 +109,29 @@ fn paths(ship: &SelectedShip, unix: f64, now: f64) -> Vec<Path> {
     paths
 }
 
+/// See [`Extras::ship_bands`].
+fn bands(ship: &SelectedShip, now: f64) -> Vec<crate::flights::Band> {
+    let mut bands = Vec::new();
+    for [a, b] in ship.track.array_windows::<2>() {
+        let band = a
+            .speed_knots
+            .map(|knots| (knots / SPEED_BAND_KNOTS).round() * SPEED_BAND_KNOTS);
+        let colour = (!b.after_gap).then(|| track_rgb(speed_share(band)));
+        push_band(&mut bands, (a.unix, b.unix, colour));
+    }
+    let knots = ship.ship.as_ref().and_then(|ship| ship.speed_knots);
+    if let (Some(at), Some(knots)) = (
+        place(ship, now, now),
+        knots.filter(|knots| *knots > SAILING_KNOTS),
+    ) {
+        let km = length_km(&ship.ahead_from(at));
+        if km > 0.0 {
+            bands.push((now, now + km / (knots * KMH_PER_KNOT) * 3_600.0, None));
+        }
+    }
+    bands
+}
+
 /// The ship's ports, and the ship itself above them.
 fn marks(ship: &SelectedShip, unix: f64, now: f64, lang: Lang) -> Vec<Mark> {
     let here = ship.in_port.map(|(port, _)| port);
@@ -175,6 +204,14 @@ impl Extras {
         self.ship
             .selected()
             .map_or(Vec::new(), |ship| marks(ship, unix, now, lang))
+    }
+
+    /// The selected ship's voyage for the time ruler: its colours by speed, none where
+    /// nobody heard it and for the way still ahead.
+    pub(crate) fn ship_bands(&self, now: f64) -> Vec<crate::flights::Band> {
+        self.ship
+            .selected()
+            .map_or(Vec::new(), |ship| bands(ship, now))
     }
 
     /// Where the selected ship is, if it is the one with this MMSI.

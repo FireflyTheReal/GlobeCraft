@@ -18,6 +18,7 @@ the app shows the matching attribution on screen while a source is in use.
 | Bohème Star projection by Dr.-Ing. Rolf Böhm ([boehmwanderkarten.de](https://www.boehmwanderkarten.de/kartographie/is_netze_stars.html)) | The geometry of both logos: Bloom (5 tips) and the app icon (infinitely many tips), computed by `scripts/generate_logos.py` | Projection formulas published by the author |
 | [Natural Earth](https://www.naturalearthdata.com/) 1:110m physical land | The continents in the logos, downloaded by the logo script from the official site | Public domain |
 | [Manrope](https://github.com/sharanda/manrope) by Mikhail Sharanda | The GlobeCraft wordmark, converted to outlines | SIL Open Font License 1.1 |
+| [Barlow](https://github.com/jpt/barlow) by Jeremy Tribby | The text of the Android app (Regular, Medium and SemiBold); its licence is in the app (`licences/Barlow-OFL.txt`) | SIL Open Font License 1.1 |
 
 ## Imagery and terrain
 

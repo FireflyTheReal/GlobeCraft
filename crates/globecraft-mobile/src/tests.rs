@@ -699,3 +699,127 @@ fn live_ship_shows_its_voyage() {
     g.call("select_ship", r#"{"mmsi":""}"#);
     assert!(g.ship_card().is_none() && g.extras.ship_paths(now, now).is_empty());
 }
+
+/// The height scale sets the camera's height, held to its limits.
+#[test]
+fn the_height_scale_sets_the_height() {
+    let mut g = globe();
+    let at = (g.cam.lat, g.cam.lon);
+    g.call("set_alt", r#"{"km":120}"#);
+    assert!((g.cam.alt - 120.0).abs() < 1e-6, "{}", g.cam.alt);
+    assert!((g.cam.lat - at.0).abs() < 1e-6 && (g.cam.lon - at.1).abs() < 1e-6);
+    g.call("set_alt", r#"{"km":0}"#);
+    assert!((g.cam.alt - 120.0).abs() < 1e-6, "nonsense changes nothing");
+    g.call("set_alt", r#"{"km":1e-9}"#);
+    assert!(g.cam.alt > 0.0001);
+}
+
+/// Two fingers let go while turning or tilting: the globe goes on, then stops.
+#[test]
+fn turning_and_tilting_glide_on() {
+    let mut g = globe();
+    g.cam.alt = 5.0;
+    g.cam.tilt = 20.0;
+    let start = (g.cam.heading, g.cam.tilt);
+    g.call("fling", r#"{"turn":90,"tilt":30}"#);
+    for _ in 0..200 {
+        g.coast(0.016);
+    }
+    let turned = (g.cam.heading - start.0 + 540.0).rem_euclid(360.0) - 180.0;
+    assert!((-40.0..-15.0).contains(&turned), "{turned}");
+    assert!(g.cam.tilt > start.1 + 4.0, "{}", g.cam.tilt);
+    assert!(g.momentum.is_none(), "it stops");
+}
+
+/// The view's name and an unpicked trip.
+#[test]
+fn the_view_answers_the_controls() {
+    let mut g = globe();
+    let view: serde_json::Value = serde_json::from_str(&g.call("view", "").unwrap()).unwrap();
+    assert_eq!(view["earth"], true);
+    assert!(view["name"].is_null());
+    assert!(g.call("trip", "").is_none());
+    assert!(g.call("select_plane", r#"{"hex":""}"#).is_none());
+    assert_eq!(g.call("region_tiles", "").unwrap(), r#"{"tiles":0}"#);
+}
+
+/// In a tilted view of the Alps a place stands where its name does, and picking there
+/// finds it again (it stood 95 points lower, where sea level would be).
+#[test]
+#[ignore = "uses the network"]
+fn live_points_stand_on_the_relief() {
+    let mut g = globe();
+    g.set_size(822, 1782, 2.0);
+    g.cam = Cam {
+        lat: 46.008,
+        lon: 7.767,
+        heading: 160.0,
+        alt: 12.5,
+        tilt: 42.0,
+        look_up: 0.0,
+    };
+    g.call("metered", r#"{"on":false}"#);
+    g.call(
+        "set_layers",
+        r#"{"relief":true,"labels":true,"borders":false}"#,
+    );
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut last = Instant::now();
+    while Instant::now() < deadline && last.elapsed() < Duration::from_secs(10) {
+        if g.tick() {
+            last = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let labels = &g.overlays().labels;
+    let name = labels.iter().find(|label| label.text == "Zermatt").unwrap();
+    let (x, y) = g.project(46.0207, 7.7491).unwrap();
+    println!("name at {} {}, place at {x} {y}", name.x, name.y);
+    assert!((x - name.x).hypot(y - name.y) < 25.0);
+    let picked: serde_json::Value = serde_json::from_str(&g.pick(x, y).unwrap()).unwrap();
+    println!("{picked}");
+    assert!((picked["lat"].as_f64().unwrap() - 46.0207).abs() < 0.001);
+    assert!((picked["lon"].as_f64().unwrap() - 7.7491).abs() < 0.001);
+    assert_eq!(picked["town"], "Zermatt");
+}
+
+/// A live aircraft picked: its card, track and trip.
+#[test]
+#[ignore = "uses the network"]
+fn live_aircraft_shows_its_track() {
+    let mut g = globe();
+    g.set_size(822, 1782, 2.0);
+    (g.cam.lat, g.cam.lon, g.cam.alt) = (50.0, 9.0, 900.0);
+    g.call("set_layers", r#"{"aircraft":true}"#);
+    let wait = |g: &mut Globe, secs: u64, done: &dyn Fn(&Globe) -> bool| {
+        let until = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < until && !done(g) {
+            g.tick();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    wait(&mut g, 60, &|g| !g.planes.aircraft().is_empty());
+    let list = g.planes.aircraft();
+    println!("{} aircraft, {:?}", list.len(), g.planes.error());
+    let plane = list
+        .iter()
+        .find(|p| p.altitude_feet.is_some_and(|feet| feet > 25_000.0) && p.callsign.len() > 4)
+        .unwrap();
+    let hex = plane.hex.to_string();
+    g.select_plane(&hex).unwrap();
+    wait(&mut g, 30, &|g| {
+        g.picked_flight
+            .selected()
+            .is_some_and(|flight| flight.route_known && !flight.track.is_empty())
+    });
+    let flight = g.picked_flight.selected().unwrap();
+    println!("{} points, {:?}", flight.track.len(), flight.error);
+    println!("{}", g.plane_card().unwrap());
+    if flight.track.is_empty() {
+        println!("no track from here: {:?}", g.trip_json());
+        return;
+    }
+    let trip = g.trip_json().unwrap();
+    println!("{}", &trip[..trip.len().min(400)]);
+    assert!(g.flight_paths().len() > 1);
+}

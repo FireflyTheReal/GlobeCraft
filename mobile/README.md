@@ -24,17 +24,20 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   where the device passes its check (else the CPU).
 - **Gestures:** one finger turns the globe; two fingers pinch to zoom and twist to
   rotate, or drag up or down together to tilt; double-tap zooms in, a two-finger tap
-  zooms out; touch and hold shows the place under the finger (coordinates, country,
-  elevation, share).
-- **Search** on top: places by name (Nominatim), or a pasted `globecraft://view` link.
-- **Borders and names**, drawn by the app over the frame with the system's fonts and
-  text size.
-- **Buttons:** Layers; the compass (turns with the map, a tap turns north up); My
-  Location (a second tap makes the map turn with the phone).
-- **The timeline:** a slim bar that moves the sun a day either way.
-- **The sheet**, at three heights: search results, layers (map, relief, borders, names,
-  sunlight, night lights, the space station), a place's details, the space station's
-  passes over you, places from a KML file, settings.
+  zooms out; touch and hold shows the place under the finger. The globe's turn, twist
+  and tilt, both rulers and every list glide on after the finger lets go.
+- **The pill** at the bottom (Android): search, the time ruler and the layers. The ruler
+  moves the time shown (the sun, a ship's or an aircraft's way) and settles on Now when let go near it; its colours are the daylight of the place looked at, or the
+  speed or height along the picked trip. What is picked, a tool or a page of lines grows
+  out of the pill's top.
+- **The side pane** (Android): the "<" at the top right, or the pill's layers button. All
+  layers in groups, and the tools. Swiped left it fills the screen and tells what each
+  layer is; swiped right it closes.
+- **The height scale** at the right edge (Android): drag it to rise or come down.
+- **Search:** places by name (Nominatim), a pasted `globecraft://view` link, and every
+  layer and tool by its name.
+- **Borders and names**, drawn by the app over the frame, in the system's text size.
+- The iPad app still has the older controls (buttons and a sheet).
 - **Phone features:** your location; the compass; the space station's position and its
   next passes over you (from CelesTrak's orbit, computed on the device); offline areas
   (the imagery and relief around the view, a few levels finer, kept in the disk cache);
@@ -43,8 +46,8 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
 - **Live and sky layers:** aircraft round the view (tap one for its flight), today's
   clouds (loaded on Wi-Fi), the rain radar, the stars with the Moon and the planets
   behind the globe; the timeline plays a day of sun.
-- **My places:** touch and hold, Save place; Layers › My places lists them (a long
-  press on Android or a swipe on the iPad removes one). Kept in `my-places.kml` in the
+- **My places:** touch and hold, Save; Tools › My places lists them (a place's card
+  removes it on Android, a swipe on the iPad). Kept in `my-places.kml` in the
   app's folder.
 - **Settings:** sharpness while moving (Julien's slider), look around with the phone,
   the renderer statistics line, share the run log.
@@ -53,9 +56,8 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   decoded tiles go (the disk keeps them). The startup overview and offline areas wait
   for an unmetered network.
 
-Not yet: ships (the worldwide feed is too large for a phone) and the desktop's other
-live layers; the GPU's picture handed to the window directly (frames are still copied
-into it once); AR.
+Not yet: 3D buildings in saved areas; the GPU's picture handed to the window directly
+(frames are still copied into it once); AR.
 
 ## Android
 

@@ -1,0 +1,250 @@
+package app.globecraft.mobile
+
+import android.content.Intent
+import android.net.Uri
+import android.view.HapticFeedbackConstants
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/*
+ * What is picked on the globe, as the pill's card: a place, a ship or an aircraft (kept
+ * up to date, its trip on the ruler), a point of a feed; and the measured line.
+ */
+
+/** A JSON text, or null when it is missing, null or empty. */
+internal fun JSONObject.words(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+private fun JSONArray?.lines(): List<String> = this?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList()
+
+/** A tap on the globe: a point of the measured line, or what stands there. */
+internal fun MainActivity.tapGlobe(x: Float, y: Float) {
+    if (ui.area != null) return
+    if (ui.measured != null) {
+        globe.call("measure_add", "x" to x, "y" to y)
+        feel(HapticFeedbackConstants.CLOCK_TICK)
+        refreshMeasure()
+        return
+    }
+    val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
+    feel(HapticFeedbackConstants.CLOCK_TICK)
+    when (marker.optString("k")) {
+        "plane" -> pickPlane(marker.optString("hex"))
+        "info" -> marker.words("ship")?.let { pickShip(it, marker) } ?: pickInfo(marker)
+        "station" -> askPasses()
+        "place" -> pickPlace(marker.optString("name"), marker.words("desc"), marker.optDouble("lat"), marker.optDouble("lon"),
+            kept = if (marker.isNull("mine")) null else marker.optInt("mine"))
+    }
+}
+
+/** A card takes the place of the one before, whose trip and pin go. */
+private fun MainActivity.pick(card: Card, open: Boolean = false) {
+    ui.page = null
+    ui.pane = if (ui.pane == Pane.FULL) Pane.CLOSED else ui.pane
+    ui.card = card
+    ui.tray = if (open) Tray.FACTS else Tray.NONE
+}
+
+private fun MainActivity.link(url: String?): Act? = url?.takeIf { it.startsWith("http") }?.let {
+    Act(getString(R.string.open_link), Icons.SHARE) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+}
+
+// --- Places -------------------------------------------------------------------------
+
+/** The place under a finger held on the globe. */
+internal fun MainActivity.holdGlobe(x: Float, y: Float) {
+    if (ui.area != null || ui.measured != null) return
+    val place = globe.call("pick", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
+    feel(HapticFeedbackConstants.LONG_PRESS)
+    val country = place.words("country")
+    val town = place.words("town")
+    val metres = if (place.isNull("elevation_m")) null else "%,d m".format(place.getDouble("elevation_m").roundToInt())
+    val (lat, lon) = place.getDouble("lat") to place.getDouble("lon")
+    letGo()
+    globe.call("set_pin", "lat" to lat, "lon" to lon)
+    pickPlace(
+        town ?: country ?: getString(R.string.place),
+        listOfNotNull(country.takeIf { town != null }, metres, place.words("local_time")).joinToString(", ").ifEmpty { null },
+        lat, lon, open = true,
+    )
+    refreshMarkers()
+}
+
+/** [kept]: which of my places it is, if it is one. */
+internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, lon: Double, open: Boolean = false, kept: Int? = null) {
+    val spot = String.format(Locale.ROOT, "%.5f, %.5f", lat, lon)
+    lateinit var card: (Boolean) -> Card
+    card = { saved ->
+        Card(
+            id = "place", title = name, sub = about ?: spot, lines = listOfNotNull(about?.let { spot }),
+            main = when {
+                kept != null -> Act(getString(R.string.remove)) { removePlace(kept, name) }
+                saved -> Act(getString(R.string.saved)) {}
+                else -> Act(getString(R.string.save)) { askPlaceName(name, lat, lon) { if (ui.card?.title == name) ui.card = card(true) } }
+            },
+            mainOn = saved && kept == null,
+            acts = listOf(
+                Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3)) },
+                Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
+                Act(getString(R.string.view_from_here), Icons.EYE) {
+                    globe.call("viewshed", "lat" to lat, "lon" to lon)
+                    wake()
+                    showViewshed()
+                },
+                Act(getString(R.string.share), Icons.SHARE) {
+                    shareText("$spot\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f".format(Locale.ROOT, lat, lon), name)
+                },
+            ),
+        )
+    }
+    pick(card(false), open)
+}
+
+/** What is seen from a place: the share once swept; letting it go clears it. */
+internal fun MainActivity.showViewshed() {
+    val state = globe.call("viewshed_state")?.let { JSONObject(it) }
+    val share = state?.optDouble("seen_share")
+    pick(Card(
+        id = "viewshed", title = getString(R.string.view_from_here),
+        sub = if (share == null) getString(R.string.viewshed_working) else getString(R.string.viewshed_seen, (share * 100).roundToInt()),
+        lines = emptyList(), main = null,
+    ))
+    if (share == null) later(VIEWSHED_ASK_MS) { if (ui.card?.id == "viewshed") showViewshed() }
+}
+
+private const val VIEWSHED_ASK_MS = 1_000L
+
+// --- Craft --------------------------------------------------------------------------
+
+/** Rides with a craft until a finger moves the globe. */
+internal fun MainActivity.follow(id: String) {
+    val ok = globe.call("follow", "id" to id)?.let { JSONObject(it).optBoolean("ok") } == true
+    if (!ok) return
+    feel(HapticFeedbackConstants.CONFIRM)
+    following = id
+    refreshPicked()
+    wake()
+}
+
+private fun MainActivity.followAct(id: String?): Act? = id?.let {
+    Act(getString(if (following == it) R.string.following else R.string.follow)) { follow(it) }
+}
+
+internal fun MainActivity.pickPlane(hex: String) {
+    letGo()
+    val card = globe.call("select_plane", "hex" to hex)?.let { JSONObject(it) } ?: return
+    pick(craftCard("plane:$hex", card, null))
+    refreshPicked()
+}
+
+internal fun MainActivity.pickShip(mmsi: String, marker: JSONObject) {
+    letGo()
+    val card = globe.call("select_ship", "mmsi" to mmsi)?.let { JSONObject(it) } ?: return pickInfo(marker)
+    pickedLink = marker.words("url")
+    pick(craftCard("ship:$mmsi", card, pickedLink))
+    refreshPicked()
+}
+
+private fun MainActivity.craftCard(id: String, card: JSONObject, url: String?): Card {
+    val lines = card.optJSONArray("lines").lines()
+    // An aircraft tells its height and speed under its name, a ship its first line.
+    val sub = card.words("sub")
+    val follow = card.words("follow")
+    return Card(
+        id, card.optString("title"), sub ?: lines.firstOrNull(), if (sub == null) lines.drop(1) else lines,
+        main = followAct(follow), mainOn = follow != null && following == follow, acts = listOfNotNull(link(url)),
+    )
+}
+
+/** The picked craft's card and trip as they stand now. */
+internal fun MainActivity.refreshPicked() {
+    val card = ui.card ?: return
+    val now = when {
+        card.id.startsWith("plane:") -> globe.call("plane_card")
+        card.id.startsWith("ship:") -> globe.call("ship_card")
+        else -> return
+    }?.let { JSONObject(it) } ?: return
+    ui.card = craftCard(card.id, now, pickedLink)
+    ui.trip = globe.call("trip")?.let { trip(JSONObject(it)) }
+    // Another time than the trip has is no time of its own.
+    ui.trip?.let { trip ->
+        val at = System.currentTimeMillis() / 1000.0
+        if (ui.offset != 0.0 && (at + ui.offset < trip.start || at + ui.offset > trip.end)) setOffset(0.0, sliding = false)
+    }
+    refreshMarkers()
+}
+
+private fun trip(json: JSONObject): Trip {
+    val bands = json.getJSONArray("bands")
+    return Trip(json.getDouble("start"), json.getDouble("end"), (0 until bands.length()).map { n ->
+        val band = bands.getJSONArray(n)
+        val colour = if (band.isNull(2)) null else android.graphics.Color.parseColor(band.getString(2))
+        Trip.Band(band.getDouble(0), band.getDouble(1), colour)
+    })
+}
+
+/** A point of a live feed or the library: its name, what is known, and its page. */
+internal fun MainActivity.pickInfo(info: JSONObject) {
+    letGo()
+    val lines = info.optJSONArray("lines").lines()
+    val acts = mutableListOf<Act>()
+    info.words("norad")?.let { norad ->
+        acts += Act(getString(R.string.passes), Icons.ORBIT) {
+            globe.call("satellite_passes", "norad" to norad)?.let { showPasses(JSONObject(it)) }
+        }
+    }
+    info.words("board")?.let { code ->
+        acts += Act(getString(R.string.flights), Icons.LAYERS) {
+            if (globe.call("airport_board", "code" to code)?.let { JSONObject(it).optBoolean("ok") } == true) {
+                open(Page("board", code, listOf(Line.Note(getString(R.string.board_loading)))))
+                wake()
+            }
+        }
+    }
+    link(info.words("url"))?.let { acts += it }
+    val follow = info.words("follow")
+    pick(
+        Card("info", info.optString("title"), lines.firstOrNull(), lines.drop(1), main = followAct(follow), acts = acts),
+        open = lines.size > 1 || acts.isNotEmpty(),
+    )
+}
+
+// --- Measuring ----------------------------------------------------------------------
+
+/** Each tap on the globe adds a point; [from] is the first, if one is known. */
+internal fun MainActivity.startMeasure(from: Pair<Double, Double>? = null) {
+    letGo()
+    ui.rest()
+    from?.let { (lat, lon) -> globe.call("measure_from", "lat" to lat, "lon" to lon) }
+    ui.profileAt = 0.5f
+    ui.profileHeight = null
+    ui.measured = Measured(0, "", null, emptyList(), closed = false, sight = false)
+    refreshMeasure()
+}
+
+/** Reads the line again; its heights, too, until all have loaded. */
+internal fun MainActivity.refreshMeasure() {
+    val before = ui.measured ?: return
+    val state = globe.call("measure")?.let { JSONObject(it) } ?: return
+    val km = state.optDouble("km")
+    val length = if (km < 1) "${(km * 1000).roundToInt()} m" else "%,.2f km".format(km)
+    val area = if (state.isNull("area_km2")) null else state.getDouble("area_km2").let {
+        if (it < 1) "${(it * 1e6).roundToInt()} m²" else "%,.2f km²".format(it)
+    }
+    val profile = state.optJSONObject("profile")
+    val list = profile?.optJSONArray("h")
+    val heights = list?.let { (0 until it.length()).map { n -> if (it.isNull(n)) null else it.getDouble(n).toFloat() } } ?: emptyList()
+    val climbs = profile?.takeIf { !it.isNull("ascent_m") }?.let {
+        getString(R.string.up_and_down, it.getDouble("ascent_m").roundToInt(), it.getDouble("descent_m").roundToInt())
+    }
+    ui.measured = Measured(
+        state.optInt("points"), listOfNotNull(length, area).joinToString(", "),
+        climbs ?: if (state.optInt("points") > 1) getString(R.string.heights_loading) else null,
+        heights, state.optBoolean("closed"), before.sight,
+    )
+    if (heights.isEmpty()) ui.profileHeight = null else if (heights.any { it == null }) later(HEIGHTS_ASK_MS) { refreshMeasure() }
+    refreshMarkers()
+}
+
+private const val HEIGHTS_ASK_MS = 1_000L

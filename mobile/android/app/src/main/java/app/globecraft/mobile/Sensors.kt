@@ -34,6 +34,8 @@ class Sensors(private val context: Context) {
      */
     var onOrientation: ((Float, Float, Float) -> Unit)? = null
     var onMetered: ((Boolean) -> Unit)? = null
+    /** The phone has a network, or lost its last one. */
+    var onOnline: ((Boolean) -> Unit)? = null
 
     private var locating = false
     private var orienting = false
@@ -137,14 +139,18 @@ class Sensors(private val context: Context) {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(net: Network, caps: NetworkCapabilities) {
             onMetered?.invoke(!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            onOnline?.invoke(true)
         }
         override fun onLost(net: Network) {
             onMetered?.invoke(true)
+            onOnline?.invoke(false)
         }
     }
 
     fun startNetwork() {
         network.registerDefaultNetworkCallback(networkCallback)
+        // Started without any network, nothing calls.
+        if (network.activeNetwork == null) onOnline?.invoke(false)
     }
 
     fun stopNetwork() {

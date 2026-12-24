@@ -49,32 +49,40 @@ mod buildings;
 mod calls;
 #[allow(unsafe_code)]
 mod ffi;
+mod flights;
 mod ground;
 mod jobs;
 mod layers;
 pub mod offline;
 pub mod overlays;
 mod places;
+mod placing;
 mod planes;
 mod ships;
 mod sky;
 mod vectors;
+mod view;
 pub mod wind;
 
 pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.
 /// The globe moving on after a gesture (see [`Globe::fling`]).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Momentum {
     pan: (f32, f32),
     zoom: f32,
     at: (f32, f32),
+    /// Turning and tilting, degrees a second.
+    turn: f32,
+    tilt: f32,
 }
 
 impl Momentum {
     fn stopped(&self) -> bool {
-        self.pan.0.hypot(self.pan.1) < MIN_FLING_POINTS_S && self.zoom.abs() < MIN_FLING_ZOOM_S
+        self.pan.0.hypot(self.pan.1) < MIN_FLING_POINTS_S
+            && self.zoom.abs() < MIN_FLING_ZOOM_S
+            && self.turn.abs().max(self.tilt.abs()) < MIN_FLING_DEG_S
     }
 }
 
@@ -89,6 +97,8 @@ const MIN_FLING_POINTS_S: f32 = 20.0;
 const MIN_FLING_ZOOM_S: f32 = 0.05;
 const MAX_FLING_POINTS_S: f32 = 5000.0;
 const MAX_FLING_ZOOM_S: f32 = 6.0;
+const MIN_FLING_DEG_S: f32 = 2.0;
+const MAX_FLING_DEG_S: f32 = 400.0;
 /// A long pause between ticks (the app was away) moves at most this much.
 const MAX_COAST_STEP_S: f64 = 0.05;
 
@@ -280,11 +290,15 @@ pub struct Globe {
     boundaries: overlays::Boundaries,
     station: sky::Station,
     planes: planes::Planes,
+    /// The aircraft picked on the globe: its track, route and card.
+    picked_flight: globecraft_data::aircraft::route::FlightSelection,
     /// The desktop's live feeds and Data Sources library.
     extras: layers::Extras,
     extras_revision: u64,
     /// The measuring ruler (Measure).
     ruler: globecraft_core::ruler::Ruler,
+    /// The point of the height profile a finger is on.
+    profile_mark: Option<(f64, f64)>,
     /// Esri Wayback's releases (newest first) once loaded, and the one shown.
     wayback: Vec<String>,
     wayback_index: usize,
@@ -561,9 +575,11 @@ impl Globe {
             boundaries,
             station: sky::Station::default(),
             planes,
+            picked_flight: Default::default(),
             extras: layers::Extras::default(),
             extras_revision: 0,
             ruler: Default::default(),
+            profile_mark: None,
             wayback: Vec::new(),
             wayback_index: 0,
             wayback_out: jobs::Slot::default(),
@@ -683,6 +699,7 @@ impl Globe {
             ),
             zoom: clamp(zoom, MAX_FLING_ZOOM_S),
             at: (x, y),
+            ..Momentum::default()
         };
         self.momentum = (!momentum.stopped()).then_some(momentum);
         // How each let-go went, for the phone's log (a pinch's glide did not show on
@@ -698,6 +715,25 @@ impl Globe {
                 ": too slow, stopped"
             }
         );
+        self.changed = true;
+    }
+
+    /// Two fingers let go while turning or tilting: the globe turns on at `turn` and
+    /// leans on at `tilt` degrees a second, besides any zoom it glides with.
+    pub fn fling_turn(&mut self, turn: f32, tilt: f32) {
+        let clamp = |v: f32| {
+            if v.is_finite() {
+                v.clamp(-MAX_FLING_DEG_S, MAX_FLING_DEG_S)
+            } else {
+                0.0
+            }
+        };
+        let momentum = Momentum {
+            turn: clamp(turn),
+            tilt: clamp(tilt),
+            ..self.momentum.unwrap_or_default()
+        };
+        self.momentum = (!momentum.stopped()).then_some(momentum);
         self.changed = true;
     }
 
@@ -719,9 +755,17 @@ impl Globe {
         if momentum.zoom != 0.0 {
             self.pinch((momentum.zoom * dt).exp(), momentum.at.0, momentum.at.1);
         }
+        if momentum.turn != 0.0 {
+            self.rotate(momentum.turn * dt);
+        }
+        if momentum.tilt != 0.0 {
+            self.tilt(momentum.tilt * dt);
+        }
         let slow = (-dt / MOMENTUM_TIME_S).exp();
         momentum.pan = (momentum.pan.0 * slow, momentum.pan.1 * slow);
         momentum.zoom *= slow;
+        momentum.turn *= slow;
+        momentum.tilt *= slow;
         self.momentum = (!momentum.stopped()).then_some(momentum);
     }
 
@@ -1386,7 +1430,7 @@ impl Globe {
     /// Where the followed craft is now (over the ground).
     fn follow_position(&self, follow: &Follow) -> Option<(f64, f64)> {
         match follow {
-            Follow::Plane(hex) => self.planes.position(hex, Self::now_unix()),
+            Follow::Plane(hex) => self.plane_position(hex),
             Follow::Satellite(norad) => self.extras.satellite_position(norad, self.scene_unix()),
             Follow::Ship(mmsi) => {
                 self.extras
@@ -1627,6 +1671,7 @@ impl Globe {
         self.extras
             .update(&self.runtime, &self.cam, unix, &date, self.metered);
         self.extras.update_ship(&self.runtime);
+        self.update_picked_flight();
         let revision = self.extras.frame_revision();
         if revision != self.extras_revision {
             self.extras_revision = revision;

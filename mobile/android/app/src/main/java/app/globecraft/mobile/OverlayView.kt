@@ -5,7 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.fonts.FontStyle
 import android.util.TypedValue
 import android.view.View
 import org.json.JSONArray
@@ -26,6 +28,8 @@ class OverlayView(context: Context) : View(context) {
         strokeWidth = 2f * density; strokeCap = Paint.Cap.ROUND
     }
     private val placed = ArrayList<RectF>()
+    /** Where the controls stand (px): no name is drawn under them. */
+    var taken: Map<String, RectF> = emptyMap()
 
     private fun sp(value: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
@@ -50,6 +54,10 @@ class OverlayView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** The controls' typeface, for the names on the map too. */
+    private val plain = resources.getFont(R.font.barlow_medium)
+    private val strong = resources.getFont(R.font.barlow_semibold)
+    private val slanted = Typeface.create(plain, FontStyle.FONT_WEIGHT_MEDIUM, true)
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -90,7 +98,7 @@ class OverlayView(context: Context) : View(context) {
             val path = paths.optJSONObject(n) ?: continue
             val points = path.optJSONArray("p") ?: continue
             if (points.length() < 4) continue
-            val line = android.graphics.Path()
+            val line = Path()
             line.moveTo(points.optDouble(0).toFloat() * d, points.optDouble(1).toFloat() * d)
             var i = 2
             while (i + 1 < points.length()) {
@@ -124,6 +132,7 @@ class OverlayView(context: Context) : View(context) {
             i += 5
         }
         placed.clear()
+        placed.addAll(taken.values)
         drawPaths(canvas)
         drawMarkers(canvas)
         for (n in 0 until minOf(labels.length(), MAX_LABELS)) {
@@ -132,9 +141,9 @@ class OverlayView(context: Context) : View(context) {
             val name = label.optString("t")
             if (name.isEmpty()) continue
             when (kind) {
-                0 -> { text.textSize = sp(14f); text.typeface = Typeface.DEFAULT_BOLD }
-                1 -> { text.textSize = sp(12f); text.typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC) }
-                else -> { text.textSize = sp(12f); text.typeface = Typeface.DEFAULT }
+                0 -> { text.textSize = sp(14f); text.typeface = strong }
+                1 -> { text.textSize = sp(12f); text.typeface = slanted }
+                else -> { text.textSize = sp(12f); text.typeface = plain }
             }
             halo.textSize = text.textSize
             halo.typeface = text.typeface
@@ -178,15 +187,21 @@ class OverlayView(context: Context) : View(context) {
                     canvas.drawCircle(x, y, 6.5f * d, dot)
                 }
                 "pin" -> {
-                    dot.color = Color.rgb(234, 67, 53)
-                    canvas.drawCircle(x, y - 14 * d, 8 * d, dot)
-                    canvas.drawRect(x - 1.2f * d, y - 14 * d, x + 1.2f * d, y, dot)
-                    dot.color = Color.WHITE
-                    canvas.drawCircle(x, y - 14 * d, 3 * d, dot)
+                    canvas.save()
+                    canvas.translate(x, y)
+                    canvas.scale(d, d)
+                    planeOutline.strokeWidth = 2f
+                    canvas.drawPath(pinShape, planeOutline)
+                    placed.add(RectF(x - 14 * d, y - 39 * d, x + 14 * d, y))
+                    dot.color = AMBER
+                    canvas.drawPath(pinShape, dot)
+                    dot.color = INK
+                    canvas.drawCircle(0f, -25f, 5f, dot)
+                    canvas.restore()
                 }
                 "place" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(251, 188, 4))
                 "station" -> drawNamedDot(canvas, x, y, marker.optString("t"), Color.rgb(0, 200, 255))
-                "plane" -> drawPlane(canvas, x, y, marker.optDouble("a").toFloat(), marker.optString("c"))
+                "plane" -> drawPlane(canvas, x, y, marker.optDouble("a").toFloat(), marker.optString("c"), marker.optBoolean("s"))
                 "dot" -> {
                     val r = marker.optDouble("r", 3.0).toFloat() * d
                     dot.color = Color.argb(160, 0, 0, 0)
@@ -194,18 +209,26 @@ class OverlayView(context: Context) : View(context) {
                     dot.color = runCatching { Color.parseColor(marker.optString("c")) }.getOrDefault(Color.WHITE)
                     canvas.drawCircle(x, y, r, dot)
                     marker.optString("t").takeIf { it.isNotEmpty() }?.let { label ->
-                        text.textSize = sp(11f); text.typeface = Typeface.DEFAULT_BOLD
+                        text.textSize = sp(11f); text.typeface = strong
                         halo.textSize = text.textSize; halo.typeface = text.typeface
                         canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, halo)
                         canvas.drawText(label, x + r + 3 * d, y + text.textSize * 0.35f, text)
+                        placed.add(RectF(x - r, y - text.textSize / 2, x + r + 3 * d + text.measureText(label), y + text.textSize / 2))
                     }
                 }
             }
         }
     }
 
+    /** The pin over a picked place, its tip at the place, in dp. */
+    private val pinShape = Path().apply {
+        moveTo(0f, 0f); cubicTo(-9f, -11f, -14f, -18f, -14f, -25f)
+        arcTo(-14f, -39f, 14f, -11f, 180f, 180f, false)
+        cubicTo(14f, -18f, 9f, -11f, 0f, 0f); close()
+    }
+
     /** A plane's outline, nose up, in a box 2 units across (scaled to its kind). */
-    private val planeShape = android.graphics.Path().apply {
+    private val planeShape = Path().apply {
         moveTo(0f, -1f); lineTo(0.12f, -0.6f); lineTo(0.12f, -0.2f); lineTo(0.95f, 0.25f)
         lineTo(0.95f, 0.4f); lineTo(0.12f, 0.15f); lineTo(0.1f, 0.65f); lineTo(0.35f, 0.85f)
         lineTo(0.35f, 0.97f); lineTo(0f, 0.88f); lineTo(-0.35f, 0.97f); lineTo(-0.35f, 0.85f)
@@ -216,14 +239,14 @@ class OverlayView(context: Context) : View(context) {
         color = Color.argb(200, 0, 0, 0); style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
     }
 
-    private fun drawPlane(canvas: Canvas, x: Float, y: Float, angle: Float, kind: String) {
+    private fun drawPlane(canvas: Canvas, x: Float, y: Float, angle: Float, kind: String, picked: Boolean) {
         val d = density
-        val size = when (kind) { "heavy" -> 11f; "light", "helicopter", "drone", "balloon" -> 7f; else -> 9f } * d
-        dot.color = when (kind) {
-            "helicopter" -> Color.rgb(120, 220, 120)
-            "fast" -> Color.rgb(255, 120, 120)
-            "light" -> Color.rgb(200, 230, 255)
-            else -> Color.rgb(255, 214, 10)
+        val size = (if (picked) 13f else when (kind) { "heavy" -> 11f; "light", "helicopter", "drone", "balloon" -> 7f; else -> 9f }) * d
+        // Amber is for the one picked; the others tell their kind.
+        dot.color = if (picked) AMBER else when (kind) {
+            "helicopter" -> Color.rgb(150, 225, 150)
+            "fast" -> Color.rgb(255, 140, 130)
+            else -> Color.rgb(207, 224, 232)
         }
         canvas.save()
         canvas.translate(x, y)
@@ -243,7 +266,7 @@ class OverlayView(context: Context) : View(context) {
         canvas.drawCircle(x, y, 4.5f * d, dot)
         if (name.isEmpty()) return
         text.textSize = sp(12f)
-        text.typeface = Typeface.DEFAULT_BOLD
+        text.typeface = strong
         halo.textSize = text.textSize
         halo.typeface = text.typeface
         val width = text.measureText(name)
@@ -254,6 +277,9 @@ class OverlayView(context: Context) : View(context) {
     }
 
     private companion object {
+        /** The look's amber, for what is picked, and its ink (`Look.kt`). */
+        val AMBER = Color.rgb(255, 190, 60)
+        val INK = Color.rgb(18, 33, 43)
         /** Names drawn at most, as on the desktop. */
         const val MAX_LABELS = 500
         /** Space kept clear round a name. */

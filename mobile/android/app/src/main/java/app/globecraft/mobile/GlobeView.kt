@@ -180,24 +180,26 @@ class GlobeView(context: Context, private val handle: Long) :
     private var quickMoved = false
 
     /**
-     * Recent zoom samples (ms since the gesture began, ln of the zoom so far, centre x,
-     * y in px). The times count from the gesture's start: event times count from the
+     * Recent two-finger samples (ms since the gesture began, ln of the zoom so far,
+     * centre x, y in px, degrees turned and tilted so far). The times count from the gesture's start: event times count from the
      * phone's start, and as a Float they are whole 32 or 64 ms apart once it has run a
      * few days, so a pinch's last moments measured no time and no speed (preview12 on
      * Julien's phone: "still no zoom momentum", 11 Dec).
      */
     private val zoomSamples = ArrayDeque<FloatArray>()
     private var zoomLog = 0f
+    private var turnSum = 0f
+    private var tiltSum = 0f
     private var zoomStart = 0L
 
     private fun sampleZoom(time: Long, cx: Float, cy: Float) {
         if (zoomSamples.isEmpty()) zoomStart = time
         val at = (time - zoomStart).toFloat()
-        zoomSamples.addLast(floatArrayOf(at, zoomLog, cx, cy))
+        zoomSamples.addLast(floatArrayOf(at, zoomLog, cx, cy, turnSum, tiltSum))
         while (zoomSamples.size > 2 && at - zoomSamples.first()[0] > VELOCITY_WINDOW_MS) zoomSamples.removeFirst()
     }
 
-    /** Carries on the zoom at the rate of the last moment, about where it was. */
+    /** Carries on the zoom, the turn and the tilt at the rate of the last moment. */
     private fun flingZoom(time: Long) {
         val first = zoomSamples.firstOrNull() ?: return
         val last = zoomSamples.last()
@@ -205,11 +207,14 @@ class GlobeView(context: Context, private val handle: Long) :
         val seconds = (at - first[0]) / 1000f
         zoomSamples.clear()
         if (seconds <= 0f || at - last[0] > VELOCITY_WINDOW_MS) return
-        fling(0f, 0f, (last[1] - first[1]) / seconds, dp(last[2]), dp(last[3]))
+        fling(
+            0f, 0f, (last[1] - first[1]) / seconds, dp(last[2]), dp(last[3]),
+            (last[4] - first[4]) / seconds, (last[5] - first[5]) / seconds,
+        )
     }
 
-    private fun fling(vx: Float, vy: Float, zoom: Float, x: Float, y: Float) {
-        GlobeNative.call(handle, "fling", "{\"vx\":$vx,\"vy\":$vy,\"zoom\":$zoom,\"x\":$x,\"y\":$y}")
+    private fun fling(vx: Float, vy: Float, zoom: Float, x: Float, y: Float, turn: Float = 0f, tilt: Float = 0f) {
+        GlobeNative.call(handle, "fling", "{\"vx\":$vx,\"vy\":$vy,\"zoom\":$zoom,\"x\":$x,\"y\":$y,\"turn\":$turn,\"tilt\":$tilt}")
         startTicking()
     }
 
@@ -229,7 +234,7 @@ class GlobeView(context: Context, private val handle: Long) :
                 lastX = event.x; lastY = event.y
                 downX = event.x; downY = event.y
                 downTime = event.eventTime
-                zoomSamples.clear(); zoomLog = 0f
+                zoomSamples.clear(); zoomLog = 0f; turnSum = 0f; tiltSum = 0f
                 val again = event.eventTime - lastTapTime < DOUBLE_TAP_MS &&
                     dp(hypot(event.x - lastTapX, event.y - lastTapY)) < DOUBLE_TAP_SLOP_DP
                 if (again) {
@@ -251,7 +256,7 @@ class GlobeView(context: Context, private val handle: Long) :
                 lastCx = cx; lastCy = cy; startCx = cx; startCy = cy
                 startY0 = event.getY(0); startY1 = event.getY(1)
                 twoDownTime = event.eventTime
-                zoomSamples.clear(); zoomLog = 0f
+                zoomSamples.clear(); zoomLog = 0f; turnSum = 0f; tiltSum = 0f
             }
             MotionEvent.ACTION_MOVE -> {
                 velocity?.addMovement(event)
@@ -308,11 +313,19 @@ class GlobeView(context: Context, private val handle: Long) :
                                     rotating = true
                                     lastAngle = angle
                                 }
-                                if (rotating) GlobeNative.rotate(handle, turn(lastAngle, angle))
+                                if (rotating) {
+                                    GlobeNative.rotate(handle, turn(lastAngle, angle))
+                                    turnSum += turn(lastAngle, angle)
+                                }
                                 sampleZoom(event.eventTime, cx, cy)
                             }
                             // Fingers moving up lean the view toward the horizon.
-                            Mode.TWO_TILT -> GlobeNative.tilt(handle, -dp(cy - lastCy) * 0.3f)
+                            Mode.TWO_TILT -> {
+                                val lean = -dp(cy - lastCy) * TILT_DEG_PER_DP
+                                GlobeNative.tilt(handle, lean)
+                                tiltSum += lean
+                                sampleZoom(event.eventTime, cx, cy)
+                            }
                             else -> {}
                         }
                         onMoved?.invoke()
@@ -327,7 +340,7 @@ class GlobeView(context: Context, private val handle: Long) :
                     dp(hypot(lastCx - startCx, lastCy - startCy)) < TOUCH_SLOP_DP
                 ) {
                     GlobeNative.pinch(handle, 0.5f, dp(lastCx), dp(lastCy))
-                } else if (mode == Mode.TWO_ZOOM) {
+                } else if (mode == Mode.TWO_ZOOM || mode == Mode.TWO_TILT) {
                     flingZoom(event.eventTime)
                 }
                 // The finger that stays does nothing until it is lifted: it would drag
@@ -398,6 +411,7 @@ class GlobeView(context: Context, private val handle: Long) :
         const val QUICK_ZOOM_PER_DP = 1f / 120f
         /** Two fingers moved up or down together this far, as evenly as this, tilt. */
         const val TILT_START_DP = 12f
+        const val TILT_DEG_PER_DP = 0.3f
         const val TILT_EVEN_SHARE = 0.4f
         /** Two fingers spread or pinched this far zoom. */
         const val PINCH_START_DP = 14f
