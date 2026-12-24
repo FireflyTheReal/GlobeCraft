@@ -18,16 +18,22 @@ internal fun JSONObject.words(key: String): String? = if (isNull(key)) null else
 
 private fun JSONArray?.lines(): List<String> = this?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList()
 
-/** A tap on the globe: a point of the measured line, or what stands there. */
+/**
+ * A tap on the globe: a point of the measured line, or what stands there. On open
+ * ground it closes what is open: a tray, a page or the pane first, then the card.
+ */
 internal fun MainActivity.tapGlobe(x: Float, y: Float) {
     if (ui.area != null) return
+    keepPicked()
     if (ui.measured != null) {
+        if (ui.pane != Pane.CLOSED || ui.page != null) return ui.rest()
         globe.call("measure_add", "x" to x, "y" to y)
         feel(HapticFeedbackConstants.CLOCK_TICK)
         refreshMeasure()
         return
     }
-    val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
+    val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) }
+    if (marker == null) return if (ui.opened) ui.rest() else letGoUnlessTappedAgain()
     feel(HapticFeedbackConstants.CLOCK_TICK)
     when (marker.optString("k")) {
         "plane" -> pickPlane(marker.optString("hex"))
@@ -40,14 +46,13 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
 
 /** A card takes the place of the one before, whose trip and pin go. */
 private fun MainActivity.pick(card: Card, open: Boolean = false) {
-    ui.page = null
-    ui.pane = if (ui.pane == Pane.FULL) Pane.CLOSED else ui.pane
+    ui.rest()
     ui.card = card
-    ui.tray = if (open) Tray.FACTS else Tray.NONE
+    if (open) ui.tray = Tray.FACTS
 }
 
 private fun MainActivity.link(url: String?): Act? = url?.takeIf { it.startsWith("http") }?.let {
-    Act(getString(R.string.open_link), Icons.SHARE) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+    Act(getString(R.string.open_link), Icons.OUT) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
 }
 
 // --- Places -------------------------------------------------------------------------
@@ -105,11 +110,13 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
 internal fun MainActivity.showViewshed() {
     val state = globe.call("viewshed_state")?.let { JSONObject(it) }
     val share = state?.optDouble("seen_share")
-    pick(Card(
+    val card = Card(
         id = "viewshed", title = getString(R.string.view_from_here),
         sub = if (share == null) getString(R.string.viewshed_working) else getString(R.string.viewshed_seen, (share * 100).roundToInt()),
         lines = emptyList(), main = null,
-    ))
+    )
+    // Told again while it works: what was opened meanwhile stays open.
+    if (ui.card?.id == card.id) ui.card = card else pick(card)
     if (share == null) later(VIEWSHED_ASK_MS) { if (ui.card?.id == "viewshed") showViewshed() }
 }
 
@@ -197,7 +204,7 @@ internal fun MainActivity.pickInfo(info: JSONObject) {
         }
     }
     info.words("board")?.let { code ->
-        acts += Act(getString(R.string.flights), Icons.LAYERS) {
+        acts += Act(getString(R.string.flights), Icons.PLANE) {
             if (globe.call("airport_board", "code" to code)?.let { JSONObject(it).optBoolean("ok") } == true) {
                 open(Page("board", code, listOf(Line.Note(getString(R.string.board_loading)))))
                 wake()

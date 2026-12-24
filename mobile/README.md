@@ -58,6 +58,9 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
 - **My places:** touch and hold, Save; Tools › My places lists them (a place's card
   removes it on Android, a swipe on the iPad). Kept in `my-places.kml` in the
   app's folder.
+- **Language:** the phone's own, or English, Portuguese, German, Spanish, French or
+  Japanese (Settings › Language; from Android 13 also in the system's App languages). A
+  new text goes into all six `res/values*/strings.xml`.
 - **Settings:** sharpness while moving (Julien's slider), look around with the phone,
   the renderer statistics line, share the run log.
 - **Phone budgets:** decoded tiles take 1/12 of the device's RAM (96–384 MB); the GPU's

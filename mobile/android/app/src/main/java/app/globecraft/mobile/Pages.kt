@@ -32,12 +32,15 @@ private val GLOBE_OPTIONS = listOf(
 )
 private val TERRAIN_OPTIONS = listOf("seafloor" to R.string.seafloor, "surface" to R.string.surface_models)
 
+internal const val SETTINGS_PAGE = "settings"
+
 internal fun MainActivity.showSettings() = open(settings())
 
 private fun MainActivity.settings(): Page {
     val options = JSONObject(globe.call("globe_options") ?: "{}")
-    val again = { renew("settings") { settings() } }
+    val again = { renew(SETTINGS_PAGE) { settings() } }
     val lines = mutableListOf<Line>()
+    lines += Line.Go(Act(getString(R.string.language), Icons.LANGUAGE) { open(languages()) }, further = true, value = languageName())
     lines += Line.Heading(getString(R.string.moving_section))
     lines += Line.Slide(
         getString(R.string.motion_quality), getString(R.string.smoother), getString(R.string.sharper),
@@ -71,8 +74,8 @@ private fun MainActivity.settings(): Page {
     lines += Line.Go(Act(getString(R.string.share_picture), Icons.SHARE) { sharePicture() })
     lines += Line.Go(Act(getString(R.string.share_log), Icons.FILE) { shareLog() })
     lines += Line.Toggle(getString(R.string.statistics), showsStatistics()) { showStatistics(it); again() }
-    lines += Line.Go(Act(getString(R.string.credits)) { open(credits()) }, further = true)
-    return Page("settings", getString(R.string.settings), lines)
+    lines += Line.Go(Act(getString(R.string.credits)) { open(credits(::showSettings)) }, further = true)
+    return Page(SETTINGS_PAGE, getString(R.string.settings), lines)
 }
 
 private fun MainActivity.terrainModels(): Page {
@@ -83,7 +86,7 @@ private fun MainActivity.terrainModels(): Page {
             setTerrain(source.getString("code"), on)
             renew("terrain") { terrainModels() }
         }
-    })
+    }, back = ::showSettings)
 }
 
 private fun MainActivity.keys() = Page(
@@ -92,6 +95,7 @@ private fun MainActivity.keys() = Page(
         listOf("openaq" to "OpenAQ", "windy" to "Windy Webcams", "mapillary" to "Mapillary").map { (id, name) ->
             Line.Go(Act(name) { askKey(id, name) }, further = true)
         },
+    back = ::showSettings,
 )
 
 private fun MainActivity.askKey(id: String, name: String) = ask(name, "") { key ->
@@ -99,7 +103,8 @@ private fun MainActivity.askKey(id: String, name: String) = ask(name, "") { key 
     ui.revision++
 }
 
-internal fun MainActivity.credits() = Page("credits", getString(R.string.credits), listOf(Line.Note(layersNow().optString("credits"))))
+internal fun MainActivity.credits(back: (() -> Unit)? = null) =
+    Page("credits", getString(R.string.credits), listOf(Line.Note(layersNow().optString("credits"))), back)
 
 /** A line of text asked for in a dialog. */
 private fun MainActivity.ask(title: String, suggested: String, done: (String) -> Unit) {

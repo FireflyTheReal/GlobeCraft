@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -124,7 +125,23 @@ class MainActivity : ComponentActivity(), ChromeHost {
         }
         setContentView(root)
         listen(view)
-        handleIntent(intent)
+        // Begun anew in another language or after the system ended it: as it was.
+        if (savedInstanceState == null) handleIntent(intent)
+        savedInstanceState?.getString(KEPT_VIEW)?.let { globe.call("open_link", "text" to it, "at_once" to true) }
+        if (savedInstanceState?.getString(KEPT_PAGE) == SETTINGS_PAGE) showSettings()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (handle == 0L) return
+        // The link is the shared text's last line.
+        outState.putString(KEPT_VIEW, globe.call("share_text")?.lines()?.last())
+        outState.putString(KEPT_PAGE, ui.page?.key)
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        speakChosenLanguage()
     }
 
     private fun listen(view: GlobeView) {
@@ -224,6 +241,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     /** A finger on the globe takes over from the sensors and the craft followed. */
     private fun globeMoved() {
+        keepPicked()
         stopTurning()
         if (following != null) {
             following = null
@@ -325,6 +343,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         Command(getString(R.string.compass)) { northUp() },
         Command(getString(R.string.share_picture)) { sharePicture() },
         Command(getString(R.string.share_log)) { shareLog() },
+        Command(getString(R.string.language)) { open(languages()) },
     )
 
     override fun tools() = listOf(
@@ -417,6 +436,15 @@ class MainActivity : ComponentActivity(), ChromeHost {
         refreshMarkers()
         wake()
     }
+
+    /** A tap on open ground lets go of what is picked, unless it begins a double tap. */
+    private val letGoSoon = Runnable { if (globeView?.touching == false) letGo() }
+
+    internal fun letGoUnlessTappedAgain() {
+        if (ui.card != null) main.postDelayed(letGoSoon, LET_GO_MS)
+    }
+
+    internal fun keepPicked() = main.removeCallbacks(letGoSoon)
 
     override fun markProfile(share: Float) {
         ui.profileAt = share
@@ -719,6 +747,10 @@ class MainActivity : ComponentActivity(), ChromeHost {
         const val MAX_RECENT = 8
         /** The view's name and the notes are asked for this often. */
         const val POLL_MS = 400L
+        /** Longer than the pause within a double tap. */
+        const val LET_GO_MS = 350L
+        const val KEPT_VIEW = "view"
+        const val KEPT_PAGE = "page"
         const val FEED_REFRESH_MS = 3_000L
         const val FEED_WATCH_MS = 1_000L
         const val CRAFT_REFRESH_MS = 1_000L

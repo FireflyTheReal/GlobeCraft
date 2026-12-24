@@ -4,7 +4,7 @@
 //! each frame's own camera, so a frame and what lies over it reach the host as one.
 use crate::flights::{AirPath, At};
 use crate::layers::{Mark, Path};
-use crate::mesh::{Mesh, Rgba, faded};
+use crate::mesh::{Mesh, Rgba, faded, grown};
 use emath::{Pos2, Rect, Vec2, pos2, vec2};
 use globecraft_core::{
     camera::Basis,
@@ -46,6 +46,8 @@ const OTHERS_OPACITY: f32 = 0.55;
 const LEASH_MIN_POINTS: f32 = 6.0;
 const LEASH_MAX_KM: f64 = 2_000.0;
 const LEASH_ALPHA: f32 = 0.3;
+/// The dark edge round a symbol, points.
+const EDGE_POINTS: f32 = 1.0;
 const PICKED_SATELLITE_SCALE: f32 = 1.8;
 /// A finger picks within this many points.
 const REACH_POINTS: f32 = 24.0;
@@ -516,8 +518,8 @@ impl Painter<'_> {
         (fill, edge): (Rgba, Rgba),
     ) {
         let right = vec2(-forward.y, forward.x);
-        for (scale, colour) in [(symbols::OUTLINE_SCALE, edge), (1.0, fill)] {
-            let unit = unit * symbol.scale * scale;
+        let unit = unit * symbol.scale;
+        for (grow, colour) in [(EDGE_POINTS, edge), (0.0, fill)] {
             for polygon in &symbol.polygons {
                 let outline: Vec<Pos2> = polygon
                     .iter()
@@ -526,7 +528,7 @@ impl Painter<'_> {
                             + forward * ((symbols::CENTER - p.y) * unit)
                     })
                     .collect();
-                self.out.mesh.fill(&outline, colour);
+                self.out.mesh.fill(&grown(&outline, grow), colour);
             }
         }
     }
@@ -684,13 +686,10 @@ impl Painter<'_> {
         );
         let edge = faded(opaque(symbols::edge(colour)), f32::from(fill[3]) / 255.0);
         let size = symbols::SATELLITE_POINTS * size;
-        for (grow, colour) in [(1.0 / size, edge), (0.0, fill)] {
+        for (grow, colour) in [(EDGE_POINTS, edge), (0.0, fill)] {
             for outline in symbols::satellite(sat.group) {
-                let points: Vec<Pos2> = outline
-                    .iter()
-                    .map(|p| at + *p * size * (1.0 + grow))
-                    .collect();
-                self.out.mesh.fill(&points, colour);
+                let points: Vec<Pos2> = outline.iter().map(|p| at + *p * size).collect();
+                self.out.mesh.fill(&grown(&points, grow), colour);
             }
         }
         if named {

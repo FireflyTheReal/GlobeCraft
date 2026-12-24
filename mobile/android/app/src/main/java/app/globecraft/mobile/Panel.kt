@@ -1,5 +1,6 @@
 package app.globecraft.mobile
 
+import android.text.format.DateFormat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -46,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.TextStyle
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** The pill, and what has grown out of its top: a card, a tray, a page of lines. */
@@ -83,8 +85,10 @@ fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = 
         Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
                 page != null -> {
-                    IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { ui.page = null }
-                    Words(page.title, 19.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(end = 20.dp))
+                    val back = page.back != null
+                    IconButton(if (back) Icons.BACK else Icons.CLOSE, stringResource(if (back) R.string.back else R.string.close), 58.dp, 60.dp, 22.dp) { ui.leavePage() }
+                    Words(page.title, 19.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = if (back) 0.dp else 20.dp))
+                    if (back) IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { ui.page = null }
                 }
                 ui.tray == Tray.SEARCH -> SearchField(ui, host)
                 ui.area != null -> AreaLine(ui, host)
@@ -112,7 +116,7 @@ fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = 
 @Composable
 private fun WordButton(text: String, action: () -> Unit) = Box(
     contentAlignment = Alignment.Center,
-    modifier = Modifier.height(60.dp).clickable(role = Role.Button, onClick = action).padding(start = 8.dp, end = 20.dp),
+    modifier = Modifier.height(60.dp).roundTouch(action = action).padding(start = 8.dp, end = 20.dp),
 ) { Words(text, weight = FontWeight.SemiBold) }
 
 /** A hairline under a tray, over the pill's own line. */
@@ -155,7 +159,7 @@ private const val MAX_RECENT_SHOWN = 3
 private fun SearchTray(ui: ChromeState, host: ChromeHost, trayMax: Dp) {
     val commands = remember { host.commands() }
     val typed = ui.query.trim()
-    Column(Modifier.heightIn(max = trayMax).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
+    Column(Modifier.heightIn(max = trayMax).verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
         if (typed.isEmpty()) {
             for (query in ui.recent.take(MAX_RECENT_SHOWN)) Hit(query, null) { ui.query = query; host.search(query) }
             return@Column
@@ -183,14 +187,14 @@ private fun SearchTray(ui: ChromeState, host: ChromeHost, trayMax: Dp) {
 @Composable
 private fun Hit(name: String, kind: String?, action: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = action),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch(action = action),
 ) {
     Words(name, 18.sp, lines = 2, modifier = Modifier.weight(1f))
     if (!kind.isNullOrEmpty()) Words(kind, 15.sp, Quiet, modifier = Modifier.padding(start = 12.dp))
 }
 
 @Composable
-private fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier = Modifier.padding(vertical = 10.dp))
+private fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier = Modifier.padding(horizontal = LINE_INSET, vertical = 10.dp))
 
 // --- Time -------------------------------------------------------------------------
 
@@ -198,21 +202,21 @@ private fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier =
 private fun DayTray(ui: ChromeState, host: ChromeHost) = Column {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val step = { days: Int -> host.setPlaying(false); host.setOffset(ui.offset + days * 86_400.0, sliding = false) }
-        IconButton(Icons.BACK, stringResource(R.string.day_before), 48.dp, 48.dp, 20.dp) { step(-1) }
+        IconButton(Icons.BACK, stringResource(R.string.day_before), 44.dp, 48.dp, 20.dp) { step(-1) }
         val day = Instant.now().plusSeconds(ui.offset.toLong()).atZone(ZoneId.systemDefault())
+        // In the order and with the points of the language.
         val locale = Locale.getDefault()
-        Words(
-            "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} ${day.dayOfMonth} ${day.month.getDisplayName(TextStyle.FULL, locale)}",
-            weight = FontWeight.Medium,
-        )
-        IconButton(Icons.ON, stringResource(R.string.day_after), 48.dp, 48.dp, 20.dp) { step(1) }
-        Box(Modifier.weight(1f))
-        val away = kotlin.math.abs(ui.offset) >= 60
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.height(48.dp).clickable(enabled = away) { host.setPlaying(false); host.setOffset(0.0, sliding = false) }.padding(horizontal = 12.dp),
-        ) { Words(stringResource(R.string.timeline_now), color = if (away) Light else Faint, weight = FontWeight.SemiBold) }
-        MainButton(stringResource(if (ui.playing) R.string.timeline_pause else R.string.play)) { host.setPlaying(!ui.playing) }
+        val pattern = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEdMMM"), locale) }
+        Words(day.format(pattern), weight = FontWeight.Medium)
+        IconButton(Icons.ON, stringResource(R.string.day_after), 44.dp, 48.dp, 20.dp) { step(1) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            // Back to now, once away from it.
+            if (kotlin.math.abs(ui.offset) >= 60) Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.height(48.dp).clip(CircleShape).clickable { host.setPlaying(false); host.setOffset(0.0, sliding = false) }.padding(horizontal = 8.dp),
+            ) { Words(stringResource(R.string.timeline_now), weight = FontWeight.SemiBold) }
+        }
+        PlayButton(ui.playing) { host.setPlaying(!ui.playing) }
     }
     Rule()
 }
@@ -223,7 +227,8 @@ private fun DayTray(ui: ChromeState, host: ChromeHost) = Column {
 private fun CardTray(ui: ChromeState, host: ChromeHost, card: Card, trayMax: Dp) = Column {
     val open = ui.tray == Tray.FACTS
     Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable { ui.tray = if (open) Tray.NONE else Tray.FACTS }.padding(vertical = 6.dp)) {
+        // Its glow would end in the middle of the pill: the arrow turning is answer enough.
+        Column(Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null) { ui.tray = if (open) Tray.NONE else Tray.FACTS }.padding(vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Words(card.title, 18.sp, Amber, FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                 LineIcon(Icons.UP, 18.dp, Quiet, Modifier.padding(start = 4.dp).rotate(if (open) 180f else 0f))
@@ -250,7 +255,7 @@ private fun CardTray(ui: ChromeState, host: ChromeHost, card: Card, trayMax: Dp)
 
 /** Things to do, two to a row. */
 @Composable
-private fun ActGrid(acts: List<Act>) = Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+private fun ActGrid(acts: List<Act>) = Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
     for (pair in acts.chunked(2)) {
         Row {
             for (act in pair) LineButton(act.label, act.icon, modifier = Modifier.weight(1f), action = act.run)
@@ -283,7 +288,7 @@ private fun MeasureCard(ui: ChromeState, host: ChromeHost) = Column {
     }
     Rule()
     if (open) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             ToggleLine(stringResource(R.string.measure_area), measured.closed, host::closeLine)
             ToggleLine(stringResource(R.string.line_of_sight), measured.sight, host::setSight)
         }
@@ -299,7 +304,7 @@ private fun AreaCard(ui: ChromeState, host: ChromeHost) = Column {
         Words(stringResource(R.string.save_area), 18.sp, weight = FontWeight.SemiBold)
         Words(stringResource(R.string.save_area_help), 15.sp, Color(0xFFC3D0D4), lines = 3, modifier = Modifier.padding(top = 2.dp))
     }
-    if (ui.areaHasRoom) Box(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp)) {
+    if (ui.areaHasRoom) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp)) {
         ToggleLine(stringResource(R.string.buildings), ui.areaBuildings, host::setAreaBuildings)
     } else Words(stringResource(R.string.area_too_wide), 15.sp, Color(0xFFC3D0D4), lines = 2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
     Rule()
@@ -321,7 +326,7 @@ private fun RowScope.AreaLine(ui: ChromeState, host: ChromeHost) {
 private fun PageTray(page: Page, trayMax: Dp) = Column {
     // Another page starts at its top; the same one filled anew stays where it was.
     val scroll = androidx.compose.runtime.key(page.key) { rememberScrollState() }
-    Column(Modifier.heightIn(max = trayMax).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp)) {
+    Column(Modifier.heightIn(max = trayMax).verticalScroll(scroll).padding(horizontal = 10.dp, vertical = 8.dp)) {
         for (line in page.lines) PageLine(line)
     }
     Rule()
@@ -329,16 +334,16 @@ private fun PageTray(page: Page, trayMax: Dp) = Column {
 
 @Composable
 private fun PageLine(line: Line) = when (line) {
-    is Line.Heading -> Words(line.text, 20.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp, bottom = 2.dp))
-    is Line.Note -> Words(line.text, 15.sp, Quiet, lines = 40, modifier = Modifier.padding(vertical = 6.dp))
-    is Line.Go -> LineButton(line.act.label, line.act.icon, if (line.further) Icons.ON else null, action = line.act.run)
+    is Line.Heading -> Words(line.text, 20.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = LINE_INSET).padding(top = 18.dp, bottom = 2.dp))
+    is Line.Note -> Words(line.text, 15.sp, Quiet, lines = 40, modifier = Modifier.padding(horizontal = LINE_INSET, vertical = 6.dp))
+    is Line.Go -> LineButton(line.act.label, line.act.icon, if (line.further) Icons.ON else null, line.value, action = line.act.run)
     is Line.Toggle -> ToggleLine(line.text, line.on, line.set)
     is Line.Slide -> SlideLine(line)
     is Line.Choice -> Column {
         line.options.forEachIndexed { n, option ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) { line.set(n) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch(Role.RadioButton) { line.set(n) }.semantics { selected = n == line.chosen },
             ) {
                 Words(option, modifier = Modifier.weight(1f), color = if (n == line.chosen) Light else Quiet)
                 Box(Modifier.size(20.dp).border(1.5.dp, if (n == line.chosen) Light else Faint, CircleShape), Alignment.Center) {
@@ -350,7 +355,7 @@ private fun PageLine(line: Line) = when (line) {
 }
 
 @Composable
-private fun SlideLine(line: Line.Slide) = Column(Modifier.padding(top = 8.dp)) {
+private fun SlideLine(line: Line.Slide) = Column(Modifier.padding(horizontal = LINE_INSET).padding(top = 8.dp)) {
     var value by remember(line.value) { mutableFloatStateOf(line.value) }
     Words(line.text)
     ThinSlider(value, steps = line.steps, modifier = Modifier.semantics { contentDescription = line.text }) { value = it; line.set(it) }

@@ -7,6 +7,7 @@
     <string name="search_none">Nada encontrado para “%1$s”.</string>
     <string name="search_failed">A busca falhou: %1$s</string>
     <string name="close">Fechar</string>
+    <string name="back">Voltar</string>
     <string name="layers">Camadas</string>
     <string name="basemap">Mapa</string>
     <string name="borders">Fronteiras</string>
@@ -28,7 +29,7 @@
     <string name="passes_button">Passagens da estação</string>
     <string name="passes_loading">Carregando a órbita da estação espacial…</string>
     <string name="passes_none">Nenhuma passagem nas próximas 24 horas.</string>
-    <string name="pass_line">%1$s – %2$s · até %3$d°</string>
+    <string name="pass_line">%1$s – %2$s, até %3$d°</string>
     <string name="pass_visible">Visível a olho nu</string>
     <string name="open_kml">Abrir um arquivo</string>
     <string name="places">Lugares</string>
@@ -36,6 +37,8 @@
     <string name="offline_download">Salvar offline</string>
     <string name="offline_none">Gire o globo para mostrar terra primeiro.</string>
     <string name="settings">Configurações</string>
+    <string name="language">Idioma</string>
+    <string name="language_phone">O do celular</string>
     <string name="motion_quality">Nitidez em movimento</string>
     <string name="look_around">Olhar ao redor</string>
     <string name="statistics">Estatísticas do renderizador</string>

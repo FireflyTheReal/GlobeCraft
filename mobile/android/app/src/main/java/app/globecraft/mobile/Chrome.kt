@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +28,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -82,13 +80,15 @@ class Card(
 sealed interface Line {
     class Heading(val text: String) : Line
     class Note(val text: String) : Line
-    class Go(val act: Act, val further: Boolean = false) : Line
+    /** [further]: opens another page; [value]: what is set there. */
+    class Go(val act: Act, val further: Boolean = false, val value: String? = null) : Line
     class Toggle(val text: String, val on: Boolean, val set: (Boolean) -> Unit) : Line
     class Slide(val text: String, val low: String, val high: String, val value: Float, val steps: Int, val set: (Float) -> Unit) : Line
     class Choice(val options: List<String>, val chosen: Int, val set: (Int) -> Unit) : Line
 }
 
-class Page(val key: String, val title: String, val lines: List<Line>)
+/** [back]: to the page it was opened from, if one. */
+class Page(val key: String, val title: String, val lines: List<Line>, val back: (() -> Unit)? = null)
 
 /** The measured line: its length and heights, and where a finger is on the profile. */
 class Measured(
@@ -158,6 +158,11 @@ class ChromeState {
     /** Bumped when layers change elsewhere, so the pane reads them again. */
     var revision by mutableIntStateOf(0)
 
+    /** Something is open over the globe besides what is picked. */
+    val opened get() = tray != Tray.NONE || pane != Pane.CLOSED || page != null
+
+    fun leavePage() { page?.back?.invoke() ?: run { page = null } }
+
     /** Closes the trays and the pane; what is picked stays. */
     fun rest() {
         tray = Tray.NONE
@@ -208,7 +213,8 @@ fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
             Title(ui, Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = if (lying) 10.dp else 12.dp, end = 120.dp).keptClear(ui, "title"))
             val barTop = if (lying) 52.dp else 72.dp
             AnimatedVisibility(
-                visible = ui.pane == Pane.CLOSED,
+                // Tall trays would cover half the scale.
+                visible = ui.pane == Pane.CLOSED && ui.page == null && ui.tray != Tray.SEARCH,
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
@@ -234,7 +240,7 @@ fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
         BackHandler(enabled = ui.measured != null) { host.endMeasure() }
         BackHandler(enabled = ui.card != null) { host.letGo() }
         BackHandler(enabled = ui.tray != Tray.NONE) { ui.tray = Tray.NONE }
-        BackHandler(enabled = ui.page != null) { ui.page = null }
+        BackHandler(enabled = ui.page != null) { ui.leavePage() }
         BackHandler(enabled = ui.pane != Pane.CLOSED) { ui.pane = if (ui.pane == Pane.FULL) Pane.SMALL else Pane.CLOSED }
     }
 }
@@ -256,20 +262,17 @@ private fun Title(ui: ChromeState, modifier: Modifier) = Column(modifier) {
 @Composable
 private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
     val buttons = @Composable {
-        MapButton(Icons.LOCATE, stringResource(R.string.locate)) { host.locate() }
+        MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
         AnimatedVisibility(visible = ui.turned, enter = fadeIn(), exit = fadeOut()) {
-            MapButton(NEEDLE, stringResource(R.string.compass), Modifier.rotate(-ui.heading)) { host.northUp() }
+            MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
         }
     }
     val space = Modifier.padding(end = 4.dp)
     if (lying) Row(space, horizontalArrangement = Arrangement.End) { buttons() } else Column(space.padding(top = 6.dp)) { buttons() }
 }
 
-/** A compass needle in its ring, north up. */
-private const val NEEDLE = "M12 2a10 10 0 1 0 .1 0zM12 5.500 15 13.500 12 12 9 13.500zM12 5.500v6.500"
-
 @Composable
-private fun MapButton(icon: String, label: String, iconModifier: Modifier = Modifier, action: () -> Unit) = Box(
+private fun MapButton(label: String, action: () -> Unit, icon: @Composable () -> Unit) = Box(
     contentAlignment = Alignment.Center,
-    modifier = Modifier.size(48.dp).clickable(onClick = action).semantics { contentDescription = label },
-) { MapIcon(icon, iconModifier) }
+    modifier = Modifier.size(48.dp).roundTouch(action = action).semantics { contentDescription = label },
+) { icon() }

@@ -202,7 +202,9 @@ impl Globe {
             }
             "download_status" => return self.download_status(),
             "share_text" => return Some(self.share_text()),
-            "open_link" => json!({ "ok": self.open_link(text(&args, "text")) }),
+            "open_link" => {
+                json!({ "ok": self.open_link(text(&args, "text"), args["at_once"] == true) })
+            }
             "open_kml" => {
                 self.open_kml(text(&args, "path"));
                 return None;

@@ -65,6 +65,47 @@ fn miter(before: Vec2, after: Vec2) -> Vec2 {
     }
 }
 
+/// How far out from `outline` its normals ([`miter`]) point: 1, or -1 if they point in.
+fn outwards(outline: &[Pos2]) -> f32 {
+    let turn: f32 = (0..outline.len())
+        .map(|i| {
+            let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+            a.x * b.y - a.y * b.x
+        })
+        .sum();
+    if turn > 0.0 { -1.0 } else { 1.0 }
+}
+
+/// `outline` with every side moved out by `by` points: an edge as wide at a wing's tip
+/// as along its body, which the shape drawn larger does not give.
+pub(crate) fn grown(outline: &[Pos2], by: f32) -> Vec<Pos2> {
+    /// Corners nearer than this are one: they have no direction between them.
+    const SAME_POINTS: f32 = 0.05;
+    let mut corners: Vec<Pos2> = Vec::with_capacity(outline.len());
+    for &corner in outline {
+        if corners
+            .last()
+            .is_none_or(|last| last.distance(corner) > SAME_POINTS)
+        {
+            corners.push(corner);
+        }
+    }
+    while corners.len() > 1 && corners[0].distance(corners[corners.len() - 1]) <= SAME_POINTS {
+        corners.pop();
+    }
+    let (count, by) = (corners.len(), by * outwards(&corners));
+    (0..count)
+        .map(|i| {
+            let (before, at, after) = (
+                corners[(i + count - 1) % count],
+                corners[i],
+                corners[(i + 1) % count],
+            );
+            at + miter((at - before).normalized(), (after - at).normalized()) * by
+        })
+        .collect()
+}
+
 impl Mesh {
     pub(crate) fn new(scale: f32) -> Self {
         Self {
@@ -100,13 +141,7 @@ impl Mesh {
         }
         let (scale, feather) = (self.scale, self.feather());
         let middle = outline.iter().fold(Vec2::ZERO, |sum, p| sum + p.to_vec2()) / count as f32;
-        let turn: f32 = (0..count)
-            .map(|i| {
-                let (a, b) = (outline[i], outline[(i + 1) % count]);
-                a.x * b.y - a.y * b.x
-            })
-            .sum();
-        let outwards = if turn > 0.0 { -feather } else { feather };
+        let outwards = outwards(outline) * feather;
         let (part, base) = self.part(count * 2 + 1);
         let mut vertex = |at: Vec2, colour: Rgba| {
             part.positions.extend([at.x * scale, at.y * scale]);
@@ -371,6 +406,29 @@ mod tests {
         // Half a pixel in, and half a pixel out and clear.
         assert_eq!(part.positions[2..6], [20.5, 20.5, 19.5, 19.5]);
         assert_eq!(part.colours[2], 0x00ff_0000);
+    }
+
+    #[test]
+    fn an_edge_is_as_wide_on_every_side() {
+        // A long hull, with a corner given twice: every side moves out by the same.
+        let hull = [
+            pos2(10.0, 10.0),
+            pos2(10.0, 10.0),
+            pos2(14.0, 10.0),
+            pos2(14.0, 40.0),
+            pos2(10.0, 40.0),
+        ];
+        let around = [
+            pos2(9.0, 9.0),
+            pos2(15.0, 9.0),
+            pos2(15.0, 41.0),
+            pos2(9.0, 41.0),
+        ];
+        assert_eq!(grown(&hull, 1.0), around);
+        // Whichever way round it is told.
+        let mut back = hull;
+        back.reverse();
+        assert!(grown(&back, 1.0).iter().all(|p| around.contains(p)));
     }
 
     #[test]

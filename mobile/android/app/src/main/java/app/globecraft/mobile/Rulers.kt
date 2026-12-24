@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -81,11 +82,11 @@ private val Estimated = Color(0xFFC3D0D4)
 /** A trip is shorter than a day and a bit: a flight, or a ferry. */
 private fun Trip.short() = end - start < SHORT_TRIP_HOURS * HOUR
 
-/** The time now, renewed each half minute. */
+/** The time now, renewed as each minute begins. */
 @Composable
 private fun rememberNow(): Double {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000); now = System.currentTimeMillis() } }
     return now / 1000.0
 }
 
@@ -256,7 +257,8 @@ private const val HEIGHT_GLIDE = 0.5f
 /** The height scale's ends, km: past the camera's own reach either way. */
 private const val HIGHEST_KM = 30_000.0
 private const val LOWEST_KM = 0.05
-private val MARKS = listOf(10_000.0 to "10,000", 1_000.0 to "1,000", 100.0 to "100", 10.0 to "10", 1.0 to "1", 0.1 to "0.1")
+private val MARKS = listOf(10_000.0, 1_000.0, 100.0, 10.0, 1.0, 0.1)
+private fun markText(km: Double) = if (km < 1) "%.1f".format(km) else "%,d".format(km.roundToInt())
 
 fun heightText(km: Double): String = when {
     km >= 1_000 -> "%,d km".format((km / 10).roundToInt() * 10)
@@ -291,20 +293,24 @@ fun HeightBar(ui: ChromeState, host: ChromeHost, tall: Dp, modifier: Modifier) {
         val (top, bottom) = pad.toPx() to size.height - pad.toPx()
         fun y(km: Double) = (top + ln(HIGHEST_KM / km) / perPx).toFloat().coerceIn(top, bottom)
         val flag = y(ui.height)
-        val shade = Color(0x800A1118)
-        fun line(from: Offset, to: Offset) {
-            drawLine(shade, from, to, 4.dp.toPx())
-            drawLine(Light.copy(alpha = 0.85f), from, to, 1.5.dp.toPx())
-        }
         val edge = size.width - 0.75.dp.toPx()
-        line(Offset(edge, top), Offset(edge, bottom))
-        for ((km, says) in MARKS) {
-            line(Offset(size.width - 16.dp.toPx(), y(km)), Offset(size.width, y(km)))
-            for (between in listOf(5.0, 2.0)) {
-                if (km * between < HIGHEST_KM) line(Offset(size.width - 8.dp.toPx(), y(km * between)), Offset(size.width, y(km * between)))
-            }
+        // One path for the edge and all its marks: the shade under them is one, too.
+        val scale = Path().apply { moveTo(edge, top); lineTo(edge, bottom) }
+        fun mark(km: Double, long: Dp) {
+            if (km > HIGHEST_KM) return
+            scale.moveTo(size.width - long.toPx(), y(km))
+            scale.lineTo(edge, y(km))
+        }
+        for (km in MARKS) {
+            mark(km, 14.dp)
+            mark(km * 2, 7.dp)
+            mark(km * 5, 7.dp)
+        }
+        drawPath(scale, ShadeOnMap.copy(alpha = 0.35f), style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(scale, Light.copy(alpha = 0.9f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        for (km in MARKS) {
             if (abs(y(km) - flag) < 28.dp.toPx()) continue
-            val text = measurer.measure(says, words(14.sp, weight = FontWeight.Medium, shadow = OnMap))
+            val text = measurer.measure(markText(km), words(14.sp, weight = FontWeight.Medium, shadow = OnMap))
             drawText(text, topLeft = Offset(size.width - 22.dp.toPx() - text.size.width, y(km) - text.size.height / 2))
         }
         val text = measurer.measure(heightText(ui.height), words(16.sp, Ink, FontWeight.SemiBold))

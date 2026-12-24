@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -52,6 +50,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -76,6 +75,7 @@ private val SMALL = 214.dp
 /** A let-go pane carries on for this long at its speed before it settles, seconds. */
 private const val CARRY_SECS = 0.18f
 private const val TOOLS = "tools"
+private val BORDER = 1.dp
 
 /**
  * The pane of layers and tools at the right edge: pulled out by the "<" at the top
@@ -120,16 +120,22 @@ fun SidePane(ui: ChromeState, host: ChromeHost, screen: Dp, lying: Boolean) {
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = above, bottom = below)
-                    .offset { IntOffset((smallPx - out.value).coerceAtLeast(0f).roundToInt(), 0) }
-                    .width(lerp(small, screen, wide))
-                    // As tall as its lines while small, the whole screen once pulled on.
-                    .then(if (wide > 0f) Modifier.fillMaxHeight() else Modifier)
+                    // Its right border lies just past the screen.
+                    .offset { IntOffset((smallPx - out.value).coerceAtLeast(0f).roundToInt() + BORDER.roundToPx(), 0) }
+                    .width(lerp(small, screen, wide) + BORDER)
+                    // As tall as its lines while small; pulled on it grows to the whole
+                    // screen, bit by bit: a spring that overshoots must not fill it.
+                    .layout { pane, room ->
+                        val least = if (room.hasBoundedHeight) (room.maxHeight * wide).roundToInt() else 0
+                        val placed = pane.measure(room.copy(minHeight = maxOf(room.minHeight, least)))
+                        layout(placed.width, placed.height) { placed.place(0, 0) }
+                    }
                     .clip(shape)
                     .background(Ink)
-                    .border(1.dp, Edge, shape)
+                    .border(BORDER, Edge.copy(alpha = 1f - wide), shape)
                     .opaqueToTouch()
                     .then(swipe)
-                    .padding(top = lerp(0.dp, top, wide), end = edge, start = lerp(0.dp, insets.calculateStartPadding(direction), wide)),
+                    .padding(top = lerp(0.dp, top, wide), end = edge + BORDER, start = lerp(0.dp, insets.calculateStartPadding(direction), wide)),
             ) {
                 val full = wide > 0.5f
                 if (full) {
@@ -151,9 +157,9 @@ fun SidePane(ui: ChromeState, host: ChromeHost, screen: Dp, lying: Boolean) {
                     .padding(top = insets.calculateTopPadding() + 4.dp, end = edge + 4.dp)
                     .size(48.dp)
                     .then(swipe)
-                    .clickable(role = Role.Button) { ui.pane = if (ui.pane == Pane.CLOSED) Pane.SMALL else Pane.CLOSED }
+                    .roundTouch { ui.pane = if (ui.pane == Pane.CLOSED) Pane.SMALL else Pane.CLOSED }
                     .semantics { contentDescription = label },
-            ) { MapIcon(Icons.BACK, Modifier.rotate(180f * (out.value / smallPx).coerceIn(0f, 1f))) }
+            ) { MapArrow { (out.value / smallPx).coerceIn(0f, 1f) } }
         }
     }
 }
@@ -165,13 +171,14 @@ private val SETTLE = spring<Float>(dampingRatio = 0.9f, stiffness = Spring.Stiff
 private fun Groups(ui: ChromeState, host: ChromeHost, full: Boolean, bottom: Dp) {
     val groups = remember(ui.revision) { host.groups() }
     val tools = remember { host.tools() }
-    val start = if (full) 20.dp else 18.dp
-    LazyColumn(Modifier.padding(start = start, end = 14.dp).padding(vertical = 8.dp)) {
+    val start = if (full) 10.dp else 8.dp
+    LazyColumn(Modifier.padding(start = start, end = 4.dp).padding(vertical = 8.dp)) {
         for (group in groups) {
             val open = ui.group == group.key
             item(key = group.key) {
-                // The maps are a choice, not switches: nothing to count.
-                val on = if (group.key == MAPS) 0 else group.layers.count { it.on }
+                // The maps are a choice, not switches: nothing to count. The real height shows
+                // nothing by itself.
+                val on = if (group.key == MAPS) 0 else group.layers.count { it.on && it.id != HEIGHTS }
                 GroupLine(group.name, if (on == 0) "" else "$on", open) { ui.group = if (open) "" else group.key }
             }
             if (!open) continue
@@ -187,7 +194,7 @@ private fun Groups(ui: ChromeState, host: ChromeHost, full: Boolean, bottom: Dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { ui.rest(); tool.run() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch { ui.rest(); tool.run() },
                 ) {
                     Box(Modifier.width(42.dp), Alignment.Center) { tool.icon?.let { LineIcon(it, 22.dp, Quiet) } }
                     Words(tool.label, lines = 2)
@@ -204,7 +211,7 @@ const val MAPS = "maps"
 @Composable
 private fun GroupLine(name: String, count: String, open: Boolean, action: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = action),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch(action = action),
 ) {
     Words(name, 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
     Words(count, 15.sp, Quiet, FontWeight.Medium, modifier = Modifier.padding(end = 6.dp))
@@ -220,7 +227,7 @@ private fun LayerLine(layer: Layer, full: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Switch) { layer.set(!layer.on) }
+            .lineTouch(Role.Switch) { layer.set(!layer.on) }
             .semantics { stateDescription = says },
     ) {
         SymbolTile(symbolOf(layer.id), layer.on)
@@ -239,7 +246,7 @@ private fun Releases(host: ChromeHost) {
     if (dates.size < 2) return Words(stringResource(R.string.wayback_loading), 14.sp, Quiet, lines = 2)
     val last = dates.size - 1
     var at by remember { mutableFloatStateOf((last - shown).toFloat()) }
-    Column {
+    Column(Modifier.padding(horizontal = LINE_INSET)) {
         Words(dates[last - at.roundToInt()], 16.sp)
         ThinSlider(at, 0f..last.toFloat(), done = { host.setWayback(last - at.roundToInt()) }) { at = it }
     }

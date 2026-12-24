@@ -57,7 +57,7 @@ private fun MainActivity.areaCard(area: JSONObject): Card {
         watchDownload()
     }
     val saved = area.optString("state") == "saved"
-    val remove = Act(getString(R.string.remove), Icons.CLOSE) { removeArea(id, area.optString("name")) }
+    val remove = Act(getString(R.string.remove), Icons.BIN) { removeArea(id, area.optString("name")) }
     return Card(
         "$AREA$id", area.optString("name"), standing(area), emptyList(),
         main = if (saved) remove else change(if (area.optString("state") == "stopped") "resume" else "stop"),

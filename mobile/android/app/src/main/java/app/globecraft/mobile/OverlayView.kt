@@ -40,13 +40,13 @@ class OverlayView(context: Context) : View(context) {
     private val mesh = Paint().apply { color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(200, 0, 0, 0)
+        color = HALO
         style = Paint.Style.STROKE
-        strokeWidth = 3f * density
+        strokeWidth = 2.4f * density
         strokeJoin = Paint.Join.ROUND
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val dotEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 0, 0, 0) }
+    private val dotEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HALO }
     /** The controls' typeface, for the names on the map too. */
     private val plain = resources.getFont(R.font.barlow_medium)
     private val strong = resources.getFont(R.font.barlow_semibold)
@@ -135,7 +135,7 @@ class OverlayView(context: Context) : View(context) {
         if (name.kind != PICKED && placed.any { RectF.intersects(it, box) }) return
         placed.add(box)
         if (name.kind == TOWN) {
-            canvas.drawCircle(name.x, name.y, 4f * d, dotEdge)
+            canvas.drawCircle(name.x, name.y, 3.7f * d, dotEdge)
             canvas.drawCircle(name.x, name.y, 2.5f * d, dot)
         }
         val baseline = name.y + height * 0.35f
@@ -151,6 +151,8 @@ class OverlayView(context: Context) : View(context) {
         const val BESIDE = 3
         const val PICKED = 4
         const val MAX_NAMES = 500
+        /** The controls' ink, let through a little: black looked cut out. */
+        val HALO = Color.argb(178, 10, 17, 24)
         /** Space kept clear round a name. */
         const val NAME_PADDING_DP = 3f
     }

@@ -611,8 +611,9 @@ impl Globe {
         )
     }
 
-    /// Opens a `globecraft://view` link; false if it is not one.
-    pub fn open_link(&mut self, text: &str) -> bool {
+    /// Flies to a `globecraft://view` link's view, or is there `at_once`; false if it is
+    /// not one.
+    pub fn open_link(&mut self, text: &str, at_once: bool) -> bool {
         let Ok(link) = globecraft_core::view_link::ViewLink::parse(text) else {
             return false;
         };
@@ -624,7 +625,12 @@ impl Globe {
             Flight::new_for_model(self.cam, link.lat, link.lon, alt, EarthModel::default())
                 .with_orientation(link.heading_deg, link.tilt_deg)
                 .with_duration(FLIGHT_SECS);
-        self.flight = Some(flight);
+        if at_once {
+            self.cam = flight.destination();
+            self.flight = None;
+        } else {
+            self.flight = Some(flight);
+        }
         self.changed = true;
         true
     }

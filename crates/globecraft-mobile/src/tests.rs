@@ -188,6 +188,13 @@ fn calls_answer_the_hosts() {
     )
     .unwrap();
     assert_eq!(opened["ok"], true);
+    // At once: the app begins anew where it was.
+    g.fly_to(0.0, 0.0, 10_000.0);
+    g.call(
+        "open_link",
+        &serde_json::json!({ "text": link, "at_once": true }).to_string(),
+    );
+    assert!(g.flight.is_none() && (g.cam.lat - 48.2).abs() < 0.01);
     // Nonsense numbers are ignored.
     g.call("look", r#"{"heading":"north"}"#);
     g.set_time_offset(f64::NAN);

@@ -42,7 +42,8 @@ class GlobeView(context: Context, private val handle: Long) : View(context), Cho
     private val density = resources.displayMetrics.density
     private var ticking = false
     private var paused = false
-    private var touching = false
+    var touching = false
+        private set
     private var lastStats = 0L
 
     private enum class Mode { NONE, ONE, QUICK_ZOOM, TWO_UNDECIDED, TWO_ZOOM, TWO_TILT }

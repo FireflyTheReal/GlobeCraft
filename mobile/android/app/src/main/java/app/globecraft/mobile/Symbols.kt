@@ -9,10 +9,21 @@ class Symbol(
     val ground: Long,
     val stroke: Long,
     val ink: Long,
-    /** Filled shapes and lines, as SVG path data; empty for none. */
+    /**
+     * Filled shapes and lines, as SVG path data; empty for none. Lines of the ground's
+     * own colour are cut out of the shapes (windows, a panel's cells).
+     */
     val fill: String,
     val line: String,
 )
+
+/** A disc, and a four-pointed star, as path data. */
+private fun dot(x: Float, y: Float, r: Float) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0 $r $r 0 1 0 ${-2 * r} 0z"
+private fun spark(x: Float, y: Float, r: Float): String {
+    val waist = r * 0.16f
+    return "M$x ${y - r}Q${x + waist} ${y - waist} ${x + r} ${y}Q${x + waist} ${y + waist} $x ${y + r}" +
+        "Q${x - waist} ${y + waist} ${x - r} ${y}Q${x - waist} ${y - waist} $x ${y - r}z"
+}
 
 private val Satellite = Symbol(
     0xFF4E6B52, 0xFF2E5B86, 0xFF2E5B86,
@@ -27,51 +38,51 @@ private val OpenSatellite = Symbol(
 private val Topographic = Symbol(
     0xFFB9C39B, 0xFF6E7B52, 0xFFFFFFFF,
     "",
-    "M10 40c10-22 22-28 30-22s14 8 26 0M18 44c8-16 16-20 22-16s12 6 20 2",
+    "M38 7c17 0 27 8 27 19s-12 21-29 21S11 38 11 27 21 7 38 7zM40 16c10 0 16 4 16 10s-8 12-19 12-16-4-16-10 9-12 19-12zM41 24c4 0 6 1 6 3s-3 4-8 4-7-1-7-3 4-4 9-4z",
 )
 private val OldImagery = Symbol(
     0xFF7A6A4C, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M38 9a18 18 0 1 0 .1 0zM38 17v11l7 4",
+    "M21 27a17 17 0 1 0 5-12l-5 5M21 11v9h9M38 17v10l7 4",
 )
 private val PlainRelief = Symbol(
-    0xFF6E93B4, 0xFF2F4A37, 0xFF2F4A37,
-    "M4 48 24 20l10 14 14-24 24 38z",
+    0xFFA8B79A, 0xFF64805F, 0xFF64805F,
+    "M0 40c12-18 22-18 34-6 10-16 28-20 42-4v24H0z",
     "",
 )
 private val Names = Symbol(
     0xFF3E5D43, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M24 37 32 16l8 21M27 30h10M54 25.500a6 6 0 1 0 0 8M54 23v14",
+    "M22.500 37 30.500 16l8 21M25.500 30h10M48 26a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11zM53.500 26v11",
 )
 private val Borders = Symbol(
     0xFF4E6B52, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M10 40 24 26l12 6 10-14 20-4",
+    "M17 17l14-7 11 5 15-3 3 14-7 8 2 9-16 2-9-4-13 2-4-13zM42 15l-5 11 9 7-6 12",
 )
 private val Relief = Symbol(
     0xFF6E93B4, 0xFF2F4A37, 0xFF2F4A37,
-    "M4 48 24 20l10 14 14-24 24 38z",
+    "M-4 54 22 21l10 12L48 9l32 45z",
     "",
 )
 private val Buildings = Symbol(
-    0xFF5B7A8C, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M14 44V24l12-7 12 7v20zM40 44V16l9-6 9 6v28z",
-    "",
+    0xFF5B7A8C, 0xFF5B7A8C, 0xFFFFFFFF,
+    "M11 47V27h15v20zM29 47V10h17v37zM49 47V20h16v27z",
+    "M35 17h5M35 25h5M35 33h5M55 27h4M55 35h4M16.500 34h4",
 )
 private val Trees = Symbol(
     0xFFA9C48E, 0xFF3C6B3F, 0xFF3C6B3F,
-    "M27 12a11 11 0 1 0 .1 0zM49 19a9 9 0 1 0 .1 0zM25.500 33h3v11h-3zM47.500 36h3v8h-3z",
+    "M27 10a11 11 0 1 0 .1 0zM49 17a9 9 0 1 0 .1 0zM25.500 28v18h3V28zM47.500 32v14h3V32z",
     "",
 )
 private val Sunlight = Symbol(
-    0xFF8DB7DA, 0xFFFFE9A8, 0xFF0B141B,
-    "M38 1.500H10a8.500 8.500 0 0 0-8.500 8.500v34a8.500 8.500 0 0 0 8.500 8.500h28z",
-    "M38 17a10 10 0 1 0 .1 0z",
+    0xFF8DB7DA, 0xFFFFF4D6, 0xFF16283A,
+    "M38 10a17 17 0 0 0 0 34z",
+    "M38 10a17 17 0 1 0 0 34 17 17 0 0 0 0-34z",
 )
 private val NightLights = Symbol(
     0xFF141B3A, 0xFFFFD98A, 0xFFFFD98A,
-    "M20 18h3v3h-3zM30 26h4v4h-4zM42 16h3v3h-3zM50 28h4v4h-4zM24 36h3v3h-3zM40 36h4v4h-4zM58 20h3v3h-3z",
+    dot(20f, 18f, 2f) + dot(31f, 27f, 3f) + dot(43f, 17f, 2f) + dot(48f, 29f, 3.200f) + dot(24f, 38f, 2f) + dot(39f, 38f, 2.500f) + dot(58f, 20f, 1.600f) + dot(59f, 38f, 1.800f) + dot(38f, 27f, 1.500f),
     "",
 )
 private val Clouds = Symbol(
@@ -81,7 +92,7 @@ private val Clouds = Symbol(
 )
 private val Stars = Symbol(
     0xFF05080F, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M18 16h2v2h-2zM34 10h2v2h-2zM52 18h3v3h-3zM26 32h3v3h-3zM44 38h2v2h-2zM60 36h2v2h-2z",
+    spark(29f, 24f, 11f) + spark(51f, 34f, 8f) + dot(49f, 13f, 1.600f) + dot(15f, 38f, 1.400f) + dot(34f, 42f, 1.400f) + dot(62f, 19f, 1.400f),
     "",
 )
 private val Aurora = Symbol(
@@ -100,39 +111,39 @@ private val Aircraft = Symbol(
     "",
 )
 private val Ships = Symbol(
-    0xFF2E5B86, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M38 7c6 6 8 12 8 18v21H30V25c0-6 2-12 8-18z",
-    "",
+    0xFF2E5B86, 0xFF2E5B86, 0xFFFFFFFF,
+    "M38 6c6 6 9 12 9 19v20a3 3 0 0 1-3 3H32a3 3 0 0 1-3-3V25c0-7 3-13 9-19z",
+    "M35 40h6M35 33h6",
 )
 private val SpaceStation = Symbol(
     0xFF05080F, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M34 22h8v10h-8zM22 25h12v4H22zM42 25h12v4H42zM14 14h6v26h-6zM56 14h6v26h-6z",
+    "M11 9h7v17h-7zM11 28h7v17h-7zM21 9h7v17h-7zM21 28h7v17h-7zM48 9h7v17h-7zM48 28h7v17h-7zM58 9h7v17h-7zM58 28h7v17h-7zM11 25.500h54v3H11zM34 18h8v18h-8z",
     "",
 )
 private val Satellites = Symbol(
-    0xFF05080F, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M32 21h12v12H32zM12 23h16v8H12zM48 23h16v8H48z",
+    0xFF05080F, 0xFF05080F, 0xFFFFFFFF,
+    "M9 20h19v14H9zM48 20h19v14H48zM28 25.500h20v3H28zM33 19h10v16H33z",
     "",
 )
 private val Airports = Symbol(
-    0xFF4A5560, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M29 12h18l-4 11H33zM35 25h6v18h-6zM24 43h28v3H24z",
-    "",
+    0xFF4A5560, 0xFF4A5560, 0xFFFFFFFF,
+    "M27 11h22l-4 13H31zM34 24h8v19h-8zM25 42h26v4H25z",
+    "M33 17h10",
 )
 private val Webcams = Symbol(
     0xFF3B4C56, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M16 17h30v20H16zM49 24l12-6v18l-12-6z",
+    "M17 16h25a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4zM49 25l13-8v20l-13-8z",
     "",
 )
 private val Traffic = Symbol(
     0xFF39424A, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M14 44 30 10M62 44 46 10M38 12v6M38 26v6M38 40v5",
+    "M14 44 30 10M62 44 46 10M38 11v5M38 24.500v5M38 38v5",
 )
 private val RainRadar = Symbol(
     0xFF2F5D7A, 0xFFFFFFFF, 0xFFFFFFFF,
-    "",
-    "M38 37a3 3 0 1 0 .1 0zM26 31a16 16 0 0 1 24 0M18 22a27 27 0 0 1 40 0",
+    "M38 27V9a18 18 0 0 1 15.600 9z" + dot(31f, 34f, 3f) + dot(44f, 36f, 2.200f) + dot(29f, 23f, 1.800f),
+    "M38 9a18 18 0 1 0 0 36 18 18 0 0 0 0-36z",
 )
 private val Wind = Symbol(
     0xFF3C5F6B, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -147,12 +158,12 @@ private val Temperature = Symbol(
 private val Pressure = Symbol(
     0xFF55627A, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M10 40c12-16 20-2 30-14s16-14 26-12M12 26c10-10 16-2 24-10s14-6 20-8M20 48c12-8 20-2 30-10s10-6 16-8",
+    "M8 19c14-12 22 6 34 0s16-10 26-6M8 31c14-12 22 6 34 0s16-10 26-6M8 43c14-12 22 6 34 0s16-10 26-6",
 )
 private val Forecast = Symbol(
     0xFF4A6076, 0xFFFFFFFF, 0xFFFFFFFF,
-    "",
-    "M24 12l-4 10M38 12l-4 10M52 12l-4 10M30 30l-4 10M44 30l-4 10M58 30l-4 10",
+    "M27 31a7.500 7.500 0 0 1 .5-15A12 12 0 0 1 50 14.500 8.300 8.300 0 0 1 50 31z",
+    "M29 38l-2.500 7M39 38l-2.500 7M49 38l-2.500 7",
 )
 private val Lightning = Symbol(
     0xFF2B2F55, 0xFFFFE27A, 0xFFFFE27A,
@@ -166,7 +177,7 @@ private val Storms = Symbol(
 )
 private val AirQuality = Symbol(
     0xFF6D7F63, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M20 20h5v5h-5zM36 14h4v4h-4zM50 22h6v6h-6zM28 34h6v6h-6zM44 36h4v4h-4z",
+    dot(22f, 21f, 3f) + dot(37f, 14f, 2.200f) + dot(52f, 22f, 4f) + dot(30f, 37f, 4.200f) + dot(46f, 39f, 2.600f) + dot(38f, 26f, 2f) + dot(59f, 35f, 1.800f) + dot(17f, 33f, 1.800f),
     "",
 )
 private val Earthquakes = Symbol(
@@ -187,7 +198,7 @@ private val Alerts = Symbol(
 private val Smoke = Symbol(
     0xFF6B6257, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M14 40c6-10 14-2 18-10s12-4 14-12 12-4 16-8M20 47c8-8 16-2 22-10s14-4 20-12",
+    "M14 17h30M53 17h8M22 27h40M12 27h1M14 37h16M39 37h22",
 )
 private val Roads = Symbol(
     0xFF56606A, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -196,8 +207,8 @@ private val Roads = Symbol(
 )
 private val Railways = Symbol(
     0xFF40515B, 0xFFFFFFFF, 0xFFFFFFFF,
-    "",
-    "M26 46 32 8M50 46 44 8M29 18h18M27 28h22M25 38h26",
+    dot(30f, 33f, 2.400f) + dot(46f, 33f, 2.400f),
+    "M27 9h22a5 5 0 0 1 5 5v21a5 5 0 0 1-5 5H27a5 5 0 0 1-5-5V14a5 5 0 0 1 5-5zM22 26h32M28 40l-5 7M48 40l5 7",
 )
 private val Sights = Symbol(
     0xFF7A5566, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -206,13 +217,13 @@ private val Sights = Symbol(
 )
 private val Peaks = Symbol(
     0xFF6E93B4, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M38 11 57 43H19z",
-    "",
+    "M38 9l9 15.500-5-2-4 4-4-4-5 2z",
+    "M38 10 58 44H18z",
 )
 private val Rivers = Symbol(
     0xFF27577F, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M20 8c14 8-6 16 10 24s8 10 26 14M46 8c2 6-8 8-6 16",
+    "M18 7c14 8-4 17 12 25s14 6 28 15M52 7c2 10-18 12-22 25",
 )
 private val Parks = Symbol(
     0xFF3E6B45, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -227,17 +238,17 @@ private val StreetPhotos = Symbol(
 private val TimeZones = Symbol(
     0xFF4A4F78, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M38 10a17 17 0 1 0 .1 0zM38 18v10l7 4",
+    "M38 9a18 18 0 1 0 0 36 18 18 0 0 0 0-36zM38 9c-11 10-11 26 0 36M38 9c11 10 11 26 0 36M20 27h36",
 )
 private val SeaNames = Symbol(
     0xFF2E5B86, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M24 26 32 8l8 18M27 20h10M52 14.500a6 6 0 1 0 0 8M52 12v14M9 38q7-7 14.500 0t14.500 0 14.500 0 14.500 0",
+    "M22.500 26 30.500 8l8 18M25.300 20h10.400M48 15a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11zM53.500 15v11M9 39q7-7 14.500 0t14.500 0 14.500 0 14.500 0",
 )
 private val SeaBorders = Symbol(
     0xFF2F6A80, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M10 20c10-8 18-2 26-10M12 42l6-4M24 34l6-3M36 30l7-1M49 27l6-3M60 21l5-4",
+    "M10 18c12-8 20 4 30-2s14-8 26-6M11 40l5-2M23 36.500l6 1M36 37l5-2.500M47.500 31l6-1.500M60 28.500l5.500.5",
 )
 private val Seafloor = Symbol(
     0xFF1F4565, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -256,23 +267,23 @@ private val FishingAreas = Symbol(
 )
 private val HeritageSites = Symbol(
     0xFF6B6247, 0xFFFFFFFF, 0xFFFFFFFF,
-    "",
-    "M18 18 38 9l20 9zM22 22v18M32 22v18M44 22v18M54 22v18M16 44h44",
+    "M38 7 60 18v2H16v-2z",
+    "M23 25v14M33 25v14M43 25v14M53 25v14M17 45h42",
 )
 private val Yesterday = Symbol(
     0xFF2E5B86, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M38 9a18 18 0 1 0 .1 0zM22 22c8 4 12-2 18 2s10 0 14-2M24 36c6-4 12 2 20-2",
+    "M38 9a18 18 0 1 0 0 36 18 18 0 0 0 0-36zM21 21c8 5 12-4 18-1s10 4 16 1M21 33c7-4 11 3 17 1s11-5 17-1",
 )
 private val LiveSatellite = Symbol(
     0xFF33485E, 0xFFFFFFFF, 0xFFFFFFFF,
-    "",
-    "M38 9a18 18 0 1 0 .1 0zM32 27a6 6 0 1 0 6-6c-6 0-10 3-11 8",
+    dot(31f, 32f, 11f),
+    "M35.900 13.600A19 19 0 0 1 49.400 27.100M37.700 6.900A26 26 0 0 1 56.100 25.300",
 )
 private val Ozone = Symbol(
     0xFF5A4B7A, 0xFFFFFFFF, 0xFFFFFFFF,
     "",
-    "M38 9a18 18 0 1 0 .1 0zM38 18a9 9 0 1 0 .1 0z",
+    "M38 11a7 7 0 1 0 .1 0zM25 28a7 7 0 1 0 .1 0zM51 28a7 7 0 1 0 .1 0zM33.600 23.400l-4.200 6M42.400 23.400l4.200 6",
 )
 private val ForestLoss = Symbol(
     0xFF6B4F38, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -286,8 +297,8 @@ private val PowerPlants = Symbol(
 )
 private val RealHeight = Symbol(
     0xFF3F5C7A, 0xFFFFFFFF, 0xFFFFFFFF,
-    "M38 7l3 7h12l-12 4-3 4-3-4-12-4h12z",
-    "M12 44h52M38 39V27M33 32l5-5 5 5",
+    "M38 4c1.200 0 1.800 1.700 1.800 3.400v4l9.600 6.200v2.300l-9.600-2.800v4.500l2.800 2.300v1.700L38 24.500l-4.600 1.100v-1.700l2.800-2.300V17.100l-9.600 2.800v-2.300l9.600-6.200v-4C36.200 5.700 36.800 4 38 4z",
+    "M38 32v8M22 46h32",
 )
 /** A layer without a symbol of its own: the globe. */
 private val Other = Yesterday

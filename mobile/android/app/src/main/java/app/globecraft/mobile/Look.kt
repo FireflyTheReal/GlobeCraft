@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,18 +31,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +78,9 @@ val Barlow = FontFamily(
     Font(R.font.barlow_medium, FontWeight.Medium),
     Font(R.font.barlow_semibold, FontWeight.SemiBold),
 )
+
+/** Under light lines on the map. */
+val ShadeOnMap = Color(0x800A1118)
 
 /** Text straight on the map: a dark halo keeps it readable over snow and at night. */
 val OnMap = Shadow(Color(0xFF0A1118), Offset.Zero, blurRadius = 8f)
@@ -106,26 +119,34 @@ fun GlobeCraftTheme(content: @Composable () -> Unit) = MaterialTheme(
 
 /** Icons as lines on a 24 by 24 square, as SVG path data. */
 object Icons {
-    const val SEARCH = "M10.5 4a6.5 6.5 0 1 0 .1 0zM15.300 15.300 20.500 20.500"
+    const val SEARCH = "M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.300 15.300 20.500 20.500"
     const val LAYERS = "m12 3.500 8.500 4.750L12 13 3.500 8.250zM3.500 12 12 16.750 20.500 12M3.500 15.750 12 20.500l8.500-4.750"
     const val CLOSE = "M6 6l12 12M18 6 6 18"
     const val ADD = "M12 5v14M5 12h14"
     const val BACK = "m15 5-7 7 7 7"
     const val ON = "m9 5 7 7-7 7"
     const val UP = "m6 15 6-6 6 6"
-    const val LOCATE = "M12 6a6 6 0 1 0 .1 0zM12 2v4M12 18v4M2 12h4M18 12h4"
-    const val UNDO = "M4 9h10a5.500 5.500 0 0 1 0 11H9M8 5 4 9l4 4"
-    const val PIN = "M12 21c-4-5-6.500-8-6.500-11.500a6.500 6.500 0 0 1 13 0C18.500 13 16 16 12 21zM12 7.300a2.200 2.200 0 1 0 .1 0z"
-    const val RULER = "M3 15 15 3l6 6L9 21zM7 11l2.500 2.500M10.500 7.500l2 2M14 4l2.500 2.500"
-    const val DOWN = "M12 4v11M7 11l5 5 5-5M5 20h14"
-    const val LOOK = "M12 3a9 9 0 1 0 .1 0zM15.500 8.500l-2 5-5 2 2-5z"
-    const val ORBIT = "M12 9a3 3 0 1 0 .1 0zM4 17C1 12 14 2 19 6s-9 15-15 11z"
-    const val FILE = "M6 3h8l4 4v14H6zM14 3v4h4"
-    const val SHARE = "M12 15V4M8 7.500 12 3.500l4 4M5 13v7h14v-7"
-    const val SETTINGS = "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500a2.500 2.500 0 1 0 .1 0zM9 14.500a2.500 2.500 0 1 0 .1 0z"
-    const val MARK = "M7 3h10v18l-5-4-5 4z"
-    const val EYE = "M2.500 12C6 6 18 6 21.500 12 18 18 6 18 2.500 12zM12 9.500a2.500 2.500 0 1 0 .1 0z"
-    const val NEAR = "M12 5v14M5 12h14"
+    const val LOCATE = "M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 2.500V6M12 18v3.500M2.500 12H6M18 12h3.500"
+    const val UNDO = "M4.500 9H14a5.500 5.500 0 0 1 0 11H9M8.500 5l-4 4 4 4"
+    const val PIN = "M12 21.500C8 17 5.500 13.800 5.500 10a6.500 6.500 0 0 1 13 0C18.500 13.800 16 17 12 21.500zM12 7.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"
+    const val RULER = "M3 15 15 3l6 6L9 21zM6 12l2 2M9 9l3.200 3.200M12 6l2 2"
+    const val DOWN = "M12 4v11M7 10.500l5 5 5-5M5 20h14"
+    const val LOOK = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM16 8l-2.300 5.700L8 16l2.300-5.700z"
+    /** A satellite, for what passes over. */
+    const val ORBIT = "M12 9.200 14.800 12 12 14.800 9.200 12zM9.800 5 5 9.800 2.600 7.400 7.400 2.600zM14.200 19 19 14.200l2.400 2.400-4.800 4.800zM7.500 7.500l3.100 3.100M16.500 16.500l-3.100-3.100"
+    const val FILE = "M12.500 3H5.500v18h13V9zM12.500 3v6h6"
+    const val SHARE = "M12 15V4M8 7.500 12 3.500l4 4M5 12.500V20h14v-7.500"
+    /** Out of the app, to a page on the web. */
+    const val OUT = "M10 5.500H4.500v14h14V14M14.500 4.500h5v5M19.500 4.500 11 13"
+    const val SETTINGS = "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+    const val MARK = "M7 3.500h10v17l-5-4-5 4z"
+    const val EYE = "M2.500 12C6 4.600 18 4.600 21.500 12 18 19.400 6 19.400 2.500 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+    /** Closer: the lens with a plus. */
+    const val NEAR = "M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.300 15.300 20.500 20.500M10.500 7.800v5.400M7.800 10.500h5.400"
+    const val PLANE = "M12 2.500c1.100 0 1.600 1.300 1.600 2.900v4.200l7.400 4.700v2l-7.400-2.200v3.700l2.300 1.700v1.700L12 20.300l-3.900.9v-1.700l2.300-1.700v-3.700L3 16.300v-2l7.400-4.700V5.400c0-1.600.5-2.900 1.600-2.900z"
+    /** The globe of the world's languages. */
+    const val LANGUAGE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-5.300 5-5.300 13 0 18M12 3c5.300 5 5.300 13 0 18"
+    const val BIN = "M4.500 7h15M9.500 7V4h5v3M6.500 7l.8 13h9.400l.8-13M10.300 11v5M13.700 11v5"
 }
 
 private fun path(data: String) = PathParser().parsePathString(data).toPath()
@@ -144,74 +165,151 @@ fun LineIcon(data: String, size: Dp = 24.dp, color: Color = Light, modifier: Mod
 @Composable
 fun MapIcon(data: String, modifier: Modifier = Modifier) {
     val shape = remember(data) { path(data) }
-    Canvas(modifier.size(24.dp)) {
+    Canvas(modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { onMap(shape) } }
+}
+
+private fun DrawScope.onMap(shape: Path, fill: Boolean = false) {
+    drawPath(shape, ShadeOnMap, style = Stroke(4.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(shape, Light, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (fill) drawPath(shape, Light)
+}
+
+/** The side pane's "<", which bends round to ">" as the pane comes [out] (0 to 1). */
+@Composable
+fun MapArrow(out: () -> Float) = Canvas(Modifier.size(24.dp)) {
+    val way = 3.5f - 7f * out()
+    scale(size.width / 24f, pivot = Offset.Zero) {
+        onMap(Path().apply { moveTo(12f + way, 5f); lineTo(12f - way, 12f); lineTo(12f + way, 19f) })
+    }
+}
+
+/** A compass: the needle in its ring, the half that points north filled. */
+@Composable
+fun MapCompass(heading: () -> Float) {
+    val ring = remember { path("M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z") }
+    val north = remember { path("M12 5.200 14.700 12H9.300z") }
+    val south = remember { path("M9.300 12 12 18.800 14.700 12") }
+    Canvas(Modifier.size(28.dp)) {
         scale(size.width / 24f, pivot = Offset.Zero) {
-            for ((color, width) in listOf(Color(0x8C0A1118) to 4.6f, Light to 1.8f)) {
-                drawPath(shape, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            onMap(ring)
+            rotate(-heading(), Offset(12f, 12f)) {
+                drawPath(south, Light, style = Stroke(1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(north, Light)
+                drawPath(north, Light, style = Stroke(1.2f, join = StrokeJoin.Round))
             }
         }
     }
 }
+
+/** The tile's shape: what a symbol draws past it is cut off. */
+private val TILE = Path().apply { addRoundRect(RoundRect(1f, 1f, 75f, 53f, CornerRadius(14f))) }
 
 /** A layer's symbol on its tile. */
 @Composable
 fun SymbolTile(symbol: Symbol, on: Boolean) {
     val fill = remember(symbol) { symbol.fill.takeIf { it.isNotEmpty() }?.let(::path) }
     val line = remember(symbol) { symbol.line.takeIf { it.isNotEmpty() }?.let(::path) }
+    // Lines of the ground's colour are gaps in the shapes, on or off.
+    val gaps = symbol.stroke == symbol.ground
     Canvas(Modifier.size(42.dp, 30.dp)) {
         scale(size.width / 76f, pivot = Offset.Zero) {
-            val corner = CornerRadius(14f)
-            val (at, within) = Offset(1f, 1f) to Size(74f, 52f)
-            if (on) drawRoundRect(Color(symbol.ground), at, within, corner)
-            else drawRoundRect(Faint, at, within, corner, style = Stroke(2f))
-            fill?.let { drawPath(it, if (on) Color(symbol.ink) else Faint) }
-            line?.let {
-                drawPath(it, if (on) Color(symbol.stroke) else Faint, style = Stroke(3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            clipPath(TILE) {
+                if (on) drawPath(TILE, Color(symbol.ground))
+                fill?.let { drawPath(it, if (on) Color(symbol.ink) else Faint) }
+                line?.let {
+                    val colour = if (on) Color(symbol.stroke) else if (gaps) Ink else Faint
+                    drawPath(it, colour, style = Stroke(3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
             }
+            if (!on) drawPath(TILE, Faint, style = Stroke(2f))
         }
     }
 }
+
+/** A touch on an icon shows as a round, quiet glow about it. */
+@Composable
+fun Modifier.roundTouch(label: String? = null, action: () -> Unit) = clickable(
+    remember { MutableInteractionSource() }, ripple(bounded = false, radius = 24.dp),
+    onClickLabel = label, role = Role.Button, onClick = action,
+)
+
+/** The touched line of a tray glows this far past its words, with round corners. */
+val LINE_INSET = 10.dp
+
+fun Modifier.lineTouch(role: Role? = Role.Button, action: () -> Unit) =
+    clip(RoundedCornerShape(14.dp)).clickable(role = role, onClick = action).padding(horizontal = LINE_INSET)
 
 @Composable
 fun IconButton(icon: String, label: String, width: Dp = 48.dp, height: Dp = 48.dp, size: Dp = 24.dp, action: () -> Unit) = Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
         .size(width, height)
-        .clickable(onClickLabel = label, role = Role.Button, onClick = action)
+        .roundTouch(label, action)
         .semantics { contentDescription = label },
 ) { LineIcon(icon, size) }
 
 /** The one thing to do with what is picked: light and round, dark once it is on. */
 @Composable
-fun MainButton(text: String, on: Boolean = false, action: () -> Unit) = Box(
-    contentAlignment = Alignment.Center,
-    modifier = Modifier
-        // 48 to touch, 40 to see.
-        .heightIn(min = 48.dp)
-        .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = action)
-        .padding(vertical = 4.dp)
-        .clip(CircleShape)
-        .background(if (on) Ink else Light)
-        .border(1.dp, Light, CircleShape)
-        .padding(horizontal = 16.dp, vertical = 9.dp),
-) { Words(text, 16.sp, if (on) Light else Ink, FontWeight.SemiBold) }
+fun MainButton(text: String, on: Boolean = false, action: () -> Unit) {
+    val touches = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            // 48 to touch, 40 to see.
+            .heightIn(min = 48.dp)
+            .clickable(touches, indication = null, role = Role.Button, onClick = action)
+            .padding(vertical = 4.dp)
+            .clip(CircleShape)
+            .background(if (on) Ink else Light)
+            .border(1.dp, Light, CircleShape)
+            .indication(touches, ripple(color = if (on) Light else Ink))
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) { Words(text, 16.sp, if (on) Light else Ink, FontWeight.SemiBold) }
+}
+
+/** Plays or pauses the time: the light round button without a word to fit. */
+@Composable
+fun PlayButton(playing: Boolean, action: () -> Unit) {
+    val touches = remember { MutableInteractionSource() }
+    val label = stringResource(if (playing) R.string.timeline_pause else R.string.play)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(touches, indication = null, role = Role.Button, onClick = action)
+            .semantics { contentDescription = label }
+            .padding(4.dp)
+            .clip(CircleShape)
+            .background(Light)
+            .indication(touches, ripple(color = Ink)),
+    ) {
+        val shape = remember(playing) { path(if (playing) "M8.500 7v10M15.500 7v10" else "M9 6.500v11l8.500-5.500z") }
+        Canvas(Modifier.size(24.dp)) {
+            scale(size.width / 24f, pivot = Offset.Zero) {
+                if (!playing) drawPath(shape, Ink)
+                drawPath(shape, Ink, style = Stroke(if (playing) 3f else 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
 
 /** A line of a tray to touch. */
 @Composable
-fun LineButton(text: String, icon: String? = null, trailing: String? = null, modifier: Modifier = Modifier, action: () -> Unit) = Row(
+fun LineButton(text: String, icon: String? = null, trailing: String? = null, value: String? = null, modifier: Modifier = Modifier, action: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = action),
+    modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch(action = action),
 ) {
     icon?.let { LineIcon(it, 22.dp, Quiet) }
     Words(text, lines = 2, modifier = Modifier.weight(1f))
+    value?.let { Words(it, 16.sp, Quiet) }
     trailing?.let { LineIcon(it, 18.dp, Quiet) }
 }
 
 @Composable
 fun ToggleLine(text: String, on: Boolean, change: (Boolean) -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Switch) { change(!on) },
+    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).lineTouch(Role.Switch) { change(!on) }.semantics { toggleableState = ToggleableState(on) },
 ) {
     Words(text, lines = 2, modifier = Modifier.weight(1f).padding(end = 12.dp))
     Knob(on)
@@ -226,12 +324,20 @@ private fun Knob(on: Boolean) {
     }
 }
 
+private val KNOB = 20.dp
+
 /** A thin slider with a round knob. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThinSlider(value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0, modifier: Modifier = Modifier, done: () -> Unit = {}, change: (Float) -> Unit) = Slider(
-    value = value, onValueChange = change, valueRange = range, steps = steps, onValueChangeFinished = done, modifier = modifier,
-    thumb = { Box(Modifier.size(20.dp).background(Light, CircleShape)) },
+    value = value, onValueChange = change, valueRange = range, steps = steps, onValueChangeFinished = done,
+    // Material keeps half a knob free at both ends: out there, so the track is as wide as its words.
+    modifier = modifier.layout { slider, room ->
+        val knob = KNOB.roundToPx()
+        val placed = slider.measure(room.copy(minWidth = room.maxWidth + knob, maxWidth = room.maxWidth + knob))
+        layout(room.maxWidth, placed.height) { placed.place(-knob / 2, 0) }
+    },
+    thumb = { Box(Modifier.size(KNOB).background(Light, CircleShape)) },
     track = { state ->
         val share = (state.value - range.start) / (range.endInclusive - range.start)
         Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Edge)) {
