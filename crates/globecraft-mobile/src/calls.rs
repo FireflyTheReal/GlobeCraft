@@ -158,8 +158,10 @@ impl Globe {
                 return None;
             }
             "look_around" => {
-                if let (Some(turn), Some(pitch)) = (number(&args, "turn"), number(&args, "pitch")) {
-                    self.look_around(turn, pitch, number(&args, "roll").unwrap_or(0.0));
+                if let (Some(heading), Some(pitch)) =
+                    (number(&args, "heading"), number(&args, "pitch"))
+                {
+                    self.look_around(heading, pitch, number(&args, "roll").unwrap_or(0.0));
                 }
                 return None;
             }

@@ -2,6 +2,7 @@ package app.globecraft.mobile
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -42,17 +43,20 @@ class Sensors(private val context: Context) {
     private var locating = false
     private var orienting = false
     private var last: Held? = null
+    private val north = North()
+    /** Where the phone last was, for how far its compass is off there. */
+    private var place: Location? = null
 
-    private val locationListener = LocationListener { location -> onLocation?.invoke(location) }
+    private val locationListener = LocationListener { location -> place = location; onLocation?.invoke(location) }
 
     /** Starts position updates; the caller has the location permission. */
     @SuppressLint("MissingPermission")
     fun startLocation() {
         if (locating) return
         locating = true
-        for (provider in listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        for (provider in PROVIDERS) {
             if (!locations.allProviders.contains(provider)) continue
-            locations.getLastKnownLocation(provider)?.let { onLocation?.invoke(it) }
+            locations.getLastKnownLocation(provider)?.let(locationListener::onLocationChanged)
             locations.requestLocationUpdates(provider, LOCATION_INTERVAL_MS, LOCATION_MIN_METRES, locationListener, Looper.getMainLooper())
             if (provider == LocationManager.FUSED_PROVIDER) break
         }
@@ -69,7 +73,17 @@ class Sensors(private val context: Context) {
         override fun onSensorChanged(event: SensorEvent) {
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
             @Suppress("DEPRECATION")
-            val held = held(rotation, context.getSystemService(WindowManager::class.java).defaultDisplay.rotation)
+            val told = held(rotation, context.getSystemService(WindowManager::class.java).defaultDisplay.rotation)
+            // By the compass, or by the gyroscope once the compass has told it north.
+            val compass = event.sensor.type == Sensor.TYPE_ROTATION_VECTOR
+            if (compass && turning) {
+                north.compass(told.heading + declination)
+                if (north.told) sensors.unregisterListener(this, event.sensor)
+                return
+            }
+            if (!compass) north.gyroscope(told.heading)
+            val off = if (compass) declination else north.off(event.timestamp) ?: return
+            val held = Held((told.heading + off + 360f) % 360f, told.pitch, told.roll)
             val eased = last?.let {
                 Held(
                     (it.heading + eased(turned(it.heading, held.heading)) + 360f) % 360f,
@@ -85,18 +99,41 @@ class Sensors(private val context: Context) {
         private fun eased(step: Float) = step * (STEADY_SHARE + abs(step) / QUICK_DEG).coerceAtMost(1f)
     }
 
+    /** Whether the gyroscope tells the turns, and how far the compass is off true north. */
+    private var turning = false
+    private var declination = 0f
+
     /**
-     * Starts telling how the phone is held; false without the sensor. [north]: by the
-     * compass; else only by the gyroscope, which magnets nearby do not pull about, its
-     * headings counted from anywhere.
+     * Starts telling how the phone is held; false without a sensor for it. [steady]: the
+     * compass only tells where north is as it starts, then the gyroscope how the phone
+     * turns: magnets nearby pull the compass about. Without a compass the first heading
+     * is [without].
      */
-    fun startOrientation(north: Boolean): Boolean {
+    fun startOrientation(steady: Boolean, without: Float = 0f): Boolean {
         stopOrientation()
-        val sensor = (if (north) null else sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR))
-            ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return false
+        val compass = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val gyroscope = if (steady) sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) else null
         last = null
-        orienting = sensors.registerListener(orientationListener, sensor, SensorManager.SENSOR_DELAY_GAME)
-        return orienting
+        turning = gyroscope != null
+        declination = declinationHere()
+        north.begin(without, compass != null)
+        orienting = true
+        val heard = listOfNotNull(compass, gyroscope).count {
+            sensors.registerListener(orientationListener, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        if (heard == 0) stopOrientation()
+        return heard > 0
+    }
+
+    /** How far magnetic north lies east of true north where the phone is, if known (degrees). */
+    @SuppressLint("MissingPermission")
+    private fun declinationHere(): Float {
+        val here = place ?: runCatching {
+            PROVIDERS.filter { it in locations.allProviders }.firstNotNullOfOrNull { locations.getLastKnownLocation(it) }
+        }.getOrNull() ?: return 0f
+        return GeomagneticField(
+            here.latitude.toFloat(), here.longitude.toFloat(), here.altitude.toFloat(), System.currentTimeMillis(),
+        ).declination
     }
 
     fun stopOrientation() {
@@ -127,6 +164,7 @@ class Sensors(private val context: Context) {
     }
 
     private companion object {
+        val PROVIDERS = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         const val LOCATION_INTERVAL_MS = 2_000L
         const val LOCATION_MIN_METRES = 2f
         /** A small step of the phone is taken by this share a reading (50 a second)... */
@@ -141,6 +179,52 @@ class Sensors(private val context: Context) {
  * down, 90 level, 180 up; and its [roll]: tilted sideways, the right side down positive.
  */
 class Held(val heading: Float, val pitch: Float, val roll: Float)
+
+/**
+ * How far the gyroscope's headings, counted from anywhere, are off true north: told by
+ * the compass in the first [SETTLE_NS], what it says last the most, then left alone.
+ */
+class North {
+    private var without = 0f
+    /** The compass has had its say. */
+    var told = false
+        private set
+    private var began = 0L
+    private var off: Float? = null
+    private var gyroscope = Float.NaN
+
+    /** Starts anew; without a [compass] (or a word from it) the first heading is [without]. */
+    fun begin(without: Float, compass: Boolean) {
+        this.without = without
+        told = !compass
+        began = 0L
+        off = null
+        gyroscope = Float.NaN
+    }
+
+    fun gyroscope(heading: Float) { gyroscope = heading }
+
+    /** The compass's word on where the phone points now. */
+    fun compass(heading: Float) {
+        if (gyroscope.isNaN() || told) return
+        val now = turned(gyroscope, heading)
+        off = off?.let { it + turned(it, now) * NEWEST_SHARE } ?: now
+    }
+
+    /** What to add to the gyroscope's heading at [time] (ns); null while the compass is awaited. */
+    fun off(time: Long): Float? {
+        if (began == 0L) began = time
+        if (time - began > SETTLE_NS) told = true
+        if (told && off == null) off = turned(gyroscope, without)
+        return off
+    }
+
+    private companion object {
+        const val SETTLE_NS = 1_000_000_000L
+        /** Its first words can still be off while the phone's senses wake. */
+        const val NEWEST_SHARE = 0.15f
+    }
+}
 
 private fun degrees(radians: Float) = Math.toDegrees(radians.toDouble()).toFloat()
 

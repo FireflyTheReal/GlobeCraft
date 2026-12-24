@@ -200,9 +200,9 @@ fn calls_answer_the_hosts() {
     let camera = |g: &mut Globe| -> serde_json::Value {
         serde_json::from_str(&g.call("camera", "").unwrap()).unwrap()
     };
-    g.call("look_around", r#"{"turn":10,"pitch":5}"#);
+    g.call("look_around", r#"{"heading":10,"pitch":5}"#);
     std::thread::sleep(Duration::from_millis(700));
-    g.call("look_around", r#"{"turn":100,"pitch":95}"#);
+    g.call("look_around", r#"{"heading":100,"pitch":95}"#);
     // Its lean is told at the ground it leans over, which curves away.
     assert!(g.cam.look_up > 0.0 && g.cam.view_tilt() > 95.0);
     let height = camera(&mut g)["alt"].as_f64().unwrap();
@@ -212,7 +212,7 @@ fn calls_answer_the_hosts() {
     // Tilted onto its right side it sees the same, turned the other way on its screen:
     // the horizon stays level, and what is above it runs to the screen's left.
     let level = g.ground.basis(&g.cam, g.aspect());
-    g.call("look_around", r#"{"turn":100,"pitch":95,"roll":90}"#);
+    g.call("look_around", r#"{"heading":100,"pitch":95,"roll":90}"#);
     assert_eq!(g.roll_deg, 90.0);
     let (rolled, rect) = (level.rolled(g.roll_deg), g.rect());
     assert!((rolled.dir(0.0, 0.0) - level.dir(0.0, 0.0)).length() < 1e-12);
@@ -238,7 +238,7 @@ fn calls_answer_the_hosts() {
     assert!(off < 1e-3 && g.cam.look_up == 0.0, "{:?}", g.cam);
     assert_eq!(g.roll_deg, 0.0);
     // Nonsense numbers are ignored.
-    g.call("look_around", r#"{"turn":"far"}"#);
+    g.call("look_around", r#"{"heading":"far"}"#);
     g.call("look", r#"{"heading":"north"}"#);
     g.set_time_offset(f64::NAN);
     g.set_motion_quality(9.0);

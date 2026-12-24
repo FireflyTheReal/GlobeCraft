@@ -1,7 +1,7 @@
 //! Looking around with the phone in hand: the eye stands still over one spot, and the
-//! view goes where the back of the phone points: turned as far as the phone turned,
-//! and as far up or down as it is held, from straight down to the zenith. Tilted
-//! sideways, the phone turns about the picture: the horizon stays level.
+//! view goes where the back of the phone points: north when it points north, and as
+//! far up or down as it is held, from straight down to the zenith. Tilted sideways, the
+//! phone turns about the picture: the horizon stays level.
 use crate::Globe;
 use emath::{Vec2, vec2};
 use globecraft_core::camera::{Cam, StandingEye};
@@ -24,8 +24,8 @@ const CLEARANCE_KM: f64 = 0.01;
 /// How the phone is held, degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Held {
-    /// How far it has turned to the right since looking around began.
-    pub turn: f64,
+    /// The bearing its back points to.
+    pub heading: f64,
     /// 0 with its back to the ground, 90 to the horizon, 180 to the sky.
     pub pitch: f64,
     /// Tilted sideways, its right side down positive.
@@ -35,7 +35,8 @@ pub(crate) struct Held {
 /// Where the eye stands, and how the phone was held as it began.
 pub(crate) struct Look {
     eye: StandingEye,
-    turn_deg: f64,
+    /// How far to the right of the phone the view looked as it began.
+    aside_deg: f64,
     from_pitch_deg: f64,
     from_roll_deg: f64,
     began: Instant,
@@ -54,8 +55,8 @@ impl Look {
         now: Instant,
     ) -> Self {
         Self {
+            aside_deg: wrap_lon(eye.bearing() - to.heading),
             eye,
-            turn_deg: to.turn,
             from_pitch_deg,
             from_roll_deg,
             began: now,
@@ -67,7 +68,7 @@ impl Look {
 
     /// How the phone is held, without the tremble of a hand that holds it still.
     fn steady(&mut self, to: Held, now: Instant) -> Held {
-        let turned = (to.turn - self.held.turn).hypot(to.pitch - self.held.pitch);
+        let turned = wrap_lon(to.heading - self.held.heading).hypot(to.pitch - self.held.pitch);
         if turned.hypot(wrap_lon(to.roll - self.held.roll)) > TREMBLE_DEG {
             self.held = to;
             self.held_since = now;
@@ -85,19 +86,20 @@ impl Look {
         let gone = gone * gone * (3.0 - 2.0 * gone);
         let pitch = self.from_pitch_deg + (to.pitch - self.from_pitch_deg) * gone;
         let roll = self.from_roll_deg + wrap_lon(to.roll - self.from_roll_deg) * gone;
-        let turn = to.turn - self.turn_deg;
+        let bearing = to.heading + self.aside_deg * (1.0 - gone);
+        let turn = bearing - self.eye.bearing();
         let cam = self.eye.view(turn, pitch, EarthModel::default());
         (cam, wrap_lon(roll))
     }
 }
 
 impl Globe {
-    /// Looks where the phone points: `turn_deg` as it has turned (to the right) since
-    /// looking around began, `pitch_deg` as it is held (0: its back faces the ground, 90:
-    /// the horizon, 180: the sky) and `roll_deg` as it is tilted sideways (right side
-    /// down positive). A flight, a tour or a followed craft goes first.
-    pub fn look_around(&mut self, turn_deg: f64, pitch_deg: f64, roll_deg: f64) {
-        if !(turn_deg.is_finite() && pitch_deg.is_finite() && roll_deg.is_finite()) {
+    /// Looks where the phone points: to the bearing `heading_deg`, as far up as
+    /// `pitch_deg` (0: its back faces the ground, 90: the horizon, 180: the sky) and
+    /// `roll_deg` as it is tilted sideways (right side down positive). A flight, a tour
+    /// or a followed craft goes first.
+    pub fn look_around(&mut self, heading_deg: f64, pitch_deg: f64, roll_deg: f64) {
+        if !(heading_deg.is_finite() && pitch_deg.is_finite() && roll_deg.is_finite()) {
             return;
         }
         if self.flight.is_some() || self.tour.is_some() || self.following.is_some() {
@@ -106,7 +108,7 @@ impl Globe {
         }
         let now = Instant::now();
         let to = Held {
-            turn: turn_deg,
+            heading: heading_deg,
             pitch: pitch_deg.clamp(0.0, 180.0),
             roll: wrap_lon(roll_deg),
         };
@@ -209,8 +211,12 @@ impl Globe {
 mod tests {
     use super::*;
 
-    fn held(turn: f64, pitch: f64, roll: f64) -> Held {
-        Held { turn, pitch, roll }
+    fn held(heading: f64, pitch: f64, roll: f64) -> Held {
+        Held {
+            heading,
+            pitch,
+            roll,
+        }
     }
 
     fn look(tilt: f64, to: Held, now: Instant) -> Look {
@@ -237,9 +243,12 @@ mod tests {
         assert!((pitch(0) - 20.0).abs() < 0.1);
         assert!((pitch(300) - 50.0).abs() < 0.1);
         assert!((pitch(600) - 80.0).abs() < 0.1 && (pitch(5_000) - 80.0).abs() < 0.1);
+        // It looked north; the phone points west-north-west: the short way round.
+        assert!(at(0).0.heading.abs() < 0.1 && (at(300).0.heading + 30.0).abs() < 0.1);
+        assert!((at(600).0.heading + 60.0).abs() < 0.1);
         // Turned on by a quarter, held level.
         let (cam, _) = look.view(held(390.0, 90.0, 0.0), now + Duration::from_secs(1));
-        assert!((cam.heading - 90.0).abs() < 0.1, "{}", cam.heading);
+        assert!((cam.heading - 30.0).abs() < 0.1, "{}", cam.heading);
     }
 
     #[test]
