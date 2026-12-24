@@ -1,7 +1,10 @@
 //! Provider-specific decoding; coordinates share core validation and CPU work is bounded.
 use super::{Aircraft, AircraftClass, AircraftDetails, MAX_POSITION_AGE_SECS};
 use globecraft_core::math::now_unix;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU32, Ordering},
+};
 use std::time::{Duration, Instant};
 const GLOBAL_RESPONSE_LIMIT: u64 = 20 * 1024 * 1024;
 const LOCAL_RESPONSE_LIMIT: u64 = 8 * 1024 * 1024;
@@ -17,6 +20,25 @@ const ADSB_LOL_MIN_PAUSE: Duration = Duration::from_secs(20);
 /// Until when ADSB.lol asked to be left alone, shared by every request to it.
 static ADSB_LOL_PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// How many times slower than usual the lists are asked for: without a key ADSB.lol
+/// answers 500 requests a day (since Dec 2026), which a wide view would use up in a
+/// quarter of an hour.
+static PACE: AtomicU32 = AtomicU32::new(1);
+
+pub(super) fn pace() -> u32 {
+    PACE.load(Ordering::Relaxed)
+}
+
+/// The pace for what is left of the day's requests.
+fn pace_for(left: u32, limit: u32) -> u32 {
+    match left * 100 / limit.max(1) {
+        70.. => 1,
+        45..70 => 2,
+        20..45 => 4,
+        _ => 8,
+    }
+}
+
 /// An ADSB.lol API answer, or an error without asking while it asked to wait.
 pub(super) async fn adsb_lol(
     request: reqwest::RequestBuilder,
@@ -31,9 +53,22 @@ pub(super) async fn adsb_lol(
             "ADSB.lol asked to wait (too many requests); again in {left} s"
         )));
     }
-    match crate::http::body_or_retry_after(request, limit).await? {
-        crate::http::Fetched::Body(bytes) => Ok(bytes),
-        crate::http::Fetched::RetryAfter(wait) => {
+    let response = request.send().await?;
+    let number = |name: &str| -> Option<u32> {
+        let value = response.headers().get(name)?.to_str().ok()?;
+        value.split([',', ';']).next()?.trim().parse().ok()
+    };
+    if let (Some(limit), Some(left)) =
+        (number("x-ratelimit-limit"), number("x-ratelimit-remaining"))
+    {
+        PACE.store(pace_for(left, limit), Ordering::Relaxed);
+    }
+    match crate::http::answer(response, limit).await? {
+        crate::http::Conditional::Body { bytes, .. } => Ok(bytes),
+        crate::http::Conditional::NotModified => {
+            Err(crate::Error::msg("304 without asking for it"))
+        }
+        crate::http::Conditional::RetryAfter(wait) => {
             let wait = wait.max(ADSB_LOL_MIN_PAUSE);
             *ADSB_LOL_PAUSED_UNTIL
                 .lock()
@@ -231,6 +266,15 @@ fn adsb_lol_details(v: &serde_json::Value) -> AircraftDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_lists_slow_down_as_the_days_requests_run_out() {
+        let paces: Vec<u32> = [500, 300, 150, 40, 0]
+            .into_iter()
+            .map(|left| pace_for(left, 500))
+            .collect();
+        assert_eq!(paces, [1, 2, 4, 8, 8]);
+        assert_eq!(pace_for(0, 0), 8);
+    }
     #[test]
     fn an_oversized_response_is_rejected_instead_of_accepting_a_truncated_prefix() {
         use std::{

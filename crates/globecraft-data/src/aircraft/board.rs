@@ -1,8 +1,7 @@
 //! An airport's board (F8): the planes of the live feed near it, low, that are coming
-//! to it or have just left it, by ADSB.lol's route lookup (one request for all of
-//! them; ODbL). Planes whose route is unknown, or that only fly past, are left out.
+//! to it or have just left it, by ADSB.lol's routes (`standing.rs`). Planes whose route is unknown, or that only fly past, are left out.
 use super::Aircraft;
-use super::route::{MAX_SMALL_BYTES, ROUTESET, RouteAirport, json_body, route_of};
+use super::route::{RouteAirport, route_of};
 use globecraft_core::math::haversine_km;
 
 /// Planes this close to the airport are asked about.
@@ -108,22 +107,15 @@ pub async fn board(
     if near.is_empty() {
         return Ok(Vec::new());
     }
-    let planes: Vec<serde_json::Value> = near
+    let asked = near
         .iter()
-        .map(|(plane, _)| {
-            serde_json::json!({
-                "callsign": plane.callsign.trim(),
-                "lat": plane.latitude,
-                "lng": plane.longitude,
-            })
+        .map(|(plane, _)| super::standing::Asked {
+            callsign: plane.callsign.trim().to_owned(),
+            lat: plane.latitude,
+            lon: plane.longitude,
         })
         .collect();
-    let client = crate::http::client(crate::http::Policy::Aircraft)?;
-    let request = client
-        .post(ROUTESET)
-        .json(&serde_json::json!({ "planes": planes }));
-    let bytes = super::decode::adsb_lol(request, MAX_SMALL_BYTES).await?;
-    let json = json_body(&bytes)?;
+    let json = super::standing::entries(asked).await?;
     Ok(parse_board(&json, &airport, &near, airports.as_deref()))
 }
 

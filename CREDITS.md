@@ -111,7 +111,8 @@ the app shows the matching attribution on screen while a source is in use.
 | Source | Used for | Terms |
 | --- | --- | --- |
 | [OpenSky Network](https://opensky-network.org/) | Aircraft positions | Non-commercial use, rate-limited; attribution |
-| [ADSB.lol](https://www.adsb.lol/) | Aircraft positions near you | ODbL |
+| [ADSB.lol](https://www.adsb.lol/) | Aircraft positions near you, the picked flight's track | ODbL |
+| [VRS standing data](https://github.com/vradarserver/standing-data), published by ADSB.lol | Where flights go from and to | CC0 |
 | [CelesTrak](https://celestrak.org/) | Satellite orbital elements (stations, GNSS, weather and brightest groups) | Free to use with attribution |
 | [OpenSeaFeed](https://openseafeed.com/) | Ship (AIS) positions | Service terms |
 | [EUMETSAT](https://www.eumetsat.int/) | Meteosat (MTG) lightning flashes with the user's own key, and live MTG GeoColour pictures (EUMETView) | EUMETSAT data policy |

@@ -6,6 +6,7 @@ pub(crate) mod decode;
 pub mod history;
 pub mod route;
 mod snapshot;
+mod standing;
 #[cfg(test)]
 mod tests;
 mod worker;
