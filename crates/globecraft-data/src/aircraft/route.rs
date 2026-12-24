@@ -3,10 +3,16 @@
 //! ADSB.lol data is ODbL.
 use super::Aircraft;
 use globecraft_core::math::now_unix;
-use std::sync::{Arc, mpsc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
 use std::time::{Duration, Instant};
 
 const TRACE_BASE: &str = "https://globe.adsb.lol/data/traces";
+/// The documented way to the same files.
+const TRACE_API: &str = "https://api.adsb.lol/1/trace";
 pub(super) const ROUTESET: &str = "https://api.adsb.lol/api/0/routeset";
 const HEX: &str = "https://api.adsb.lol/v2/hex";
 /// A day's trace is at most a few MB.
@@ -20,6 +26,8 @@ const POSITION_EVERY: Duration = Duration::from_secs(5);
 /// A position from the flights list this recent makes asking for it needless.
 const FRESH_POSITION_SECS: f64 = 6.0;
 const TRACE_EVERY: Duration = Duration::from_secs(30);
+/// ...and from the API, whose 500 requests a day are shared with the flights list.
+const TRACE_API_EVERY: Duration = Duration::from_secs(5 * 60);
 /// A trace point's flag for the first point of a new leg (readsb).
 const NEW_LEG_FLAG: u64 = 2;
 
@@ -218,18 +226,41 @@ pub(crate) fn json_body(bytes: &[u8]) -> Result<serde_json::Value, crate::Error>
     }
 }
 
+/// Set once the map's own trace files refused us: the API's are used from then on.
+static MAP_REFUSED: AtomicBool = AtomicBool::new(false);
+
 async fn trace(hex: &str, kind: &str) -> Result<Trace, crate::Error> {
     let client = crate::http::client(crate::http::Policy::Aircraft)?;
-    let last = &hex[hex.len().saturating_sub(2)..];
-    let url = format!("{TRACE_BASE}/{last}/trace_{kind}_{hex}.json");
-    let bytes = crate::http::body(client.get(url), MAX_TRACE_BYTES).await?;
+    let mut bytes = Err(crate::Error::msg("the map's traces are refused"));
+    if !MAP_REFUSED.load(Ordering::Relaxed) {
+        let last = &hex[hex.len().saturating_sub(2)..];
+        let url = format!("{TRACE_BASE}/{last}/trace_{kind}_{hex}.json");
+        bytes = crate::http::body(client.get(url), MAX_TRACE_BYTES).await;
+        if matches!(&bytes, Err(crate::Error::Http(e)) if e.status() == Some(reqwest::StatusCode::FORBIDDEN))
+        {
+            MAP_REFUSED.store(true, Ordering::Relaxed);
+        }
+    }
+    let bytes = match bytes {
+        Ok(bytes) => bytes,
+        Err(_) if MAP_REFUSED.load(Ordering::Relaxed) => {
+            let url = format!("{TRACE_API}/{kind}/{hex}");
+            super::decode::adsb_lol(client.get(url), MAX_TRACE_BYTES).await?
+        }
+        Err(error) => return Err(error),
+    };
     let json = json_body(&bytes)?;
     crate::cpu::run(crate::cpu::Service::Features, move || parse_trace(&json)).await
 }
 
-/// The flight's track: the day's trace, brought up to date by the recent one.
+/// The flight's track: the day's trace, brought up to date by the recent one (the API's
+/// full trace is up to date by itself, and each of its requests counts).
 async fn full_track(hex: String) -> Result<Trace, crate::Error> {
-    let mut full = trace(&hex, "full").await.unwrap_or_default();
+    let full = trace(&hex, "full").await;
+    if MAP_REFUSED.load(Ordering::Relaxed) {
+        return full;
+    }
+    let mut full = full.unwrap_or_default();
     let recent = trace(&hex, "recent").await?;
     merge(&mut full.track, recent.track);
     if recent.aircraft != AircraftInfo::default() {
@@ -257,11 +288,12 @@ async fn route(
     if callsign.trim().is_empty() {
         return Ok(None);
     }
-    let client = crate::http::client(crate::http::Policy::Aircraft)?;
-    let body =
-        serde_json::json!({"planes": [{"callsign": callsign.trim(), "lat": lat, "lng": lon}]});
-    let bytes = super::decode::adsb_lol(client.post(ROUTESET).json(&body), MAX_SMALL_BYTES).await?;
-    let json = json_body(&bytes)?;
+    let asked = super::standing::Asked {
+        callsign: callsign.trim().to_owned(),
+        lat,
+        lon,
+    };
+    let json = super::standing::entries(vec![asked]).await?;
     Ok(parse_route(&json, airports.as_deref()))
 }
 
@@ -408,9 +440,14 @@ impl FlightSelection {
                     repaint();
                 });
             };
+        let every = if MAP_REFUSED.load(Ordering::Relaxed) {
+            TRACE_API_EVERY
+        } else {
+            TRACE_EVERY
+        };
         if self
             .trace_asked
-            .is_none_or(|t| now.duration_since(t) >= TRACE_EVERY)
+            .is_none_or(|t| now.duration_since(t) >= every)
         {
             self.trace_asked = Some(now);
             let hex = flight.hex.clone();
@@ -438,7 +475,7 @@ impl FlightSelection {
         if !fresh
             && self
                 .position_asked
-                .is_none_or(|t| now.duration_since(t) >= POSITION_EVERY)
+                .is_none_or(|t| now.duration_since(t) >= POSITION_EVERY * super::decode::pace())
         {
             self.position_asked = Some(now);
             let hex = flight.hex.clone();

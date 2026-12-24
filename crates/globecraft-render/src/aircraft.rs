@@ -66,23 +66,12 @@ pub fn project_flights(
         .iter()
         .enumerate()
         .filter_map(|(source_index, flight)| {
-            let age = (unix_secs - flight.observed_unix).max(0.0);
-            // Dead reckoning along the great circle of the last track. The error grows
-            // with turns and wind, so older reports fade (see `opacity`).
-            let speed_km_s = flight
-                .speed_knots
-                .unwrap_or(0.0)
-                .clamp(0.0, EXTRAPOLATION_MAX_SPEED_KNOTS)
-                * KM_PER_NAUTICAL_MILE
-                / SECONDS_PER_HOUR;
-            let ((lat, lon), heading_deg) = fly(
-                basis.model,
-                (flight.latitude, flight.longitude),
-                flight.heading_deg,
-                flight.turn_rate_deg_s.unwrap_or(0.0),
-                speed_km_s,
-                age.min(reckoning_limit_secs(flight)),
-            );
+            let Reckoned {
+                lat,
+                lon,
+                heading_deg,
+                opacity,
+            } = reckoned(basis.model, flight, unix_secs);
             // At its height (barometric, near enough), hidden only behind the Earth.
             let km = if heights {
                 flight.altitude_feet.unwrap_or(0.0).max(0.0) * KM_PER_FOOT
@@ -113,7 +102,7 @@ pub fn project_flights(
             let wing = Vec2::new(-forward.y, forward.x) * WING_WIDTH_RATIO;
             let tail = Vec2::angled(heading) * (TRAIL_SIZE_POINTS * map_scale);
             Some(ProjectedFlight {
-                opacity: crate::motion::age_opacity(age, FRESH_SECS, EXTRAPOLATION_MAX_SECS),
+                opacity,
                 source_index,
                 position: screen,
                 icon: [
@@ -129,6 +118,46 @@ pub fn project_flights(
             })
         })
         .collect()
+}
+
+/// Where a flight is now by its last report.
+#[derive(Clone, Copy, Debug)]
+pub struct Reckoned {
+    pub lat: f64,
+    pub lon: f64,
+    pub heading_deg: f64,
+    /// Dimmed as the report ages.
+    pub opacity: f32,
+}
+
+/// Flies `flight`'s last report on to `unix_secs`, along the great circle of its track.
+/// The error grows with turns and wind, so older reports fade.
+pub fn reckoned(
+    model: globecraft_core::earth_model::EarthModel,
+    flight: &Aircraft,
+    unix_secs: f64,
+) -> Reckoned {
+    let age = (unix_secs - flight.observed_unix).max(0.0);
+    let speed_km_s = flight
+        .speed_knots
+        .unwrap_or(0.0)
+        .clamp(0.0, EXTRAPOLATION_MAX_SPEED_KNOTS)
+        * KM_PER_NAUTICAL_MILE
+        / SECONDS_PER_HOUR;
+    let ((lat, lon), heading_deg) = fly(
+        model,
+        (flight.latitude, flight.longitude),
+        flight.heading_deg,
+        flight.turn_rate_deg_s.unwrap_or(0.0),
+        speed_km_s,
+        age.min(reckoning_limit_secs(flight)),
+    );
+    Reckoned {
+        lat,
+        lon,
+        heading_deg,
+        opacity: crate::motion::age_opacity(age, FRESH_SECS, EXTRAPOLATION_MAX_SECS),
+    }
 }
 
 /// How long a report may be flown on: twenty minutes, but a plane coming in to land

@@ -13,8 +13,8 @@ use tokio::{
 };
 
 const GLOBAL_REFRESH: Duration = Duration::from_secs(17 * 60);
-/// ADSB.lol's own map asks every second; every 10 s keeps planes close to where
-/// they are without leaning on the service.
+/// Every 10 s keeps planes close to where they are; `decode::pace` stretches this and
+/// `CELL_REFRESH` as the day's requests run out.
 const LOCAL_REFRESH: Duration = Duration::from_secs(10);
 const FAILURE_RETRY: Duration = Duration::from_secs(3 * 60);
 const MOVE_RETRY_MIN: Duration = Duration::from_secs(10);
@@ -288,11 +288,12 @@ impl Cells {
             }
             let due = self.samples.get(&key).map_or(now, |sample| {
                 sample.attempt
-                    + if sample.aircraft.is_some() {
-                        CELL_REFRESH
-                    } else {
-                        CELL_REFRESH * 3
-                    }
+                    + decode::pace()
+                        * if sample.aircraft.is_some() {
+                            CELL_REFRESH
+                        } else {
+                            CELL_REFRESH * 3
+                        }
             });
             if due > now {
                 next = Some(next.map_or(due, |old| old.min(due)));
@@ -396,9 +397,11 @@ pub(super) async fn run(
                 });
                 let movement = local.attempt.map_or(now, |last| last + MOVE_RETRY_MIN);
                 let due = if moved {
-                    local.deadline(now, LOCAL_REFRESH).min(movement)
+                    local
+                        .deadline(now, LOCAL_REFRESH * decode::pace())
+                        .min(movement)
                 } else {
-                    local.deadline(now, LOCAL_REFRESH)
+                    local.deadline(now, LOCAL_REFRESH * decode::pace())
                 };
                 if now >= due {
                     local.attempt = Some(now);

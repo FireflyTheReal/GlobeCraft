@@ -238,7 +238,11 @@ pub static SERVICES: &[Service] = &[
         name: "ADSB.lol",
         name_key: None,
         category: Category::Live,
-        hosts: &["api.adsb.lol", "globe.adsb.lol"],
+        hosts: &[
+            "api.adsb.lol",
+            "globe.adsb.lol",
+            "vrs-standing-data.adsb.lol",
+        ],
         user_agent: Some(AIRCRAFT_USER_AGENT),
         limit: RequestLimit::Every(10),
     },

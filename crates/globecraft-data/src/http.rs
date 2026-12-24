@@ -272,7 +272,13 @@ pub(crate) async fn conditional_body(
     request: reqwest::RequestBuilder,
     limit: u64,
 ) -> Result<Conditional, crate::Error> {
-    let response = request.send().await?;
+    answer(request.send().await?, limit).await
+}
+/// What an answer whose headers have come says: see [`conditional_body`].
+pub(crate) async fn answer(
+    response: reqwest::Response,
+    limit: u64,
+) -> Result<Conditional, crate::Error> {
     let status = response.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS
         || status == reqwest::StatusCode::SERVICE_UNAVAILABLE

@@ -3,7 +3,7 @@
 pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error(transparent)]
+    #[error("{}", json_in_words(.0))]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Image(#[from] image::ImageError),
@@ -44,6 +44,15 @@ pub enum Error {
     #[error("{0}")]
     Message(String),
 }
+/// A service that is down often answers with nothing, which serde calls "EOF while
+/// parsing a value at line 1 column 0".
+fn json_in_words(error: &serde_json::Error) -> String {
+    if error.is_eof() && error.line() <= 1 && error.column() == 0 {
+        "the service sent an empty answer; it may be down".to_owned()
+    } else {
+        error.to_string()
+    }
+}
 impl From<reqwest::Error> for Error {
     fn from(mut error: reqwest::Error) -> Self {
         if let Some(address) = error.url_mut() {
@@ -58,6 +67,10 @@ impl Error {
     pub fn msg(text: impl Into<String>) -> Self {
         Self::Message(text.into())
     }
+    /// The server has nothing at that address (404).
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Http(error) if error.status() == Some(reqwest::StatusCode::NOT_FOUND))
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -71,6 +84,12 @@ mod tests {
         assert!(matches!(error, Error::Io(_)));
         // Transparent errors delegate their display to the original cause.
         assert!(error.source().is_none());
+    }
+    #[test]
+    fn an_empty_answer_is_told_in_words() {
+        let error = |text: &str| Error::from(serde_json::from_str::<u8>(text).unwrap_err());
+        assert!(error("").to_string().contains("empty answer"));
+        assert!(error("{").to_string().contains("line 1"));
     }
     #[tokio::test]
     async fn http_errors_leave_out_the_query_with_its_key() {
