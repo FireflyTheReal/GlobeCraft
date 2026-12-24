@@ -18,11 +18,13 @@ import android.view.WindowManager
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * The phone's own senses for the globe: its position (GPS or network), which way it
- * points (heading, and how far it is raised), and whether the
+ * points and how it is tilted ([Held]), and whether the
  * network is metered (prefetching and offline downloads wait for Wi-Fi).
  */
 class Sensors(private val context: Context) {
@@ -31,16 +33,15 @@ class Sensors(private val context: Context) {
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
     var onLocation: ((Location) -> Unit)? = null
-    /** Where the back of the phone points ([Held]), without trembling. */
-    var onOrientation: ((Float, Float) -> Unit)? = null
+    /** How the phone is held, without trembling. */
+    var onOrientation: ((Held) -> Unit)? = null
     var onMetered: ((Boolean) -> Unit)? = null
     /** The phone has a network, or lost its last one. */
     var onOnline: ((Boolean) -> Unit)? = null
 
     private var locating = false
     private var orienting = false
-    private var heading = Float.NaN
-    private var pitch = Float.NaN
+    private var last: Held? = null
 
     private val locationListener = LocationListener { location -> onLocation?.invoke(location) }
 
@@ -69,9 +70,15 @@ class Sensors(private val context: Context) {
             SensorManager.getRotationMatrixFromVector(rotation, event.values)
             @Suppress("DEPRECATION")
             val held = held(rotation, context.getSystemService(WindowManager::class.java).defaultDisplay.rotation)
-            pitch = if (pitch.isNaN()) held.pitch else pitch + eased(held.pitch - pitch)
-            heading = if (heading.isNaN()) held.heading else (heading + eased(turned(heading, held.heading)) + 360f) % 360f
-            onOrientation?.invoke(heading, pitch)
+            val eased = last?.let {
+                Held(
+                    (it.heading + eased(turned(it.heading, held.heading)) + 360f) % 360f,
+                    it.pitch + eased(held.pitch - it.pitch),
+                    turned(0f, it.roll + eased(turned(it.roll, held.roll))),
+                )
+            } ?: held
+            last = eased
+            onOrientation?.invoke(eased)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         /** The share of a step taken at once: most of a quick one, less of a tremble. */
@@ -87,8 +94,7 @@ class Sensors(private val context: Context) {
         stopOrientation()
         val sensor = (if (north) null else sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR))
             ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return false
-        heading = Float.NaN
-        pitch = Float.NaN
+        last = null
         orienting = sensors.registerListener(orientationListener, sensor, SensorManager.SENSOR_DELAY_GAME)
         return orienting
     }
@@ -130,8 +136,13 @@ class Sensors(private val context: Context) {
     }
 }
 
-/** Where the back of the phone points: [heading] in degrees from north, [pitch] 0 straight down, 90 level, 180 up. */
-class Held(val heading: Float, val pitch: Float)
+/**
+ * Where the back of the phone points: [heading] in degrees from north, [pitch] 0 straight
+ * down, 90 level, 180 up; and its [roll]: tilted sideways, the right side down positive.
+ */
+class Held(val heading: Float, val pitch: Float, val roll: Float)
+
+private fun degrees(radians: Float) = Math.toDegrees(radians.toDouble()).toFloat()
 
 /** The sine of the pitch (30 degrees) from which the back alone tells the heading. */
 private const val RAISED_LEVEL = 0.5f
@@ -142,7 +153,7 @@ fun turned(from: Float, to: Float): Float = ((to - from) % 360 + 540) % 360 - 18
 /**
  * How the phone is held by its [rotation] matrix (rows: east, north and up; columns: the
  * phone's right, top and front), its display turned by [display]. A phone tilted
- * sideways points where it pointed.
+ * sideways points where it pointed; only its roll changes.
  */
 fun held(rotation: FloatArray, display: Int): Held {
     // The screen's top as it is read: the phone's own top, or a side.
@@ -160,6 +171,10 @@ fun held(rotation: FloatArray, display: Int): Held {
     val top = sign * down * (1 - level / RAISED_LEVEL).coerceAtLeast(0f)
     val east = -rotation[2] * level + rotation[axis] * top
     val north = -rotation[5] * level + rotation[3 + axis] * top
-    val heading = Math.toDegrees(atan2(east, north).toDouble()).toFloat()
-    return Held((heading + 360f) % 360f, Math.toDegrees(acos(down).toDouble()).toFloat())
+    val heading = atan2(east, north)
+    // The screen's top, by the right and the top of a screen held straight there.
+    val (topEast, topNorth, topUp) = List(3) { sign * rotation[3 * it + axis] }
+    val aside = topEast * cos(heading) - topNorth * sin(heading)
+    val upright = (topEast * sin(heading) + topNorth * cos(heading)) * down + topUp * level
+    return Held((degrees(heading) + 360f) % 360f, degrees(acos(down)), degrees(atan2(aside, upright)))
 }

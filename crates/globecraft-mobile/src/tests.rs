@@ -209,14 +209,34 @@ fn calls_answer_the_hosts() {
     assert!((height - stood.alt).abs() < 1.0, "{height}");
     g.tick();
     assert!(g.looking_from_km().is_some());
+    // Tilted onto its right side it sees the same, turned the other way on its screen:
+    // the horizon stays level, and what is above it runs to the screen's left.
+    let level = g.ground.basis(&g.cam, g.aspect());
+    g.call("look_around", r#"{"turn":100,"pitch":95,"roll":90}"#);
+    assert_eq!(g.roll_deg, 90.0);
+    let (rolled, rect) = (level.rolled(g.roll_deg), g.rect());
+    assert!((rolled.dir(0.0, 0.0) - level.dir(0.0, 0.0)).length() < 1e-12);
+    let above = level.c + level.dir(0.0, 0.1);
+    let (straight, turned) = (
+        level.project_above(above, rect),
+        rolled.project_above(above, rect),
+    );
+    let (straight, turned) = (straight.unwrap(), turned.unwrap());
+    let middle = rect.center();
+    assert!(straight.y < middle.y - 1.0 && (straight.x - middle.x).abs() < 0.01);
+    assert!(turned.x < middle.x - 1.0 && (turned.y - middle.y).abs() < 0.01);
+    // A drag to the left is one up over the level ground.
+    let drag = g.levelled(vec2(-10.0, 0.0));
+    assert!(drag.x.abs() < 1e-3 && (drag.y + 10.0).abs() < 1e-3);
     g.north_up();
     assert!(g.looking_from_km().is_none());
-    while g.busy() && g.flight.is_some() {
+    while g.busy() && (g.flight.is_some() || g.levelling()) {
         g.tick();
         std::thread::sleep(Duration::from_millis(5));
     }
     let off = (g.cam.lat - stood.lat).hypot(g.cam.lon - stood.lon);
     assert!(off < 1e-3 && g.cam.look_up == 0.0, "{:?}", g.cam);
+    assert_eq!(g.roll_deg, 0.0);
     // Nonsense numbers are ignored.
     g.call("look_around", r#"{"turn":"far"}"#);
     g.call("look", r#"{"heading":"north"}"#);

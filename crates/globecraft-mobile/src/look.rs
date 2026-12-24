@@ -1,9 +1,12 @@
 //! Looking around with the phone in hand: the eye stands still over one spot, and the
 //! view goes where the back of the phone points: turned as far as the phone turned,
-//! and as far up or down as it is held, from straight down to the zenith.
+//! and as far up or down as it is held, from straight down to the zenith. Tilted
+//! sideways, the phone turns about the picture: the horizon stays level.
 use crate::Globe;
+use emath::{Vec2, vec2};
 use globecraft_core::camera::{Cam, StandingEye};
 use globecraft_core::earth_model::EarthModel;
+use globecraft_core::math::wrap_lon;
 use std::time::{Duration, Instant};
 
 /// The view swings from where it looked to where the phone points in this time.
@@ -12,29 +15,49 @@ const SWING_SECS: f64 = 0.6;
 /// that its sharp frame can come.
 const TREMBLE_DEG: f64 = 0.2;
 const STILL: Duration = Duration::from_millis(400);
+/// Looking around over, the view turns level again: this much nearer in this time.
+const LEVEL_E_FOLD_SECS: f64 = 0.1;
+const LEVEL_DEG: f64 = 0.05;
 /// The eye keeps this far over the ground below it.
 const CLEARANCE_KM: f64 = 0.01;
+
+/// How the phone is held, degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Held {
+    /// How far it has turned to the right since looking around began.
+    pub turn: f64,
+    /// 0 with its back to the ground, 90 to the horizon, 180 to the sky.
+    pub pitch: f64,
+    /// Tilted sideways, its right side down positive.
+    pub roll: f64,
+}
 
 /// Where the eye stands, and how the phone was held as it began.
 pub(crate) struct Look {
     eye: StandingEye,
     turn_deg: f64,
     from_pitch_deg: f64,
+    from_roll_deg: f64,
     began: Instant,
-    /// The last way the phone pointed for longer than a tremble (turn, pitch), and
-    /// since when.
-    held: (f64, f64),
+    /// How the phone was last held for longer than a tremble, and since when.
+    held: Held,
     held_since: Instant,
     /// A finger moved the globe: the eye is found again.
     pub(crate) moved: bool,
 }
 
 impl Look {
-    fn new((eye, from_pitch_deg): (StandingEye, f64), to: (f64, f64), now: Instant) -> Self {
+    fn new(
+        (eye, from_pitch_deg): (StandingEye, f64),
+        from_roll_deg: f64,
+        to: Held,
+        now: Instant,
+    ) -> Self {
         Self {
             eye,
-            turn_deg: to.0,
+            turn_deg: to.turn,
             from_pitch_deg,
+            from_roll_deg,
             began: now,
             held: to,
             held_since: now,
@@ -42,34 +65,39 @@ impl Look {
         }
     }
 
-    /// The way the phone points, without the tremble of a hand that holds it still.
-    fn steady(&mut self, (turn, pitch): (f64, f64), now: Instant) -> (f64, f64) {
-        if (turn - self.held.0).hypot(pitch - self.held.1) > TREMBLE_DEG {
-            self.held = (turn, pitch);
+    /// How the phone is held, without the tremble of a hand that holds it still.
+    fn steady(&mut self, to: Held, now: Instant) -> Held {
+        let turned = (to.turn - self.held.turn).hypot(to.pitch - self.held.pitch);
+        if turned.hypot(wrap_lon(to.roll - self.held.roll)) > TREMBLE_DEG {
+            self.held = to;
             self.held_since = now;
         }
         if now.duration_since(self.held_since) > STILL {
             self.held
         } else {
-            (turn, pitch)
+            to
         }
     }
 
-    fn view(&self, (turn, pitch): (f64, f64), now: Instant) -> Cam {
+    /// The view and its roll.
+    fn view(&self, to: Held, now: Instant) -> (Cam, f64) {
         let gone = (now.duration_since(self.began).as_secs_f64() / SWING_SECS).min(1.0);
         let gone = gone * gone * (3.0 - 2.0 * gone);
-        let pitch = self.from_pitch_deg + (pitch - self.from_pitch_deg) * gone;
-        self.eye
-            .view(turn - self.turn_deg, pitch, EarthModel::default())
+        let pitch = self.from_pitch_deg + (to.pitch - self.from_pitch_deg) * gone;
+        let roll = self.from_roll_deg + wrap_lon(to.roll - self.from_roll_deg) * gone;
+        let turn = to.turn - self.turn_deg;
+        let cam = self.eye.view(turn, pitch, EarthModel::default());
+        (cam, wrap_lon(roll))
     }
 }
 
 impl Globe {
     /// Looks where the phone points: `turn_deg` as it has turned (to the right) since
     /// looking around began, `pitch_deg` as it is held (0: its back faces the ground, 90:
-    /// the horizon, 180: the sky). A flight, a tour or a followed craft goes first.
-    pub fn look_around(&mut self, turn_deg: f64, pitch_deg: f64) {
-        if !(turn_deg.is_finite() && pitch_deg.is_finite()) {
+    /// the horizon, 180: the sky) and `roll_deg` as it is tilted sideways (right side
+    /// down positive). A flight, a tour or a followed craft goes first.
+    pub fn look_around(&mut self, turn_deg: f64, pitch_deg: f64, roll_deg: f64) {
+        if !(turn_deg.is_finite() && pitch_deg.is_finite() && roll_deg.is_finite()) {
             return;
         }
         if self.flight.is_some() || self.tour.is_some() || self.following.is_some() {
@@ -77,12 +105,16 @@ impl Globe {
             return;
         }
         let now = Instant::now();
-        let to = (turn_deg, pitch_deg.clamp(0.0, 180.0));
+        let to = Held {
+            turn: turn_deg,
+            pitch: pitch_deg.clamp(0.0, 180.0),
+            roll: wrap_lon(roll_deg),
+        };
         let standing = self.looking.take().filter(|look| !look.moved);
         let mut look = standing.unwrap_or_else(|| {
             let under = |lat, lon| self.ground_under(lat, lon);
             let eye = StandingEye::of(&self.cam, self.ground.km, EarthModel::default(), under);
-            Look::new(eye, to, now)
+            Look::new(eye, self.roll_deg, to, now)
         });
         // Finer relief may rise over the eye.
         let (lat, lon) = look.eye.place();
@@ -93,18 +125,46 @@ impl Globe {
         self.show_look(look, to, now);
     }
 
-    fn show_look(&mut self, look: Look, to: (f64, f64), now: Instant) {
-        let (cam, ground_km) = (look.view(to, now), look.eye.ground_km());
+    fn show_look(&mut self, look: Look, to: Held, now: Instant) {
+        let ((cam, roll), ground_km) = (look.view(to, now), look.eye.ground_km());
         self.looking = Some(look);
-        if cam != self.cam || ground_km != self.ground.km {
+        if cam != self.cam || roll != self.roll_deg || ground_km != self.ground.km {
             self.cam = cam;
+            self.roll_deg = roll;
             self.ground.km = ground_km;
             self.last_gesture = Some(now);
             self.changed = true;
         }
     }
 
-    /// The phone is put down: the view stays as it is.
+    /// Nobody looks around any more, but the view is not level yet.
+    pub(crate) fn levelling(&self) -> bool {
+        self.looking.is_none() && self.roll_deg != 0.0
+    }
+
+    /// Turns the view level again once nobody looks around.
+    pub(crate) fn level_out(&mut self, dt: f64) {
+        if self.levelling() {
+            self.roll_deg *= (-dt / LEVEL_E_FOLD_SECS).exp();
+            if self.roll_deg.abs() < LEVEL_DEG {
+                self.roll_deg = 0.0;
+            }
+            self.last_gesture = Some(Instant::now());
+            self.changed = true;
+        }
+    }
+
+    /// A way across the screen as it runs across the level view: a finger on a phone
+    /// tilted sideways drags the ground its own way.
+    pub(crate) fn levelled(&self, across: Vec2) -> Vec2 {
+        let (sin, cos) = (self.roll_deg.to_radians() as f32).sin_cos();
+        vec2(
+            across.x * cos - across.y * sin,
+            across.x * sin + across.y * cos,
+        )
+    }
+
+    /// The phone is put down: the view stays as it is, but level.
     pub fn stop_looking(&mut self) {
         self.looking = None;
     }
@@ -149,7 +209,11 @@ impl Globe {
 mod tests {
     use super::*;
 
-    fn look(tilt: f64, to: (f64, f64), now: Instant) -> Look {
+    fn held(turn: f64, pitch: f64, roll: f64) -> Held {
+        Held { turn, pitch, roll }
+    }
+
+    fn look(tilt: f64, to: Held, now: Instant) -> Look {
         let cam = Cam {
             lat: 47.0,
             lon: 11.0,
@@ -159,34 +223,49 @@ mod tests {
             look_up: 0.0,
         };
         let eye = StandingEye::of(&cam, 0.0, EarthModel::default(), |_, _| None);
-        Look::new(eye, to, now)
+        Look::new(eye, 0.0, to, now)
     }
 
     #[test]
     fn the_view_swings_to_where_the_phone_points() {
         let now = Instant::now();
-        let look = look(20.0, (300.0, 80.0), now);
-        let pitch = |ms| {
-            look.view((300.0, 80.0), now + Duration::from_millis(ms))
-                .view_tilt()
-        };
+        let to = held(300.0, 80.0, -30.0);
+        let look = look(20.0, to, now);
+        let at = |ms| look.view(to, now + Duration::from_millis(ms));
+        let pitch = |ms| at(ms).0.view_tilt();
+        assert!(at(0).1 == 0.0 && (at(300).1 + 15.0).abs() < 1e-9 && at(600).1 == -30.0);
         assert!((pitch(0) - 20.0).abs() < 0.1);
         assert!((pitch(300) - 50.0).abs() < 0.1);
         assert!((pitch(600) - 80.0).abs() < 0.1 && (pitch(5_000) - 80.0).abs() < 0.1);
         // Turned on by a quarter, held level.
-        let cam = look.view((390.0, 90.0), now + Duration::from_secs(1));
+        let (cam, _) = look.view(held(390.0, 90.0, 0.0), now + Duration::from_secs(1));
         assert!((cam.heading - 90.0).abs() < 0.1, "{}", cam.heading);
     }
 
     #[test]
     fn a_hand_that_holds_still_lets_the_view_rest() {
         let now = Instant::now();
-        let mut look = look(0.0, (0.0, 60.0), now);
+        let mut look = look(0.0, held(0.0, 60.0, 10.0), now);
         let at = |ms| now + Duration::from_millis(ms);
-        assert_eq!(look.steady((0.05, 60.1), at(100)), (0.05, 60.1));
-        assert_eq!(look.steady((0.1, 60.05), at(500)), (0.0, 60.0));
+        assert_eq!(
+            look.steady(held(0.05, 60.1, 10.0), at(100)),
+            held(0.05, 60.1, 10.0)
+        );
+        assert_eq!(
+            look.steady(held(0.1, 60.05, 10.0), at(500)),
+            held(0.0, 60.0, 10.0)
+        );
         // Moved on, it follows at once and as finely as it is told.
-        assert_eq!(look.steady((0.4, 60.0), at(520)), (0.4, 60.0));
-        assert_eq!(look.steady((0.45, 60.0), at(540)), (0.45, 60.0));
+        assert_eq!(
+            look.steady(held(0.4, 60.0, 10.0), at(520)),
+            held(0.4, 60.0, 10.0)
+        );
+        assert_eq!(
+            look.steady(held(0.45, 60.0, 10.0), at(540)),
+            held(0.45, 60.0, 10.0)
+        );
+        // Tilting it sideways alone moves it on, too.
+        let tilted = held(0.45, 60.0, 10.5);
+        assert_eq!(look.steady(tilted, at(2_000)), tilted);
     }
 }

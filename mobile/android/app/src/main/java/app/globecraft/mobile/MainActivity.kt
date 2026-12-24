@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -155,16 +156,20 @@ class MainActivity : ComponentActivity(), ChromeHost {
             }
             refreshMarkers()
         }
-        sensors.onOrientation = { heading, pitch ->
+        sensors.onOrientation = { held ->
             when {
                 lookAround -> {
                     // The eye stands still. The view turns with the phone from where it
-                    // was, and looks as far up or down as the phone does.
-                    if (!lookLast.isNaN()) lookTurn += turned(lookLast, heading)
-                    lookLast = heading
-                    globe.call("look_around", "turn" to lookTurn.toDouble(), "pitch" to pitch.toDouble())
+                    // was, and looks as far up or down as the phone does; tilted
+                    // sideways, the phone turns about a level picture.
+                    if (!lookLast.isNaN()) lookTurn += turned(lookLast, held.heading)
+                    lookLast = held.heading
+                    globe.call(
+                        "look_around", "turn" to lookTurn.toDouble(),
+                        "pitch" to held.pitch.toDouble(), "roll" to held.roll.toDouble(),
+                    )
                 }
-                compassFollow -> globe.call("look", "heading" to heading.toDouble(), "pitch" to followTilt.toDouble())
+                compassFollow -> globe.call("look", "heading" to held.heading.toDouble(), "pitch" to followTilt.toDouble())
             }
             view.resume()
             readCamera()
@@ -560,6 +565,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
         ui.looking = lookAround
         // Nobody touches the screen meanwhile.
         globeView?.keepScreenOn = lookAround
+        // The picture stays level by itself: a screen turning over as well would jump.
+        requestedOrientation =
+            if (lookAround) ActivityInfo.SCREEN_ORIENTATION_LOCKED else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (lookAround) {
             feel(HapticFeedbackConstants.CONFIRM)
             toast(getString(R.string.look_around_help))

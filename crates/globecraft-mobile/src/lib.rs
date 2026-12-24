@@ -331,6 +331,9 @@ pub struct Globe {
     ground: ground::Ground,
     /// Looking around with the phone in hand, from where the eye stands.
     looking: Option<look::Look>,
+    /// How far the phone is tilted sideways while looking around (degrees, its right
+    /// side down positive): the view turns against it, so the horizon stays level.
+    roll_deg: f64,
     /// Latitude and longitude lines; the air's glow.
     grid: bool,
     atmosphere: bool,
@@ -637,6 +640,7 @@ impl Globe {
             buildings: buildings::Buildings::default(),
             ground: ground::Ground::default(),
             looking: None,
+            roll_deg: 0.0,
             grid: false,
             atmosphere: true,
             maps: Default::default(),
@@ -712,8 +716,13 @@ impl Globe {
     /// A one-finger drag by (`dx`, `dy`) points: the ground follows the finger.
     pub fn pan(&mut self, dx: f32, dy: f32) {
         let height = self.rect().height();
-        self.cam
-            .pan_for_model(dx as f64, dy as f64, height, EarthModel::default());
+        let level = self.levelled(vec2(dx, dy));
+        self.cam.pan_for_model(
+            level.x as f64,
+            level.y as f64,
+            height,
+            EarthModel::default(),
+        );
         self.moved();
     }
 
@@ -723,9 +732,10 @@ impl Globe {
             return;
         }
         let (rect, aspect) = (self.rect(), self.aspect());
+        let at = rect.center() + self.levelled(pos2(x, y) - rect.center());
         self.cam.zoom_at_over_ground(
             1.0 / scale as f64,
-            Some(pos2(x, y)),
+            Some(at),
             rect,
             aspect,
             EarthModel::default(),
@@ -1243,7 +1253,10 @@ impl Globe {
         let size = |n: usize| ((n as f32 * lod_scale).round() as usize).max(1);
         let (width, height) = (size(self.width), size(self.height));
         let unix = self.scene_unix();
-        let basis = self.ground.basis(&self.cam, self.aspect());
+        let basis = self
+            .ground
+            .basis(&self.cam, self.aspect())
+            .rolled(self.roll_deg);
         let request = RenderRequest {
             width,
             height,
@@ -1701,6 +1714,7 @@ impl Globe {
             self.momentum = None;
         }
         self.coast(dt);
+        self.level_out(dt);
         if let Some(flight) = &mut self.flight {
             self.cam = flight.advance(dt);
             if flight.is_finished() {
@@ -1810,6 +1824,7 @@ impl Globe {
             || (!self.metered && self.extras.ships_loading())
             || self.motion_frame
             || self.flight.is_some()
+            || self.levelling()
             || self.momentum.is_some()
             || self.tour.is_some()
             || self.following.is_some()

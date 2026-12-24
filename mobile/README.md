@@ -62,7 +62,8 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   Japanese (Settings › Language; from Android 13 also in the system's App languages). A
   new text goes into all six `res/values*/strings.xml`.
 - **Look around** (Tools, Settings): the eye stands still and the view goes where the
-  back of the phone points, from straight down to the sky. The light button at the right
+  back of the phone points, from straight down to the sky; tilted sideways, the
+  horizon stays level (the screen does not turn over meanwhile). The light button at the right
   edge ends it, the compass comes down onto the spot.
 - **Settings:** sharpness while moving (Julien's slider), the renderer statistics line, share the run log.
 - **Phone budgets:** decoded tiles take 1/12 of the device's RAM (96–384 MB); the GPU's
