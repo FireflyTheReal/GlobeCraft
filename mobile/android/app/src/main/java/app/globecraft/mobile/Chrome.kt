@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -149,6 +151,8 @@ class ChromeState {
     var heading by mutableFloatStateOf(0f)
     /** The map is turned or tilted (or turns with the phone): the compass shows. */
     var turned by mutableStateOf(false)
+    /** The view looks where the phone points. */
+    var looking by mutableStateOf(false)
     var place by mutableStateOf("")
     /** What is loading or wrong, under the place's name. */
     var note by mutableStateOf<String?>(null)
@@ -185,6 +189,7 @@ interface ChromeHost {
     fun setPlaying(on: Boolean)
     fun setHeight(km: Double)
     fun northUp()
+    fun endLook()
     fun locate()
     fun letGo()
     fun markProfile(share: Float)
@@ -263,11 +268,17 @@ private fun Title(ui: ChromeState, modifier: Modifier) = Column(modifier) {
 private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
     val buttons = @Composable {
         MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
+        AnimatedVisibility(visible = ui.looking, enter = fadeIn(), exit = fadeOut()) {
+            // Light while it is on: a touch ends it.
+            MapButton(stringResource(R.string.look_around_end), { host.endLook() }) {
+                Box(Modifier.size(40.dp).background(Light, CircleShape), Alignment.Center) { LineIcon(Icons.LOOK, color = Ink) }
+            }
+        }
         AnimatedVisibility(visible = ui.turned, enter = fadeIn(), exit = fadeOut()) {
             MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
         }
     }
-    val space = Modifier.padding(end = 4.dp)
+    val space = Modifier.padding(end = 4.dp).keptClear(ui, "buttons")
     if (lying) Row(space, horizontalArrangement = Arrangement.End) { buttons() } else Column(space.padding(top = 6.dp)) { buttons() }
 }
 

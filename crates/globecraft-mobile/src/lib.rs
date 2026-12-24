@@ -55,6 +55,7 @@ mod gather;
 mod ground;
 mod jobs;
 mod layers;
+mod look;
 pub mod mesh;
 mod offline;
 pub mod overlays;
@@ -328,6 +329,8 @@ pub struct Globe {
     buildings: buildings::Buildings,
     /// The relief under the looked-at point: the camera's height counts from it.
     ground: ground::Ground,
+    /// Looking around with the phone in hand, from where the eye stands.
+    looking: Option<look::Look>,
     /// Latitude and longitude lines; the air's glow.
     grid: bool,
     atmosphere: bool,
@@ -633,6 +636,7 @@ impl Globe {
             exaggeration: 1.0,
             buildings: buildings::Buildings::default(),
             ground: ground::Ground::default(),
+            looking: None,
             grid: false,
             atmosphere: true,
             maps: Default::default(),
@@ -697,6 +701,9 @@ impl Globe {
         // A finger takes the camera back from a tour or a craft it rode with.
         self.tour = None;
         self.following = None;
+        if let Some(look) = &mut self.looking {
+            look.moved = true;
+        }
         self.changed = true;
     }
 
@@ -847,15 +854,13 @@ impl Globe {
 
     /// Turns north up and the view straight down again.
     pub fn north_up(&mut self) {
-        let flight = Flight::new_for_model(
-            self.cam,
-            self.cam.lat,
-            self.cam.lon,
-            self.cam.alt,
-            EarthModel::default(),
-        )
-        .with_orientation(Some(0.0), Some(0.0))
-        .with_duration(NORTH_UP_SECS);
+        // Looking around: down onto the spot stood over.
+        let (lat, lon, alt) =
+            self.take_stand()
+                .unwrap_or((self.cam.lat, self.cam.lon, self.cam.alt));
+        let flight = Flight::new_for_model(self.cam, lat, lon, alt, EarthModel::default())
+            .with_orientation(Some(0.0), Some(0.0))
+            .with_duration(NORTH_UP_SECS);
         self.flight = Some(flight);
         self.changed = true;
     }
@@ -1704,9 +1709,11 @@ impl Globe {
             }
             self.changed = true;
         }
-        // The camera over the relief, unless a flight or tour is moving it.
+        // The camera over the relief, unless a flight or tour is moving it, or it stands
+        // still to look around.
         if self.flight.is_none()
             && self.tour.is_none()
+            && self.looking.is_none()
             && self.ground.follow(
                 &mut self.cam,
                 &self.cache,

@@ -41,6 +41,8 @@
     <string name="language_phone">Wie das Handy</string>
     <string name="motion_quality">Schärfe in Bewegung</string>
     <string name="look_around">Umsehen</string>
+    <string name="look_around_help">Drehe und neige dein Handy</string>
+    <string name="look_around_end">Umsehen beenden</string>
     <string name="statistics">Statistik der Darstellung</string>
     <string name="timeline_now">Jetzt</string>
     <string name="aircraft">Flugzeuge</string>

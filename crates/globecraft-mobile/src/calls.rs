@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 14] = [
+const ONLY_ASK: [&str; 16] = [
     "camera",
     "download_status",
     "fling",
@@ -26,6 +26,8 @@ const ONLY_ASK: [&str; 14] = [
     "layers",
     "live",
     "look",
+    "look_around",
+    "look_end",
     "marker_at",
     "markers",
     "message",
@@ -142,7 +144,7 @@ impl Globe {
             "camera" => json!({
                 "lat": self.cam.lat,
                 "lon": self.cam.lon,
-                "alt": self.cam.alt,
+                "alt": self.looking_from_km().unwrap_or(self.cam.alt),
                 "heading": self.heading(),
                 "tilt": self.cam.view_tilt(),
             }),
@@ -153,6 +155,16 @@ impl Globe {
                     return None;
                 };
                 self.look(heading as f32, pitch as f32);
+                return None;
+            }
+            "look_around" => {
+                if let (Some(turn), Some(pitch)) = (number(&args, "turn"), number(&args, "pitch")) {
+                    self.look_around(turn, pitch);
+                }
+                return None;
+            }
+            "look_end" => {
+                self.stop_looking();
                 return None;
             }
             "motion_quality" => {

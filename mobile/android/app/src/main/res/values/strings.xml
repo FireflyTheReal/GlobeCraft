@@ -42,6 +42,8 @@
     <string name="language_phone">Same as the phone</string>
     <string name="motion_quality">Sharpness while moving</string>
     <string name="look_around">Look around</string>
+    <string name="look_around_help">Turn and tilt your phone</string>
+    <string name="look_around_end">Stop looking around</string>
     <string name="statistics">Renderer statistics</string>
     <string name="timeline_now">Now</string>
     <string name="aircraft">Aircraft</string>

@@ -195,7 +195,30 @@ fn calls_answer_the_hosts() {
         &serde_json::json!({ "text": link, "at_once": true }).to_string(),
     );
     assert!(g.flight.is_none() && (g.cam.lat - 48.2).abs() < 0.01);
+    // Standing still, looking level to the right; then down onto the same spot.
+    let stood = g.cam;
+    let camera = |g: &mut Globe| -> serde_json::Value {
+        serde_json::from_str(&g.call("camera", "").unwrap()).unwrap()
+    };
+    g.call("look_around", r#"{"turn":10,"pitch":5}"#);
+    std::thread::sleep(Duration::from_millis(700));
+    g.call("look_around", r#"{"turn":100,"pitch":95}"#);
+    // Its lean is told at the ground it leans over, which curves away.
+    assert!(g.cam.look_up > 0.0 && g.cam.view_tilt() > 95.0);
+    let height = camera(&mut g)["alt"].as_f64().unwrap();
+    assert!((height - stood.alt).abs() < 1.0, "{height}");
+    g.tick();
+    assert!(g.looking_from_km().is_some());
+    g.north_up();
+    assert!(g.looking_from_km().is_none());
+    while g.busy() && g.flight.is_some() {
+        g.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let off = (g.cam.lat - stood.lat).hypot(g.cam.lon - stood.lon);
+    assert!(off < 1e-3 && g.cam.look_up == 0.0, "{:?}", g.cam);
     // Nonsense numbers are ignored.
+    g.call("look_around", r#"{"turn":"far"}"#);
     g.call("look", r#"{"heading":"north"}"#);
     g.set_time_offset(f64::NAN);
     g.set_motion_quality(9.0);

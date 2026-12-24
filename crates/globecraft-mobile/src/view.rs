@@ -21,6 +21,9 @@ impl Globe {
         if !(km.is_finite() && km > 0.0) {
             return;
         }
+        if self.lift_look(km) {
+            return;
+        }
         let (rect, aspect) = (self.rect(), self.aspect());
         self.cam.zoom_at_over_ground(
             km / self.cam.alt,

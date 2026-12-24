@@ -41,6 +41,8 @@
     <string name="language_phone">O do celular</string>
     <string name="motion_quality">Nitidez em movimento</string>
     <string name="look_around">Olhar ao redor</string>
+    <string name="look_around_help">Gire e incline o celular</string>
+    <string name="look_around_end">Parar de olhar ao redor</string>
     <string name="statistics">Estatísticas do renderizador</string>
     <string name="timeline_now">Agora</string>
     <string name="aircraft">Aeronaves</string>

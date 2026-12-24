@@ -85,7 +85,8 @@ impl Flight {
             heading: a.heading + wrap_lon(b.heading - a.heading) * s,
             alt: (la + (lb - la) * s + (PI * t).sin() * self.bump).exp(),
             tilt: a.tilt + (b.tilt - a.tilt) * s,
-            look_up: 0.0,
+            // Down from the sky on the way: at once, the view jumped.
+            look_up: a.look_up * (1.0 - s),
         }
         .with_tilt_clamped()
     }

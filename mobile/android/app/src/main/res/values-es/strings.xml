@@ -41,6 +41,8 @@
     <string name="language_phone">La del móvil</string>
     <string name="motion_quality">Nitidez en movimiento</string>
     <string name="look_around">Mirar alrededor</string>
+    <string name="look_around_help">Gira e inclina el móvil</string>
+    <string name="look_around_end">Dejar de mirar alrededor</string>
     <string name="statistics">Estadísticas del dibujado</string>
     <string name="timeline_now">Ahora</string>
     <string name="aircraft">Aviones</string>

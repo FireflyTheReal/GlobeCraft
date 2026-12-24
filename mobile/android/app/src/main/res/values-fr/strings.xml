@@ -41,6 +41,8 @@
     <string name="language_phone">Celle du téléphone</string>
     <string name="motion_quality">Netteté en mouvement</string>
     <string name="look_around">Regarder autour</string>
+    <string name="look_around_help">Tournez et inclinez le téléphone</string>
+    <string name="look_around_end">Ne plus regarder autour</string>
     <string name="statistics">Statistiques d’affichage</string>
     <string name="timeline_now">Maintenant</string>
     <string name="aircraft">Avions</string>

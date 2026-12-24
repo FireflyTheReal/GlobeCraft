@@ -41,6 +41,8 @@
     <string name="language_phone">端末の言語</string>
     <string name="motion_quality">動いているときの鮮明さ</string>
     <string name="look_around">見回す</string>
+    <string name="look_around_help">端末を回したり傾けたりしてください</string>
+    <string name="look_around_end">見回すのを終える</string>
     <string name="statistics">描画の統計</string>
     <string name="timeline_now">現在</string>
     <string name="aircraft">航空機</string>

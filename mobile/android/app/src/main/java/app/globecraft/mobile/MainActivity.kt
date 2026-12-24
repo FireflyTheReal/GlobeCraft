@@ -49,9 +49,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
     private var compassFollow = false
     /** The view looks where the phone points (Tools, Settings). */
     private var lookAround = false
-    /** Look-around's start: the phone's heading then, and the view's. */
-    private var lookFrom = Float.NaN
-    private var lookBase = 0f
+    /** How far the phone has turned since looking around began, and its last heading. */
+    private var lookTurn = 0f
+    private var lookLast = Float.NaN
     private var followTilt = 0f
     private var located = false
     /** A tap on My Location waits for the first position. */
@@ -155,20 +155,14 @@ class MainActivity : ComponentActivity(), ChromeHost {
             }
             refreshMarkers()
         }
-        sensors.onOrientation = { heading, pitch, roll ->
+        sensors.onOrientation = { heading, pitch ->
             when {
                 lookAround -> {
-                    // Relative to where look-around started: turning the phone turns the
-                    // view (a little more than the turn), and tilting it sideways too.
-                    if (lookFrom.isNaN()) {
-                        lookFrom = heading
-                        lookBase = ui.heading
-                    }
-                    var turned = heading - lookFrom
-                    if (turned > 180) turned -= 360
-                    if (turned < -180) turned += 360
-                    val look = lookBase + turned * LOOK_TURN_GAIN + roll * LOOK_ROLL_GAIN
-                    globe.call("look", "heading" to ((look % 360 + 360) % 360).toDouble(), "pitch" to pitch.toDouble())
+                    // The eye stands still. The view turns with the phone from where it
+                    // was, and looks as far up or down as the phone does.
+                    if (!lookLast.isNaN()) lookTurn += turned(lookLast, heading)
+                    lookLast = heading
+                    globe.call("look_around", "turn" to lookTurn.toDouble(), "pitch" to pitch.toDouble())
                 }
                 compassFollow -> globe.call("look", "heading" to heading.toDouble(), "pitch" to followTilt.toDouble())
             }
@@ -251,9 +245,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     private fun stopTurning() {
-        if (!compassFollow && !lookAround) return
+        if (!compassFollow) return
         compassFollow = false
-        if (!lookAround) sensors.stopOrientation()
+        sensors.stopOrientation()
     }
 
     internal fun refreshMarkers() {
@@ -558,15 +552,30 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     internal fun looksAround() = lookAround
 
+    /** Stands still over the spot and looks where the phone points. */
     internal fun setLookAround(on: Boolean) {
-        lookAround = on
-        lookFrom = Float.NaN
-        if (on) {
-            if (!sensors.startOrientation()) lookAround = false
-        } else if (!compassFollow) {
+        if (on == lookAround) return
+        stopTurning()
+        lookAround = on && senseLook()
+        ui.looking = lookAround
+        // Nobody touches the screen meanwhile.
+        globeView?.keepScreenOn = lookAround
+        if (lookAround) {
+            feel(HapticFeedbackConstants.CONFIRM)
+            toast(getString(R.string.look_around_help))
+        } else {
             sensors.stopOrientation()
+            globe.call("look_end")
         }
+        wake()
     }
+
+    private fun senseLook(): Boolean {
+        lookLast = Float.NaN
+        return sensors.startOrientation(north = false)
+    }
+
+    override fun endLook() = setLookAround(false)
 
     // --- Location and compass ------------------------------------------------------------------
 
@@ -578,9 +587,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
             return
         }
         sensors.startLocation()
-        if (located && !compassFollow) {
+        if (located && !compassFollow && !lookAround) {
             // Second tap: the map turns with the phone.
-            compassFollow = sensors.startOrientation()
+            compassFollow = sensors.startOrientation(north = true)
             followTilt = globe.call("camera")?.let { JSONObject(it).optDouble("tilt").toFloat() } ?: 0f
             if (compassFollow) {
                 feel(HapticFeedbackConstants.CONFIRM)
@@ -600,11 +609,12 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     override fun northUp() {
         if (compassFollow) {
-            compassFollow = false
-            if (!lookAround) sensors.stopOrientation()
+            stopTurning()
             toast(getString(R.string.compass_follow_off))
         }
+        // Looking around, it comes down onto the spot stood over.
         globe.call("north_up")
+        endLook()
         feel(HapticFeedbackConstants.CONFIRM)
         wake()
     }
@@ -698,7 +708,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globe.call("motion_quality", "share" to prefs().getFloat("motion", 0.5f).toDouble())
         sensors.startNetwork()
         if (located) sensors.startLocation()
-        if (compassFollow || lookAround) sensors.startOrientation()
+        if (lookAround) senseLook() else if (compassFollow) sensors.startOrientation(north = true)
         globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
         wake()
     }
@@ -755,9 +765,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
         const val FEED_WATCH_MS = 1_000L
         const val CRAFT_REFRESH_MS = 1_000L
         const val WIND_STEP_MS = 33L
-        /** Look-around: the view turns this much per degree the phone turns or tilts sideways. */
-        const val LOOK_TURN_GAIN = 1.3f
-        const val LOOK_ROLL_GAIN = 1.5f
         /** Playing: seconds of the globe's time a second, thirty steps a second. */
         const val PLAY_RATE = 3_600.0
         const val PLAY_FLIGHT_RATE = 600.0
