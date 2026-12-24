@@ -1,5 +1,5 @@
 //! Cache styled AIS/orbital meshes without changing polygon/label ordering.
-use super::shapes::{Symbol, add_symbol_mesh, parse_symbol};
+use super::shapes::{add_symbol_mesh, opaque};
 use eframe::egui::{self, Align2, Color32, Pos2, Shape, Stroke, Vec2};
 use globecraft_core::language::Lang;
 use globecraft_core::units::{DistanceUnits, KMH_PER_KNOT};
@@ -7,8 +7,11 @@ use globecraft_data::{
     satellites::{Satellite, SatelliteGroup},
     vessels::{Vessel, class::VesselClass},
 };
-use globecraft_render::live_layers::{LiveGeometry, ProjectedSatellite, ProjectedVessel};
-use std::sync::{Arc, OnceLock};
+use globecraft_render::{
+    live_layers::{LiveGeometry, ProjectedSatellite, ProjectedVessel},
+    symbols,
+};
+use std::sync::Arc;
 
 const VESSEL_LABEL_ALTITUDE_KM: f64 = 75.0;
 const VESSEL_LABEL_LIMIT: usize = 75;
@@ -16,15 +19,6 @@ const SATELLITE_LABEL_ALTITUDE_KM: f64 = 900.0;
 const SATELLITE_LABEL_LIMIT: usize = 60;
 const LABEL_FONT_POINTS: f32 = 10.0;
 const LABEL_OFFSET_POINTS: f32 = 8.0;
-const SATELLITE_ICON_POINTS: f32 = 5.0;
-/// Ships are drawn larger the longer they are, between these sizes (a 120 m ship is
-/// drawn at the usual size).
-const VESSEL_REFERENCE_LENGTH_M: f32 = 120.0;
-const VESSEL_SIZE_RANGE: (f32, f32) = (0.7, 1.6);
-/// The symbols are this much longer than the triangle they replace, being slimmer.
-const VESSEL_SYMBOL_LENGTH: f32 = 1.3;
-/// Half a usual ship's length, as `globecraft_render` projects it.
-const SELECTED_SHIP_POINTS: f32 = 8.0;
 /// The line from a satellite down to the point below it, when that is this long and
 /// the satellite in a low orbit (from the navigation satellites' 20,000 km, the lines
 /// only crossed the screen).
@@ -32,56 +26,15 @@ const LEASH_MIN_POINTS: f32 = 6.0;
 const LEASH_MAX_ALTITUDE_KM: f64 = 2_000.0;
 const LEASH_ALPHA: f32 = 0.3;
 
-/// How the desktop draws a kind of ship.
-pub(in crate::app) trait ShipLook {
-    /// Its symbol: a hull for most ships, and its own for passenger ships, fishing
-    /// boats with their booms, sailing boats, tugs, catamarans and warships.
-    fn symbol(self) -> &'static Symbol;
-    fn colour(self) -> Color32;
-}
-
-impl ShipLook for VesselClass {
-    fn symbol(self) -> &'static Symbol {
-        static SYMBOLS: OnceLock<[Symbol; 7]> = OnceLock::new();
-        let symbols = SYMBOLS.get_or_init(|| {
-            [
-                include_str!("../../../assets/ships/ship.svg"),
-                include_str!("../../../assets/ships/passenger.svg"),
-                include_str!("../../../assets/ships/fishing.svg"),
-                include_str!("../../../assets/ships/sailing.svg"),
-                include_str!("../../../assets/ships/tug.svg"),
-                include_str!("../../../assets/ships/fast.svg"),
-                include_str!("../../../assets/ships/military.svg"),
-            ]
-            .map(|svg| parse_symbol(svg, 1.0))
-        });
-        &symbols[match self {
-            Self::Passenger => 1,
-            Self::Fishing => 2,
-            Self::Pleasure => 3,
-            Self::Tug => 4,
-            Self::HighSpeed => 5,
-            Self::Military => 6,
-            Self::Cargo | Self::Tanker | Self::Service | Self::Other | Self::Unknown => 0,
-        }]
-    }
-
-    fn colour(self) -> Color32 {
-        let [r, g, b] = self.rgb();
-        Color32::from_rgb(r, g, b)
-    }
-}
-
 /// A ship's symbol, bow up, `size` points long, for the legend.
 pub(in crate::app) fn vessel_symbol(class: VesselClass, center: Pos2, size: f32) -> Shape {
     let mut mesh = egui::Mesh::default();
-    let colour = class.colour();
     add_symbol_mesh(
         &mut mesh,
         (center, Vec2::new(0.0, -1.0)),
         size / 24.0,
-        class.symbol(),
-        (colour, edge(colour)),
+        symbols::ship(class),
+        (opaque(class.rgb()), opaque(symbols::edge(class.rgb()))),
         1.0,
     );
     Shape::mesh(mesh)
@@ -104,10 +57,11 @@ pub(in crate::app) fn selected_ship(
     add_symbol_mesh(
         &mut mesh,
         (centre, bow),
-        SELECTED_SHIP_POINTS * super::shapes::SELECTED_SCALE * scale / 12.0
-            * VESSEL_SYMBOL_LENGTH
-            * size_of(length_m),
-        class.symbol(),
+        symbols::SHIP_HALF_POINTS / symbols::CENTER
+            * symbols::SELECTED_SCALE
+            * scale
+            * symbols::ship_size(length_m),
+        symbols::ship(class),
         (
             super::shapes::SELECTED_FILL,
             super::shapes::SELECTED_OUTLINE,
@@ -117,32 +71,11 @@ pub(in crate::app) fn selected_ship(
     Shape::mesh(mesh)
 }
 
-/// A ship's size on the map against the usual one, from its length.
-fn size_of(length_m: Option<f64>) -> f32 {
-    length_m.map_or(1.0, |length| {
-        (length as f32 / VESSEL_REFERENCE_LENGTH_M)
-            .sqrt()
-            .clamp(VESSEL_SIZE_RANGE.0, VESSEL_SIZE_RANGE.1)
-    })
-}
-
-/// The dark edge around a symbol of this colour.
-fn edge(colour: Color32) -> Color32 {
-    Color32::from_rgb(colour.r() / 5, colour.g() / 5, colour.b() / 5)
-}
-
-/// Each group of satellites its colour…
 pub(in crate::app) fn satellite_colour(group: SatelliteGroup) -> Color32 {
-    match group {
-        SatelliteGroup::Station => Color32::from_rgb(255, 212, 92),
-        SatelliteGroup::Navigation => Color32::from_rgb(118, 232, 140),
-        SatelliteGroup::Weather => Color32::from_rgb(112, 200, 255),
-        SatelliteGroup::Bright => Color32::from_rgb(207, 159, 255),
-    }
+    opaque(symbols::satellite_rgb(group))
 }
 
-/// …and its symbol: a station with its solar panels, a navigation satellite's
-/// diamond, a weather satellite's disc, and a bright satellite's four-pointed star.
+/// A satellite's symbol, `size` points from its middle.
 pub(in crate::app) fn satellite_symbol(
     group: SatelliteGroup,
     at: Pos2,
@@ -151,10 +84,6 @@ pub(in crate::app) fn satellite_symbol(
 ) -> Vec<Shape> {
     lit_satellite_symbol(group, at, size, scale, true)
 }
-
-/// A satellite in the Earth's shadow is drawn this much fainter (F2), so the sunlit
-/// ones (the ones seen at dusk) stand out.
-pub(in crate::app) const SHADOWED_SATELLITE_ALPHA: f32 = 0.3;
 
 /// `satellite_symbol`, faint while in the Earth's shadow (`lit` false).
 pub(in crate::app) fn lit_satellite_symbol(
@@ -165,67 +94,29 @@ pub(in crate::app) fn lit_satellite_symbol(
     lit: bool,
 ) -> Vec<Shape> {
     let fill =
-        satellite_colour(group).gamma_multiply(if lit { 1.0 } else { SHADOWED_SATELLITE_ALPHA });
-    let stroke = Stroke::new(scale, edge(fill));
-    let s = size;
-    let polygon = |points: Vec<Vec2>| {
-        Shape::convex_polygon(points.into_iter().map(|p| at + p).collect(), fill, stroke)
-    };
-    match group {
-        SatelliteGroup::Station => {
-            let panel = |side: f32| {
-                polygon(vec![
-                    Vec2::new(side * 0.55 * s, -0.45 * s),
-                    Vec2::new(side * 1.7 * s, -0.45 * s),
-                    Vec2::new(side * 1.7 * s, 0.45 * s),
-                    Vec2::new(side * 0.55 * s, 0.45 * s),
-                ])
-            };
-            vec![
-                panel(-1.0),
-                panel(1.0),
-                polygon(vec![
-                    Vec2::new(-0.55 * s, -0.7 * s),
-                    Vec2::new(0.55 * s, -0.7 * s),
-                    Vec2::new(0.55 * s, 0.7 * s),
-                    Vec2::new(-0.55 * s, 0.7 * s),
-                ]),
-            ]
-        }
-        SatelliteGroup::Navigation => vec![polygon(vec![
-            Vec2::new(0.0, -s),
-            Vec2::new(s, 0.0),
-            Vec2::new(0.0, s),
-            Vec2::new(-s, 0.0),
-        ])],
-        SatelliteGroup::Weather => vec![
-            Shape::circle_filled(at, 0.8 * s, fill),
-            Shape::circle_stroke(at, 0.8 * s, stroke),
-        ],
-        SatelliteGroup::Bright => {
-            let star: Vec<Vec2> = (0..8)
-                .map(|i| {
-                    let angle = i as f32 * std::f32::consts::FRAC_PI_4;
-                    let radius = if i % 2 == 0 { 1.1 * s } else { 0.4 * s };
-                    Vec2::new(angle.sin(), -angle.cos()) * radius
-                })
-                .collect();
+        satellite_colour(group).gamma_multiply(if lit { 1.0 } else { symbols::SHADOWED_ALPHA });
+    let stroke = Stroke::new(scale, opaque(symbols::edge([fill.r(), fill.g(), fill.b()])));
+    let mut shapes = Vec::new();
+    for outline in symbols::satellite(group) {
+        let points: Vec<Pos2> = outline.iter().map(|p| at + *p * size).collect();
+        if group == SatelliteGroup::Bright {
             // Not convex, but every point sees the centre: a triangle fan from it.
             let mut mesh = egui::Mesh::default();
             mesh.colored_vertex(at, fill);
-            for point in &star {
-                mesh.colored_vertex(at + *point, fill);
+            for point in &points {
+                mesh.colored_vertex(*point, fill);
             }
-            for i in 0..star.len() as u32 {
+            for i in 0..points.len() as u32 {
                 mesh.indices
-                    .extend_from_slice(&[0, 1 + i, 1 + (i + 1) % star.len() as u32]);
+                    .extend_from_slice(&[0, 1 + i, 1 + (i + 1) % points.len() as u32]);
             }
-            vec![
-                Shape::mesh(mesh),
-                Shape::closed_line(star.into_iter().map(|p| at + p).collect(), stroke),
-            ]
+            shapes.push(Shape::mesh(mesh));
+            shapes.push(Shape::closed_line(points, stroke));
+        } else {
+            shapes.push(Shape::convex_polygon(points, fill, stroke));
         }
     }
+    shapes
 }
 struct Cached<T> {
     geometry: Arc<Vec<T>>,
@@ -291,16 +182,16 @@ fn build_vessels(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Shape>
     for (index, projected) in geometry.vessels.iter().enumerate() {
         let vessel = &vessels[projected.source_index];
         let class = VesselClass::from_code(vessel.ship_type);
-        let size = size_of(vessel.length_m);
+        let size = symbols::ship_size(vessel.length_m);
         // The projection gives the bow's direction and the usual half length.
         let bow = projected.icon[0] - projected.position;
         let mut mesh = egui::Mesh::default();
         add_symbol_mesh(
             &mut mesh,
             (projected.position, bow.normalized()),
-            bow.length() * VESSEL_SYMBOL_LENGTH / 12.0 * size,
-            class.symbol(),
-            (class.colour(), edge(class.colour())),
+            symbols::SHIP_HALF_POINTS / symbols::CENTER * scale * size,
+            symbols::ship(class),
+            (opaque(class.rgb()), opaque(symbols::edge(class.rgb()))),
             projected.opacity,
         );
         shapes.push(Shape::mesh(mesh));
@@ -453,7 +344,7 @@ fn build_satellites(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Sha
         return Vec::new();
     };
     let scale = geometry.input.view.map_scale;
-    let size = SATELLITE_ICON_POINTS * scale;
+    let size = symbols::SATELLITE_POINTS * scale;
     let mut shapes = Vec::with_capacity(3 * geometry.satellites.len() + SATELLITE_LABEL_LIMIT);
     // The lines down to the ground first, under every symbol.
     for projected in geometry.satellites.iter() {
@@ -506,7 +397,7 @@ fn build_satellites(painter: &egui::Painter, geometry: &LiveGeometry) -> Vec<Sha
             let alpha = if projected.sunlit {
                 1.0
             } else {
-                SHADOWED_SATELLITE_ALPHA
+                symbols::SHADOWED_ALPHA
             };
             shapes.push(label(
                 painter,
@@ -531,7 +422,7 @@ mod tests {
     #[test]
     fn ship_symbols_are_convex() {
         for class in VesselClass::ALL {
-            for polygon in &class.symbol().polygons {
+            for polygon in &symbols::ship(class).polygons {
                 assert!(polygon.len() >= 3, "{class:?}");
                 assert!(
                     polygon

@@ -1269,6 +1269,7 @@ pub mod panorama;
 pub mod still;
 pub mod street_photos;
 pub mod surface_weather;
+pub mod symbols;
 pub mod view;
 pub mod webcams;
 pub mod wind;
