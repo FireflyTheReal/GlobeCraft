@@ -99,10 +99,11 @@ cd mobile/android && gradle assembleRelease   # Gradle 9.9 (AGP 9.5)
 
 ### Release key
 
-Without one, the release APK is signed with the debug key: enough for sideloading, but
-each machine's debug key differs, so an APK from another machine cannot update the
-installed one (uninstall first). For the Play Store, or to update from any machine:
-1. Make a key once and keep it safe (losing it means a new app on the Play Store):
+The APKs on GitHub's release page are signed with GlobeCraft's own key by the release
+workflow (`docs/RELEASING.md`, "Signed Android app"). An APK you build yourself is signed
+with your machine's debug key: enough for sideloading, but it cannot update one from
+elsewhere (uninstall first). To sign with a key of your own:
+1. Make a key once and keep it safe (without it no later APK updates the app):
    `keytool -genkeypair -v -keystore globecraft-release.jks -alias globecraft -keyalg RSA -keysize 4096 -validity 10000`
 2. Put `keystore.properties` beside `settings.gradle.kts` (never in Git; ignored):
 
@@ -131,7 +132,7 @@ keyPassword=…
 
 `.github/workflows/mobile.yml` builds both apps on pushes to `mobile/**` branches: the
 APK (kept as the `GlobeCraft-android` artifact, signed with the runner's debug key) and
-the iPad app without signing.
+the iPad app without signing. `.github/workflows/release.yml` builds the APK of a release.
 
 ## Privacy
 

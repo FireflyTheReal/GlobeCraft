@@ -14,18 +14,30 @@ viewed (a tile's position).
 | Satellite imagery | Esri (server.arcgisonline.com) | the tiles in view |
 | Topographic map | OpenTopoMap | the tiles in view |
 | Relief | Mapterhorn | the tiles in view |
-| Borders and names | GlobeCraft's archives on GitHub | the tiles in view |
+| Borders, names, roads, places of interest | GlobeCraft's archives on GitHub | the tiles in view |
 | Night lights | NASA GIBS | the tiles in view |
 | Search | Nominatim (OpenStreetMap) | the words you search for |
 | Space station orbit | CelesTrak | nothing but the request |
-| Aircraft | ADSB.lol, The OpenSky Network | the area in view |
+| Aircraft, routes and airport boards | ADSB.lol, The OpenSky Network | the area in view, the flight or airport picked |
+| Ships | Open Waters AIS (Digitraffic when it fails) | the tiles in view, the ship picked |
+| Satellites | CelesTrak | nothing but the request |
+| 3D buildings and trees | Overture Maps and national mapping agencies | the tiles in view |
+| Wind, temperature, pressure, lightning, aurora | NOAA (EUMETSAT with your key) | nothing but the request |
+| Tropical cyclones | GDACS | nothing but the request |
+| Webcams and street-level photos | each camera's or photo's own service | the area in view, the picture picked |
+| Everything under Sea, Hazards and Earth data | the service named with the layer | the tiles in view |
 | Clouds | Matt Eason's Live Cloud Maps | nothing but the request |
 | Rain radar | RainViewer | nothing but the request |
+
+A layer's service is contacted only while that layer is on. The full list, with every
+address, is in [the network policy](../docs/NETWORK_POLICY.md). A key you enter under
+Settings goes only to the service it is for.
 
 ## Your location
 
 The app asks for your location only when you tap My Location. It is used on the device
-to put you on the globe and to work out when the space station passes over you. It is
+to put you on the globe, to work out when the space station passes over you, and to turn
+the compass's magnetic north into true north. It is
 never sent anywhere: the pass prediction runs on the device from CelesTrak's published
 orbit. Search results do not use your location.
 
