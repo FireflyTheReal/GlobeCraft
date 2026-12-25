@@ -272,6 +272,17 @@ fn forest_loss() -> UserSource {
     }
 }
 
+/// GlobeCraft's own map of 2024 (`crate::light_pollution`).
+fn light_pollution() -> UserSource {
+    use crate::light_pollution::{ARCHIVE, MAX_ZOOM, TILE_PX};
+    UserSource::Tiles {
+        template: format!("{}{ARCHIVE}", super::archive::PMTILES_PREFIX),
+        min_zoom: 0,
+        max_zoom: MAX_ZOOM,
+        tile_px: TILE_PX,
+    }
+}
+
 /// NASA FIRMS: fires and other hot spots VIIRS on NOAA-20 saw in the last 24 hours,
 /// worldwide, from FIRMS's public CSV (no key). Suomi NPP's file, used before, has
 /// been empty since its VIIRS stopped sending (2026-11: header only), and the area API
@@ -608,6 +619,20 @@ pub static PRESETS: &[Preset] = &[
         source: forest_loss,
     },
     Preset {
+        code: "light_pollution",
+        name_key: "preset-light-pollution",
+        help_key: "preset-light-pollution-help",
+        category: Category::Earth,
+        licence: "CC BY 4.0",
+        commercial_use: true,
+        longevity: Longevity::Institutional,
+        attribution: "GlobeCraft, from VIIRS night lights 2024 (EOG; Hengl et al., CC BY 4.0)",
+        opacity: 0.8,
+        key: None,
+        color: "#f59628",
+        source: light_pollution,
+    },
+    Preset {
         code: "active_fires",
         name_key: "preset-fires",
         help_key: "preset-fires-help",
@@ -721,9 +746,14 @@ mod tests {
             assert!(!preset.attribution.is_empty() && !preset.licence.is_empty());
             match preset.source() {
                 UserSource::Tiles { template, .. } => {
-                    assert!(template.starts_with("https://"), "{}", preset.code);
+                    // An archive has its tiles within it, others name them.
+                    let archive = template.strip_prefix("pmtiles:");
+                    let address = archive.unwrap_or(&template);
+                    assert!(address.starts_with("https://"), "{}", preset.code);
                     assert!(
-                        template.contains("{bbox}") || template.contains("{z}"),
+                        archive.is_some()
+                            || template.contains("{bbox}")
+                            || template.contains("{z}"),
                         "{}",
                         preset.code
                     );

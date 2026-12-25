@@ -23,6 +23,9 @@ permissions:
 env:
   CARGO_PROFILE_RELEASE_LTO: fat
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+  # The Android app lives on `mobile/phase0`, which holds this branch and the phone's
+  # code: the commit a release's APK is built from. Move it with every release.
+  ANDROID_COMMIT: edbfa5cc6ebce73c21c144f8c9583fabb5189dab
 
 concurrency:
   group: release-${{ github.ref }}
@@ -46,6 +49,19 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: python scripts/package_release.py validate --tag "$RELEASE_TAG"
+      # Found missing here, not after an hour of builds. See docs/RELEASING.md.
+      - name: Require the signing keys and the notes
+        if: github.ref_type == 'tag'
+        env:
+          HAS_ZIPSIGN_KEY: ${{ secrets.ZIPSIGN_PRIVATE_KEY != '' }}
+          HAS_ANDROID_KEY: ${{ secrets.ANDROID_SIGNING_KEY != '' }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          missing=0
+          [ "$HAS_ZIPSIGN_KEY" = true ] || { echo "::error::The ZIPSIGN_PRIVATE_KEY secret is not set."; missing=1; }
+          [ "$HAS_ANDROID_KEY" = true ] || { echo "::error::The ANDROID_SIGNING_KEY secret is not set."; missing=1; }
+          [ -s "docs/releases/$RELEASE_TAG.md" ] || { echo "::error::docs/releases/$RELEASE_TAG.md is missing."; missing=1; }
+          exit "$missing"
       - name: Test release packaging
         run: python -m unittest discover -s scripts -p 'test_package_*.py'
       - name: Generate complete changelog
@@ -277,9 +293,92 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    name: Android ARM64
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: '29.0.14206865'
+      BUILD_TOOLS: '36.0.0'
+      # The profile every preview was built and tried with.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: release
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ANDROID_COMMIT }}
+          path: phone
+      - name: Require the same version on the phone
+        run: |
+          set -euo pipefail
+          grep -qxF "version = \"$VERSION\"" phone/Cargo.toml
+          grep -qF "versionName = \"$VERSION\"" phone/mobile/android/app/build.gradle.kts
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97'
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-android
+          workspaces: phone
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;$BUILD_TOOLS" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build the Rust globe
+        run: phone/mobile/android/build-rust.sh
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.9.2'
+      - name: Assemble the APK
+        working-directory: phone/mobile/android
+        run: gradle assembleRelease
+      # Gradle signs with this runner's debug key, which no other build has. The release
+      # key takes its place in a step of its own, so no build script sees it. Previews
+      # without the secret keep the debug signature.
+      - name: Sign with the release key
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          apk=phone/mobile/android/app/build/outputs/apk/release/app-release.apk
+          apksigner="$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner"
+          if [ -n "$ANDROID_SIGNING_KEY" ]; then
+            printf '%s' "$ANDROID_SIGNING_KEY" | base64 --decode > "$RUNNER_TEMP/android.pem"
+            openssl pkcs8 -topk8 -nocrypt -outform DER -in "$RUNNER_TEMP/android.pem" -out "$RUNNER_TEMP/android.pk8"
+            openssl x509 -in "$RUNNER_TEMP/android.pem" -out "$RUNNER_TEMP/android.crt"
+            "$apksigner" sign --key "$RUNNER_TEMP/android.pk8" --cert "$RUNNER_TEMP/android.crt" "$apk"
+            rm -f "$RUNNER_TEMP"/android.{pem,pk8,crt}
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::ANDROID_SIGNING_KEY is not set."
+            exit 1
+          else
+            echo "::warning::ANDROID_SIGNING_KEY is not set; this APK has a debug signature."
+          fi
+          "$apksigner" verify --print-certs "$apk"
+      - name: Package the APK
+        run: python3 release/scripts/package_release.py android --version "$VERSION" --apk phone/mobile/android/app/build/outputs/apk/release/app-release.apk --output dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: globecraft-${{ needs.version.outputs.version }}-android-arm64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish GitHub release
-    needs: [version, build, windows-installers, linux-bundles, freebsd]
+    needs: [version, build, windows-installers, linux-bundles, freebsd, android]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     permissions:
@@ -356,7 +455,9 @@ jobs:
               exit 1
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --generate-notes --title "GlobeCraft $RELEASE_TAG"
+            # The notes without their heading: the page has its title already.
+            tail -n +3 "docs/releases/$RELEASE_TAG.md" > notes.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --notes-file notes.md --title "GlobeCraft $RELEASE_TAG"
           fi
           gh release upload "$RELEASE_TAG" dist/* --clobber
           prerelease=false

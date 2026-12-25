@@ -58,7 +58,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
         title: "ribbon-group-earth",
         layers: &[downloaded(MapLayer::Terrain, "Mapterhorn", None)],
         buttons: &[],
-        menu: &["forest_loss", "power_plants"],
+        menu: &["forest_loss", "power_plants", "light_pollution"],
     },
     Topic {
         group: "map.ocean",
