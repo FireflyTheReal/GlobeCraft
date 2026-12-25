@@ -173,6 +173,7 @@ impl Globe {
                 self.set_motion_quality(number(&args, "share").unwrap_or(0.5) as f32);
                 return None;
             }
+            "field_of_view" => json!({ "deg": self.set_field_of_view(number(&args, "deg")) }),
             "time_offset" => {
                 self.set_time_offset(number(&args, "secs").unwrap_or(0.0));
                 return None;

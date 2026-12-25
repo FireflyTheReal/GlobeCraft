@@ -35,7 +35,7 @@ impl Planes {
     /// Asks the feed for the planes round the view while `shown`.
     pub(crate) fn update(&mut self, cam: &Cam, shown: bool) {
         let radius = cam.alt
-            * globecraft_core::VERTICAL_FOV_HALF_TAN
+            * globecraft_core::fov::half_tan()
             * VIEW_HALF_DIAGONAL_FACTOR
             * (1.0 + cam.tilt.max(0.0) / TILT_DOUBLE_REACH_DEG);
         self.live.update(AircraftQuery {

@@ -27,15 +27,20 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -85,7 +90,11 @@ sealed interface Line {
     /** [further]: opens another page; [value]: what is set there. */
     class Go(val act: Act, val further: Boolean = false, val value: String? = null) : Line
     class Toggle(val text: String, val on: Boolean, val set: (Boolean) -> Unit) : Line
-    class Slide(val text: String, val low: String, val high: String, val value: Float, val steps: Int, val set: (Float) -> Unit) : Line
+    /** [say]: what a value (0 to 1) means, shown beside the words. */
+    class Slide(
+        val text: String, val low: String, val high: String, val value: Float, val steps: Int,
+        val say: ((Float) -> String)? = null, val set: (Float) -> Unit,
+    ) : Line
     class Choice(val options: List<String>, val chosen: Int, val set: (Int) -> Unit) : Line
 }
 
@@ -149,8 +158,10 @@ class ChromeState {
     var lon by mutableDoubleStateOf(0.0)
     var height by mutableDoubleStateOf(12_000.0)
     var heading by mutableFloatStateOf(0f)
-    /** The map is turned or tilted (or turns with the phone): the compass shows. */
-    var turned by mutableStateOf(false)
+    /** The quick buttons under the compass; null where none is chosen. */
+    var quick by mutableStateOf<List<Quick?>>(emptyList())
+    /** Where the panel at the bottom begins (px in the window). */
+    var panelTop by mutableFloatStateOf(Float.MAX_VALUE)
     /** The view looks where the phone points. */
     var looking by mutableStateOf(false)
     var place by mutableStateOf("")
@@ -189,7 +200,8 @@ interface ChromeHost {
     fun setPlaying(on: Boolean)
     fun setHeight(km: Double)
     fun northUp()
-    fun endLook()
+    /** A quick button held down: what may stand there. */
+    fun chooseQuick(place: Int)
     fun locate()
     fun letGo()
     fun markProfile(share: Float)
@@ -207,6 +219,12 @@ interface ChromeHost {
 private val PILL_UPRIGHT = 420.dp
 private val PILL_LYING = 480.dp
 
+/** A button on the map, and the height scale at most and at least. */
+private val MAP_BUTTON = 48.dp
+private val SCALE_MOST = 390.dp
+private val SCALE_LEAST = 170.dp
+private val SCALE_LYING = 190.dp
+
 /** Everything over the globe. */
 @Composable
 fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
@@ -214,7 +232,7 @@ fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
         val lying = maxWidth > maxHeight
         val trayMax = if (lying) maxHeight - 130.dp else maxHeight * 0.62f
         ui.area?.let { AreaFrame(it, host, DpSize(maxWidth, maxHeight)) }
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Title(ui, Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = if (lying) 10.dp else 12.dp, end = 120.dp).keptClear(ui, "title"))
             val barTop = if (lying) 52.dp else 72.dp
             AnimatedVisibility(
@@ -223,8 +241,11 @@ fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
                 enter = fadeIn(), exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopEnd),
             ) {
+                // Upright, the scale leaves room for every button above the pill at rest.
+                val buttons = MAP_BUTTON * (2 + ui.quick.count { it != null })
+                val scale = if (lying) SCALE_LYING else (maxHeight - barTop - buttons - 88.dp).coerceIn(SCALE_LEAST, SCALE_MOST)
                 Column(horizontalAlignment = Alignment.End) {
-                    HeightBar(ui, host, if (lying) 190.dp else 390.dp, Modifier.padding(top = barTop).keptClear(ui, "height"))
+                    HeightBar(ui, host, scale, Modifier.padding(top = barTop).keptClear(ui, "height"))
                     if (ui.tray == Tray.NONE || ui.tray == Tray.TIME) SideButtons(ui, host, lying)
                 }
             }
@@ -263,27 +284,41 @@ private fun Title(ui: ChromeState, modifier: Modifier) = Column(modifier) {
     ui.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
 }
 
-/** My Location, and the compass while the map is turned: straight on the map. */
+/** My Location, the compass, and the quick buttons under it: straight on the map. */
 @Composable
 private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
+    var top by remember { mutableFloatStateOf(0f) }
+    val button = with(LocalDensity.current) { MAP_BUTTON.toPx() }
+    val chosen = ui.quick.withIndex().filter { it.value != null }
+    // A tall card covers the place of the quick buttons: they make way.
+    val room = top + button * (if (lying) 1 else 2 + chosen.size) <= ui.panelTop
     val buttons = @Composable {
         MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
-        AnimatedVisibility(visible = ui.looking, enter = fadeIn(), exit = fadeOut()) {
-            // Light while it is on: a touch ends it.
-            MapButton(stringResource(R.string.look_around_end), { host.endLook() }) {
-                Box(Modifier.size(40.dp).background(Light, CircleShape), Alignment.Center) { LineIcon(Icons.LOOK, color = Ink) }
-            }
-        }
-        AnimatedVisibility(visible = ui.turned, enter = fadeIn(), exit = fadeOut()) {
-            MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
+        MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
+        for ((place, quick) in chosen) AnimatedVisibility(visible = room, enter = fadeIn(), exit = fadeOut()) {
+            QuickButton(quick!!) { host.chooseQuick(place) }
         }
     }
-    val space = Modifier.padding(end = 4.dp).keptClear(ui, "buttons")
+    val space = Modifier.padding(end = 4.dp).keptClear(ui, "buttons").onGloballyPositioned { top = it.positionInRoot().y }
     if (lying) Row(space, horizontalArrangement = Arrangement.End) { buttons() } else Column(space.padding(top = 6.dp)) { buttons() }
+}
+
+/** One of the user's own buttons; held down, another can be chosen. */
+@Composable
+private fun QuickButton(quick: Quick, choose: () -> Unit) = Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+        .size(MAP_BUTTON)
+        .roundTouch(held = choose, action = quick.run)
+        .semantics { contentDescription = quick.name; toggleableState = ToggleableState(quick.on) },
+) {
+    // A view that is on stands on a light disc: a touch ends it.
+    if (quick.mode && quick.on) Box(Modifier.size(40.dp).background(Light, CircleShape), Alignment.Center) { LineIcon(quick.icon.line, color = Ink) }
+    else MapIcon(quick.icon.line, if (quick.on) quick.icon.fill else "")
 }
 
 @Composable
 private fun MapButton(label: String, action: () -> Unit, icon: @Composable () -> Unit) = Box(
     contentAlignment = Alignment.Center,
-    modifier = Modifier.size(48.dp).roundTouch(action = action).semantics { contentDescription = label },
+    modifier = Modifier.size(MAP_BUTTON).roundTouch(action = action).semantics { contentDescription = label },
 ) { icon() }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +141,8 @@ object Icons {
     /** Out of the app, to a page on the web. */
     const val OUT = "M10 5.500H4.500v14h14V14M14.500 4.500h5v5M19.500 4.500 11 13"
     const val SETTINGS = "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+    /** Four round buttons. */
+    const val QUICK = "M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
     const val MARK = "M7 3.500h10v17l-5-4-5 4z"
     const val EYE = "M2.500 12C6 4.600 18 4.600 21.500 12 18 19.400 6 19.400 2.500 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
     /** Closer: the lens with a plus. */
@@ -162,11 +165,17 @@ fun LineIcon(data: String, size: Dp = 24.dp, color: Color = Light, modifier: Mod
     }
 }
 
-/** An icon straight on the map: dark under its light lines. */
+/** An icon straight on the map: dark under its light lines; [fill] is what is solid in it. */
 @Composable
-fun MapIcon(data: String, modifier: Modifier = Modifier) {
+fun MapIcon(data: String, fill: String = "") {
     val shape = remember(data) { path(data) }
-    Canvas(modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { onMap(shape) } }
+    val solid = remember(fill) { fill.takeIf { it.isNotEmpty() }?.let(::path) }
+    Canvas(Modifier.size(24.dp)) {
+        scale(size.width / 24f, pivot = Offset.Zero) {
+            onMap(shape)
+            solid?.let { drawPath(it, Light) }
+        }
+    }
 }
 
 private fun DrawScope.onMap(shape: Path, fill: Boolean = false) {
@@ -227,11 +236,11 @@ fun SymbolTile(symbol: Symbol, on: Boolean) {
     }
 }
 
-/** A touch on an icon shows as a round, quiet glow about it. */
+/** A touch on an icon shows as a round, quiet glow about it; [held]: when it is held down. */
 @Composable
-fun Modifier.roundTouch(label: String? = null, action: () -> Unit) = clickable(
+fun Modifier.roundTouch(label: String? = null, held: (() -> Unit)? = null, action: () -> Unit) = combinedClickable(
     remember { MutableInteractionSource() }, ripple(bounded = false, radius = 24.dp),
-    onClickLabel = label, role = Role.Button, onClick = action,
+    onClickLabel = label, role = Role.Button, onLongClick = held, onClick = action,
 )
 
 /** The touched line of a tray glows this far past its words, with round corners. */
@@ -245,7 +254,7 @@ fun IconButton(icon: String, label: String, width: Dp = 48.dp, height: Dp = 48.d
     contentAlignment = Alignment.Center,
     modifier = Modifier
         .size(width, height)
-        .roundTouch(label, action)
+        .roundTouch(label, action = action)
         .semantics { contentDescription = label },
 ) { LineIcon(icon, size) }
 

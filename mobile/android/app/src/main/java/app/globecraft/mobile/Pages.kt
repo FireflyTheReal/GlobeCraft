@@ -34,6 +34,11 @@ private val TERRAIN_OPTIONS = listOf("seafloor" to R.string.seafloor, "surface" 
 
 internal const val SETTINGS_PAGE = "settings"
 
+/** How much the view may take in from top to bottom: 20 to 100 degrees, as on the desktop. */
+private const val LEAST_VIEW_DEG = 20
+private const val VIEW_STEP_DEG = 5
+private const val VIEW_STEPS = 16
+
 internal fun MainActivity.showSettings() = open(settings())
 
 private fun MainActivity.settings(): Page {
@@ -41,6 +46,7 @@ private fun MainActivity.settings(): Page {
     val again = { renew(SETTINGS_PAGE) { settings() } }
     val lines = mutableListOf<Line>()
     lines += Line.Go(Act(getString(R.string.language), Icons.LANGUAGE) { open(languages()) }, further = true, value = languageName())
+    lines += Line.Go(Act(getString(R.string.quick_buttons), Icons.QUICK) { open(quickPage()) }, further = true)
     lines += Line.Heading(getString(R.string.moving_section))
     lines += Line.Slide(
         getString(R.string.motion_quality), getString(R.string.smoother), getString(R.string.sharper),
@@ -51,11 +57,22 @@ private fun MainActivity.settings(): Page {
         globe.call("motion_quality", "share" to share.toDouble())
         prefs().edit().putFloat("motion", share).apply()
     }
+    val degrees = { share: Float -> LEAST_VIEW_DEG + (share * VIEW_STEPS).roundToInt() * VIEW_STEP_DEG }
+    lines += Line.Slide(
+        getString(R.string.field_of_view), "$LEAST_VIEW_DEG°", "${degrees(1f)}°",
+        (globe.call("field_of_view")?.let { JSONObject(it).optDouble("deg") } ?: 45.0).toFloat().minus(LEAST_VIEW_DEG) / (degrees(1f) - LEAST_VIEW_DEG),
+        steps = VIEW_STEPS - 1, say = { "${degrees(it)}°" },
+    ) { value ->
+        globe.call("field_of_view", "deg" to degrees(value))
+        prefs().edit().putInt("field_of_view", degrees(value)).apply()
+        refreshMarkers()
+        wake()
+    }
     lines += Line.Toggle(getString(R.string.look_around), looksAround()) { setLookAround(it); again() }
     lines += Line.Heading(getString(R.string.globe_section))
     lines += Line.Slide(
         getString(R.string.exaggeration), "0.5×", "5×",
-        ((options.optDouble("exaggeration", 1.0) - 0.5) / 4.5).toFloat(), steps = 8,
+        ((options.optDouble("exaggeration", 1.0) - 0.5) / 4.5).toFloat(), steps = 8, say = { "${0.5 + (it * 9).roundToInt() / 2.0}×" },
     ) { value -> setGlobeOption("exaggeration", 0.5 + (value * 9).roundToInt() / 2.0) }
     for ((key, label) in GLOBE_OPTIONS) {
         lines += Line.Toggle(getString(label), options.optBoolean(key, key == "atmosphere")) { setGlobeOption(key, it); again() }

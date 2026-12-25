@@ -43,7 +43,6 @@
     <string name="motion_quality">Sharpness while moving</string>
     <string name="look_around">Look around</string>
     <string name="look_around_help">Turn and tilt your phone</string>
-    <string name="look_around_end">Stop looking around</string>
     <string name="statistics">Renderer statistics</string>
     <string name="timeline_now">Now</string>
     <string name="aircraft">Aircraft</string>
@@ -144,4 +143,13 @@
     <string name="earth">Earth</string>
     <string name="no_connection">No connection. Saved maps still work.</string>
     <string name="loading_buildings">Loading 3D buildings</string>
+    <string name="quick_buttons">Quick buttons</string>
+    <string name="quick_help">The buttons under the compass. Hold one down on the map to change it.</string>
+    <string name="quick_button">Button %1$d</string>
+    <string name="quick_none">None</string>
+    <string name="quick_now">Now</string>
+    <string name="sun_and_night">Sun and night lights</string>
+    <string name="names_and_borders">Names and borders</string>
+    <string name="ships">Ships</string>
+    <string name="field_of_view">Field of view</string>
 </resources>

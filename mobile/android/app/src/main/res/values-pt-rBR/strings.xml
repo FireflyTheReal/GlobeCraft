@@ -42,7 +42,6 @@
     <string name="motion_quality">Nitidez em movimento</string>
     <string name="look_around">Olhar ao redor</string>
     <string name="look_around_help">Gire e incline o celular</string>
-    <string name="look_around_end">Parar de olhar ao redor</string>
     <string name="statistics">Estatísticas do renderizador</string>
     <string name="timeline_now">Agora</string>
     <string name="aircraft">Aeronaves</string>
@@ -143,4 +142,13 @@
     <string name="earth">Terra</string>
     <string name="no_connection">Sem conexão. Os mapas salvos ainda funcionam.</string>
     <string name="loading_buildings">Carregando prédios em 3D</string>
+    <string name="quick_buttons">Botões rápidos</string>
+    <string name="quick_help">Os botões sob a bússola. Segure um deles no mapa para trocá-lo.</string>
+    <string name="quick_button">Botão %1$d</string>
+    <string name="quick_none">Nenhum</string>
+    <string name="quick_now">Atual</string>
+    <string name="sun_and_night">Sol e luzes noturnas</string>
+    <string name="names_and_borders">Nomes e fronteiras</string>
+    <string name="ships">Navios</string>
+    <string name="field_of_view">Campo de visão</string>
 </resources>

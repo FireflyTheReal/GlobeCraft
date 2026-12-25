@@ -42,7 +42,6 @@
     <string name="motion_quality">Netteté en mouvement</string>
     <string name="look_around">Regarder autour</string>
     <string name="look_around_help">Tournez et inclinez le téléphone</string>
-    <string name="look_around_end">Ne plus regarder autour</string>
     <string name="statistics">Statistiques d’affichage</string>
     <string name="timeline_now">Maintenant</string>
     <string name="aircraft">Avions</string>
@@ -143,4 +142,13 @@
     <string name="earth">Terre</string>
     <string name="no_connection">Pas de connexion. Les cartes enregistrées marchent toujours.</string>
     <string name="loading_buildings">Chargement des bâtiments 3D</string>
+    <string name="quick_buttons">Boutons rapides</string>
+    <string name="quick_help">Les boutons sous la boussole. Gardez le doigt sur l’un d’eux, sur la carte, pour le changer.</string>
+    <string name="quick_button">Bouton %1$d</string>
+    <string name="quick_none">Aucun</string>
+    <string name="quick_now">Actuel</string>
+    <string name="sun_and_night">Soleil et lumières nocturnes</string>
+    <string name="names_and_borders">Noms et frontières</string>
+    <string name="ships">Navires</string>
+    <string name="field_of_view">Champ de vision</string>
 </resources>

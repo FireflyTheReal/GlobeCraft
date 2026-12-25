@@ -90,6 +90,7 @@ internal fun MainActivity.restoreLayers() {
     }
     prefs().getStringSet("extras", emptySet())?.forEach { globe.call("set_extra", "id" to it, "on" to true) }
     prefs().getString("wayback", null)?.toIntOrNull()?.let { globe.call("set_wayback", "index" to it) }
+    prefs().getInt("field_of_view", 0).takeIf { it > 0 }?.let { globe.call("field_of_view", "deg" to it) }
     prefs().getString("globe", null)?.let { GlobeNative.call(globe.handle, "set_globe_options", it) }
     // Terrain models, the seafloor and surface models as switched last time.
     prefs().getString("terrain", null)?.let { saved ->
@@ -134,6 +135,7 @@ internal fun MainActivity.setTerrain(code: String, on: Boolean) {
 internal fun MainActivity.layersChanged() {
     keepLiveMoving(layersNow())
     ui.revision++
+    refreshQuick()
     ui.credits = shortCredits()
     wake()
 }

@@ -42,7 +42,6 @@
     <string name="motion_quality">Schärfe in Bewegung</string>
     <string name="look_around">Umsehen</string>
     <string name="look_around_help">Drehe und neige dein Handy</string>
-    <string name="look_around_end">Umsehen beenden</string>
     <string name="statistics">Statistik der Darstellung</string>
     <string name="timeline_now">Jetzt</string>
     <string name="aircraft">Flugzeuge</string>
@@ -143,4 +142,13 @@
     <string name="earth">Erde</string>
     <string name="no_connection">Keine Verbindung. Gesicherte Karten gehen weiterhin.</string>
     <string name="loading_buildings">3D-Gebäude werden geladen</string>
+    <string name="quick_buttons">Schnelltasten</string>
+    <string name="quick_help">Die Tasten unter dem Kompass. Halte eine auf der Karte gedrückt, um sie zu ändern.</string>
+    <string name="quick_button">Taste %1$d</string>
+    <string name="quick_none">Keine</string>
+    <string name="quick_now">Jetzt</string>
+    <string name="sun_and_night">Sonne und Nachtlichter</string>
+    <string name="names_and_borders">Namen und Grenzen</string>
+    <string name="ships">Schiffe</string>
+    <string name="field_of_view">Sichtfeld</string>
 </resources>

@@ -978,6 +978,16 @@ impl Globe {
         }
     }
 
+    /// Sets how much the view takes in from top to bottom, degrees; tells what it is now.
+    pub fn set_field_of_view(&mut self, degrees: Option<f64>) -> f64 {
+        use globecraft_core::fov;
+        if let Some(degrees) = degrees.filter(|degrees| degrees.is_finite()) {
+            fov::set(degrees);
+            self.changed = true;
+        }
+        2.0 * fov::half_tan().atan().to_degrees()
+    }
+
     /// Moves the sun `secs` from now (the timeline); 0 is now.
     pub fn set_time_offset(&mut self, secs: f64) {
         if secs.is_finite() {

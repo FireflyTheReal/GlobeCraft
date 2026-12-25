@@ -36,6 +36,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +55,7 @@ import java.util.Locale
 
 /** The pill, and what has grown out of its top: a card, a tray, a page of lines. */
 @Composable
-fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = Column(modifier.keptClear(ui, "panel")) {
+fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = Column(modifier.keptClear(ui, "panel").onGloballyPositioned { ui.panelTop = it.positionInRoot().y }) {
     Words(
         ui.credits, 12.sp, Light.copy(alpha = 0.85f), FontWeight.Medium, lines = 2, shadow = OnMap,
         modifier = Modifier
@@ -357,7 +359,10 @@ private fun PageLine(line: Line) = when (line) {
 @Composable
 private fun SlideLine(line: Line.Slide) = Column(Modifier.padding(horizontal = LINE_INSET).padding(top = 8.dp)) {
     var value by remember(line.value) { mutableFloatStateOf(line.value) }
-    Words(line.text)
+    Row {
+        Words(line.text, modifier = Modifier.weight(1f))
+        line.say?.let { Words(it(value), 16.sp, Quiet) }
+    }
     ThinSlider(value, steps = line.steps, modifier = Modifier.semantics { contentDescription = line.text }) { value = it; line.set(it) }
     Row {
         Words(line.low, 14.sp, Quiet, modifier = Modifier.weight(1f))

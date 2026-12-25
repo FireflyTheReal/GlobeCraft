@@ -28,7 +28,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -113,6 +112,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
         prefs().getString("recent", null)?.split('\n')?.filter { it.isNotBlank() }?.let { ui.recent.addAll(it) }
         ui.credits = shortCredits()
+        refreshQuick()
         root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity) } })
 
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -222,9 +222,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
         ui.lon = camera.optDouble("lon")
         ui.height = camera.optDouble("alt")
         ui.heading = camera.optDouble("heading").toFloat()
-        val tilted = camera.optDouble("tilt") > 1
-        val turned = abs(((camera.optDouble("heading") + 180) % 360) - 180) > 1
-        ui.turned = tilted || turned || compassFollow
     }
 
     private fun frameShown() {
@@ -558,6 +555,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         stopTurning()
         lookAround = on && senseLook()
         ui.looking = lookAround
+        refreshQuick()
         // Nobody touches the screen meanwhile.
         globeView?.keepScreenOn = lookAround
         // The picture stays level by itself: a screen turning over as well would jump.
@@ -575,7 +573,10 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     private fun senseLook() = sensors.startOrientation(steady = true, without = ui.heading)
 
-    override fun endLook() = setLookAround(false)
+    override fun chooseQuick(place: Int) {
+        feel(HapticFeedbackConstants.LONG_PRESS)
+        open(quickPlace(place))
+    }
 
     // --- Location and compass ------------------------------------------------------------------
 
@@ -614,7 +615,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         }
         // Looking around, it comes down onto the spot stood over.
         globe.call("north_up")
-        endLook()
+        setLookAround(false)
         feel(HapticFeedbackConstants.CONFIRM)
         wake()
     }

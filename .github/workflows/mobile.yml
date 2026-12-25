@@ -2,7 +2,8 @@ name: mobile
 
 # The Android and iPadOS apps (mobile plan, Phase 4): the Rust globe built for each
 # device, the Android APK assembled and kept as an artifact, the iPad app compiled
-# without signing. Signing with a release key happens on a maintainer's machine.
+# without signing. The APK of a push gets the release key, so that a preview installs
+# over the released app and the next release over the preview.
 on:
   push:
     branches: ['mobile/**']
@@ -60,6 +61,24 @@ jobs:
       - name: Assemble the APK
         working-directory: mobile/android
         run: gradle assembleRelease
+      # As in release.yml: after Gradle, so that no build script sees the key.
+      - name: Sign with the release key
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          apk=mobile/android/app/build/outputs/apk/release/app-release.apk
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          if [ -n "$ANDROID_SIGNING_KEY" ]; then
+            printf '%s' "$ANDROID_SIGNING_KEY" | base64 --decode > "$RUNNER_TEMP/android.pem"
+            openssl pkcs8 -topk8 -nocrypt -outform DER -in "$RUNNER_TEMP/android.pem" -out "$RUNNER_TEMP/android.pk8"
+            openssl x509 -in "$RUNNER_TEMP/android.pem" -out "$RUNNER_TEMP/android.crt"
+            "$apksigner" sign --key "$RUNNER_TEMP/android.pk8" --cert "$RUNNER_TEMP/android.crt" "$apk"
+            rm -f "$RUNNER_TEMP"/android.{pem,pk8,crt}
+          else
+            echo "::warning::ANDROID_SIGNING_KEY is not set; this APK has a debug signature."
+          fi
+          "$apksigner" verify --print-certs "$apk"
       - uses: actions/upload-artifact@v7
         with:
           name: GlobeCraft-android
