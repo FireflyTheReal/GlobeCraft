@@ -88,6 +88,26 @@ class ReleasePackagingTests(unittest.TestCase):
                         release.workspace_version(), "aarch64-apple-darwin", binary, root / "out"
                     )
 
+    def test_android_apk_is_named_checked_and_expected(self):
+        version = release.workspace_version()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apk = root / "app-release.apk"
+            with zipfile.ZipFile(apk, "w") as contents:
+                contents.writestr("AndroidManifest.xml", b"manifest")
+                contents.writestr("lib/arm64-v8a/libglobecraft_mobile.so", b"globe")
+            # Without the C++ runtime the app closes at once (preview 1).
+            with self.assertRaisesRegex(ValueError, "libc"):
+                release.package_android(version, apk, root / "out")
+            with zipfile.ZipFile(apk, "a") as contents:
+                contents.writestr("lib/arm64-v8a/libc++_shared.so", b"runtime")
+            release.package_android(version, apk, root / "out")
+            name = f"globecraft-{version}-android-arm64.apk"
+            self.assertEqual({path.name for path in (root / "out").iterdir()}, {name, name + ".sha256"})
+            self.assertEqual((root / "out" / name).read_bytes(), apk.read_bytes())
+            self.assertIn(name, release.expected_assets(version))
+            self.assertEqual(len(release.expected_assets(version)), 23)
+
     def test_version_and_binary_validation(self):
         with self.assertRaises(ValueError):
             release.validate("v9999.0.0")

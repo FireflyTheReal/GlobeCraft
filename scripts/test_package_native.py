@@ -22,7 +22,7 @@ class NativePackagingTests(unittest.TestCase):
     def test_complete_asset_set_requires_each_format_and_valid_checksums(self):
         version = release.workspace_version()
         expected = release.expected_assets(version)
-        self.assertEqual(len(expected), 22)
+        self.assertEqual(len(expected), 23)
         required = {
             f"globecraft-{version}-freebsd-x64.tar.gz",
             f"globecraft-{version}-windows-x64.exe",
