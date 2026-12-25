@@ -64,6 +64,8 @@ pub enum SkyBodyKind {
     Mars,
     Jupiter,
     Saturn,
+    Uranus,
+    Neptune,
 }
 
 /// Where a body of the solar system is, seen from the Earth's centre.
@@ -79,12 +81,14 @@ pub struct SkyBody {
 /// The planets' SOFA numbers, absolute magnitudes (at 1 au from the sun and the
 /// Earth, full phase) and how much they dim a degree of phase angle (Meeus, Astronomical
 /// Algorithms ch. 41; Saturn's rings left out). Venus has its own curve.
-const PLANETS: [(SkyBodyKind, i32, f64, f64); 5] = [
+const PLANETS: [(SkyBodyKind, i32, f64, f64); 7] = [
     (SkyBodyKind::Mercury, 1, -0.42, 0.038),
     (SkyBodyKind::Venus, 2, -4.40, 0.0),
     (SkyBodyKind::Mars, 4, -1.52, 0.016),
     (SkyBodyKind::Jupiter, 5, -9.40, 0.005),
     (SkyBodyKind::Saturn, 6, -8.88, 0.044),
+    (SkyBodyKind::Uranus, 7, -7.19, 0.0),
+    (SkyBodyKind::Neptune, 8, -6.87, 0.0),
 ];
 
 /// How much Venus dims at phase angle `degrees` (Mallama and Hilton 2018, under 163.7°).
@@ -102,7 +106,7 @@ impl CelestialFrame {
         Some(-DVec3::from_array(heliocentric[0]) * KM_PER_AU)
     }
 
-    /// The Moon and the five planets seen with the eye, from the Earth's centre: the
+    /// The Moon and the planets, from the Earth's centre: the
     /// Moon from SOFA's `moon98` (to some 10″), the planets from `plan94` (to under
     /// 1′). TT stands in for TDB (they differ by under 2 ms).
     pub fn sky_bodies(self) -> Vec<SkyBody> {
@@ -212,7 +216,19 @@ mod tests {
             "{}",
             jupiter.magnitude
         );
-        assert_eq!(bodies.len(), 6);
+        // Uranus and Neptune where PyEphem (VSOP87) has them, and as bright.
+        let outer = |kind| bodies.iter().find(|b| b.kind == kind).unwrap();
+        for (kind, ascension_deg, magnitude) in [
+            (SkyBodyKind::Uranus, 55.19, 5.74),
+            (SkyBodyKind::Neptune, 1.23, 7.95),
+        ] {
+            let body = outer(kind);
+            let at = body.position_km;
+            let off = at.y.atan2(at.x).to_degrees() - ascension_deg;
+            assert!(off.abs() < 0.05, "{kind:?}: {off}");
+            assert!((body.magnitude - magnitude).abs() < 0.15, "{kind:?}");
+        }
+        assert_eq!(bodies.len(), 8);
     }
     #[test]
     fn map_ra_is_leftward_and_poles_are_not_mirrored() {
