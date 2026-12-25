@@ -27,6 +27,8 @@ fn colour(kind: SkyBodyKind) -> Vec3 {
         SkyBodyKind::Mars => Vec3::new(1.0, 0.72, 0.52),
         SkyBodyKind::Jupiter => Vec3::new(1.0, 0.96, 0.88),
         SkyBodyKind::Saturn => Vec3::new(1.0, 0.92, 0.74),
+        SkyBodyKind::Uranus => Vec3::new(0.76, 0.93, 0.96),
+        SkyBodyKind::Neptune => Vec3::new(0.62, 0.77, 1.0),
     }
 }
 
