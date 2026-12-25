@@ -415,6 +415,10 @@ impl LayerPreferences {
         if let Some(opacity) = value.get("opacity") {
             self.opacity.apply(opacity);
         }
+        if let Some(view) = value.get("lidar_view") {
+            super::lenient::apply(&mut self.lidar_view, view, &[]);
+            self.lidar_view.split = self.lidar_view.split.clamp(0.0, 1.0);
+        }
     }
 }
 

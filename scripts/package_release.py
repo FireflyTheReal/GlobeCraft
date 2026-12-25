@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate version tags and package native, CPU-only GlobeCraft releases."""
+"""Validate version tags and package native GlobeCraft releases."""
 
 import argparse
 import hashlib
@@ -23,6 +23,8 @@ TARGETS = {
     "aarch64-pc-windows-msvc": "windows-arm64-portable",
     "aarch64-apple-darwin": "macos-arm64",
 }
+# The Android app is built by Gradle, not from one executable (`android` command).
+ANDROID = "android-arm64.apk"
 VERSION = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
@@ -135,6 +137,23 @@ def package(version, target, binary, output):
     print(archive)
 
 
+def package_android(version, apk, output):
+    """Name the signed APK as the other release files are, with its checksum."""
+    if version != workspace_version():
+        raise ValueError("Package version must match the workspace manifest")
+    with zipfile.ZipFile(apk) as contents:
+        names = set(contents.namelist())
+    for name in ("AndroidManifest.xml", "lib/arm64-v8a/libglobecraft_mobile.so",
+                 "lib/arm64-v8a/libc++_shared.so"):
+        if name not in names:
+            raise ValueError(f"The APK has no {name}")
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / f"globecraft-{version}-{ANDROID}"
+    shutil.copyfile(apk, archive)
+    write_checksum(archive)
+    print(archive)
+
+
 def write_update_archive(app, archive):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as stream:
         stream.write(app, app.name)
@@ -154,7 +173,7 @@ def write_checksum(archive):
 
 
 def expected_assets(version):
-    names = set()
+    names = {f"globecraft-{version}-{ANDROID}"}
     for target, suffix in TARGETS.items():
         name = f"globecraft-{version}-{suffix}"
         if "apple" in target:
@@ -200,6 +219,10 @@ def main():
     archive.add_argument("--target", choices=TARGETS, required=True)
     archive.add_argument("--binary", type=Path, required=True)
     archive.add_argument("--output", type=Path, required=True)
+    android = commands.add_parser("android")
+    android.add_argument("--version", required=True)
+    android.add_argument("--apk", type=Path, required=True)
+    android.add_argument("--output", type=Path, required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("--version", required=True)
     verify.add_argument("--output", type=Path, required=True)
@@ -207,11 +230,13 @@ def main():
     try:
         if args.command == "validate":
             validate(args.tag)
+        elif args.command == "android":
+            package_android(args.version, args.apk, args.output)
         elif args.command == "verify":
             verify_assets(args.version, args.output)
         else:
             package(args.version, args.target, args.binary, args.output)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Release packaging failed: {error}\n")
 
 

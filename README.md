@@ -5,24 +5,27 @@
   </picture>
 </p>
 
-**A small, fast 3D globe for your desktop.** Fly anywhere on Earth, look at satellite
+**A small, fast 3D globe for your desktop and phone.** Fly anywhere on Earth, look at satellite
 imagery, borders and names, follow live aircraft, ships and weather, and measure
-distances. Free and open source, for Windows, macOS and Linux.
+distances. Free and open source, for Windows, macOS, Linux and Android.
 
 ![GlobeCraft showing Europe and the Middle East on the globe, with country borders, the Layers ribbon and the navigator](assets/repository/globecraft-app.png)
 
 ## Get it
 
 1. Open the [latest release](https://github.com/FireflyTheReal/GlobeCraft/releases/latest).
-2. Download the file for your computer:
+2. Download the file for your device:
    - **Windows:** the `.msi` installer (or the portable `.zip`)
    - **Mac (Apple Silicon):** the `.dmg`. Drag GlobeCraft to Applications. The first
      time, macOS may block it: open it once, then choose **System Settings → Privacy &
      Security → Open Anyway**.
    - **Linux:** the `.AppImage`, or the `.deb` / `.rpm` / Flatpak / Snap package
+   - **Android** (11 or later, 64-bit ARM): the `.apk`. Allow your browser to install
+     apps when Android asks.
 3. Start GlobeCraft. It needs an internet connection to load maps.
 
-GlobeCraft updates itself when a new release is out (you can turn this off in Settings).
+On a computer, GlobeCraft updates itself when a new release is out (you can turn this off
+in Settings). On Android, install the new `.apk` over the old one.
 
 ## Use it
 
@@ -50,8 +53,9 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
 - Placemarks and KML/KMZ files, a distance ruler, coordinates in many formats
 - Real sunlight, atmosphere, night lights, stars, the Milky Way, the Moon and your
   own planet images
-- Screenshots without the interface (up to 8× the screen), game controllers, English
-  and Brazilian Portuguese
+- National terrain and 3D building models, webcams, weather and offline regions
+- Screenshots without the interface (up to 8× the screen), game controllers
+- English, Brazilian Portuguese, German, Spanish, French and Japanese
 
 ## Build it yourself
 

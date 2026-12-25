@@ -16,7 +16,7 @@ separate from development checks. An initial run still compiles dependencies;
 compatible later runs can reuse them. Caching does not reuse previously published
 application binaries: every release still builds and packages its tagged source.
 
-| Platform | Release files (prefix `globecraft-0.6.0-`) |
+| Platform | Release files (prefix `globecraft-0.7.0-`) |
 | --- | --- |
 | Linux x86-64 | `linux-x64.tar.gz`, `linux-x64.deb`, `linux-x64.rpm`, `linux-x64.AppImage`, `linux-x64.AppImage.zsync`, `linux-x64.flatpak`, `linux-x64.snap` |
 | Linux ARM64 | `linux-arm64.tar.gz`, `linux-arm64.deb`, `linux-arm64.rpm`, `linux-arm64.AppImage`, `linux-arm64.AppImage.zsync`, `linux-arm64.flatpak`, `linux-arm64.snap` |
@@ -24,8 +24,9 @@ application binaries: every release still builds and packages its tagged source.
 | Windows ARM64 | `windows-arm64-portable.zip`, `windows-arm64.msi` |
 | FreeBSD x86-64 | `freebsd-x64.tar.gz` |
 | macOS Apple Silicon (ARM64) | `macos-arm64.dmg` containing `GlobeCraft.app`; `macos-arm64-update.zip` for the updater |
+| Android ARM64 (Android 11 or later) | `android-arm64.apk` |
 
-One `SHA256SUMS.txt` lists all 22 release assets, including AppImage zsync metadata.
+One `SHA256SUMS.txt` lists all 23 release assets, including AppImage zsync metadata.
 Publication first verifies the exact asset set and every checksum; a missing format
 or unexpected build file prevents publication. Preview artifacts retain
 individual `.sha256` files; publication verifies and consolidates them.
@@ -137,6 +138,30 @@ unsigned update reaches builds that check. To make a new key:
 Losing the private key means shipping a build with a new public key through a manual
 download; keep the backup.
 
+### Signed Android app
+
+Android installs an update only over an app with the same signature, so every release's
+APK is signed with one key for good. The `ANDROID_SIGNING_KEY` secret holds it: base64 of
+a PEM file with the private key and its certificate. The release workflow checks for it
+before anything is built, and signs in a step of its own after Gradle is done. Preview
+runs without the secret keep the runner's debug signature: such an APK cannot be updated.
+
+The key is made once, on the maintainer's Mac, and kept in
+`~/Documents/GlobeCraft release signing key/` beside the updater's (back it up offline):
+
+```sh
+openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 18250 -subj "/CN=GlobeCraft" -keyout key.pem -out cert.pem
+cat key.pem cert.pem > globecraft-android.pem
+base64 < globecraft-android.pem | tr -d '\n'   # the secret's value
+```
+
+Losing it means that everyone has to uninstall the app, with what they saved in it,
+before the next version installs.
+
+The app's code is on `mobile/phase0`, which holds `main` as well. `ANDROID_COMMIT` in
+`release.yml` names the commit a release's APK is built from; that commit has to carry
+the release's version in `Cargo.toml` and in `mobile/android/app/build.gradle.kts`.
+
 After installation, **Restart to update** appears. Clicking it offers the existing
 save dialogs for a nonempty places tree and any loaded custom planet. Canceling
 leaves the old process running. Saves run on the existing file service while editing
@@ -182,7 +207,7 @@ system-wide is not required.
 
 Pull requests changing the release workflow, packaging code/tests, changelog
 configuration, macOS icon or this guide run
-six native architecture builds, two Windows installer jobs and four Linux
+six native architecture builds, the Android app, two Windows installer jobs and four Linux
 bundle jobs, and upload preview artifacts without publishing a release. DEB, RPM,
 AppImage and MSI reuse the binaries built by the main matrix. Flatpak and Snap
 build the committed source in their own packaging environments. WiX runs
@@ -197,13 +222,16 @@ its friendly platform name from the table above.
 ## Publish a version
 
 1. Set `workspace.package.version` in `Cargo.toml`, regenerate `Cargo.lock`,
-   run the contributor checks, and merge those changes.
+   write `docs/releases/v<version>.md` (a heading, an empty line, then the text of the
+   release page), run the contributor checks, and push those changes. Merge `main` into
+   `mobile/phase0`, raise `versionCode` and `versionName` there, and set
+   `ANDROID_COMMIT` in `release.yml` to the resulting commit.
 2. From the reviewed commit, create and push the matching tag, for example
    `git tag v0.3.0` followed by `git push upstream v0.3.0`.
 3. The workflow requires the tag to equal `v` plus the workspace version.
-   All six native builds, all package formats and asset checksums must
+   All native builds, all package formats and asset checksums must
    succeed before publication.
-4. Publication first creates a draft with GitHub-generated release notes, uploads the complete
+4. Publication first creates a draft with the notes from `docs/releases/`, uploads the complete
    artifact set, then publishes it. Versions containing a prerelease suffix are
    marked as prereleases.
 
@@ -216,8 +244,8 @@ its friendly platform name from the table above.
 A failed upload leaves a draft that can be completed by rerunning the workflow.
 A published release is not overwritten by a rerun; use a new version and tag.
 Only the tag-triggered publication job has `contents: write`; build and preview
-jobs have read-only repository access. No signing credentials or additional
-personal access token are needed.
+jobs have read-only repository access. The two signing secrets above are needed; no
+additional personal access token is.
 
 ## Repository prerequisites
 
@@ -242,7 +270,7 @@ personal access token are needed.
   GNOME Platform/SDK 49 and the Rust SDK extension
   for Freedesktop 25.08. Snap uses Snapcraft's Rust plugin with Rust 1.95.0,
   core22 and the GNOME extension. These tools are not application dependencies.
-- Run the manual preview on the reviewed commit and verify all 22 assets,
+- Run the manual preview on the reviewed commit and verify all 23 assets,
   their checksums and actual application startup on each platform. A preview
   never publishes. No release tag is needed for it.
 - Review generated release notes before tagging. Use a new matching version/tag;
@@ -265,17 +293,10 @@ with the full history; it is not included in application downloads. This is a hi
 so review it for features that were subsequently reverted. No generated file is
 committed back to the repository, and no PR-label convention is required.
 
-The GitHub release page uses GitHub's native generated notes rather than the
-commit-grouped Actions changelog. This produces **What's Changed** entries with
-PR titles, authors and PR links, a **New Contributors** section when applicable,
-and a full comparison link when a previous comparison tag exists. The release title is
-`GlobeCraft v0.3.0`. Existing draft notes are preserved on a retry.
-
-Maintainers can preview the GitHub notes without creating a release:
-
-```sh
-gh api --method POST repos/FireflyTheReal/GlobeCraft/releases/generate-notes -f tag_name=v0.3.0 -f target_commitish=main --jq .body
-```
+The GitHub release page shows `docs/releases/v<version>.md` without its heading: work goes
+straight to `main`, so GitHub's generated notes, which list pull requests, would be
+nearly empty. The release title is `GlobeCraft v0.7.0`. Existing draft notes are
+preserved on a retry.
 
 To preview locally, install git-cliff 2.14.2 and run:
 
@@ -356,6 +377,13 @@ Before consolidating checksum sidecars, validate a complete downloaded artifact 
 ```sh
 python3 scripts/package_release.py verify --version 0.3.0 --output /tmp/globecraft-release
 ```
+
+## v0.7.0 scope
+
+GlobeCraft for Android; national terrain and 3D building models, the seafloor, the LiDAR
+view and point clouds; webcams, ships worldwide with their voyages, live satellite
+pictures, lightning, cyclones and airport boards; offline regions; German, Spanish,
+French and Japanese. See [v0.7.0 notes](releases/v0.7.0.md) for details and known limits.
 
 ## v0.6.0 scope
 
