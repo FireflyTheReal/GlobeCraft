@@ -3,7 +3,9 @@ package app.globecraft.mobile
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -67,6 +69,8 @@ interface NightHost {
     fun followPhone(on: Boolean)
     fun showFigures(on: Boolean)
     fun pickInSky(what: InSky?)
+    /** Picks [what], found by its name; true when the view should turn to it. */
+    fun findInSky(what: InSky): Boolean
     fun openArticle(url: String)
 }
 
@@ -86,6 +90,22 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
+    val find = { what: InSky ->
+        state.finding = false
+        state.query = ""
+        if (night.findInSky(what)) state.target?.let { (bearing, up) ->
+            glide[0]?.cancel()
+            glide[0] = scope.launch {
+                val (from, low) = state.heading to state.up
+                // The shorter way round.
+                val round = (bearing - from + 540).mod(360f) - 180
+                animate(0f, 1f, animationSpec = tween(TURN_TO_MS)) { part, _ ->
+                    state.heading = (from + round * part).mod(360f)
+                    state.up = low + (up - low) * part
+                }
+            }
+        }
+    }
     Canvas(
         Modifier
             .fillMaxSize()
@@ -114,22 +134,28 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             }
             if (state.where.isNotEmpty()) Words(state.where, 16.sp, weight = FontWeight.Medium, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 3, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
+            // Only while the screen looks where it is held.
+            if (state.following) TrueSizeLine(state.focal * state.zoom)
         }
         Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
             QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
             QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
+            QuickButton(Quick("find", stringResource(R.string.search), QuickIcon(Icons.SEARCH), state.finding, mode = true) { state.finding = !state.finding; state.query = "" }) {}
+            TrueSizeButton(state.focal, { state.zoom }, LEAST_ZOOM..MOST_SKY_ZOOM) { state.zoom = it }
         }
         val shape = RoundedCornerShape(30.dp)
         Column(
             Modifier
                 .align(if (lying) Alignment.BottomStart else Alignment.BottomCenter)
                 .padding(12.dp)
+                .onGloballyPositioned { painter.panel = it.boundsInRoot().top }
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Ink)
                 .border(1.dp, Edge, shape),
         ) {
+            if (state.finding) return@Column Finder(state, Modifier.heightIn(max = cardMost), find)
             state.card?.let { SkyCardView(it, night, Modifier.heightIn(max = cardMost)) }
             if (ui.tray == Tray.TIME) DayTray(ui, host)
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +165,35 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             }
         }
     }
-    BackHandler { if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+    BackHandler { if (state.finding) state.finding = false else if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+}
+
+/** Turning to what was found takes this long. */
+private const val TURN_TO_MS = 700
+private const val MOST_FOUND = 8
+
+/** Finds a star, a planet or a constellation by its name; first, what stands out now. */
+@Composable
+private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit) = Column {
+    val typed = state.query.trim()
+    val found = remember(typed) {
+        if (typed.isEmpty()) state.outstanding()
+        else state.all.filter { (what, name) -> matches(name, typed) || what.kind == InSky.Kind.STAR && matches(state.otherNames[what.index] ?: "", typed) }.sortedByDescending { startsWith(it.second, typed) }
+    }.take(MOST_FOUND)
+    Column(modifier.verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        for ((what, name) in found) Hit(name, when {
+            what.kind == InSky.Kind.STAR -> stringResource(R.string.star)
+            what.kind == InSky.Kind.FIGURE -> stringResource(R.string.constellation)
+            what.index > MOON -> stringResource(R.string.planet)
+            else -> null
+        }) { find(what) }
+        if (found.isEmpty() && typed.isNotEmpty()) Note(stringResource(R.string.search_none, typed))
+    }
+    Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+        TypedField(state.query, stringResource(R.string.sky_find), { state.query = it }, { found.firstOrNull()?.let { find(it.first) } }) {
+            if (state.query.isEmpty()) state.finding = false else state.query = ""
+        }
+    }
 }
 
 /** One finger turns the view, two draw it nearer; [thrown] hears how fast it was let go. */

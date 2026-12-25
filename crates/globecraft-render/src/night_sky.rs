@@ -364,6 +364,71 @@ fn local(at: Direction) -> DVec3 {
     DVec3::new(cos_up * east, cos_up * north, sin_up)
 }
 
+/// Something to look for in the sky.
+#[derive(Clone, Copy, Debug)]
+pub enum Wanted {
+    /// It stands still among the stars, in this direction on their axes.
+    Fixed(DVec3),
+    /// The Sun (`None`), the Moon or a planet.
+    Body(Option<SkyBodyKind>),
+}
+
+/// Where `wanted` stands over a place, seen or not, under the horizon too.
+pub fn whereabouts(lat: f64, lon: f64, unix: f64, wanted: Wanted) -> Option<Direction> {
+    let frame = CelestialFrame::at_unix(unix).ok()?;
+    let kind = match wanted {
+        Wanted::Fixed(direction) => {
+            return Some(Level::at(lat, lon).seen(frame.earth_fixed(direction)));
+        }
+        Wanted::Body(kind) => kind,
+    };
+    let from_earth_km = match kind {
+        None => frame.sun_km()?,
+        Some(kind) => {
+            let bodies = frame.sky_bodies();
+            let body = bodies.into_iter().find(|body| body.kind == kind)?;
+            body.position_km
+        }
+    };
+    let stands = EarthModel::default().geometry().position(lat, lon) * EARTH_RADIUS_KM;
+    let to = frame.earth_fixed(from_earth_km) - stands;
+    Some(Level::at(lat, lon).seen(to.normalize()))
+}
+
+/// When `wanted` next passes the horizon within a day, and whether it rises then. What
+/// never sets there, or never rises, has no such time.
+pub fn next_crossing(lat: f64, lon: f64, unix: f64, wanted: Wanted) -> Option<(f64, bool)> {
+    // The Sun and the Moon are up while their upper edge is.
+    let half_wide = match wanted {
+        Wanted::Body(None | Some(SkyBodyKind::Moon)) => 0.266,
+        _ => 0.0,
+    };
+    let is_up = |unix: f64| Some(whereabouts(lat, lon, unix, wanted)?.up > -half_wide);
+    let now = is_up(unix)?;
+    let steps = (DAY_SECONDS / CROSSING_STEP_SECONDS) as usize;
+    let mut before = unix;
+    for step in 1..=steps {
+        let mut after = unix + step as f64 * CROSSING_STEP_SECONDS;
+        if is_up(after)? != now {
+            // Between the two, to the second.
+            while after - before > 1.0 {
+                let middle = f64::midpoint(before, after);
+                if is_up(middle)? == now {
+                    before = middle;
+                } else {
+                    after = middle;
+                }
+            }
+            return Some((after, !now));
+        }
+        before = after;
+    }
+    None
+}
+const DAY_SECONDS: f64 = 86_400.0;
+/// What is up for less than this may be missed.
+const CROSSING_STEP_SECONDS: f64 = 600.0;
+
 /// The sky `watcher` sees.
 pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
     let frame = CelestialFrame::at_unix(watcher.unix)?;
@@ -529,6 +594,38 @@ mod tests {
     }
 
     #[test]
+    fn rising_and_setting_are_found() {
+        let (lat, lon) = (50.927, 11.589);
+        // 9 December 2026, noon: by NOAA's equations the Sun sets at 15:07:37 UTC.
+        let noon = 1_796_814_000.0;
+        let sun = Wanted::Body(None);
+        let (sets, rising) = next_crossing(lat, lon, noon, sun).unwrap();
+        assert!(!rising && (sets - 1_796_828_857.0).abs() < 40.0, "{sets}");
+        let there = whereabouts(lat, lon, sets, sun).unwrap();
+        assert!((there.up + 0.266).abs() < 0.01, "{there:?}");
+        // Then it rises again, some 15 hours 50 minutes later.
+        let (rises, rising) = next_crossing(lat, lon, sets + 60.0, sun).unwrap();
+        assert!(
+            rising && ((rises - sets) / 3_600.0 - 15.85).abs() < 0.2,
+            "{rises}"
+        );
+        // Polaris never sets there; seen from the south it never rises.
+        let find = |name: &str| STARS.iter().find(|star| star.name == name).unwrap();
+        let polaris = Wanted::Fixed(find("Polaris").direction);
+        assert_eq!(next_crossing(lat, lon, noon, polaris), None);
+        assert_eq!(next_crossing(-lat, lon, noon, polaris), None);
+        assert!(whereabouts(-lat, lon, noon, polaris).unwrap().up < 0.0);
+        // The same place as in the whole sky.
+        let sky = jena(DARK_NIGHT, 0.0);
+        let (seen, sirius) = (star(&sky, "Sirius").unwrap().at, find("Sirius").direction);
+        let alone = whereabouts(lat, lon, DARK_NIGHT, Wanted::Fixed(sirius)).unwrap();
+        assert!((seen.up - alone.up).abs() < 1e-3 && (seen.bearing - alone.bearing).abs() < 1e-3);
+        let (moon, kind) = (sky.bodies[1].at, Some(SkyBodyKind::Moon));
+        let alone = whereabouts(lat, lon, DARK_NIGHT, Wanted::Body(kind)).unwrap();
+        assert!((moon.up - alone.up).abs() < 1e-3 && (moon.bearing - alone.bearing).abs() < 1e-3);
+    }
+
+    #[test]
     fn cities_take_the_stars_away() {
         let seen = |city: f64| {
             let sky = jena(DARK_NIGHT, city);
@@ -545,9 +642,9 @@ mod tests {
 
     #[test]
     fn day_twilight_and_the_moon_hide_stars() {
-        // 9 December 2026 in Jena: noon, 20, 45 and 120 minutes after sunset (15:12 UTC).
+        // 9 December 2026 in Jena: noon, 20, 45 and 120 minutes after sunset (15:08 UTC).
         let noon = 1_796_814_000.0;
-        let sunset = 1_796_829_120.0;
+        let sunset = 1_796_828_880.0;
         let count = |unix: f64| jena(unix, 0.0).stars.len();
         assert_eq!(count(noon), 0);
         let (early, later, night) = (

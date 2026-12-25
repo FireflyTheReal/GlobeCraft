@@ -52,6 +52,9 @@ const COOL_COLOUR_INDEX: f32 = 0.75;
 /// The colour index from which a star is bluish white, white, yellow, orange and red.
 const COLOUR_INDICES: [f32; 5] = [-0.25, -0.02, 0.58, 0.81, 1.4];
 
+/// Stars brighter than this have their names in each language.
+const LOCAL_NAMES_TO: f32 = 3.0;
+
 impl Star {
     /// By its spectrum's luminosity class, else by its light and colour.
     pub fn kind(&self) -> Kind {
@@ -103,6 +106,21 @@ impl Star {
         match (by_spectrum, by_light) {
             (Some(spectrum), Some(light)) if spectrum.abs_diff(light) > 1 => Some(light),
             _ => by_spectrum.or(by_light),
+        }
+    }
+
+    /// Its name as `lang` has it ("Wega"), by the title of its article there. Only the
+    /// bright ones: a faint one's title is often a designation.
+    pub fn name_in(&self, lang: Lang) -> &'static str {
+        let title = self.article(lang).unwrap_or_default();
+        // "Mira (Stern)", "シリウスA".
+        let title = title.split(" (").next().unwrap_or_default();
+        let title = title.strip_suffix('A').unwrap_or(title).trim_end();
+        let is_name = !title.is_empty() && !title.contains([' ', '座']);
+        if is_name && !self.name.is_empty() && self.magnitude < LOCAL_NAMES_TO {
+            title
+        } else {
+            self.name
         }
     }
 
@@ -245,6 +263,12 @@ mod tests {
         assert_eq!(betelgeuse.kind(), Kind::Supergiant);
         assert!((3_000.0..4_200.0).contains(&betelgeuse.kelvins().unwrap()));
         assert_eq!(betelgeuse.article(Lang::De), Some("Beteigeuze"));
+        let local = |name: &str, lang| named(name).name_in(lang);
+        assert_eq!(local("Vega", Lang::De), "Wega");
+        assert_eq!(local("Polaris", Lang::De), "Polarstern");
+        assert_eq!(local("Sirius", Lang::Ja), "シリウス");
+        assert_eq!(local("Hadar", Lang::De), "Hadar");
+        assert_eq!(local("Spica", Lang::En), "Spica");
         assert_eq!(named("Arcturus").kind(), Kind::Giant);
         let colours = ["Rigel", "Sirius", "Capella", "Aldebaran", "Betelgeuse"];
         assert_eq!(

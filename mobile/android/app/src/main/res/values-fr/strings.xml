@@ -224,4 +224,12 @@
         <item>rouge</item>
     </string-array>
     <string name="light_pollution">Pollution lumineuse</string>
+    <string name="sky_find">Étoile, planète ou constellation</string>
+    <string name="star">Étoile</string>
+    <string name="planet">Planète</string>
+    <string name="sky_rises">se lève à %s</string>
+    <string name="sky_sets">se couche à %s</string>
+    <string name="sky_hidden">invisible à l’œil nu en ce moment</string>
+    <string name="true_size">Taille réelle</string>
+    <string name="true_size_hold">Écran de %1$s″ : à %2$d cm des yeux, il se fond dans la vue</string>
 </resources>

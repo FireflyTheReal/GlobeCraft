@@ -160,6 +160,16 @@ class Aim(val heading: Float, up: Float, roll: Float, val focal: Float) {
         return find(round, cos(height).toFloat(), sin(height).toFloat())
     }
 
+    /** Which way on the screen something stands, wherever it is, behind too: a direction in [x] and [y]. */
+    fun towards(bearing: Float, up: Float) {
+        val (round, height) = Math.toRadians(bearing.toDouble()).toFloat() - turn to Math.toRadians(up.toDouble())
+        val level = cos(height).toFloat()
+        val across = level * sin(round)
+        val down = level * cos(round) * upSin - sin(height).toFloat() * upCos
+        x = across * rollCos + down * rollSin
+        y = down * rollCos - across * rollSin
+    }
+
     /** How many px a degree takes in the middle. */
     val perDegree get() = Math.toRadians(1.0).toFloat() * focal
 }
@@ -227,10 +237,14 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
     // Bright skies and names run under the title.
     Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.75f), Color.Transparent))))
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 12.dp, end = 20.dp)) {
+        Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 12.dp, end = 76.dp)) {
             Words(state.place, 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
             Words(state.where, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
+            TrueSizeLine(state.focal * state.zoom)
+        }
+        Box(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
+            TrueSizeButton(state.focal, { state.zoom }, 1f..MOST_ZOOM) { state.zoom = it }
         }
         val shape = RoundedCornerShape(30.dp)
         Column(

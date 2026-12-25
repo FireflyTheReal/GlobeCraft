@@ -7,7 +7,8 @@ use globecraft_data::encyclopedia::{self, Beginning};
 use globecraft_data::light_pollution;
 use globecraft_data::night_sky::{CONSTELLATIONS, Constellation, Kind, STARS, constellation};
 use globecraft_render::night_sky::{
-    Direction, NightSky, PICTURE_COLUMNS, Watcher, night_sky as sky_over, star_colour,
+    Direction, NightSky, PICTURE_COLUMNS, Wanted, Watcher, next_crossing, night_sky as sky_over,
+    star_colour, whereabouts,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -102,6 +103,42 @@ impl Flat {
     }
 }
 
+const BODIES: [Option<SkyBodyKind>; 7] = [
+    None,
+    Some(SkyBodyKind::Moon),
+    Some(SkyBodyKind::Mercury),
+    Some(SkyBodyKind::Venus),
+    Some(SkyBodyKind::Mars),
+    Some(SkyBodyKind::Jupiter),
+    Some(SkyBodyKind::Saturn),
+];
+
+/// Where a `kind` ("star", "body" or "figure") of the sky stands over a place, seen or
+/// not: `{"bearing", "up"}`; with `crossing` also `{"next", "rising"}`, when it next passes
+/// the horizon, if it does within a day.
+pub(crate) fn sky_place(
+    (kind, index): (&str, usize),
+    (lat, lon): (f64, f64),
+    unix: f64,
+    crossing: bool,
+) -> Option<Value> {
+    let wanted = match kind {
+        "star" => Wanted::Fixed(STARS.get(index)?.direction),
+        "figure" => Wanted::Fixed(CONSTELLATIONS.get(index)?.middle),
+        "body" => Wanted::Body(*BODIES.get(index)?),
+        _ => return None,
+    };
+    let at = whereabouts(lat, lon, unix, wanted)?;
+    let next = crossing.then(|| next_crossing(lat, lon, unix, wanted));
+    let next = next.flatten();
+    Some(json!({
+        "bearing": at.bearing,
+        "up": at.up,
+        "next": next.map(|(unix, _)| unix),
+        "rising": next.map(|(_, rising)| rising),
+    }))
+}
+
 fn kind_code(kind: SkyBodyKind) -> i32 {
     match kind {
         SkyBodyKind::Moon => 1,
@@ -162,13 +199,13 @@ impl Globe {
         }
     }
 
-    /// The names of the stars that have one (`[index, name]`), and of the constellations
+    /// The names of the stars that have one (`[index, name, international name]`), and of the constellations
     /// (`[name, rank]`), in the globe's language.
     pub(crate) fn sky_names(&self) -> Value {
         let named = STARS.iter().enumerate();
         let named = named.filter(|(_, star)| !star.name.is_empty());
         let stars: Vec<Value> = named
-            .map(|(index, star)| json!([index, star.name]))
+            .map(|(index, star)| json!([index, star.name_in(self.lang), star.name]))
             .collect();
         let all = CONSTELLATIONS.iter();
         let constellations: Vec<Value> = all
@@ -182,7 +219,7 @@ impl Globe {
         let star = STARS.get(index)?;
         let place = constellation(star.constellation).map(|one| one.name(self.lang));
         Some(json!({
-            "name": star.name,
+            "name": star.name_in(self.lang),
             "letter": star.letter,
             "code": star.constellation,
             "constellation": place,
@@ -213,7 +250,7 @@ impl Globe {
             "name": one.name(self.lang),
             "latin": latin,
             "brightest": brightest,
-            "brightest_name": STARS[brightest].name,
+            "brightest_name": STARS[brightest].name_in(self.lang),
             "article": one.article(self.lang),
         }))
     }
@@ -269,6 +306,18 @@ mod tests {
         assert_eq!(flat.len(), long);
         // The brightest first: Sirius has risen.
         assert_eq!(STARS[flat[9] as usize].name, "Sirius");
+        // Each body's number leads back to it, and what is told alone is the same.
+        for body in 0..bodies {
+            let at = 9 + 5 * stars + 8 * body;
+            let kind = flat[at] as usize;
+            let alone = sky_place(("body", kind), (50.927, 11.589), 1_796_936_400.0, true);
+            let up = alone.unwrap()["up"].as_f64().unwrap();
+            assert!(
+                (up - f64::from(number(at + 2))).abs() < 0.01,
+                "{kind}: {up}"
+            );
+        }
+        assert_eq!(sky_place(("star", 99_999), (0.0, 0.0), 0.0, false), None);
         // The picture's last pixel is opaque.
         assert_eq!(flat[long - 1].cast_unsigned() >> 24, 255);
     }

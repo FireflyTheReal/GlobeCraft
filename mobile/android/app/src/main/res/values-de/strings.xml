@@ -224,4 +224,12 @@
         <item>roter</item>
     </string-array>
     <string name="light_pollution">Lichtverschmutzung</string>
+    <string name="sky_find">Stern, Planet oder Sternbild</string>
+    <string name="star">Stern</string>
+    <string name="planet">Planet</string>
+    <string name="sky_rises">geht um %s auf</string>
+    <string name="sky_sets">geht um %s unter</string>
+    <string name="sky_hidden">jetzt nicht mit bloßem Auge zu sehen</string>
+    <string name="true_size">Wahre Größe</string>
+    <string name="true_size_hold">%1$s″-Bildschirm: Mit %2$d cm Abstand zu den Augen geht er nahtlos in die Aussicht über</string>
 </resources>

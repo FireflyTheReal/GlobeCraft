@@ -128,28 +128,36 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
 // --- Search -----------------------------------------------------------------------
 
 @Composable
-private fun RowScope.SearchField(ui: ChromeState, host: ChromeHost) {
+private fun RowScope.SearchField(ui: ChromeState, host: ChromeHost) = TypedField(
+    ui.query, stringResource(R.string.search),
+    { ui.query = it; ui.found = null; ui.searchError = null },
+    { if (ui.query.isNotBlank()) host.search(ui.query.trim()) },
+) {
+    // First what was typed goes, then the field.
+    if (ui.query.isEmpty()) ui.tray = Tray.NONE else { ui.query = ""; ui.found = null; ui.searchError = null }
+}
+
+/** A line to search in, with the keyboard up: [go] on its key, [close] on the cross. */
+@Composable
+fun RowScope.TypedField(value: String, hint: String, typed: (String) -> Unit, go: () -> Unit, close: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Box(Modifier.size(58.dp, 60.dp), contentAlignment = Alignment.Center) { LineIcon(Icons.SEARCH) }
     BasicTextField(
-        value = ui.query,
-        onValueChange = { ui.query = it; ui.found = null; ui.searchError = null },
+        value = value,
+        onValueChange = typed,
         singleLine = true,
         textStyle = words(18.sp),
         cursorBrush = SolidColor(Amber),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { if (ui.query.isNotBlank()) host.search(ui.query.trim()) }),
+        keyboardActions = KeyboardActions(onSearch = { go() }),
         decorationBox = { field ->
-            if (ui.query.isEmpty()) Words(stringResource(R.string.search), 18.sp, Faint)
+            if (value.isEmpty()) Words(hint, 18.sp, Faint)
             field()
         },
         modifier = Modifier.weight(1f).focusRequester(focus),
     )
-    IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) {
-        // First what was typed goes, then the field.
-        if (ui.query.isEmpty()) ui.tray = Tray.NONE else { ui.query = ""; ui.found = null; ui.searchError = null }
-    }
+    IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp, close)
 }
 
 /** Search shows at most this many of the app's own matches, and recent searches. */
@@ -187,7 +195,7 @@ private fun SearchTray(ui: ChromeState, host: ChromeHost, trayMax: Dp) {
 }
 
 @Composable
-private fun Hit(name: String, kind: String?, action: () -> Unit) = Row(
+fun Hit(name: String, kind: String?, action: () -> Unit) = Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).lineTouch(action = action),
 ) {
@@ -196,7 +204,7 @@ private fun Hit(name: String, kind: String?, action: () -> Unit) = Row(
 }
 
 @Composable
-private fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier = Modifier.padding(horizontal = LINE_INSET, vertical = 10.dp))
+fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier = Modifier.padding(horizontal = LINE_INSET, vertical = 10.dp))
 
 // --- Time -------------------------------------------------------------------------
 
@@ -376,7 +384,7 @@ private fun SlideLine(line: Line.Slide) = Column(Modifier.padding(horizontal = L
 private fun fold(text: String) =
     java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
 
-private fun startsWith(label: String, query: String) = fold(label).startsWith(fold(query))
+fun startsWith(label: String, query: String) = fold(label).startsWith(fold(query))
 
 /** Each word typed starts a word of [label]. */
 fun matches(label: String, query: String): Boolean {

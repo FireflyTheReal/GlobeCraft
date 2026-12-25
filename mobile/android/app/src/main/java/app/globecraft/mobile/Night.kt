@@ -124,6 +124,8 @@ class NightState {
     var figures by mutableStateOf(true)
     /** The names of the stars that have one, and of the constellations with their rank. */
     var starNames: Map<Int, String> = emptyMap()
+    /** The same stars by their international names: "Vega" finds Wega, too. */
+    var otherNames: Map<Int, String> = emptyMap()
     var figureNames: List<Pair<String, Int>> = emptyList()
     var bodyNames: List<String> = emptyList()
 
@@ -131,6 +133,26 @@ class NightState {
     var land by mutableStateOf(FloatArray(LAND_STEPS))
     var picked by mutableStateOf<InSky?>(null)
     var card by mutableStateOf<SkyCard?>(null)
+    /** Where what is picked stands: bearing and height, seen or not. */
+    var target by mutableStateOf<Pair<Float, Float>?>(null)
+    /** Something is looked for by its name. */
+    var finding by mutableStateOf(false)
+    var query by mutableStateOf("")
+
+    /** Everything that can be found by its name. */
+    val all: List<Pair<InSky, String>> by lazy {
+        bodyNames.mapIndexed { index, name -> InSky(InSky.Kind.BODY, index) to name } +
+            figureNames.mapIndexed { index, (name, _) -> InSky(InSky.Kind.FIGURE, index) to name } +
+            starNames.toSortedMap().map { (index, name) -> InSky(InSky.Kind.STAR, index) to name }
+    }
+
+    /** What stands out now: the Moon and the planets that show, and the brightest stars. */
+    fun outstanding(): List<Pair<InSky, String>> {
+        val sky = sky ?: return emptyList()
+        val bodies = sky.bodies.filter { it.kind != SUN && it.up > 0 && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
+        val stars = sky.stars.filter { it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
+        return bodies + stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
+    }
 
     /** The finger takes the view from the phone. */
     fun take() {
@@ -193,6 +215,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     private val taken = ArrayList<RectF>()
     /** Where the screen's title stands: no names under it. */
     val title = RectF()
+    /** Where the panel at the bottom begins, px. */
+    var panel = Float.MAX_VALUE
     private var middle = Offset.Zero
     private var reach = 0f
 
@@ -223,6 +247,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         drawLand(canvas, aim, state)
         name(canvas, aim, state, sky)
         ring(aim, state, sky)
+        arrow(canvas, aim, state)
     }
 
     /** Corners [across] by [down] and the triangles between them, kept from frame to frame. */
@@ -482,6 +507,33 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         } ?: return
         val wide = if (picked.kind == InSky.Kind.BODY && picked.index <= MOON) 19.dp else 11.dp
         drawCircle(Amber, wide.toPx(), at, style = Stroke(1.8.dp.toPx()))
+    }
+
+    /** The way to what is picked, while it stands beside the screen or under the panel. */
+    private fun DrawScope.arrow(canvas: android.graphics.Canvas, aim: Aim, state: NightState) {
+        val (bearing, up) = state.target ?: return
+        if (up < 0) return
+        val low = min(panel, size.height)
+        val seen = aim.see(bearing, up)
+        if (seen != null && seen.x in 0f..size.width && seen.y in 0f..low) return
+        aim.towards(bearing, up)
+        val long = hypot(aim.x, aim.y)
+        // Right behind one, either way round is as near.
+        val way = if (long < 1e-3f) Offset(1f, 0f) else Offset(aim.x, aim.y) / long
+        val centre = Offset(size.width / 2, (title.bottom + low) / 2)
+        val out = (min(size.width, low - title.bottom) / 2 - 34 * density).coerceAtLeast(20 * density)
+        val at = centre + way * out
+        canvas.save()
+        canvas.translate(at.x, at.y)
+        canvas.rotate(Math.toDegrees(kotlin.math.atan2(way.y, way.x).toDouble()).toFloat())
+        val head = android.graphics.Path().apply {
+            moveTo(17 * density, 0f); lineTo(-9 * density, -13 * density); lineTo(-3 * density, 0f); lineTo(-9 * density, 13 * density); close()
+        }
+        dot.color = 0x900A1118.toInt()
+        canvas.drawCircle(0f, 0f, 24 * density, dot)
+        dot.color = Amber.toArgb()
+        canvas.drawPath(head, dot)
+        canvas.restore()
     }
 
     private companion object {

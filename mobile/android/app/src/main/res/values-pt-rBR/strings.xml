@@ -224,4 +224,12 @@
         <item>vermelha</item>
     </string-array>
     <string name="light_pollution">Poluição luminosa</string>
+    <string name="sky_find">Estrela, planeta ou constelação</string>
+    <string name="star">Estrela</string>
+    <string name="planet">Planeta</string>
+    <string name="sky_rises">nasce às %s</string>
+    <string name="sky_sets">põe-se às %s</string>
+    <string name="sky_hidden">não visível a olho nu agora</string>
+    <string name="true_size">Tamanho real</string>
+    <string name="true_size_hold">Tela de %1$s″: a %2$d cm dos olhos, ela se funde com a vista</string>
 </resources>

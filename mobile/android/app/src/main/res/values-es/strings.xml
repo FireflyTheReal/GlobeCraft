@@ -224,4 +224,12 @@
         <item>roja</item>
     </string-array>
     <string name="light_pollution">Contaminación lumínica</string>
+    <string name="sky_find">Estrella, planeta o constelación</string>
+    <string name="star">Estrella</string>
+    <string name="planet">Planeta</string>
+    <string name="sky_rises">sale a las %s</string>
+    <string name="sky_sets">se pone a las %s</string>
+    <string name="sky_hidden">ahora no se ve a simple vista</string>
+    <string name="true_size">Tamaño real</string>
+    <string name="true_size_hold">Pantalla de %1$s″: a %2$d cm de los ojos se funde con la vista</string>
 </resources>

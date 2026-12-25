@@ -224,4 +224,12 @@
         <item>赤い</item>
     </string-array>
     <string name="light_pollution">光害</string>
+    <string name="sky_find">星・惑星・星座</string>
+    <string name="star">恒星</string>
+    <string name="planet">惑星</string>
+    <string name="sky_rises">%sに昇る</string>
+    <string name="sky_sets">%sに沈む</string>
+    <string name="sky_hidden">今は肉眼では見えません</string>
+    <string name="true_size">実物大</string>
+    <string name="true_size_hold">%1$sインチの画面：目から%2$d cm離すと景色とぴったり重なります</string>
 </resources>

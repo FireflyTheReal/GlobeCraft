@@ -228,4 +228,12 @@
         <item>red</item>
     </string-array>
     <string name="light_pollution">Light pollution</string>
+    <string name="sky_find">Star, planet or constellation</string>
+    <string name="star">Star</string>
+    <string name="planet">Planet</string>
+    <string name="sky_rises">rises at %s</string>
+    <string name="sky_sets">sets at %s</string>
+    <string name="sky_hidden">not visible to the eye now</string>
+    <string name="true_size">True size</string>
+    <string name="true_size_hold">%1$s″ screen: hold it %2$d cm from your eyes and it blends into the view</string>
 </resources>

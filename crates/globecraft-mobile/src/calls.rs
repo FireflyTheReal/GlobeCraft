@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 24] = [
+const ONLY_ASK: [&str; 25] = [
     "article",
     "camera",
     "city_light",
@@ -40,6 +40,7 @@ const ONLY_ASK: [&str; 24] = [
     "names",
     "refresh",
     "sky_names",
+    "sky_place",
     "star",
     "stop_fling",
     "view",
@@ -379,6 +380,12 @@ impl Globe {
                 self.city_light(lat, lon)
             }
             "sky_names" => self.sky_names(),
+            "sky_place" => crate::night::sky_place(
+                (text(&args, "kind"), number(&args, "index")? as usize),
+                (number(&args, "lat")?, number(&args, "lon")?),
+                number(&args, "unix")?,
+                args["crossing"].as_bool().unwrap_or_default(),
+            )?,
             "star" => self.star(number(&args, "index")? as usize)?,
             "constellation" => self.constellation(number(&args, "index")? as usize)?,
             "article" => self.article(text(&args, "title"))?,

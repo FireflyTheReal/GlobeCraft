@@ -58,6 +58,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         app.globe.call("sky_names")?.let { JSONObject(it) }?.let { names ->
             val stars = names.getJSONArray("stars")
             state.starNames = (0 until stars.length()).associate { stars.getJSONArray(it).run { getInt(0) to getString(1) } }
+            state.otherNames = (0 until stars.length()).associate { stars.getJSONArray(it).run { getInt(0) to getString(2) } }
             val figures = names.getJSONArray("constellations")
             state.figureNames = (0 until figures.length()).map { figures.getJSONArray(it).run { getString(0) to getInt(1) } }
         }
@@ -193,9 +194,18 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     /** The article awaited, by its title. */
     private var awaited: String? = null
 
+    override fun findInSky(what: InSky): Boolean {
+        pickInSky(what)
+        val state = state ?: return false
+        // The phone is turned by hand, an arrow shows where; under the horizon is nothing to see.
+        return !state.following && (state.target?.second ?: -1f) > 0
+    }
+
     override fun pickInSky(what: InSky?) {
         val state = state ?: return
         awaited = null
+        crossing = null
+        if (what == null) state.target = null
         state.picked = what
         state.card = what?.let { card(it, null) }
         if (what == null) return
@@ -218,21 +228,46 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         state?.card = SkyCard(card.title, card.sub, card.lines, answer.words("text"), answer.words("url"))
     }
 
+    /** When what is picked next passes the horizon (Unix seconds, 0 if it does not), reckoned at [at]. */
+    private class Crossing(val at: Double, val next: Double, val rising: Boolean)
+    private var crossing: Crossing? = null
+
+    /** Where [what] stands now, seen or not; keeps when it rises or sets. */
+    private fun place(what: InSky): Pair<Float, Float> {
+        val state = state ?: return 0f to 0f
+        val at = System.currentTimeMillis() / 1000.0 + app.ui.offset
+        // Reckoned anew once the time has moved some way, or passed it.
+        val known = crossing?.takeIf { abs(it.at - at) < CROSSING_KEPT_S && (it.next == 0.0 || at < it.next) }
+        val answer = JSONObject(app.globe.call(
+            "sky_place", "kind" to what.kind.name.lowercase(Locale.ROOT), "index" to what.index,
+            "lat" to state.lat, "lon" to state.lon, "unix" to at, "crossing" to (known == null),
+        ) ?: return 0f to 0f)
+        if (known == null) crossing = Crossing(at, answer.number("next") ?: 0.0, answer.optBoolean("rising"))
+        return answer.getDouble("bearing").toFloat() to answer.getDouble("up").toFloat()
+    }
+
+    private fun clock(unix: Double) = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date((unix * 1000).toLong()))
+
     /** What is known of [what], where it stands now; the article is kept from [before]. */
     private fun card(what: InSky, before: SkyCard?): SkyCard? {
         val state = state ?: return null
         val sky = state.sky ?: return before
         val points = app.resources.getStringArray(R.array.compass_points)
-        fun stands(bearing: Float, up: Float) = if (up < 0) app.getString(R.string.sky_below) else app.getString(R.string.sky_stands, up.roundToInt(), way(bearing, points))
+        val place = place(what)
+        val (bearing, up) = place
+        state.target = place
+        val stands = listOfNotNull(
+            if (up < 0) app.getString(R.string.sky_below) else app.getString(R.string.sky_stands, up.roundToInt(), way(bearing, points)),
+            crossing?.takeIf { it.next > 0 }?.let { app.getString(if (it.rising) R.string.sky_rises else R.string.sky_sets, clock(it.next)) },
+        ).joinToString(" · ")
         fun told(title: String, sub: String?, vararg lines: String?) = SkyCard(title, sub?.let(::begun), lines.filterNotNull().map(::begun), before?.article, before?.url)
         return when (what.kind) {
             InSky.Kind.FIGURE -> {
                 val one = JSONObject(app.globe.call("constellation", "index" to what.index) ?: return null)
-                val (bearing, up) = sky.names[what.index]
                 val latin = one.getString("latin").takeIf { it != one.getString("name") }
                 told(
                     one.getString("name"), listOfNotNull(app.getString(R.string.constellation), latin).joinToString(" · "),
-                    one.words("brightest_name")?.let { app.getString(R.string.brightest_star, it) }, stands(bearing, up),
+                    one.words("brightest_name")?.let { app.getString(R.string.brightest_star, it) }, stands,
                 )
             }
             InSky.Kind.BODY -> {
@@ -240,11 +275,12 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
                 val far = if (body.km >= 1e6) app.getString(R.string.sky_far_millions, "%,d".format((body.km / 1e6).roundToInt()))
                 else app.getString(R.string.sky_far_km, "%,d".format((body.km / 100).roundToInt() * 100))
                 val lit = if (what.index == MOON) app.getString(R.string.moon_lit, (body.lit * 100).roundToInt()) else null
-                told(state.bodyNames[what.index], listOfNotNull(lit, far).joinToString(" · "), stands(body.bearing, body.up))
+                val faint = app.getString(R.string.sky_hidden).takeIf { up > 0 && body.over <= 0 }
+                told(state.bodyNames[what.index], listOfNotNull(lit, far).joinToString(" · "), faint, stands)
             }
             InSky.Kind.STAR -> {
                 val star = JSONObject(app.globe.call("star", "index" to what.index) ?: return null)
-                val seen = sky.stars.find { it.index == what.index }
+                val seen = sky.stars.any { it.index == what.index && it.over > 0 }
                 val name = star.words("name")
                 val letter = star.words("letter")?.let { "$it ${star.optString("code")}" }
                 told(
@@ -257,8 +293,9 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
                     ).joinToString(" · ").ifEmpty { null },
                     listOfNotNull(
                         letter.takeIf { name != null }, app.getString(R.string.star_magnitude, "%.1f".format(star.getDouble("magnitude"))),
-                        seen?.let { stands(it.bearing, it.up) },
+                        app.getString(R.string.sky_hidden).takeIf { up > 0 && !seen },
                     ).joinToString(" · "),
+                    stands,
                 )
             }
         }
@@ -295,6 +332,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         private const val MOVED_METRES = 500f
         /** Now, it turns this often: a fiftieth of a degree. */
         private const val TURN_MS = 5_000L
+        private const val CROSSING_KEPT_S = 600.0
         private const val LOADING_MS = 300L
         private const val RESTING_MS = 1_000L
     }
