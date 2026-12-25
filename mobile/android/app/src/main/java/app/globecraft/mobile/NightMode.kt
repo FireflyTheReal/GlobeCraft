@@ -63,7 +63,11 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             state.otherNames = (0 until stars.length()).associate { stars.getJSONArray(it).run { getInt(0) to getString(2) } }
             val figures = names.getJSONArray("constellations")
             state.figureNames = (0 until figures.length()).map { figures.getJSONArray(it).run { getString(0) to getInt(1) } }
+            val objects = names.getJSONArray("objects")
+            state.objects = (0 until objects.length()).map { SkyObject(objects.getJSONArray(it)) }
         }
+        state.clock = ::skyTime
+        state.pictures = SkyPictures(app.assets) { state.came++ }
         stand(lat, lon)
         app.ui.rest()
         app.ui.night = state
@@ -77,6 +81,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         if (!open) return
         app.setPlaying(false)
         halt()
+        state?.pictures?.end()
         state = null
         app.ui.night = null
         darkenBars(false)
@@ -104,7 +109,11 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         sensors.stopOrientation()
     }
 
-    fun held(held: Held) { state?.held = held }
+    fun held(held: Held) {
+        val state = state ?: return
+        sensors.closer = state.zoom
+        state.held = held
+    }
 
     fun moved(to: Location) {
         val state = state ?: return
@@ -195,14 +204,50 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val at = turned / 1000.0 + app.ui.offset
         val (lat, lon) = state.lat to state.lon
         val (high, glow) = ground to glowMcd
+        val gain = state.gain
         worker.execute {
-            val sky = GlobeNative.nightSky(lat, lon, high, at, glow)?.takeIf { it.isNotEmpty() }?.let(::SkyNow)
+            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble())?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
             main.post {
                 working = false
                 val now = this.state ?: return@post
-                if (sky != null) now.sky = sky
+                if (sky != null) { now.sky = sky; now.turn() }
+                deepen()
                 now.picked?.let { if (awaited == null) now.card = card(it, now.card) }
                 if (again) turnSky()
+            }
+        }
+    }
+
+    private var deepening = false
+
+    override fun deepen() {
+        val state = state ?: return
+        val gain = state.gain
+        if (gain <= 0 || state.focal <= 0) { state.faint = null; return }
+        if (deepening) return
+        val aim = state.aim
+        // From the middle of the screen to its corner.
+        val needed = Math.toDegrees(kotlin.math.atan(state.reach / aim.focal).toDouble()).toFloat()
+        val (east, north, up) = aim.axes.drop(6)
+        val at = skyTime()
+        val known = state.faint?.asked
+        if (known != null && known.gain == gain && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
+            val apart = Math.toDegrees(kotlin.math.acos((east * known.about.east + north * known.about.north + up * known.about.high).coerceIn(-1f, 1f)).toDouble())
+            if (apart + needed < known.radius) return
+        }
+        val about = Stands(Math.toDegrees(kotlin.math.atan2(east, north).toDouble()).toFloat().mod(360f), Math.toDegrees(kotlin.math.asin(up.coerceIn(-1f, 1f)).toDouble()).toFloat())
+        val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon)
+        val high = ground
+        deepening = true
+        worker.execute {
+            val told = GlobeNative.faintStars(asked.lat, asked.lon, high, at, asked.glow, gain.toDouble(), about.bearing, about.up, asked.radius.toDouble())
+            val faint = told?.let { FaintStars(it, asked) }
+            main.post {
+                deepening = false
+                val now = this.state ?: return@post
+                now.faint = faint
+                // It may have moved on meanwhile.
+                if (faint != null) deepen()
             }
         }
     }
@@ -214,7 +259,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             return sensors.stopOrientation()
         }
         // Without a sensor the finger looks around.
-        state.following = sensors.startOrientation(steady = true, without = state.heading)
+        state.following = sensors.startOrientation(without = state.heading)
     }
 
     override fun showFigures(on: Boolean) {
@@ -269,6 +314,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         awaited = when (what.kind) {
             InSky.Kind.STAR -> app.globe.call("star", "index" to what.index)
             InSky.Kind.FIGURE -> app.globe.call("constellation", "index" to what.index)
+            InSky.Kind.OBJECT -> app.globe.call("object", "index" to what.index)
             InSky.Kind.BODY, InSky.Kind.CRAFT -> null
         }?.let { JSONObject(it).words("article") }
         if (what.kind == InSky.Kind.BODY) awaited = app.resources.getStringArray(R.array.sky_articles)[what.index]
@@ -285,7 +331,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val answer = app.globe.call("article", "title" to title)?.let { JSONObject(it) } ?: return
         awaited = null
         val card = state?.card ?: return
-        state?.card = SkyCard(card.title, card.sub, card.lines, answer.words("text"), answer.words("url"), card.act)
+        state?.card = SkyCard(card.title, card.sub, card.lines, answer.words("text"), answer.words("url"), card.act, card.picture)
     }
 
     /** When what is picked next passes the horizon (Unix seconds, 0 if it does not), reckoned at [at]. */
@@ -295,7 +341,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     /** Where [what] stands now, seen or not; keeps when it rises or sets. */
     private fun place(what: InSky): Pair<Float, Float> {
         val state = state ?: return 0f to 0f
-        val at = System.currentTimeMillis() / 1000.0 + app.ui.offset
+        // As the sky drawn: the ring turns with it.
+        val at = state.sky?.at ?: skyTime()
         // Reckoned anew once the time has moved some way, or passed it.
         val known = crossing?.takeIf { abs(it.at - at) < CROSSING_KEPT_S && (it.next == 0.0 || at < it.next) }
         val answer = JSONObject(app.globe.call(
@@ -324,6 +371,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         fun told(title: String, sub: String?, vararg lines: String?) = SkyCard(title, sub?.let(::begun), lines.filterNotNull().map(::begun), before?.article, before?.url)
         return when (what.kind) {
             InSky.Kind.CRAFT -> null
+            InSky.Kind.OBJECT -> objectCard(state, sky, what.index, stands, before)
             InSky.Kind.FIGURE -> {
                 val one = JSONObject(app.globe.call("constellation", "index" to what.index) ?: return null)
                 val latin = one.getString("latin").takeIf { it != one.getString("name") }
@@ -361,6 +409,41 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
                 )
             }
         }
+    }
+
+    /** What is known of a galaxy, nebula or cluster, whether it shows here now and through what, and its picture. */
+    private fun objectCard(state: NightState, sky: SkyNow, index: Int, stands: String, before: SkyCard?): SkyCard? {
+        val one = state.objects.getOrNull(index) ?: return null
+        val told = JSONObject(app.globe.call("object", "index" to index) ?: return null)
+        val kinds = app.resources.getStringArray(R.array.object_kinds)
+        val seen = sky.objects.find { it.index == index }
+        val shows = seen?.let {
+            val needs = it.needs(sky.gain)
+            app.getString(
+                when {
+                    it.lost -> R.string.object_lost
+                    needs <= 0 -> R.string.object_eye
+                    needs <= BINOCULARS_GAIN -> R.string.object_binoculars
+                    else -> R.string.object_telescope
+                },
+            )
+        }
+        val moons = one.long / MOON_ARCMIN
+        val size = app.getString(R.string.object_wide, if (one.broad < one.long * 0.9f) "${angle(one.long)} × ${angle(one.broad)}" else angle(one.long))
+        val far = told.number("light_years")?.let {
+            if (it >= 1e6) app.getString(R.string.object_far_millions, short((it / 1e6).toFloat())) else app.getString(R.string.star_far, figures(it))
+        }
+        val fits = state.zoomFor(one)
+        val near = state.zoom > fits * 0.6f
+        val act = if (fits < 1.5f) null else Act(app.getString(if (near) R.string.zoom_out else R.string.zoom_in), if (near) Icons.BACK else Icons.NEAR) {
+            state.zoomTo = if (near) 1f else fits
+        }
+        return SkyCard(
+            one.name, listOfNotNull(kinds[KINDS.indexOf(one.kind).coerceAtLeast(0)], one.designation.takeIf { it != one.name }).joinToString(" · "),
+            listOfNotNull(far, size + if (moons >= 1.5f) " · " + app.getString(R.string.object_moons, short(moons)) else "", shows, stands).map(::begun),
+            before?.article, before?.url, act,
+            told.words("credit")?.let { it to (told.words("credit_url") ?: "") },
+        )
     }
 
     /** Hubble and the stations have articles in every language under these names. */
@@ -474,6 +557,13 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         /** Now, it turns this often: a fiftieth of a degree. */
         private const val TURN_MS = 5_000L
         private const val CROSSING_KEPT_S = 600.0
+        /** Meanwhile faint stars rise and set. */
+        private const val FAINT_KEPT_S = 120.0
+        /** They are asked for further round than the screen shows. */
+        private const val FAINT_FURTHER = 1.6f
+        private const val MOON_ARCMIN = 31f
+        /** The kinds of objects in the order of `object_kinds`. */
+        private val KINDS = listOf("galaxy", "cluster", "globular", "planetary", "nebula", "remnant", "dark")
         private const val PASS_KEPT_S = 1_800.0
         /** Satellites cross the sky in minutes: ten pictures a second. */
         private const val FLYING_MS = 100L

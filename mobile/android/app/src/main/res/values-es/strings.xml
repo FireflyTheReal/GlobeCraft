@@ -17,8 +17,6 @@
     <string name="station">Estación espacial</string>
     <string name="locate">Mi ubicación</string>
     <string name="compass">Brújula: norte arriba</string>
-    <string name="compass_follow_on">El mapa gira con el móvil</string>
-    <string name="compass_follow_off">El mapa se queda quieto</string>
     <string name="location_denied">Se necesita el permiso de ubicación para mostrar dónde estás.</string>
     <string name="location_waiting">Esperando tu ubicación…</string>
     <string name="place">Lugar</string>
@@ -228,7 +226,7 @@
         <item>roja</item>
     </string-array>
     <string name="light_pollution">Contaminación lumínica</string>
-    <string name="sky_find">Estrella, planeta o constelación</string>
+    <string name="sky_find">Estrella, planeta, galaxia o nebulosa</string>
     <string name="star">Estrella</string>
     <string name="planet">Planeta</string>
     <string name="sky_rises">sale a las %s</string>
@@ -257,4 +255,24 @@
     <string name="eye_distance">Distancia a los ojos</string>
     <string name="size_cm">%d cm</string>
     <string name="size_times">%s veces el tamaño real</string>
+    <string name="follow_smooth">Suavizar el movimiento del móvil</string>
+    <string name="object_lost">aquí se pierde en el cielo claro</string>
+    <string name="object_eye">ahora se ve a simple vista</string>
+    <string name="object_binoculars">ahora se ve con prismáticos</string>
+    <string name="object_telescope">ahora se ve con telescopio</string>
+    <string name="object_wide">mide %s en el cielo</string>
+    <string name="object_moons">%s lunas de ancho</string>
+    <string name="object_far_millions">a %s millones de años luz</string>
+    <string name="zoom_in">Acercar</string>
+    <string name="zoom_out">Alejar</string>
+    <string name="picture_credit">Imagen: %s (CC BY 4.0)</string>
+    <string-array name="object_kinds">
+        <item>Galaxia</item>
+        <item>Cúmulo estelar</item>
+        <item>Cúmulo globular</item>
+        <item>Nebulosa planetaria</item>
+        <item>Nebulosa</item>
+        <item>Resto de supernova</item>
+        <item>Nebulosa oscura</item>
+    </string-array>
 </resources>

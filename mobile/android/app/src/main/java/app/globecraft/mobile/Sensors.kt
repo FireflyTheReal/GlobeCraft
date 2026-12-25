@@ -14,9 +14,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Looper
+import android.view.Choreographer
 import android.view.Surface
 import android.view.WindowManager
-import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -34,7 +34,7 @@ class Sensors(private val context: Context) {
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
     var onLocation: ((Location) -> Unit)? = null
-    /** How the phone is held, without trembling. */
+    /** How the phone is held, as smoothly as chosen ([Smoothness]). */
     var onOrientation: ((Held) -> Unit)? = null
     var onMetered: ((Boolean) -> Unit)? = null
     /** The phone has a network, or lost its last one. */
@@ -42,7 +42,9 @@ class Sensors(private val context: Context) {
 
     private var locating = false
     private var orienting = false
-    private var last: Held? = null
+    /** How the phone is held as its sensors say, and what follows it. */
+    private var goal: Held? = null
+    private val follower = Follower()
     private val north = North()
     /** Where the phone last was; for how far its compass is off there, too. */
     var place: Location? = null
@@ -84,45 +86,59 @@ class Sensors(private val context: Context) {
             }
             if (!compass) north.gyroscope(told.heading)
             val off = if (compass) declination else north.off(event.timestamp) ?: return
-            val held = Held((told.heading + off + 360f) % 360f, told.pitch, told.roll)
-            val eased = last?.let {
-                Held(
-                    (it.heading + eased(turned(it.heading, held.heading)) + 360f) % 360f,
-                    it.pitch + eased(held.pitch - it.pitch),
-                    turned(0f, it.roll + eased(turned(it.roll, held.roll))),
-                )
-            } ?: held
-            last = eased
-            onOrientation?.invoke(eased)
+            goal = Held((told.heading + off + 360f) % 360f, told.pitch, told.roll)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        /** The share of a step taken at once: most of a quick one, less of a tremble. */
-        private fun eased(step: Float) = step * (STEADY_SHARE + abs(step) / QUICK_DEG).coerceAtMost(1f)
     }
+
+    /** Tells how the phone is held once a picture, however often its sensors speak. */
+    private val steps = object : Choreographer.FrameCallback {
+        private var before = 0L
+        fun begin() {
+            before = 0L
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+        override fun doFrame(time: Long) {
+            if (!orienting) return
+            Choreographer.getInstance().postFrameCallback(this)
+            val seconds = if (before == 0L) 0f else ((time - before) / 1e9f).coerceIn(0f, LONGEST_STEP_S)
+            before = time
+            val smooth = Smoothness.of(context).let { if (beside) it.coerceAtMost(Smoothness.AT_FIRST) else it }
+            goal?.let { follower.follow(it, seconds, smooth, closer) }?.let { onOrientation?.invoke(it) }
+        }
+    }
+
+    /** What is looked at is drawn this much nearer than in its overview: the steadier it is held. */
+    var closer = 1f
+    /** It lies over the camera's picture, which is never late: not too far behind it. */
+    var beside = false
 
     /** Whether the gyroscope tells the turns, and how far the compass is off true north. */
     private var turning = false
     private var declination = 0f
 
     /**
-     * Starts telling how the phone is held; false without a sensor for it. [steady]: the
-     * compass only tells where north is as it starts, then the gyroscope how the phone
-     * turns: magnets nearby pull the compass about. Without a compass the first heading
-     * is [without].
+     * Starts telling how the phone is held; false without a sensor for it. The compass
+     * only tells where north is as it starts, then the gyroscope how the phone turns:
+     * magnets nearby pull the compass about. Without a compass the first heading is
+     * [without].
      */
-    fun startOrientation(steady: Boolean, without: Float = 0f): Boolean {
+    fun startOrientation(without: Float = 0f): Boolean {
         stopOrientation()
         val compass = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-        val gyroscope = if (steady) sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) else null
-        last = null
+        val gyroscope = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+        goal = null
+        follower.begin()
+        closer = 1f
+        beside = false
         turning = gyroscope != null
         declination = declinationHere()
         north.begin(without, compass != null)
         orienting = true
         val heard = listOfNotNull(compass, gyroscope).count {
-            sensors.registerListener(orientationListener, it, SensorManager.SENSOR_DELAY_GAME)
+            sensors.registerListener(orientationListener, it, READING_US)
         }
-        if (heard == 0) stopOrientation()
+        if (heard == 0) stopOrientation() else steps.begin()
         return heard > 0
     }
 
@@ -141,6 +157,7 @@ class Sensors(private val context: Context) {
         if (!orienting) return
         orienting = false
         sensors.unregisterListener(orientationListener)
+        Choreographer.getInstance().removeFrameCallback(steps)
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -168,10 +185,9 @@ class Sensors(private val context: Context) {
         val PROVIDERS = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         const val LOCATION_INTERVAL_MS = 2_000L
         const val LOCATION_MIN_METRES = 2f
-        /** A small step of the phone is taken by this share a reading (50 a second)... */
-        const val STEADY_SHARE = 0.35f
-        /** ...and one this large at once. */
-        const val QUICK_DEG = 5f
+        /** A hundred readings a second. */
+        const val READING_US = 10_000
+        const val LONGEST_STEP_S = 0.1f
     }
 }
 

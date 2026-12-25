@@ -3,12 +3,13 @@
 //! picked there, and how bright cities make the sky.
 use crate::{Globe, jobs::Slot};
 use globecraft_core::celestial::SkyBodyKind;
+use globecraft_data::deep_sky::OBJECTS;
 use globecraft_data::encyclopedia::{self, Beginning};
 use globecraft_data::light_pollution;
 use globecraft_data::night_sky::{CONSTELLATIONS, Constellation, Kind, STARS, constellation};
 use globecraft_render::night_sky::{
-    Direction, NightSky, PICTURE_COLUMNS, Wanted, Watcher, next_crossing, night_sky as sky_over,
-    star_colour, whereabouts,
+    Direction, NightSky, PICTURE_COLUMNS, Wanted, Watcher, faint_stars_about, next_crossing,
+    night_sky as sky_over, star_colour, whereabouts,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -22,13 +23,15 @@ const SAME_PLACE_DEG: f64 = 0.02;
 
 /// The sky `watcher` sees as the host reads it: whole numbers, those with a point as
 /// their bits. `darkness, darkest, faintest`; how many stars, bodies, lines, names,
-/// picture columns and rows there are; then
+/// objects, picture columns and rows there are; then
 /// - for each star its index, bearing, height, magnitudes over the faintest, colour;
 /// - for each body its kind (0 the Sun, 1 the Moon, then the planets outwards), bearing,
 ///   height, magnitude, magnitudes over the faintest, lit share, where its light comes
 ///   from, its distance in km;
 /// - for each line its constellation, and the bearing and height of both ends;
 /// - for each constellation the bearing and height of its name;
+/// - for each galaxy, nebula and cluster its index, bearing, height, those of a place a
+///   little north of it, magnitudes over the faintest, and how it stands out;
 /// - the picture (`NightSky::picture`), a colour a pixel.
 pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
     let Ok(sky) = sky_over(watcher) else {
@@ -39,6 +42,7 @@ pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
         bodies,
         lines,
         names,
+        objects,
         ..
     } = &sky;
     let mut flat = Flat(Vec::with_capacity(
@@ -52,6 +56,7 @@ pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
         bodies.len(),
         lines.len(),
         names.len(),
+        objects.len(),
         PICTURE_COLUMNS,
         PICTURE_ROWS,
     ] {
@@ -82,8 +87,29 @@ pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
         ends.iter().for_each(|end| flat.direction(*end));
     }
     names.iter().for_each(|name| flat.direction(*name));
+    for object in objects {
+        flat.0.push(object.index as i32);
+        flat.direction(object.at);
+        flat.direction(object.north);
+        flat.number(object.bright);
+        flat.number(object.stands_out);
+    }
     for colour in sky.picture(PICTURE_ROWS) {
         flat.colour(colour);
+    }
+    flat.0
+}
+
+/// The stars only a glass shows about a direction: for each its bearing, height, how many
+/// magnitudes it is over the faintest seen, and its colour.
+pub fn faint_stars(watcher: &Watcher, about: Direction, radius_deg: f64) -> Vec<i32> {
+    let stars = faint_stars_about(watcher, about, radius_deg).unwrap_or_default();
+    let mut flat = Flat(Vec::with_capacity(stars.len() * 4));
+    for star in stars {
+        flat.direction(star.at);
+        flat.number(star.over_faintest);
+        let colour = star_colour(Some(star.colour_index)) * 255.0;
+        flat.colour(colour.to_array().map(|channel| channel as u8));
     }
     flat.0
 }
@@ -127,6 +153,7 @@ pub(crate) fn sky_place(
     let wanted = match kind {
         "star" => Wanted::Fixed(STARS.get(index)?.direction),
         "figure" => Wanted::Fixed(CONSTELLATIONS.get(index)?.middle),
+        "object" => Wanted::Fixed(OBJECTS.get(index)?.direction),
         "body" => Wanted::Body(*BODIES.get(index)?),
         _ => return None,
     };
@@ -215,7 +242,26 @@ impl Globe {
         let constellations: Vec<Value> = all
             .map(|one| json!([one.name(self.lang), one.rank]))
             .collect();
-        json!({ "stars": stars, "constellations": constellations })
+        // Name, designation, common English name, kind, and how large (minutes of arc),
+        // turned (degrees) and bright each is; its key, and how wide its picture is.
+        let objects: Vec<Value> = OBJECTS
+            .iter()
+            .map(|one| {
+                json!([
+                    one.name(self.lang),
+                    one.designation,
+                    one.common(),
+                    one.kind.code(),
+                    one.size.0,
+                    one.size.1,
+                    one.turned,
+                    one.magnitude,
+                    one.key,
+                    one.picture().map_or(0.0, |picture| picture.side),
+                ])
+            })
+            .collect();
+        json!({ "stars": stars, "constellations": constellations, "objects": objects })
     }
 
     /// What is known of a star of the table.
@@ -240,6 +286,17 @@ impl Globe {
                 Kind::Supergiant => "supergiant",
             },
             "article": star.article(self.lang),
+        }))
+    }
+
+    /// What is known of a galaxy, nebula or cluster beyond its name.
+    pub(crate) fn object(&self, index: usize) -> Option<Value> {
+        let one = OBJECTS.get(index)?;
+        Some(json!({
+            "light_years": one.light_years,
+            "article": one.article(self.lang),
+            "credit": one.picture().map(|picture| picture.credit),
+            "credit_url": one.picture().map(|picture| picture.page),
         }))
     }
 
@@ -297,22 +354,24 @@ mod tests {
             height_m: 150.0,
             unix: 1_796_936_400.0,
             city_mcd: 1.0,
+            gain: 0.0,
         });
         let number = |at: usize| f32::from_bits(flat[at].cast_unsigned());
         assert!((19.0..20.5).contains(&number(0)), "{}", number(0));
-        let counts: Vec<usize> = flat[3..9].iter().map(|count| *count as usize).collect();
-        let [stars, bodies, lines, names, columns, rows] = counts[..] else {
+        let counts: Vec<usize> = flat[3..10].iter().map(|count| *count as usize).collect();
+        let [stars, bodies, lines, names, objects, columns, rows] = counts[..] else {
             panic!("{counts:?}");
         };
         assert!(stars > 100 && lines > 100, "{counts:?}");
         assert_eq!((bodies, names), (9, CONSTELLATIONS.len()));
-        let long = 9 + 5 * stars + 8 * bodies + 5 * lines + 2 * names + columns * rows;
+        let long =
+            10 + 5 * stars + 8 * bodies + 5 * lines + 2 * names + 7 * objects + columns * rows;
         assert_eq!(flat.len(), long);
         // The brightest first: Sirius has risen.
-        assert_eq!(STARS[flat[9] as usize].name, "Sirius");
+        assert_eq!(STARS[flat[10] as usize].name, "Sirius");
         // Each body's number leads back to it, and what is told alone is the same.
         for body in 0..bodies {
-            let at = 9 + 5 * stars + 8 * body;
+            let at = 10 + 5 * stars + 8 * body;
             let kind = flat[at] as usize;
             let alone = sky_place(("body", kind), (50.927, 11.589), 1_796_936_400.0, true);
             let up = alone.unwrap()["up"].as_f64().unwrap();

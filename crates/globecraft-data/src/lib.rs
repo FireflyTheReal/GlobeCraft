@@ -12,6 +12,7 @@ pub mod building_models;
 pub mod buildings;
 mod cpu;
 pub mod cyclones;
+pub mod deep_sky;
 pub mod download_stats;
 pub mod encyclopedia;
 mod error;

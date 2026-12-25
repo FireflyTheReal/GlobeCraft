@@ -17,8 +17,6 @@
     <string name="station">宇宙ステーション</string>
     <string name="locate">現在地</string>
     <string name="compass">コンパス: 北を上に</string>
-    <string name="compass_follow_on">地図がスマートフォンの向きに合わせて回ります</string>
-    <string name="compass_follow_off">地図は回りません</string>
     <string name="location_denied">現在地を表示するには位置情報の許可が必要です。</string>
     <string name="location_waiting">現在地を取得しています…</string>
     <string name="place">場所</string>
@@ -228,7 +226,7 @@
         <item>赤い</item>
     </string-array>
     <string name="light_pollution">光害</string>
-    <string name="sky_find">星・惑星・星座</string>
+    <string name="sky_find">星・惑星・銀河・星雲</string>
     <string name="star">恒星</string>
     <string name="planet">惑星</string>
     <string name="sky_rises">%sに昇る</string>
@@ -257,4 +255,24 @@
     <string name="eye_distance">目からの距離</string>
     <string name="size_cm">%d cm</string>
     <string name="size_times">実物の%s倍</string>
+    <string name="follow_smooth">端末の動きをなめらかに</string>
+    <string name="object_lost">ここでは空の明るさに埋もれています</string>
+    <string name="object_eye">今、肉眼で見えます</string>
+    <string name="object_binoculars">今、双眼鏡で見えます</string>
+    <string name="object_telescope">今、望遠鏡で見えます</string>
+    <string name="object_wide">見かけの大きさ%s</string>
+    <string name="object_moons">月の%s倍の幅</string>
+    <string name="object_far_millions">%s百万光年</string>
+    <string name="zoom_in">拡大</string>
+    <string name="zoom_out">縮小</string>
+    <string name="picture_credit">画像: %s (CC BY 4.0)</string>
+    <string-array name="object_kinds">
+        <item>銀河</item>
+        <item>散開星団</item>
+        <item>球状星団</item>
+        <item>惑星状星雲</item>
+        <item>星雲</item>
+        <item>超新星残骸</item>
+        <item>暗黒星雲</item>
+    </string-array>
 </resources>

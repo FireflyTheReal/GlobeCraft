@@ -66,7 +66,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.atan
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.tan
 
@@ -75,6 +81,8 @@ interface NightHost {
     fun endNight()
     /** The time shown changed: the sky anew. */
     fun turnSky()
+    /** Looks for the faint stars where one looks now, if those known do not reach there. */
+    fun deepen()
     fun followPhone(on: Boolean)
     fun showFigures(on: Boolean)
     /** The sky as in a class of the Bortle scale, null as it is here. */
@@ -89,7 +97,8 @@ interface NightHost {
 /** The view is this wide from top to bottom, degrees, and may be drawn this far apart. */
 private const val NIGHT_VIEW_DEG = 74.0
 private const val LEAST_ZOOM = 0.7f
-private const val MOST_SKY_ZOOM = 45f
+/** So near the Ring Nebula fills a good part of the screen. */
+const val MOST_SKY_ZOOM = 600f
 
 @Composable
 fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().redLight(state.red).background(Ink)) {
@@ -99,30 +108,56 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     val points = stringArrayResource(R.array.compass_points)
     val painter = remember(points) { SkyPainter(context.resources.getFont(R.font.barlow_semibold), points, context.resources.displayMetrics.density) }
     LaunchedEffect(Unit) { snapshotFlow { ui.offset }.collect { night.turnSky() } }
+    val inch = remember { inchPx(context.resources.displayMetrics) }
+    // Drawn nearer than it is, the sky is seen as through a glass; the eye notices no smaller steps.
+    LaunchedEffect(Unit) {
+        snapshotFlow { (trueSizeCm(state.focal * state.zoom, inch) / EyeDistance.of(context)).let { it to (glassGain(it) * GAIN_STEPS).roundToInt() } }
+            .distinctUntilChanged { was, now -> was.second == now.second && (now.second > 0) == (was.second > 0) }
+            .collect { (larger, _) -> state.larger = larger; night.turnSky() }
+    }
+    LaunchedEffect(Unit) { snapshotFlow { state.aim }.collect { night.deepen() } }
+    LaunchedEffect(Unit) { snapshotFlow { ui.offset }.collect { state.turn() } }
+    LaunchedEffect(Unit) { while (true) { delay(state.turnsEvery); state.turn() } }
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
     val window = Window(state.focal, state.high, LEAST_ZOOM..MOST_SKY_ZOOM, { state.zoom }) { state.zoom = it }
+    // Turns to what is picked, and draws it nearer or further, to stand in what the title and the card leave free.
+    val glideTo = { turn: Boolean, zoom: Float ->
+        glide[0]?.cancel()
+        glide[0] = scope.launch {
+            val (from, low) = state.heading to state.up
+            val (was, will) = ln(state.zoom) to ln(zoom)
+            animate(0f, 1f, animationSpec = tween(if (will == was) TURN_TO_MS else TURN_TO_MS + ZOOM_TO_MS)) { part, _ ->
+                // Even steps of time are even steps of size.
+                state.zoom = exp(was + (will - was) * part)
+                val (bearing, up) = state.target.takeIf { turn } ?: return@animate
+                val free = if (lying) state.high else state.high * (1 - CARD_SHARE)
+                val lift = Math.toDegrees(atan((state.high - free - painter.title.bottom) / 2 / (state.focal * state.zoom)).toDouble()).toFloat()
+                // The shorter way round.
+                val round = (bearing - from + 540).mod(360f) - 180
+                state.heading = (from + round * part).mod(360f)
+                state.up = low + (up - lift - low) * part
+            }
+            // The card tells the way back.
+            night.turnSky()
+        }
+    }
     val find = { what: InSky ->
         state.finding = false
         state.query = ""
-        if (night.findInSky(what)) state.target?.let { (bearing, up) ->
-            glide[0]?.cancel()
-            glide[0] = scope.launch {
-                val (from, low) = state.heading to state.up
-                // The shorter way round.
-                val round = (bearing - from + 540).mod(360f) - 180
-                animate(0f, 1f, animationSpec = tween(TURN_TO_MS)) { part, _ ->
-                    state.heading = (from + round * part).mod(360f)
-                    state.up = low + (up - low) * part
-                }
-            }
-        }
+        val nearer = if (what.kind == InSky.Kind.OBJECT) state.zoomFor(state.objects[what.index]) else state.zoom
+        if (night.findInSky(what)) glideTo(true, nearer)
+    }
+    LaunchedEffect(state.zoomTo) {
+        val to = state.zoomTo ?: return@LaunchedEffect
+        state.zoomTo = null
+        glideTo(to > state.zoom && !state.following && (state.target?.second ?: -1f) > 0, to)
     }
     Canvas(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { state.high = it.height.toFloat(); state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
+            .onSizeChanged { state.high = it.height.toFloat(); state.reach = hypot(it.width.toFloat(), it.height.toFloat()) / 2; state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
             .pointerInput(Unit) {
                 lookGestures(state, begun = { glide[0]?.cancel() }) { speed ->
                     // Let go in motion it glides on.
@@ -229,6 +264,11 @@ private fun BortleSlider(state: NightState, night: NightHost) = Column(Modifier.
 
 /** Turning to what was found takes this long. */
 private const val TURN_TO_MS = 700
+private const val ZOOM_TO_MS = 500
+/** A glass's gain changes in steps of an eighth of a magnitude. */
+private const val GAIN_STEPS = 8
+/** The card covers up to this share of the screen. */
+private const val CARD_SHARE = 0.44f
 private const val MOST_FOUND = 8
 
 /** Finds a star, a planet or a constellation by its name; first, what stands out now. */
@@ -237,12 +277,16 @@ private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit)
     val typed = state.query.trim()
     val found = remember(typed, state.craftNames) {
         if (typed.isEmpty()) state.outstanding()
-        else state.all.filter { (what, name) -> matches(name, typed) || what.kind == InSky.Kind.STAR && matches(state.otherNames[what.index] ?: "", typed) }.sortedByDescending { startsWith(it.second, typed) }
+        else state.all.filter { (what, name) -> matches(name, typed) || state.others(what).any { matches(it, typed) } ||
+            // "nebel" finds the Orionnebel, too.
+            what.kind == InSky.Kind.OBJECT && typed.length > 3 && name.contains(typed, ignoreCase = true) }
+            .sortedBy { state.rank(it.first) }.sortedByDescending { (what, name) -> if (name.equals(typed, true) || state.others(what).any { it.equals(typed, true) }) 2 else if (startsWith(name, typed)) 1 else 0 }
     }.take(MOST_FOUND)
     Column(modifier.verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
         for ((what, name) in found) Hit(name, when {
             what.kind == InSky.Kind.STAR -> stringResource(R.string.star)
             what.kind == InSky.Kind.FIGURE -> stringResource(R.string.constellation)
+            what.kind == InSky.Kind.OBJECT -> state.objects[what.index].designation.takeIf { it != name }
             what.kind == InSky.Kind.CRAFT -> stringResource(if (what.index in state.stations) R.string.space_station else R.string.satellite)
             what.index > MOON -> stringResource(R.string.planet)
             else -> null
@@ -321,6 +365,9 @@ private fun SkyCardView(card: SkyCard, night: NightHost, modifier: Modifier) = C
         for (line in card.lines) Words(line, 16.sp, Quiet, lines = 2, modifier = Modifier.padding(top = 2.dp))
         card.act?.let { act -> LineButton(act.label, act.icon) { act.run() } }
         card.article?.let { Words(it, 16.sp, lines = 12, modifier = Modifier.padding(top = 8.dp)) }
+        card.picture?.let { (credit, page) ->
+            Box(Modifier.padding(top = 2.dp)) { LineButton(stringResource(R.string.picture_credit, credit), Icons.OUT) { night.openArticle(page) } }
+        }
         // The words are Wikipedia's (CC BY-SA 4.0): its name leads to the article.
         card.url?.let { url ->
             Box(Modifier.padding(top = 2.dp)) { LineButton("Wikipedia, CC BY-SA 4.0", Icons.OUT) { night.openArticle(url) } }

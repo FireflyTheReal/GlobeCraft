@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 27] = [
+const ONLY_ASK: [&str; 28] = [
     "article",
     "camera",
     "city_light",
@@ -40,6 +40,7 @@ const ONLY_ASK: [&str; 27] = [
     "mountains_end",
     "mountains_state",
     "names",
+    "object",
     "refresh",
     "sky_names",
     "sky_place",
@@ -390,6 +391,7 @@ impl Globe {
                     height_m: number(&args, "height_m")?,
                     unix: number(&args, "unix")?,
                     city_mcd: number(&args, "city_mcd")?,
+                    gain: 0.0,
                 };
                 self.craft_pass(text(&args, "norad"), &watcher)?
             }
@@ -401,6 +403,7 @@ impl Globe {
             )?,
             "star" => self.star(number(&args, "index")? as usize)?,
             "constellation" => self.constellation(number(&args, "index")? as usize)?,
+            "object" => self.object(number(&args, "index")? as usize)?,
             "article" => self.article(text(&args, "title"))?,
             "airport_board" => json!({ "ok": self.airport_board(text(&args, "code")) }),
             "clear_viewshed" => {

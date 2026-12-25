@@ -13,6 +13,7 @@ use globecraft_core::{
     EARTH_RADIUS_KM,
     math::{in_earths_shadow, ll_to_v3},
 };
+use globecraft_data::deep_sky::{DeepObject, OBJECTS, ObjectKind, faint_stars};
 use globecraft_data::light_pollution::{NATURAL_MCD, luminance, magnitudes};
 use globecraft_data::night_sky::{CONSTELLATIONS, MILKY_WAY, STARS};
 
@@ -25,6 +26,9 @@ pub struct Watcher {
     pub height_m: f64,
     pub unix: f64,
     pub city_mcd: f64,
+    /// How many magnitudes fainter things show through the glass looked through; 0 for
+    /// the naked eye.
+    pub gain: f64,
 }
 
 /// A direction: the bearing from north and the height over the level, degrees.
@@ -43,6 +47,31 @@ pub struct SeenStar {
     /// How many magnitudes brighter it is than the faintest seen there.
     pub over_faintest: f32,
 }
+
+/// A galaxy, nebula or cluster over the horizon.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenObject {
+    /// Its place in [`OBJECTS`].
+    pub index: usize,
+    pub at: Direction,
+    /// A place a little north of it in the sky: which way it is turned.
+    pub north: Direction,
+    /// As [`SeenStar::over_faintest`], by its light alone.
+    pub bright: f32,
+    /// How many magnitudes it stands out from the sky's own light; less than none, it is
+    /// lost in it, whatever the glass.
+    pub stands_out: f32,
+}
+
+impl SeenObject {
+    /// As [`SeenStar::over_faintest`], and it stands out from the sky's light.
+    pub fn over_faintest(&self) -> f32 {
+        self.bright.min(self.stands_out)
+    }
+}
+
+/// [`SeenObject::north`] is this far from it, degrees.
+pub const NORTH_STEP_DEG: f64 = 0.2;
 
 /// The Sun, the Moon or a planet; those under the horizon, too.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +98,7 @@ pub const AIR_HEIGHTS: [f32; 12] = [
 /// The sky over a watcher.
 pub struct NightSky {
     pub stars: Vec<SeenStar>,
+    pub objects: Vec<SeenObject>,
     /// The Sun first, then the Moon and the planets.
     pub bodies: Vec<Body>,
     /// The constellations' lines, from one end to the other, each with its place in
@@ -335,6 +365,7 @@ struct Brightness {
     moon: Option<(DVec3, f64, f64)>,
     city_mcd: f64,
     extinction: f64,
+    gain: f64,
 }
 
 impl Brightness {
@@ -357,14 +388,90 @@ impl Brightness {
     /// How many magnitudes something of this `magnitude` is over the faintest seen.
     fn over_faintest(&self, magnitude: f64, at: Direction) -> f64 {
         let deep = airmass(f64::from(at.up)) - 1.0;
-        faintest(self.all(at)) - magnitude - self.extinction * deep
+        faintest(self.all(at)) + self.gain - magnitude - self.extinction * deep
+    }
+
+    /// The same for something as large as a galaxy, and how it stands out from the sky's
+    /// own light: spread as it is it must, and no glass helps.
+    fn object(&self, object: &DeepObject, at: Direction) -> (f64, f64) {
+        let (wide, narrow) = (f64::from(object.size.0), f64::from(object.size.1));
+        // Square seconds of arc of the ellipse.
+        let area = std::f64::consts::FRAC_PI_4 * (wide * narrow).max(0.01) * 3_600.0;
+        let spread = 2.5 * area.log10();
+        let magnitude = object.magnitude.map_or(UNKNOWN_SURFACE - spread, f64::from);
+        // A cluster is its stars; its light together makes it found.
+        if object.kind == ObjectKind::Cluster {
+            return (
+                self.over_faintest(magnitude, at) - SPREAD_DIMS,
+                f64::from(f32::MAX),
+            );
+        }
+        let surface = magnitude + spread - CORE_BRIGHTER;
+        let stands_out = magnitudes(self.all(at)) + LEAST_CONTRAST - surface;
+        (self.over_faintest(magnitude, at) - SPREAD_DIMS, stands_out)
     }
 }
+
+/// An object is seen this much worse than a star of its magnitude.
+const SPREAD_DIMS: f64 = 0.8;
+/// The middle of an object is brighter than its mean by so much.
+const CORE_BRIGHTER: f64 = 1.5;
+/// So many magnitudes fainter than the sky's own light an object still shows on it.
+const LEAST_CONTRAST: f64 = 3.0;
+/// A nebula of unknown brightness, magnitudes a square arcsecond.
+const UNKNOWN_SURFACE: f64 = 25.0;
 
 fn local(at: Direction) -> DVec3 {
     let (sin_up, cos_up) = f64::from(at.up).to_radians().sin_cos();
     let (east, north) = f64::from(at.bearing).to_radians().sin_cos();
     DVec3::new(cos_up * east, cos_up * north, sin_up)
+}
+
+/// The place `step_deg` north of a direction on the stars' axes.
+fn north_of(direction: DVec3, step_deg: f64) -> DVec3 {
+    let north = (DVec3::Z - direction * direction.z).normalize_or(DVec3::X);
+    let (sin, cos) = step_deg.to_radians().sin_cos();
+    direction * cos + north * sin
+}
+
+/// A star that shows only in a glass.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenFaintStar {
+    pub at: Direction,
+    pub over_faintest: f32,
+    pub colour_index: f32,
+}
+
+/// The faint stars that show about a direction, up to `radius_deg` from it.
+pub fn faint_stars_about(
+    watcher: &Watcher,
+    about: Direction,
+    radius_deg: f64,
+) -> Result<Vec<SeenFaintStar>, CelestialTimeError> {
+    let Moment {
+        frame,
+        level,
+        brightness,
+        ..
+    } = moment(watcher)?;
+    // Where the view points without the air's lifting: near enough for its middle.
+    let to = local(about);
+    let towards = level.east * to.x + level.north * to.y + level.up * to.z;
+    let limit = brightness.over_faintest(0.0, about) + FADING_MAGNITUDES;
+    Ok(
+        faint_stars(frame.direction(towards), radius_deg, limit as f32)
+            .into_iter()
+            .filter_map(|star| {
+                let at = level.seen(frame.earth_fixed(star.direction));
+                let over = brightness.over_faintest(f64::from(star.magnitude), at);
+                (at.up > 0.0 && over > -FADING_MAGNITUDES).then_some(SeenFaintStar {
+                    at,
+                    over_faintest: over as f32,
+                    colour_index: star.colour_index,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// Something to look for in the sky.
@@ -487,6 +594,7 @@ fn moment(watcher: &Watcher) -> Result<Moment, CelestialTimeError> {
         }),
         city_mcd: watcher.city_mcd.max(0.0),
         extinction,
+        gain: watcher.gain,
     };
     for body in &mut bodies[1..] {
         body.over_faintest = brightness.over_faintest(f64::from(body.magnitude), body.at) as f32;
@@ -572,6 +680,24 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
         })
         .collect();
     let see = |place: &DVec3| level.seen(frame.earth_fixed(*place));
+    let objects = OBJECTS
+        .iter()
+        .enumerate()
+        .filter_map(|(index, object)| {
+            let at = see(&object.direction);
+            if at.up < 0.0 {
+                return None;
+            }
+            let (bright, stands_out) = brightness.object(object, at);
+            Some(SeenObject {
+                index,
+                at,
+                north: see(&north_of(object.direction, NORTH_STEP_DEG)),
+                bright: bright as f32,
+                stands_out: stands_out as f32,
+            })
+        })
+        .collect();
     let lines = CONSTELLATIONS
         .iter()
         .enumerate()
@@ -588,6 +714,7 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
     let axes = [level.east, level.north, level.up].map(|axis| frame.direction(axis));
     Ok(NightSky {
         stars,
+        objects,
         lines,
         names: CONSTELLATIONS.iter().map(|one| see(&one.middle)).collect(),
         air: air(
@@ -651,6 +778,7 @@ mod tests {
             height_m: 150.0,
             unix,
             city_mcd,
+            gain: 0.0,
         };
         night_sky(&watcher).unwrap()
     }
@@ -711,6 +839,7 @@ mod tests {
                 height_m: 150.0,
                 unix,
                 city_mcd: 1.0,
+                gain: 0.0,
             };
             CraftSky::over(&watcher).unwrap()
         };
@@ -783,6 +912,53 @@ mod tests {
         let moon = sky.bodies[1];
         assert!(moon.at.up > 0.0 && moon.lit < 0.35, "{moon:?}");
         assert!((60.0..180.0).contains(&moon.lit_towards), "{moon:?}");
+    }
+
+    #[test]
+    fn galaxies_and_faint_stars_show_in_the_dark_and_through_a_glass() {
+        // October over Jena, 22:00 UTC: Andromeda stands high.
+        let look = |city_mcd: f64, gain: f64| Watcher {
+            lat: 50.927,
+            lon: 11.589,
+            height_m: 150.0,
+            unix: 1_791_583_200.0,
+            city_mcd,
+            gain,
+        };
+        let over = |watcher: &Watcher, designation: &str| {
+            let sky = night_sky(watcher).unwrap();
+            let is_it = |seen: &&SeenObject| OBJECTS[seen.index].designation == designation;
+            sky.objects.iter().find(is_it).copied()
+        };
+        let m31 = |city: f64, gain: f64| over(&look(city, gain), "M31").unwrap().over_faintest();
+        assert!(
+            m31(0.0, 0.0) > 1.5 && m31(0.7, 0.0) > 0.0,
+            "{} {}",
+            m31(0.0, 0.0),
+            m31(0.7, 0.0)
+        );
+        assert!(m31(20.0, 0.0) < 0.0, "{}", m31(20.0, 0.0));
+        // Bode's Galaxy needs a glass; the Whirlpool a dark sky as well.
+        let m81 = |gain: f64| over(&look(0.0, gain), "M81").unwrap().over_faintest();
+        assert!(
+            m81(0.0) < 0.0 && m81(4.0) > 0.5,
+            "{} {}",
+            m81(0.0),
+            m81(4.0)
+        );
+        let m51 = over(&look(20.0, 4.0), "M51").unwrap().over_faintest();
+        assert!(m51 < 0.3, "{m51}");
+        // North of it is higher than south of it while it rises in the east: its place a
+        // step north is a step away.
+        let seen = over(&look(0.0, 0.0), "M31").unwrap();
+        let step = local(seen.at).angle_between(local(seen.north)).to_degrees();
+        assert!((step - NORTH_STEP_DEG).abs() < 0.01, "{step}");
+        // Around it: more stars the stronger the glass, none without one.
+        let stars = |gain: f64| {
+            let stars = faint_stars_about(&look(0.0, gain), seen.at, 3.0).unwrap();
+            stars.iter().filter(|star| star.over_faintest > 0.0).count()
+        };
+        assert!(stars(0.0) < 5 && stars(2.0) > 20 && stars(4.0) > 5 * stars(2.0));
     }
 
     #[test]

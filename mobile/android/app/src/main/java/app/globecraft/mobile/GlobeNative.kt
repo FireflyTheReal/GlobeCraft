@@ -58,9 +58,12 @@ object GlobeNative {
     external fun outlines(handle: Long): FloatArray?
     /**
      * The sky over a place at a moment (Unix seconds), [cityMcd] of light from cities
-     * straight up; read by [SkyNow]. It needs no globe: any thread may ask.
+     * straight up, through a glass that adds [gain] magnitudes; read by [SkyNow]. It needs
+     * no globe: any thread may ask.
      */
-    external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double): IntArray?
+    external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double): IntArray?
+    /** The stars only the glass shows, [radius] degrees about a direction; read by [FaintStars]. It needs no globe either. */
+    external fun faintStars(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, bearing: Float, up: Float, radius: Double): IntArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }

@@ -16,3 +16,18 @@ Made by `build_stars.py` on 2026-12-25.
   3-Clause, © 2015 Olaf Frohn, `d3-celestial-LICENSE.txt`); the Portuguese names are our own.
 - `milky-way-180x90.gray`: brightness of the Milky Way, a texel two degrees, reduced from
   `assets/sky` (NASA SVS 4851).
+- `deep-stars.bin.gz` (`build_deep_stars.py`): the 527,354 stars of magnitude 6.5 to 10.5,
+  for the sky drawn nearer, from AT-HYG 3.2 (<https://github.com/astronexus/ATHYG-Database>,
+  David Nash, from Gaia, Tycho-2 and HYG), **CC BY-SA 4.0**, as is this table. Six bytes a
+  star, in cells of four degrees.
+- `deep-sky.tsv.gz` (`build_deep_sky.py`): 1,581 galaxies, nebulae and star clusters, from
+  OpenNGC (<https://github.com/mattiaverga/OpenNGC>, Mattia Verga), **CC BY-SA 4.0**, as is
+  this table. One a line: designation, kind, right ascension and declination, magnitude,
+  length and breadth (arcminutes), which way it lies (degrees from north to east), distance
+  (light-years; Wikidata, CC0), common name, the titles of its Wikipedia articles (Wikidata,
+  CC0), key.
+- `sky-pictures.tsv` (`build_sky_pictures.py`): the pictures of 176 of them, which the phone
+  has in `mobile/android/app/src/main/assets/sky` by their keys: name in its archive, how
+  wide it is cut (arcminutes), credit, page. From the archives of ESO, ESA/Hubble and
+  NOIRLab, all **CC BY 4.0**; turned north up, cut, their background taken off and their
+  edges faded. None is from the Digitized Sky Survey.

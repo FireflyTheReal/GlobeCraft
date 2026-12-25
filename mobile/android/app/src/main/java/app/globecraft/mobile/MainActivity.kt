@@ -47,11 +47,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal lateinit var night: NightMode
     private val main = Handler(Looper.getMainLooper())
 
-    /** The map turns with the phone (a second tap on My Location). */
-    private var compassFollow = false
     /** The view looks where the phone points (Tools, Settings). */
     private var lookAround = false
-    private var followTilt = 0f
     private var located = false
     /** A tap on My Location waits for the first position. */
     private var locateWhenFound = false
@@ -166,17 +163,14 @@ class MainActivity : ComponentActivity(), ChromeHost {
         sensors.onOrientation = orientation@{ held ->
             if (mountains.open) return@orientation mountains.held(held)
             if (night.open) return@orientation night.held(held)
-            when {
-                lookAround -> {
-                    // The eye stands still and looks where the phone points: north when it
-                    // points north, and as far up or down. Tilted sideways, the phone
-                    // turns about a level picture.
-                    globe.call(
-                        "look_around", "heading" to held.heading.toDouble(),
-                        "pitch" to held.pitch.toDouble(), "roll" to held.roll.toDouble(),
-                    )
-                }
-                compassFollow -> globe.call("look", "heading" to held.heading.toDouble(), "pitch" to followTilt.toDouble())
+            if (lookAround) {
+                // The eye stands still and looks where the phone points: north when it
+                // points north, and as far up or down. Tilted sideways, the phone turns
+                // about a level picture.
+                globe.call(
+                    "look_around", "heading" to held.heading.toDouble(),
+                    "pitch" to held.pitch.toDouble(), "roll" to held.roll.toDouble(),
+                )
             }
             view.resume()
             readCamera()
@@ -217,7 +211,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
     override fun setHeight(km: Double) {
         globe.call("stop_fling")
         globe.call("set_alt", "km" to km)
-        stopTurning()
         readCamera()
         wake()
     }
@@ -245,18 +238,11 @@ class MainActivity : ComponentActivity(), ChromeHost {
     /** A finger on the globe takes over from the sensors and the craft followed. */
     private fun globeMoved() {
         keepPicked()
-        stopTurning()
         if (following != null) {
             following = null
             refreshPicked()
         }
         readCamera()
-    }
-
-    private fun stopTurning() {
-        if (!compassFollow) return
-        compassFollow = false
-        sensors.stopOrientation()
     }
 
     internal fun refreshMarkers() {
@@ -566,7 +552,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
     /** Stands still over the spot and looks where the phone points. */
     internal fun setLookAround(on: Boolean) {
         if (on == lookAround) return
-        stopTurning()
         lookAround = on && senseLook()
         ui.looking = lookAround
         refreshQuick()
@@ -585,7 +570,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         wake()
     }
 
-    private fun senseLook() = sensors.startOrientation(steady = true, without = ui.heading)
+    private fun senseLook() = sensors.startOrientation(without = ui.heading)
 
     override fun chooseQuick(place: Int) {
         feel(HapticFeedbackConstants.LONG_PRESS)
@@ -594,6 +579,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     // --- Location and compass ------------------------------------------------------------------
 
+    /** Brings the globe to where the phone is, and no more (Julien, 25 Dec 2026). */
     override fun locate() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
@@ -602,16 +588,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
             return
         }
         sensors.startLocation()
-        if (located && !compassFollow && !lookAround) {
-            // Second tap: the map turns with the phone.
-            compassFollow = sensors.startOrientation(steady = false)
-            followTilt = globe.call("camera")?.let { JSONObject(it).optDouble("tilt").toFloat() } ?: 0f
-            if (compassFollow) {
-                feel(HapticFeedbackConstants.CONFIRM)
-                toast(getString(R.string.compass_follow_on))
-            }
-            return
-        }
         val found = globe.call("locate")?.let { JSONObject(it).optBoolean("ok") } == true
         if (found) {
             located = true
@@ -623,10 +599,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     override fun northUp() {
-        if (compassFollow) {
-            stopTurning()
-            toast(getString(R.string.compass_follow_off))
-        }
         // Looking around, it comes down onto the spot stood over.
         globe.call("north_up")
         setLookAround(false)
@@ -725,7 +697,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globe.call("motion_quality", "share" to prefs().getFloat("motion", 0.5f).toDouble())
         sensors.startNetwork()
         if (located) sensors.startLocation()
-        if (mountains.open) mountains.go() else if (night.open) night.go() else if (lookAround) senseLook() else if (compassFollow) sensors.startOrientation(steady = false)
+        if (mountains.open) mountains.go() else if (night.open) night.go() else if (lookAround) senseLook()
         globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
         wake()
     }

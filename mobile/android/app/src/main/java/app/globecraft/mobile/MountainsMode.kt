@@ -65,7 +65,7 @@ class MountainsMode(private val app: MainActivity, private val sensors: Sensors)
     fun go() {
         if (!open) return
         if (may(Manifest.permission.ACCESS_FINE_LOCATION) || may(Manifest.permission.ACCESS_COARSE_LOCATION)) sensors.startLocation()
-        sensors.startOrientation(steady = true)
+        sensors.startOrientation()
         if (state?.camera == true) view?.let(camera::open)
         main.removeCallbacks(watch)
         main.post(watch)
@@ -77,7 +77,12 @@ class MountainsMode(private val app: MainActivity, private val sensors: Sensors)
         sensors.stopOrientation()
     }
 
-    fun held(held: Held) { state?.held = held }
+    fun held(held: Held) {
+        val state = state ?: return
+        sensors.closer = state.zoom
+        sensors.beside = state.camera
+        state.held = held
+    }
 
     /** The phone's own place: the view is from there. */
     fun moved(to: Location) {

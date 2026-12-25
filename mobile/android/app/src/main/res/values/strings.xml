@@ -18,8 +18,6 @@
     <string name="station">Space station</string>
     <string name="locate">My location</string>
     <string name="compass">Compass: north up</string>
-    <string name="compass_follow_on">The map turns with your phone</string>
-    <string name="compass_follow_off">The map stays still</string>
     <string name="location_denied">Location permission is needed to show where you are.</string>
     <string name="location_waiting">Waiting for your position…</string>
     <string name="place">Place</string>
@@ -232,7 +230,7 @@
         <item>red</item>
     </string-array>
     <string name="light_pollution">Light pollution</string>
-    <string name="sky_find">Star, planet or constellation</string>
+    <string name="sky_find">Star, planet, galaxy or nebula</string>
     <string name="star">Star</string>
     <string name="planet">Planet</string>
     <string name="sky_rises">rises at %s</string>
@@ -261,4 +259,24 @@
     <string name="eye_distance">Distance to your eyes</string>
     <string name="size_cm">%d cm</string>
     <string name="size_times">%s times real size</string>
+    <string name="follow_smooth">Smoothing of phone movement</string>
+    <string name="object_lost">Lost in the bright sky here</string>
+    <string name="object_eye">Visible to the eye now</string>
+    <string name="object_binoculars">Visible through binoculars now</string>
+    <string name="object_telescope">Visible through a telescope now</string>
+    <string name="object_wide">%s across in the sky</string>
+    <string name="object_moons">%s Moons wide</string>
+    <string name="object_far_millions">%s million light-years away</string>
+    <string name="zoom_in">Zoom in</string>
+    <string name="zoom_out">Zoom out</string>
+    <string name="picture_credit">Picture: %s (CC BY 4.0)</string>
+    <string-array name="object_kinds">
+        <item>Galaxy</item>
+        <item>Star cluster</item>
+        <item>Globular cluster</item>
+        <item>Planetary nebula</item>
+        <item>Nebula</item>
+        <item>Supernova remnant</item>
+        <item>Dark nebula</item>
+    </string-array>
 </resources>

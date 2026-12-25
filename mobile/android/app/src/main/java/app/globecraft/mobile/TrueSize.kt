@@ -166,7 +166,12 @@ fun TrueSizePanel(window: Window) = Column(Modifier.padding(start = 20.dp, end =
     ThinSlider((near - ln(window.zoom())) / (near - wide), modifier = Modifier.semantics { contentDescription = field }) {
         window.set(exp(near + (wide - near) * it).coerceIn(window.within))
     }
+    val smooth = stringResource(R.string.follow_smooth)
+    Told(smooth, percent(Smoothness.of(context)))
+    ThinSlider(Smoothness.of(context), modifier = Modifier.semantics { contentDescription = smooth }) { Smoothness.set(context, it) }
 }
+
+fun percent(share: Float) = "${(share * 100).roundToInt()} %"
 
 /** A setting's name and its value at the other end. */
 @Composable

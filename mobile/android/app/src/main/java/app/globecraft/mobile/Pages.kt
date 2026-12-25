@@ -68,6 +68,9 @@ private fun MainActivity.settings(): Page {
         refreshMarkers()
         wake()
     }
+    lines += Line.Slide(
+        getString(R.string.follow_smooth), "0 %", "100 %", Smoothness.of(this), steps = 19, say = ::percent,
+    ) { value -> Smoothness.set(this, value) }
     lines += Line.Toggle(getString(R.string.look_around), looksAround()) { setLookAround(it); again() }
     lines += Line.Heading(getString(R.string.globe_section))
     lines += Line.Slide(
@@ -124,7 +127,7 @@ internal fun MainActivity.credits(back: (() -> Unit)? = null) =
     Page("credits", getString(R.string.credits), listOf(Line.Note(layersNow().optString("credits")), Line.Note("${getString(R.string.night_sky)}: $NIGHT_CREDITS")), back)
 
 /** Whose work the night sky is drawn from (`assets/stars/README.md`). */
-private const val NIGHT_CREDITS = "HYG Database, David Nash (CC BY-SA 4.0); d3-celestial, © 2015 Olaf Frohn (BSD-3-Clause); VIIRS, EOG, Hengl et al. (CC BY 4.0); NASA SVS; Wikipedia (CC BY-SA 4.0)"
+private const val NIGHT_CREDITS = "HYG and AT-HYG Databases, David Nash (CC BY-SA 4.0); OpenNGC, Mattia Verga (CC BY-SA 4.0); ESO, ESA/Hubble, NOIRLab (CC BY 4.0, turned and cut); d3-celestial, © 2015 Olaf Frohn (BSD-3-Clause); VIIRS, EOG, Hengl et al. (CC BY 4.0); NASA SVS; Wikipedia (CC BY-SA 4.0)"
 
 /** A line of text asked for in a dialog. */
 private fun MainActivity.ask(title: String, suggested: String, done: (String) -> Unit) {

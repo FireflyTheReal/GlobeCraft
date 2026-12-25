@@ -199,6 +199,7 @@ mod tests {
             height_m: 40.0,
             unix,
             city_mcd: 6.0,
+            gain: 0.0,
         };
         let told = globe.sky_craft(&watcher(from));
         assert_eq!(told.len(), CRAFT_FIELDS);

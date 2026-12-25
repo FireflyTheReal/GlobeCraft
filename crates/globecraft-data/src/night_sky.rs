@@ -145,7 +145,7 @@ pub struct Constellation {
 }
 
 /// The entry of `lang` in a list of titles or names, if it has one.
-fn in_language(list: &'static str, lang: Lang) -> Option<&'static str> {
+pub(crate) fn in_language(list: &'static str, lang: Lang) -> Option<&'static str> {
     let order = ["en", "de", "es", "fr", "ja", "pt"];
     let place = order
         .iter()
@@ -165,13 +165,13 @@ impl Constellation {
     }
 }
 
-fn direction(ascension_deg: f64, declination_deg: f64) -> DVec3 {
+pub(crate) fn direction(ascension_deg: f64, declination_deg: f64) -> DVec3 {
     let (sin_dec, cos_dec) = declination_deg.to_radians().sin_cos();
     let (sin_ra, cos_ra) = ascension_deg.to_radians().sin_cos();
     DVec3::new(cos_dec * cos_ra, cos_dec * sin_ra, sin_dec)
 }
 
-fn table(packed: &[u8]) -> &'static str {
+pub(crate) fn table(packed: &[u8]) -> &'static str {
     // Our own tables, tested to unpack; kept for the app's life.
     let text = crate::bounded::gunzip(packed, MAX_TABLE_BYTES).unwrap_or_default();
     Box::leak(String::from_utf8(text).unwrap_or_default().into_boxed_str())

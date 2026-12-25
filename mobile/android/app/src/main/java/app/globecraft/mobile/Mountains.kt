@@ -135,6 +135,22 @@ class Aim(val heading: Float, up: Float, roll: Float, val focal: Float) {
     private val upCos = cos(Math.toRadians(up.toDouble())).toFloat()
     private val rollSin = sin(Math.toRadians(roll.toDouble())).toFloat()
     private val rollCos = cos(Math.toRadians(roll.toDouble())).toFloat()
+    /** The screen's right, its down and the way into it, each as east, north and up. */
+    val axes: FloatArray
+        get() {
+            val (sine, cosine) = sin(turn) to cos(turn)
+            val right = floatArrayOf(cosine, -sine, 0f)
+            val down = floatArrayOf(sine * upSin, cosine * upSin, -upCos)
+            val into = floatArrayOf(sine * upCos, cosine * upCos, upSin)
+            return FloatArray(9) {
+                val n = it % 3
+                when (it / 3) {
+                    0 -> right[n] * rollCos + down[n] * rollSin
+                    1 -> down[n] * rollCos - right[n] * rollSin
+                    else -> into[n]
+                }
+            }
+        }
     var x = 0f
         private set
     var y = 0f

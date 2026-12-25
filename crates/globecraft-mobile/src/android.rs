@@ -470,6 +470,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_skyCraft(
             height_m,
             unix,
             city_mcd,
+            gain: 0.0,
         };
         float_array(env, &host.globe.sky_craft(&watcher))
     }
@@ -486,16 +487,55 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
     height_m: jdouble,
     unix: jdouble,
     city_mcd: jdouble,
+    gain: jdouble,
 ) -> jintArray {
-    let values = crate::night_sky(&globecraft_render::night_sky::Watcher {
+    let watcher = globecraft_render::night_sky::Watcher {
         lat,
         lon,
         height_m,
         unix,
         city_mcd,
-    });
-    // SAFETY: `env` is the calling thread's environment; the array is as long as what is
-    // copied into it.
+        gain,
+    };
+    // SAFETY: `env` is the calling thread's environment.
+    unsafe { int_array(env, &crate::night_sky(&watcher)) }
+}
+
+/// The stars only a glass shows, about a direction (`night::faint_stars`), or null. It
+/// needs no globe either.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
+    env: *mut JNIEnv,
+    _class: jclass,
+    lat: jdouble,
+    lon: jdouble,
+    height_m: jdouble,
+    unix: jdouble,
+    city_mcd: jdouble,
+    gain: jdouble,
+    bearing: jfloat,
+    up: jfloat,
+    radius: jdouble,
+) -> jintArray {
+    let watcher = globecraft_render::night_sky::Watcher {
+        lat,
+        lon,
+        height_m,
+        unix,
+        city_mcd,
+        gain,
+    };
+    let about = globecraft_render::night_sky::Direction { bearing, up };
+    // SAFETY: `env` is the calling thread's environment.
+    unsafe { int_array(env, &crate::faint_stars(&watcher, about, radius)) }
+}
+
+/// `values` as a Java array, or null.
+///
+/// # Safety
+/// `env` is the calling thread's environment.
+unsafe fn int_array(env: *mut JNIEnv, values: &[i32]) -> jintArray {
+    // SAFETY: as promised; the array is as long as what is copied into it.
     unsafe {
         let functions = &**env;
         let (Some(new), Some(set)) = (functions.NewIntArray, functions.SetIntArrayRegion) else {
