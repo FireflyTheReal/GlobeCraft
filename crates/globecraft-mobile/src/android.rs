@@ -427,15 +427,41 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_wind(
         let Some(host) = host(handle) else {
             return std::ptr::null_mut();
         };
-        let strokes = host.globe.wind_strokes();
+        float_array(env, &host.globe.wind_strokes())
+    }
+}
+
+/// The mountains' outlines (`Globe::outlines`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_outlines(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        float_array(env, &host.globe.outlines())
+    }
+}
+
+/// `values` as a Java array, or null.
+///
+/// # Safety
+/// `env` is the calling thread's environment.
+unsafe fn float_array(env: *mut JNIEnv, values: &[f32]) -> jfloatArray {
+    // SAFETY: as the caller promises; the array is as long as what is copied into it.
+    unsafe {
         let functions = &**env;
         let (Some(new), Some(set)) = (functions.NewFloatArray, functions.SetFloatArrayRegion)
         else {
             return std::ptr::null_mut();
         };
-        let array = new(env, strokes.len() as jsize);
-        if !array.is_null() && !strokes.is_empty() {
-            set(env, array, 0, strokes.len() as jsize, strokes.as_ptr());
+        let array = new(env, values.len() as jsize);
+        if !array.is_null() && !values.is_empty() {
+            set(env, array, 0, values.len() as jsize, values.as_ptr());
         }
         array
     }

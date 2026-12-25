@@ -33,10 +33,16 @@ A layer's service is contacted only while that layer is on. The full list, with 
 address, is in [the network policy](../docs/NETWORK_POLICY.md). A key you enter under
 Settings goes only to the service it is for.
 
+## The camera
+
+The mountain view shows the camera's picture under the mountains' outlines. The app asks
+for the camera the first time you open that view. The picture is only shown: it is never
+saved, looked into or sent.
+
 ## Your location
 
-The app asks for your location only when you tap My Location. It is used on the device
-to put you on the globe, to work out when the space station passes over you, and to turn
+The app asks for your location only when you tap My Location or open the mountain view. It is used on the device
+to put you on the globe, to draw the mountains round you, to work out when the space station passes over you, and to turn
 the compass's magnetic north into true north. It is
 never sent anywhere: the pass prediction runs on the device from CelesTrak's published
 orbit. Search results do not use your location.

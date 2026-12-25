@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     private lateinit var stats: TextView
     internal val ui = ChromeState()
     private lateinit var sensors: Sensors
+    internal lateinit var mountains: MountainsMode
     private val main = Handler(Looper.getMainLooper())
 
     /** The map turns with the phone (a second tap on My Location). */
@@ -63,7 +64,11 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
     internal fun prefs() = getSharedPreferences("globecraft", MODE_PRIVATE)
     /** The globe has something new to draw. */
-    internal fun wake() { globeView?.resume() }
+    internal fun wake() { if (!mountains.open) globeView?.resume() }
+    internal fun keepAwake(on: Boolean) {
+        globeView?.keepScreenOn = on
+        if (on) globeView?.pause()
+    }
     internal fun feel(kind: Int) { globeView?.performHapticFeedback(kind) }
     internal fun later(ms: Long, run: () -> Unit) { main.postDelayed(run, ms) }
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -88,6 +93,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globe = Globe(handle)
         restoreLayers()
         sensors = Sensors(this)
+        mountains = MountainsMode(this, sensors)
         val view = GlobeView(this, handle)
         globeView = view
         root.addView(view)
@@ -113,7 +119,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         prefs().getString("recent", null)?.split('\n')?.filter { it.isNotBlank() }?.let { ui.recent.addAll(it) }
         ui.credits = shortCredits()
         refreshQuick()
-        root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity) } })
+        root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity, mountains) } })
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -144,16 +150,18 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     private fun listen(view: GlobeView) {
         sensors.onLocation = { location ->
+            mountains.moved(location)
             globe.call("set_location", "lat" to location.latitude, "lon" to location.longitude, "accuracy" to location.accuracy.toDouble())
             if (locateWhenFound) {
                 locateWhenFound = false
                 globe.call("locate")
                 located = true
-                view.resume()
+                wake()
             }
             refreshMarkers()
         }
-        sensors.onOrientation = { held ->
+        sensors.onOrientation = orientation@{ held ->
+            if (mountains.open) return@orientation mountains.held(held)
             when {
                 lookAround -> {
                     // The eye stands still and looks where the phone points: north when it
@@ -169,7 +177,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
             view.resume()
             readCamera()
         }
-        sensors.onMetered = { metered -> main.post { globe.call("metered", "on" to metered); view.resume() } }
+        sensors.onMetered = { metered -> main.post { globe.call("metered", "on" to metered); wake() } }
         sensors.onOnline = { on -> main.post { online = on; tellNote() } }
     }
 
@@ -342,6 +350,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         Act(getString(R.string.offline_download), Icons.DOWN) { savedAreas()?.let { open(it) } ?: chooseArea() },
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
+        Act(getString(R.string.mountains), Icons.MOUNTAINS) { mountains.begin() },
         Act(getString(R.string.passes_button), Icons.ORBIT) { askPasses() },
         Act(getString(R.string.open_kml), Icons.FILE) { pickKml() },
         Act(getString(R.string.share_view), Icons.SHARE) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } },
@@ -622,6 +631,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == MountainsMode.REQUEST_MOUNTAINS) mountains.answered()
         if (requestCode != REQUEST_LOCATION) return
         if (results.any { it == PackageManager.PERMISSION_GRANTED }) locate()
         else toast(getString(R.string.location_denied))
@@ -709,7 +719,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globe.call("motion_quality", "share" to prefs().getFloat("motion", 0.5f).toDouble())
         sensors.startNetwork()
         if (located) sensors.startLocation()
-        if (lookAround) senseLook() else if (compassFollow) sensors.startOrientation(steady = false)
+        if (mountains.open) mountains.go() else if (lookAround) senseLook() else if (compassFollow) sensors.startOrientation(steady = false)
         globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
         wake()
     }
@@ -721,6 +731,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
         if (ui.playing) setPlaying(false)
+        mountains.halt()
         sensors.stopLocation()
         sensors.stopOrientation()
         sensors.stopNetwork()

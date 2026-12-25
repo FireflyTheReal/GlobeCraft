@@ -1258,6 +1258,7 @@ pub mod aircraft;
 pub mod aurora;
 pub mod clouds;
 pub mod ground_overlays;
+pub mod horizon;
 mod latest_worker;
 pub mod planet;
 pub mod scale_bar;

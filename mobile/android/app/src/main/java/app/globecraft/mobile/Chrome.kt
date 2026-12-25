@@ -164,6 +164,8 @@ class ChromeState {
     var panelTop by mutableFloatStateOf(Float.MAX_VALUE)
     /** The view looks where the phone points. */
     var looking by mutableStateOf(false)
+    /** The mountain view, while it is open over everything. */
+    var mountains by mutableStateOf<MountainsState?>(null)
     var place by mutableStateOf("")
     /** What is loading or wrong, under the place's name. */
     var note by mutableStateOf<String?>(null)
@@ -227,7 +229,8 @@ private val SCALE_LYING = 190.dp
 
 /** Everything over the globe. */
 @Composable
-fun Chrome(ui: ChromeState, host: ChromeHost) = GlobeCraftTheme {
+fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null) = GlobeCraftTheme {
+    ui.mountains?.let { if (mountains != null) return@GlobeCraftTheme MountainScreen(it, mountains) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val lying = maxWidth > maxHeight
         val trayMax = if (lying) maxHeight - 130.dp else maxHeight * 0.62f

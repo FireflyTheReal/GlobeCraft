@@ -57,6 +57,7 @@ mod jobs;
 mod layers;
 mod look;
 pub mod mesh;
+mod mountains;
 mod offline;
 pub mod overlays;
 mod places;
@@ -331,6 +332,8 @@ pub struct Globe {
     ground: ground::Ground,
     /// Looking around with the phone in hand, from where the eye stands.
     looking: Option<look::Look>,
+    /// The mountains round a place, while they are looked at.
+    mountains: Option<mountains::Mountains>,
     /// How far the phone is tilted sideways while looking around (degrees, its right
     /// side down positive): the view turns against it, so the horizon stays level.
     roll_deg: f64,
@@ -640,6 +643,7 @@ impl Globe {
             buildings: buildings::Buildings::default(),
             ground: ground::Ground::default(),
             looking: None,
+            mountains: None,
             roll_deg: 0.0,
             grid: false,
             atmosphere: true,

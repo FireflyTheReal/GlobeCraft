@@ -50,6 +50,7 @@ pub mod secret_store;
 pub mod settings;
 pub mod sky;
 pub mod street_photos;
+pub mod summits;
 pub mod surface_weather;
 #[cfg(test)]
 mod test_inputs;

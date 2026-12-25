@@ -151,4 +151,16 @@
     <string name="names_and_borders">Nomes e fronteiras</string>
     <string name="ships">Navios</string>
     <string name="field_of_view">Campo de visão</string>
+    <string name="mountains">Vista das montanhas</string>
+    <string name="mountains_loading">Calculando as montanhas…</string>
+    <string name="mountains_elsewhere">Sua posição ainda não é conhecida: vista do centro do mapa</string>
+    <string name="camera_on">Ligar a câmera</string>
+    <string name="camera_off">Desligar a câmera</string>
+    <string name="show_on_map">Ver no mapa</string>
+    <string-array name="compass_points">
+        <item>N</item>
+        <item>L</item>
+        <item>S</item>
+        <item>O</item>
+    </string-array>
 </resources>

@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 16] = [
+const ONLY_ASK: [&str; 19] = [
     "camera",
     "download_status",
     "fling",
@@ -31,6 +31,9 @@ const ONLY_ASK: [&str; 16] = [
     "marker_at",
     "markers",
     "message",
+    "mountains",
+    "mountains_end",
+    "mountains_state",
     "names",
     "refresh",
     "stop_fling",
@@ -353,6 +356,17 @@ impl Globe {
             }
             "stop_fling" => {
                 self.stop_fling();
+                return None;
+            }
+            "mountains" => {
+                if let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) {
+                    self.show_mountains(lat, lon);
+                }
+                return None;
+            }
+            "mountains_state" => self.mountains_state()?,
+            "mountains_end" => {
+                self.end_mountains();
                 return None;
             }
             "airport_board" => json!({ "ok": self.airport_board(text(&args, "code")) }),

@@ -27,7 +27,7 @@ const SEEN_TINT: [u8; 4] = [60, 220, 90, 110];
 const HIDDEN_TINT: [u8; 4] = [210, 40, 40, 80];
 
 /// How far the ground `distance_m` away sinks below the eye's level.
-fn curve_drop_m(distance_m: f64) -> f64 {
+pub(crate) fn curve_drop_m(distance_m: f64) -> f64 {
     distance_m * distance_m * (1.0 - REFRACTION_COEFFICIENT) / (2.0 * EARTH_RADIUS_M)
 }
 

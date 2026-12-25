@@ -151,4 +151,16 @@
     <string name="names_and_borders">地名と境界</string>
     <string name="ships">船舶</string>
     <string name="field_of_view">視野角</string>
+    <string name="mountains">山の眺め</string>
+    <string name="mountains_loading">山を計算しています…</string>
+    <string name="mountains_elsewhere">現在地がまだわかりません。地図の中央からの眺めです</string>
+    <string name="camera_on">カメラをオンにする</string>
+    <string name="camera_off">カメラをオフにする</string>
+    <string name="show_on_map">地図で見る</string>
+    <string-array name="compass_points">
+        <item>北</item>
+        <item>東</item>
+        <item>南</item>
+        <item>西</item>
+    </string-array>
 </resources>

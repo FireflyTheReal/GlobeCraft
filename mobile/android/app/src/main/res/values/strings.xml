@@ -152,4 +152,16 @@
     <string name="names_and_borders">Names and borders</string>
     <string name="ships">Ships</string>
     <string name="field_of_view">Field of view</string>
+    <string name="mountains">Mountain view</string>
+    <string name="mountains_loading">Working out the mountains…</string>
+    <string name="mountains_elsewhere">Your place is not known yet: seen from the middle of the map</string>
+    <string name="camera_on">Camera on</string>
+    <string name="camera_off">Camera off</string>
+    <string name="show_on_map">Show on map</string>
+    <string-array name="compass_points">
+        <item>N</item>
+        <item>E</item>
+        <item>S</item>
+        <item>W</item>
+    </string-array>
 </resources>

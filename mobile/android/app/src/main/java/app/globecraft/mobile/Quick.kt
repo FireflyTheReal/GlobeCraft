@@ -21,7 +21,7 @@ class QuickIcon(val line: String, val fill: String = "")
 
 private const val NOTHING = "none"
 private const val QUICK_BUTTONS = 4
-private val FIRST_QUICK = listOf("look", "light", "relief", "clouds")
+private val FIRST_QUICK = listOf("look", "light", "relief", "mountains")
 
 private const val HILLS = "M2.500 19 9 7.500l3.800 6.300 2.700-4.300 6 9.500z"
 private const val CLOUD = "M7.500 18.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.500-1 4.500 4.500 0 0 1-.6 9z"
@@ -45,6 +45,7 @@ internal fun MainActivity.quickChoices(): List<Quick> {
         Quick(id, getString(name), icon, id in extras) { setExtra(id, id !in extras) }
     return listOf(
         Quick("look", getString(R.string.look_around), QuickIcon(Icons.LOOK), ui.looking, mode = true) { setLookAround(!ui.looking) },
+        Quick("mountains", getString(R.string.mountains), QuickIcon(Icons.MOUNTAINS)) { mountains.begin() },
         layers("light", R.string.sun_and_night, QuickIcon("$DISC$RAYS", "M12 6.500a5.500 5.500 0 0 0 0 11z"), "sunlight", "night_lights"),
         layers("relief", R.string.relief, QuickIcon(HILLS, HILLS), "relief"),
         layers("clouds", R.string.clouds, QuickIcon(CLOUD, CLOUD), "clouds"),

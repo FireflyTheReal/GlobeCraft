@@ -44,8 +44,9 @@ class Sensors(private val context: Context) {
     private var orienting = false
     private var last: Held? = null
     private val north = North()
-    /** Where the phone last was, for how far its compass is off there. */
-    private var place: Location? = null
+    /** Where the phone last was; for how far its compass is off there, too. */
+    var place: Location? = null
+        private set
 
     private val locationListener = LocationListener { location -> place = location; onLocation?.invoke(location) }
 

@@ -141,6 +141,9 @@ object Icons {
     /** Out of the app, to a page on the web. */
     const val OUT = "M10 5.500H4.500v14h14V14M14.500 4.500h5v5M19.500 4.500 11 13"
     const val SETTINGS = "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+    const val MOUNTAINS = "M2.500 19 9 7.500l3.800 6.300 2.700-4.300 6 9.500zM9 7.500V2.800l3.500 1.200L9 5.200"
+    const val CAMERA = "M4 7.500h3.500l1.500-2.500h6l1.500 2.500H20v11.500H4zM12 9.700a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800z"
+    const val CAMERA_OFF = "M4 7.500v11.500h13M9.500 5h5.500l1.500 2.500H20V17M3.500 3.500l17 17"
     /** Four round buttons. */
     const val QUICK = "M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM16 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
     const val MARK = "M7 3.500h10v17l-5-4-5 4z"

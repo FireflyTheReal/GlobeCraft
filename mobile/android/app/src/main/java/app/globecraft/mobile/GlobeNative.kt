@@ -48,6 +48,8 @@ object GlobeNative {
     external fun meshPositions(handle: Long, part: Int): FloatArray?
     external fun meshColours(handle: Long, part: Int): IntArray?
     external fun meshIndices(handle: Long, part: Int): ShortArray?
+    /** The mountains' outlines: how many points, then for each its bearing, height (degrees) and distance (km). */
+    external fun outlines(handle: Long): FloatArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }
