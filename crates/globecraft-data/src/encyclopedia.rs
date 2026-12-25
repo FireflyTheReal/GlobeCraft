@@ -39,12 +39,45 @@ pub async fn beginning(lang: Lang, title: &str) -> Result<Option<Beginning>, cra
     Ok(read(&crate::http::parse_json(bytes).await?))
 }
 
+/// An article's text without the brackets after its first words: how the name is spoken
+/// and written elsewhere. Brackets further on stay.
+fn without_first_brackets(text: &str) -> String {
+    let opens = |sign: char| matches!(sign, '(' | '（');
+    let closes = |sign: char| matches!(sign, ')' | '）');
+    let mut text = text.to_owned();
+    let mut first = text.find(opens);
+    while let Some(start) = first {
+        if text[..start].chars().count() > FIRST_WORDS {
+            break;
+        }
+        let mut depth = 0;
+        let end = text[start..].char_indices().find_map(|(at, sign)| {
+            depth += i32::from(opens(sign)) - i32::from(closes(sign));
+            (depth == 0).then(|| start + at + sign.len_utf8())
+        });
+        let Some(end) = end else {
+            break;
+        };
+        // "Vega (…) is": one space is left, "Vega (…), a star": none.
+        let rest = text[end..].to_owned();
+        let kept = text[..start].trim_end().to_owned();
+        let kept_len = kept.len();
+        text = kept + &rest;
+        // Some have two, one right behind the other.
+        let behind = text[kept_len..].trim_start();
+        first = behind.starts_with(opens).then(|| text.len() - behind.len());
+    }
+    text
+}
+/// Brackets that open within so many characters are taken for those.
+const FIRST_WORDS: usize = 60;
+
 fn read(answer: &serde_json::Value) -> Option<Beginning> {
     let page = answer.pointer("/query/pages/0")?;
     let text = page.get("extract")?.as_str()?.trim();
     let url = page.get("fullurl")?.as_str()?;
     (!text.is_empty() && url.starts_with("https://")).then(|| Beginning {
-        text: text.to_owned(),
+        text: without_first_brackets(text),
         url: url.to_owned(),
     })
 }
@@ -53,6 +86,24 @@ fn read(answer: &serde_json::Value) -> Option<Beginning> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_first_brackets_go_and_later_ones_stay() {
+        let read = without_first_brackets;
+        assert_eq!(
+            read("Der Uranus (IPA: [x] )(griechisch (alt) y) ist ein Planet (seit 1781)."),
+            "Der Uranus ist ein Planet (seit 1781)."
+        );
+        assert_eq!(
+            read("Vega (α Lyr), a star, shines."),
+            "Vega, a star, shines."
+        );
+        assert_eq!(read("ベガ（Vega）は星。"), "ベガは星。");
+        assert_eq!(read("Rigel (open is a star."), "Rigel (open is a star.");
+        let late =
+            "The International Space Station flies about the Earth every 92 minutes (or so).";
+        assert_eq!(read(late), late);
+    }
 
     #[test]
     fn an_article_begins_with_its_text_and_a_missing_one_with_nothing() {

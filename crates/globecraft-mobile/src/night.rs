@@ -103,7 +103,7 @@ impl Flat {
     }
 }
 
-const BODIES: [Option<SkyBodyKind>; 7] = [
+const BODIES: [Option<SkyBodyKind>; 9] = [
     None,
     Some(SkyBodyKind::Moon),
     Some(SkyBodyKind::Mercury),
@@ -111,6 +111,8 @@ const BODIES: [Option<SkyBodyKind>; 7] = [
     Some(SkyBodyKind::Mars),
     Some(SkyBodyKind::Jupiter),
     Some(SkyBodyKind::Saturn),
+    Some(SkyBodyKind::Uranus),
+    Some(SkyBodyKind::Neptune),
 ];
 
 /// Where a `kind` ("star", "body" or "figure") of the sky stands over a place, seen or
@@ -147,6 +149,8 @@ fn kind_code(kind: SkyBodyKind) -> i32 {
         SkyBodyKind::Mars => 4,
         SkyBodyKind::Jupiter => 5,
         SkyBodyKind::Saturn => 6,
+        SkyBodyKind::Uranus => 7,
+        SkyBodyKind::Neptune => 8,
     }
 }
 
@@ -301,7 +305,7 @@ mod tests {
             panic!("{counts:?}");
         };
         assert!(stars > 100 && lines > 100, "{counts:?}");
-        assert_eq!((bodies, names), (7, CONSTELLATIONS.len()));
+        assert_eq!((bodies, names), (9, CONSTELLATIONS.len()));
         let long = 9 + 5 * stars + 8 * bodies + 5 * lines + 2 * names + columns * rows;
         assert_eq!(flat.len(), long);
         // The brightest first: Sirius has risen.

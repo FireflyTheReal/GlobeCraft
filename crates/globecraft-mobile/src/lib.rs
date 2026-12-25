@@ -48,6 +48,7 @@ mod areas;
 pub mod budgets;
 mod buildings;
 mod calls;
+mod craft;
 #[allow(unsafe_code)]
 mod ffi;
 mod flights;

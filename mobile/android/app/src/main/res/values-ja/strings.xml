@@ -199,6 +199,8 @@
         <item>火星</item>
         <item>木星</item>
         <item>土星</item>
+        <item>天王星</item>
+        <item>海王星</item>
     </string-array>
     <string-array name="sky_articles">
         <item>太陽</item>
@@ -208,6 +210,8 @@
         <item>火星</item>
         <item>木星</item>
         <item>土星</item>
+        <item>天王星</item>
+        <item>海王星</item>
     </string-array>
     <string-array name="star_kinds">
         <item>恒星</item>
@@ -236,4 +240,21 @@
     <string name="sky_here">現在地</string>
     <string name="sky_here_is">現在地：ボートル%d</string>
     <string name="red_light">赤色灯</string>
+    <string name="space_station">宇宙ステーション</string>
+    <string name="satellite">人工衛星</string>
+    <string name="craft_shadow">地球の影の中</string>
+    <string name="craft_pass_seen">%1$s～%2$sに見えます。最高%3$d°、%4$s</string>
+    <string name="craft_pass_unseen">次の通過%1$s～%2$s、最高%3$d°、%4$s（見えません）</string>
+    <string name="craft_no_pass">24時間以内の通過はありません</string>
+    <string name="craft_show">通過の時刻へ</string>
+    <string-array name="craft_articles">
+        <item>国際宇宙ステーション</item>
+        <item>中国宇宙ステーション</item>
+        <item>ハッブル宇宙望遠鏡</item>
+    </string-array>
+    <string name="size_true">実物大 1:1</string>
+    <string name="size_overview">全体</string>
+    <string name="eye_distance">目からの距離</string>
+    <string name="size_cm">%d cm</string>
+    <string name="size_times">実物の%s倍</string>
 </resources>

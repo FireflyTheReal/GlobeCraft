@@ -202,6 +202,8 @@
         <item>Mars</item>
         <item>Jupiter</item>
         <item>Saturn</item>
+        <item>Uranus</item>
+        <item>Neptune</item>
     </string-array>
     <!-- The Wikipedia articles' titles, in the order of sky_bodies. -->
     <string-array name="sky_articles">
@@ -212,6 +214,8 @@
         <item>Mars</item>
         <item>Jupiter</item>
         <item>Saturn</item>
+        <item>Uranus</item>
+        <item>Neptune</item>
     </string-array>
     <string-array name="star_kinds">
         <item>star</item>
@@ -240,4 +244,21 @@
     <string name="sky_here">Here</string>
     <string name="sky_here_is">here: Bortle %d</string>
     <string name="red_light">Red light</string>
+    <string name="space_station">Space station</string>
+    <string name="satellite">Satellite</string>
+    <string name="craft_shadow">in the Earth’s shadow</string>
+    <string name="craft_pass_seen">Visible %1$s to %2$s, up to %3$d° high in the %4$s</string>
+    <string name="craft_pass_unseen">Next pass %1$s to %2$s, up to %3$d° high in the %4$s, not visible</string>
+    <string name="craft_no_pass">No pass within a day</string>
+    <string name="craft_show">Go to the pass</string>
+    <string-array name="craft_articles">
+        <item>International Space Station</item>
+        <item>Tiangong space station</item>
+        <item>Hubble Space Telescope</item>
+    </string-array>
+    <string name="size_true">True size 1:1</string>
+    <string name="size_overview">Overview</string>
+    <string name="eye_distance">Distance to your eyes</string>
+    <string name="size_cm">%d cm</string>
+    <string name="size_times">%s times real size</string>
 </resources>

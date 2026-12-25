@@ -4,19 +4,34 @@ import android.content.Context
 import android.util.DisplayMetrics
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /*
@@ -25,11 +40,31 @@ import kotlin.math.roundToInt
  * wide on it, what it shows is as large as the sky or the mountains behind it.
  */
 
-/** A phone is held this far from the eyes at ease, cm: the 1:1 button zooms for it. */
-const val EYE_CM = 40f
-/** Nearer than this no eye sees sharply, further than that no arm reaches. */
-private val HELD_CM = 20f..90f
-/** This near to [EYE_CM] it counts as 1:1. */
+/** How far from the eyes the phone is held, cm: chosen by the user, kept for the next time. */
+object EyeDistance {
+    val WITHIN = 20f..100f
+    private const val AT_FIRST = 40f
+    private const val KEY = "eye_cm"
+    private var read = false
+    private var kept by mutableFloatStateOf(AT_FIRST)
+
+    fun of(context: Context): Float {
+        if (!read) {
+            read = true
+            kept = settings(context).getFloat(KEY, AT_FIRST).coerceIn(WITHIN)
+        }
+        return kept
+    }
+
+    fun set(context: Context, cm: Float) {
+        kept = cm.coerceIn(WITHIN)
+        settings(context).edit().putFloat(KEY, kept).apply()
+    }
+
+    private fun settings(context: Context) = (context.applicationContext as android.app.Application).getSharedPreferences("size", Context.MODE_PRIVATE)
+}
+
+/** This near to it, it counts as 1:1. */
 private const val SAME = 0.03f
 private const val ZOOM_MS = 500
 private const val CM_PER_INCH = 2.54f
@@ -50,30 +85,95 @@ private fun screenInches(context: Context, inch: Float): Float {
     return hypot(bounds.width().toFloat(), bounds.height().toFloat()) / inch
 }
 
-/** "6.7″ screen: held 40 cm from your eyes …", while an arm can hold it so. */
+/** What is looked at through the screen, as the 1:1 panel works on it: [focal] is at zoom 1, [high] the screen's height, px. */
+class Window(val focal: Float, val high: Float, val within: ClosedFloatingPointRange<Float>, val zoom: () -> Float, val set: (Float) -> Unit) {
+    /** How many times larger than in reality it looks from [cm] away. */
+    fun larger(cm: Float, inch: Float) = trueSizeCm(focal * zoom(), inch) / cm
+    fun zoomFor(larger: Float, cm: Float, inch: Float) = (larger * cm / trueSizeCm(focal, inch)).coerceIn(within)
+    /** From top to bottom it shows so many degrees. */
+    fun field(zoom: Float) = Math.toDegrees(2 * atan(high / 2 / (focal * zoom)).toDouble()).toFloat()
+}
+
 @Composable
-fun TrueSizeLine(focal: Float) {
+private fun inch(): Float {
     val context = LocalContext.current
-    val inch = remember { inchPx(context.resources.displayMetrics) }
-    val far = trueSizeCm(focal, inch)
-    if (far !in HELD_CM) return
+    return remember { inchPx(context.resources.displayMetrics) }
+}
+
+/** "6.7″ screen: hold it 40 cm from your eyes …", while the picture is 1:1 at the distance chosen. */
+@Composable
+fun TrueSizeLine(window: Window) {
+    val context = LocalContext.current
+    val inch = inch()
+    val cm = EyeDistance.of(context)
+    if (window.focal <= 0 || abs(window.larger(cm, inch) - 1) > SAME) return
     val wide = remember { screenInches(context, inch) }
     Words(
-        stringResource(R.string.true_size_hold, "%.1f".format(wide), far.roundToInt()),
+        stringResource(R.string.true_size_hold, "%.1f".format(wide), cm.roundToInt()),
         16.sp, Amber, FontWeight.Medium, lines = 3, shadow = OnMap, modifier = Modifier.padding(top = 2.dp),
     )
 }
 
-/** Zooms so that the picture is in its true size at arm's length, and back. [focal] is at zoom 1. */
+/** Opens and shuts the panel; opened, the picture goes to 1:1. */
 @Composable
-fun TrueSizeButton(focal: Float, zoom: () -> Float, within: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) {
+fun TrueSizeButton(window: Window, open: Boolean, change: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val inch = remember { inchPx(context.resources.displayMetrics) }
-    if (focal <= 0) return
-    val right = (EYE_CM / trueSizeCm(focal, inch)).coerceIn(within)
-    val on = abs(zoom() / right - 1) < SAME
-    QuickButton(Quick("true_size", stringResource(R.string.true_size), QuickIcon(Icons.ONE_TO_ONE), on, mode = true) {
-        scope.launch { animate(zoom(), if (on) 1f else right, animationSpec = tween(ZOOM_MS)) { value, _ -> set(value) } }
+    val inch = inch()
+    if (window.focal <= 0) return
+    QuickButton(Quick("true_size", stringResource(R.string.true_size), QuickIcon(Icons.ONE_TO_ONE), open, mode = true) {
+        change(!open)
+        if (!open) scope.launch { window.glide(window.zoomFor(1f, EyeDistance.of(context), inch)) }
     }) {}
 }
+
+private suspend fun Window.glide(to: Float) = animate(zoom(), to, animationSpec = tween(ZOOM_MS)) { value, _ -> set(value) }
+
+/**
+ * Distance, field of view and size belong together (Julien, 25 Dec 2026: "There should be
+ * more than 1:1 by changing fov and distance"): another distance keeps the size and
+ * changes the field of view; another field of view changes the size.
+ */
+@Composable
+fun TrueSizePanel(window: Window) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val inch = inch()
+    val cm = EyeDistance.of(context)
+    val larger = window.larger(cm, inch)
+    val same = abs(larger - 1) <= SAME
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        for ((words, on, to) in listOf(
+            Triple(stringResource(R.string.size_true), same, window.zoomFor(1f, cm, inch)),
+            Triple(stringResource(R.string.size_overview), abs(window.zoom() - 1) < 0.01f, 1f),
+        )) Box(Modifier.heightIn(min = 48.dp).lineTouch { scope.launch { window.glide(to) } }, contentAlignment = Alignment.Center) {
+            Words(words, 18.sp, if (on) Amber else Light, if (on) FontWeight.SemiBold else FontWeight.Normal)
+        }
+    }
+    Told(stringResource(R.string.eye_distance), stringResource(R.string.size_cm, cm.roundToInt()))
+    val distance = stringResource(R.string.eye_distance)
+    ThinSlider(cm, EyeDistance.WITHIN, modifier = Modifier.semantics { contentDescription = distance }) {
+        val kept = window.larger(EyeDistance.of(context), inch)
+        // In steps of a centimetre.
+        EyeDistance.set(context, it.roundToInt().toFloat())
+        window.set(window.zoomFor(kept, EyeDistance.of(context), inch))
+    }
+    val sizes = if (same) "1:1" else stringResource(R.string.size_times, figure(larger))
+    Told(stringResource(R.string.field_of_view), "${figure(window.field(window.zoom()))}° · $sizes")
+    val field = stringResource(R.string.field_of_view)
+    // Even steps of the knob are even steps of size; to the right it sees more.
+    val (near, wide) = ln(window.within.endInclusive) to ln(window.within.start)
+    ThinSlider((near - ln(window.zoom())) / (near - wide), modifier = Modifier.semantics { contentDescription = field }) {
+        window.set(exp(near + (wide - near) * it).coerceIn(window.within))
+    }
+}
+
+/** A setting's name and its value at the other end. */
+@Composable
+private fun Told(name: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    Words(name, 16.sp, Quiet)
+    Words(value, 16.sp, weight = FontWeight.Medium)
+}
+
+/** 21, 4.2, 0.35. */
+private fun figure(value: Float) = if (value >= 10) "%.0f".format(value) else if (value >= 1) "%.1f".format(value) else "%.2f".format(value)

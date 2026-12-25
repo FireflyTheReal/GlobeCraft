@@ -9,7 +9,10 @@
 use glam::{DMat3, DVec3, Vec3};
 use globecraft_core::celestial::{CelestialFrame, CelestialTimeError, SkyBodyKind, equatorial_uv};
 use globecraft_core::earth_model::EarthModel;
-use globecraft_core::{EARTH_RADIUS_KM, math::ll_to_v3};
+use globecraft_core::{
+    EARTH_RADIUS_KM,
+    math::{in_earths_shadow, ll_to_v3},
+};
 use globecraft_data::light_pollution::{NATURAL_MCD, luminance, magnitudes};
 use globecraft_data::night_sky::{CONSTELLATIONS, MILKY_WAY, STARS};
 
@@ -429,8 +432,18 @@ const DAY_SECONDS: f64 = 86_400.0;
 /// What is up for less than this may be missed.
 const CROSSING_STEP_SECONDS: f64 = 600.0;
 
-/// The sky `watcher` sees.
-pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
+/// What all of a sky has in common: how the watcher stands, the Sun, the Moon and the
+/// planets, and how bright the sky is.
+struct Moment {
+    frame: CelestialFrame,
+    level: Level,
+    stands_km: DVec3,
+    sun_km: DVec3,
+    bodies: Vec<Body>,
+    brightness: Brightness,
+}
+
+fn moment(watcher: &Watcher) -> Result<Moment, CelestialTimeError> {
     let frame = CelestialFrame::at_unix(watcher.unix)?;
     let level = Level::at(watcher.lat, watcher.lon);
     let geometry = EarthModel::default().geometry();
@@ -478,6 +491,70 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
     for body in &mut bodies[1..] {
         body.over_faintest = brightness.over_faintest(f64::from(body.magnitude), body.at) as f32;
     }
+    Ok(Moment {
+        frame,
+        level,
+        stands_km,
+        sun_km,
+        bodies,
+        brightness,
+    })
+}
+
+/// A satellite in the sky of a watcher.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenCraft {
+    pub at: Direction,
+    pub distance_km: f64,
+    /// In sunlight, or in the Earth's shadow and dark.
+    pub lit: bool,
+    pub magnitude: f64,
+    /// As [`SeenStar::over_faintest`].
+    pub over_faintest: f64,
+}
+
+/// A sky to look for satellites in.
+pub struct CraftSky(Moment, f64);
+
+impl CraftSky {
+    pub fn over(watcher: &Watcher) -> Result<Self, CelestialTimeError> {
+        Ok(Self(moment(watcher)?, watcher.unix))
+    }
+
+    /// How a satellite `altitude_km` over (`lat`, `lon`) looks (from the Earth's
+    /// centre, over its mean radius), `standard` magnitudes bright 1,000 km away with
+    /// its half lit.
+    pub fn craft(&self, (lat, lon, altitude_km): (f64, f64, f64), standard: f64) -> SeenCraft {
+        let Self(sky, unix) = self;
+        let craft_km = ll_to_v3(lat, lon) * (EARTH_RADIUS_KM + altitude_km);
+        let to = craft_km - sky.stands_km;
+        let at = sky.level.seen(to.normalize());
+        // The angle at it between the Sun and the watcher: 0 fully lit.
+        let phase = (sky.sun_km - to).angle_between(-to);
+        let share = phase.sin() + (std::f64::consts::PI - phase) * phase.cos();
+        let distance_km = to.length();
+        let magnitude =
+            standard + 5.0 * (distance_km / 1_000.0).log10() - 2.5 * share.max(1e-3).log10();
+        SeenCraft {
+            at,
+            distance_km,
+            lit: !in_earths_shadow(lat, lon, altitude_km, *unix),
+            magnitude,
+            over_faintest: sky.brightness.over_faintest(magnitude, at),
+        }
+    }
+}
+
+/// The sky `watcher` sees.
+pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
+    let Moment {
+        frame,
+        level,
+        stands_km,
+        sun_km,
+        bodies,
+        brightness,
+    } = moment(watcher)?;
     let stars = STARS
         .iter()
         .enumerate()
@@ -623,6 +700,35 @@ mod tests {
         let (moon, kind) = (sky.bodies[1].at, Some(SkyBodyKind::Moon));
         let alone = whereabouts(lat, lon, DARK_NIGHT, Wanted::Body(kind)).unwrap();
         assert!((moon.up - alone.up).abs() < 1e-3 && (moon.bearing - alone.bearing).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_satellite_is_bright_near_and_lit_and_dark_in_the_shadow() {
+        let over = |unix: f64| {
+            let watcher = Watcher {
+                lat: 50.927,
+                lon: 11.589,
+                height_m: 150.0,
+                unix,
+                city_mcd: 1.0,
+            };
+            CraftSky::over(&watcher).unwrap()
+        };
+        // An hour after sunset the ISS stands in the zenith, 420 km up, still in the sun.
+        let dusk = over(1_796_828_857.0 + 3_600.0);
+        let iss = dusk.craft((50.74, 11.589, 420.0), -1.8);
+        assert!(iss.at.up > 88.0 && iss.lit, "{iss:?}");
+        assert!((-4.3..-2.8).contains(&iss.magnitude), "{iss:?}");
+        assert!(iss.over_faintest > 5.0, "{iss:?}");
+        // Seven degrees further north it is low, further away and fainter.
+        let low = dusk.craft((57.74, 11.589, 420.0), -1.8);
+        assert!((15.0..35.0).contains(&low.at.up), "{low:?}");
+        assert!(low.at.bearing < 1.0 || low.at.bearing > 359.0, "{low:?}");
+        assert!(low.distance_km > 800.0 && low.magnitude > iss.magnitude + 0.5);
+        // At midnight it is in the shadow; a navigation satellite is not.
+        let midnight = over(DARK_NIGHT);
+        assert!(!midnight.craft((50.74, 11.589, 420.0), -1.8).lit);
+        assert!(midnight.craft((50.74, 60.0, 20_200.0), 4.0).lit);
     }
 
     #[test]

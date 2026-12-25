@@ -94,10 +94,13 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         if (state.following) followPhone(true)
         main.removeCallbacks(watch)
         main.post(watch)
+        main.removeCallbacks(fly)
+        main.post(fly)
     }
 
     fun halt() {
         main.removeCallbacks(watch)
+        main.removeCallbacks(fly)
         sensors.stopOrientation()
     }
 
@@ -154,6 +157,35 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         }
     }
 
+    private val glowMcd get() = state?.bortle?.let(::cityLight) ?: city ?: 0.0
+    private fun skyTime() = System.currentTimeMillis() / 1000.0 + app.ui.offset
+
+    /** Moves the satellites: often while one shows, else now and then. */
+    private val fly = object : Runnable {
+        override fun run() {
+            val state = state ?: return
+            val told = GlobeNative.skyCraft(app.globe.handle, state.lat, state.lon, ground, skyTime(), glowMcd)
+            state.craft = told?.let(Craft::all) ?: emptyList()
+            if (state.craft.isNotEmpty() && state.craftNames.isEmpty()) nameCraft(state)
+            val picked = state.picked?.takeIf { it.kind == InSky.Kind.CRAFT }
+            if (picked != null) {
+                state.target = craftNow(picked.index)?.let { it.bearing to it.up }
+                if (++flown % CARD_EVERY == 0) state.card = card(picked, state.card)
+            }
+            main.postDelayed(this, if (picked != null || state.craft.any { it.seen }) FLYING_MS else RESTING_MS)
+        }
+    }
+    private var flown = 0
+
+    private fun craftNow(norad: Int) = state?.craft?.find { it.norad == norad }
+
+    private fun nameCraft(state: NightState) {
+        val names = app.globe.call("craft_names")?.let { org.json.JSONArray(it) } ?: return
+        val all = (0 until names.length()).map { names.getJSONArray(it) }
+        state.stations = all.filter { it.getString(2) == "station" }.map { it.getInt(0) }.toSet()
+        state.craftNames = all.associate { it.getInt(0) to it.getString(1) }
+    }
+
     override fun turnSky() {
         val state = state ?: return
         if (working) { again = true; return }
@@ -162,7 +194,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         turned = System.currentTimeMillis()
         val at = turned / 1000.0 + app.ui.offset
         val (lat, lon) = state.lat to state.lon
-        val (high, glow) = ground to (state.bortle?.let(::cityLight) ?: city ?: 0.0)
+        val (high, glow) = ground to glowMcd
         worker.execute {
             val sky = GlobeNative.nightSky(lat, lon, high, at, glow)?.takeIf { it.isNotEmpty() }?.let(::SkyNow)
             main.post {
@@ -228,6 +260,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val state = state ?: return
         awaited = null
         crossing = null
+        state.pass = null
+        passAsked = 0.0
         if (what == null) state.target = null
         state.picked = what
         state.card = what?.let { card(it, null) }
@@ -235,11 +269,14 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         awaited = when (what.kind) {
             InSky.Kind.STAR -> app.globe.call("star", "index" to what.index)
             InSky.Kind.FIGURE -> app.globe.call("constellation", "index" to what.index)
-            InSky.Kind.BODY -> null
+            InSky.Kind.BODY, InSky.Kind.CRAFT -> null
         }?.let { JSONObject(it).words("article") }
         if (what.kind == InSky.Kind.BODY) awaited = app.resources.getStringArray(R.array.sky_articles)[what.index]
+        if (what.kind == InSky.Kind.CRAFT) craftArticle(what.index)?.let { awaited = it }
         main.removeCallbacks(watch)
         main.post(watch)
+        main.removeCallbacks(fly)
+        main.post(fly)
     }
 
     /** The article's beginning, once it is there. */
@@ -248,7 +285,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val answer = app.globe.call("article", "title" to title)?.let { JSONObject(it) } ?: return
         awaited = null
         val card = state?.card ?: return
-        state?.card = SkyCard(card.title, card.sub, card.lines, answer.words("text"), answer.words("url"))
+        state?.card = SkyCard(card.title, card.sub, card.lines, answer.words("text"), answer.words("url"), card.act)
     }
 
     /** When what is picked next passes the horizon (Unix seconds, 0 if it does not), reckoned at [at]. */
@@ -276,6 +313,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val state = state ?: return null
         val sky = state.sky ?: return before
         val points = app.resources.getStringArray(R.array.compass_points)
+        if (what.kind == InSky.Kind.CRAFT) return craftCard(state, what.index, before)
         val place = place(what)
         val (bearing, up) = place
         state.target = place
@@ -285,6 +323,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         ).joinToString(" · ")
         fun told(title: String, sub: String?, vararg lines: String?) = SkyCard(title, sub?.let(::begun), lines.filterNotNull().map(::begun), before?.article, before?.url)
         return when (what.kind) {
+            InSky.Kind.CRAFT -> null
             InSky.Kind.FIGURE -> {
                 val one = JSONObject(app.globe.call("constellation", "index" to what.index) ?: return null)
                 val latin = one.getString("latin").takeIf { it != one.getString("name") }
@@ -324,6 +363,84 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         }
     }
 
+    /** Hubble and the stations have articles in every language under these names. */
+    private fun craftArticle(norad: Int) = CRAFT_ARTICLES.indexOf(norad).takeIf { it >= 0 }?.let { app.resources.getStringArray(R.array.craft_articles)[it] }
+
+    private var passAsked = 0.0
+
+    /** Where a satellite is, when it next passes, and a way to that time. */
+    private fun craftCard(state: NightState, norad: Int, before: SkyCard?): SkyCard {
+        val points = app.resources.getStringArray(R.array.compass_points)
+        val now = skyTime()
+        // Asked anew once it is over, or the time has moved.
+        val known = state.pass
+        if (passAsked == 0.0 || abs(now - passAsked) > PASS_KEPT_S || known != null && now > known.set) {
+            passAsked = now
+            state.pass = nextPass(state, norad, now)
+        }
+        val pass = state.pass
+        val craft = craftNow(norad)
+        val here = craft?.takeIf { it.up > 0 }?.let {
+            listOfNotNull(
+                app.getString(R.string.sky_stands, it.up.roundToInt(), way(it.bearing, points)),
+                app.getString(R.string.sky_far_km, "%,d".format((it.km / 10).roundToInt() * 10)),
+                if (!it.lit) app.getString(R.string.craft_shadow) else if (it.over > 0) app.getString(R.string.star_magnitude, "%.0f".format(it.magnitude)) else app.getString(R.string.sky_hidden),
+            ).joinToString(" · ")
+        }
+        val next = when {
+            pass == null -> app.getString(R.string.craft_no_pass)
+            else -> {
+                val (from, to) = pass.shows ?: (pass.rise to pass.set)
+                app.getString(if (pass.shows != null) R.string.craft_pass_seen else R.string.craft_pass_unseen, day(from) + clock(from), clock(to), pass.highest.roundToInt(), way(pass.highestAt, points))
+            }
+        }
+        val show = pass?.let {
+            val from = (it.shows?.first ?: it.rise)
+            // Under way there is nothing to go to.
+            if (now >= from) null else Act(app.getString(R.string.craft_show), Icons.ORBIT) { showPass(it, from) }
+        }
+        return SkyCard(
+            state.craftNames[norad] ?: "$norad", app.getString(if (norad in state.stations) R.string.space_station else R.string.satellite),
+            listOfNotNull(here, next).map(::begun), before?.article, before?.url, show,
+        )
+    }
+
+    private fun nextPass(state: NightState, norad: Int, now: Double): CraftPass? {
+        val told = JSONObject(app.globe.call(
+            "craft_pass", "norad" to norad.toString(), "lat" to state.lat, "lon" to state.lon,
+            "height_m" to ground, "unix" to now, "city_mcd" to glowMcd,
+        ) ?: return null)
+        if (told.has("none")) return null
+        val points = told.getJSONArray("points")
+        return CraftPass(
+            told.getDouble("rise"), told.getDouble("set"), told.getDouble("peak_deg"), (told.number("peak_bearing") ?: 0.0).toFloat(),
+            told.number("from")?.let { from -> told.number("to")?.let { from to it } },
+            (0 until points.length()).map { points.getJSONArray(it).run { Triple(getDouble(0).toFloat(), getDouble(1).toFloat(), getInt(2) == 1) } },
+        )
+    }
+
+    /** Goes to the time of a pass and looks where it is highest. */
+    private fun showPass(pass: CraftPass, from: Double) {
+        val state = state ?: return
+        app.setPlaying(false)
+        app.setOffset(from - System.currentTimeMillis() / 1000.0, false)
+        passAsked = from
+        if (!state.following) {
+            state.heading = pass.highestAt
+            state.up = pass.highest.toFloat().coerceAtMost(60f)
+        }
+        main.removeCallbacks(fly)
+        main.post(fly)
+    }
+
+    /** The day before a time that is not today's: "Sat ". */
+    private fun day(unix: Double): String {
+        val zone = java.time.ZoneId.systemDefault()
+        val at = java.time.Instant.ofEpochSecond(unix.toLong()).atZone(zone)
+        val today = java.time.Instant.ofEpochSecond(skyTime().toLong()).atZone(zone).toLocalDate()
+        return if (at.toLocalDate() == today) "" else at.format(java.time.format.DateTimeFormatter.ofPattern("EEE ", Locale.getDefault()))
+    }
+
     /** A line begins with a capital; a star's Greek letter stays as it is. */
     private fun begun(line: String) = if (line.first() in 'a'..'z' || line.first() == 'à') line.replaceFirstChar { it.uppercase() } else line
 
@@ -357,6 +474,13 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         /** Now, it turns this often: a fiftieth of a degree. */
         private const val TURN_MS = 5_000L
         private const val CROSSING_KEPT_S = 600.0
+        private const val PASS_KEPT_S = 1_800.0
+        /** Satellites cross the sky in minutes: ten pictures a second. */
+        private const val FLYING_MS = 100L
+        /** The card of one is written anew at every so many of them. */
+        private const val CARD_EVERY = 10
+        /** The ISS, Tiangong and Hubble, in the order of `craft_articles`. */
+        private val CRAFT_ARTICLES = listOf(25544, 48274, 20580)
         private const val LOADING_MS = 300L
         private const val RESTING_MS = 1_000L
     }

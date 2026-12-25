@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -37,10 +38,38 @@ import kotlin.math.sin
  * and shows there, worked out by `night_sky.rs`, drawn as one looks up.
  */
 
-/** Something in the sky: a star of the table, a body (0 the Sun, 1 the Moon, then the planets) or a constellation. */
+/** Something in the sky: a star of the table, a body (0 the Sun, 1 the Moon, then the planets), a constellation or a satellite by its catalogue number. */
 data class InSky(val kind: Kind, val index: Int) {
-    enum class Kind { STAR, BODY, FIGURE }
+    enum class Kind { STAR, BODY, FIGURE, CRAFT }
 }
+
+/** A satellite or space station in the sky (`GlobeNative.skyCraft`). */
+class Craft(told: FloatArray, at: Int) {
+    val norad = told[at].toInt()
+    val bearing = told[at + 1]
+    val up = told[at + 2]
+    val over = told[at + 3]
+    val magnitude = told[at + 4]
+    val km = told[at + 5]
+    val lit = told[at + 6] > 0
+    val wasBearing = told[at + 7]
+    val wasUp = told[at + 8]
+    val seen get() = up > 0 && over > 0
+
+    companion object {
+        private const val FIELDS = 9
+        fun all(told: FloatArray) = List(told.size / FIELDS) { Craft(told, it * FIELDS) }
+    }
+}
+
+/** When a satellite next passes over, and its way over the sky. */
+class CraftPass(
+    val rise: Double, val set: Double, val highest: Double, val highestAt: Float,
+    /** From when to when the eye sees it, if it does. */
+    val shows: Pair<Double, Double>?,
+    /** Bearing, height, and 1 where it shows. */
+    val way: List<Triple<Float, Float, Boolean>>,
+)
 
 /** The sky over a place at a moment, as `GlobeNative.nightSky` tells it. */
 class SkyNow(flat: IntArray) {
@@ -141,6 +170,9 @@ class NightState {
     var here by mutableStateOf<Int?>(null)
     /** The panel to choose it is open. */
     var choosing by mutableStateOf(false)
+    /** The panel for distance and field of view is open. */
+    var sizing by mutableStateOf(false)
+    var high by mutableFloatStateOf(0f)
     /** Everything in red, for eyes used to the dark. */
     var red by mutableStateOf(false)
 
@@ -150,6 +182,12 @@ class NightState {
     var starNames: Map<Int, String> = emptyMap()
     /** The same stars by their international names: "Vega" finds Wega, too. */
     var otherNames: Map<Int, String> = emptyMap()
+    /** The bright satellites now, their names, and which are space stations. */
+    var craft by mutableStateOf<List<Craft>>(emptyList())
+    var craftNames by mutableStateOf<Map<Int, String>>(emptyMap())
+    var stations: Set<Int> = emptySet()
+    /** The pass of the one picked. */
+    var pass by mutableStateOf<CraftPass?>(null)
     var figureNames: List<Pair<String, Int>> = emptyList()
     var bodyNames: List<String> = emptyList()
 
@@ -164,7 +202,8 @@ class NightState {
     var query by mutableStateOf("")
 
     /** Everything that can be found by its name. */
-    val all: List<Pair<InSky, String>> by lazy {
+    val all get() = fixed + craftNames.map { (norad, name) -> InSky(InSky.Kind.CRAFT, norad) to name }
+    private val fixed: List<Pair<InSky, String>> by lazy {
         bodyNames.mapIndexed { index, name -> InSky(InSky.Kind.BODY, index) to name } +
             figureNames.mapIndexed { index, (name, _) -> InSky(InSky.Kind.FIGURE, index) to name } +
             starNames.toSortedMap().map { (index, name) -> InSky(InSky.Kind.STAR, index) to name }
@@ -175,7 +214,8 @@ class NightState {
         val sky = sky ?: return emptyList()
         val bodies = sky.bodies.filter { it.kind != SUN && it.up > 0 && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
         val stars = sky.stars.filter { it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
-        return bodies + stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
+        val flying = craft.filter { it.seen && it.norad in stations }.map { InSky(InSky.Kind.CRAFT, it.norad) to (craftNames[it.norad] ?: "") }
+        return flying + bodies + stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
     }
 
     /** The finger takes the view from the phone. */
@@ -198,7 +238,7 @@ class NightState {
 }
 
 /** What is told of the thing picked. */
-class SkyCard(val title: String, val sub: String?, val lines: List<String>, val article: String?, val url: String? = null)
+class SkyCard(val title: String, val sub: String?, val lines: List<String>, val article: String?, val url: String? = null, val act: Act? = null)
 
 private const val MOST_UP = 89.5f
 const val LAND_STEPS = 1440
@@ -269,10 +309,12 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         if (state.figures) drawFigures(aim, state, sky)
         for (star in sky.stars) drawStar(canvas, aim, star, state.zoom)
         for (body in sky.bodies.reversed()) drawBody(canvas, aim, body, sky)
+        for (one in state.craft) drawCraft(canvas, aim, one, state)
+        state.pass?.let { drawPass(aim, it) }
         // What stands behind the land does not show.
         drawLand(canvas, aim, state)
         name(canvas, aim, state, sky)
-        ring(aim, state, sky)
+        ring(aim, state)
         arrow(canvas, aim, state)
     }
 
@@ -384,10 +426,43 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         if (over > 0) drawn += Drawn(InSky(InSky.Kind.STAR, star.index), at, over * 2)
     }
 
+    /** A satellite: a star that moves, its last seconds behind it. */
+    private fun DrawScope.drawCraft(canvas: android.graphics.Canvas, aim: Aim, craft: Craft, state: NightState) {
+        val picked = state.picked == InSky(InSky.Kind.CRAFT, craft.norad)
+        if (!craft.seen && !(picked && craft.up > 0)) return
+        val at = aim.see(craft.bearing, craft.up) ?: return
+        val radius = (1.1f + 0.36f * craft.over.coerceAtLeast(0f)) * density
+        aim.see(craft.wasBearing, craft.wasUp)?.let { was ->
+            drawLine(Brush.linearGradient(listOf(Color.Transparent, CRAFT.copy(alpha = if (craft.seen) 0.8f else 0.3f)), was, at), was, at, radius * 1.2f, StrokeCap.Round)
+        }
+        dot.color = CRAFT.toArgb()
+        dot.alpha = if (craft.seen) 255 else 90
+        canvas.drawCircle(at.x, at.y, radius, dot)
+        drawn += Drawn(InSky(InSky.Kind.CRAFT, craft.norad), at, 10f)
+    }
+
+    /** The way of a pass: strong where the satellite shows, faint in the shadow or by day. */
+    private fun DrawScope.drawPass(aim: Aim, pass: CraftPass) {
+        val bright = Path()
+        val faint = Path()
+        for ((from, to) in pass.way.zipWithNext()) {
+            val a = aim.see(from.first, from.second) ?: continue
+            val b = aim.see(to.first, to.second) ?: continue
+            val path = if (from.third && to.third) bright else faint
+            path.moveTo(a.x, a.y)
+            path.lineTo(b.x, b.y)
+        }
+        drawPath(faint, Amber.copy(alpha = 0.3f), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(bright, Amber.copy(alpha = 0.85f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    }
+
+    /** Half as wide as the Sun and the Moon are, px. */
+    private fun realRadius(aim: Aim) = Math.toRadians(0.26).toFloat() * aim.focal
+
     private fun drawBody(canvas: android.graphics.Canvas, aim: Aim, body: SkyNow.Body, sky: SkyNow) {
         val at = aim.see(body.bearing, body.up) ?: return
         // As large as it is, but never too small to know it.
-        val real = Math.toRadians(0.26).toFloat() * aim.focal
+        val real = realRadius(aim)
         when (body.kind) {
             SUN -> {
                 val radius = max(real, 11 * density)
@@ -499,8 +574,17 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         for (body in sky.bodies) {
             if (!state.clear(body.bearing, body.up) || body.kind > MOON && body.over <= 0) continue
             val at = aim.see(body.bearing, body.up) ?: continue
-            val aside = if (body.kind <= MOON) 22f else 9f
+            // Beside the disc, however large it is drawn.
+            val aside = if (body.kind <= MOON) max(22f, realRadius(aim) / density + 8) else 9f
             write(state.bodyNames[body.kind], at.x + aside * density, at.y + 5 * density, 16f, Light.toArgb(), false)
+        }
+        for (craft in state.craft) {
+            val picked = state.picked == InSky(InSky.Kind.CRAFT, craft.norad)
+            // The stations always, others zoomed in.
+            if (!picked && !(craft.seen && (craft.norad in state.stations || state.zoom > 1.6f))) continue
+            if (!state.clear(craft.bearing, craft.up)) continue
+            val at = aim.see(craft.bearing, craft.up) ?: continue
+            write(state.craftNames[craft.norad] ?: continue, at.x + 10 * density, at.y + 5 * density, 15f, (if (picked) Amber else CRAFT).toArgb(), false)
         }
         // Zoomed in, the names of fainter ones.
         val faintestNamed = 1.7f + 2.2f * ln(state.zoom.coerceAtLeast(1f))
@@ -524,15 +608,15 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     }
 
     /** A ring about the star or body picked. */
-    private fun DrawScope.ring(aim: Aim, state: NightState, sky: SkyNow) {
+    private fun DrawScope.ring(aim: Aim, state: NightState) {
         val picked = state.picked ?: return
-        val at = when (picked.kind) {
-            InSky.Kind.STAR -> sky.stars.find { it.index == picked.index }?.let { aim.see(it.bearing, it.up) }
-            InSky.Kind.BODY -> sky.bodies.find { it.kind == picked.index }?.let { aim.see(it.bearing, it.up) }
-            InSky.Kind.FIGURE -> null
-        } ?: return
-        val wide = if (picked.kind == InSky.Kind.BODY && picked.index <= MOON) 19.dp else 11.dp
-        drawCircle(Amber, wide.toPx(), at, style = Stroke(1.8.dp.toPx()))
+        if (picked.kind == InSky.Kind.FIGURE) return
+        // Too faint to be drawn, it is still there.
+        val (bearing, up) = state.target ?: return
+        if (!state.clear(bearing, up)) return
+        val at = aim.see(bearing, up) ?: return
+        val wide = if (picked.kind == InSky.Kind.BODY && picked.index <= MOON) max(19.dp.toPx(), realRadius(aim) + 5.dp.toPx()) else 11.dp.toPx()
+        drawCircle(Amber, wide, at, style = Stroke(1.8.dp.toPx()))
     }
 
     /** The way to what is picked, while it stands beside the screen or under the panel. */
@@ -571,7 +655,9 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         /** The land's edge is drawn finely down to here, degrees. */
         const val LAND_FOOT = -4f
         const val FIGURE_NAME = 0xC09DB9CE.toInt()
-        val BODY_COLOURS = intArrayOf(0, 0, 0xFFE3D9CC.toInt(), 0xFFFFF8E4.toInt(), 0xFFFFB487.toInt(), 0xFFFFEBCB.toInt(), 0xFFF7DFA8.toInt())
+        val BODY_COLOURS = intArrayOf(0, 0, 0xFFE3D9CC.toInt(), 0xFFFFF8E4.toInt(), 0xFFFFB487.toInt(), 0xFFFFEBCB.toInt(), 0xFFF7DFA8.toInt(), 0xFFC4EDF4.toInt(), 0xFF9EC4FF.toInt())
+        /** Satellites are told from stars by their colour. */
+        val CRAFT = Color(0xFFA6F2D4)
     }
 }
 

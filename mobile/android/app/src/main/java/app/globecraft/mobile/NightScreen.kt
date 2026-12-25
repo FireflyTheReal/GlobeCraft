@@ -89,7 +89,7 @@ interface NightHost {
 /** The view is this wide from top to bottom, degrees, and may be drawn this far apart. */
 private const val NIGHT_VIEW_DEG = 74.0
 private const val LEAST_ZOOM = 0.7f
-private const val MOST_SKY_ZOOM = 12f
+private const val MOST_SKY_ZOOM = 45f
 
 @Composable
 fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().redLight(state.red).background(Ink)) {
@@ -102,6 +102,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
+    val window = Window(state.focal, state.high, LEAST_ZOOM..MOST_SKY_ZOOM, { state.zoom }) { state.zoom = it }
     val find = { what: InSky ->
         state.finding = false
         state.query = ""
@@ -121,7 +122,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     Canvas(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
+            .onSizeChanged { state.high = it.height.toFloat(); state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
             .pointerInput(Unit) {
                 lookGestures(state, begun = { glide[0]?.cancel() }) { speed ->
                     // Let go in motion it glides on.
@@ -147,14 +148,14 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             if (state.where.isNotEmpty()) Words(state.where, 16.sp, weight = FontWeight.Medium, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 3, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
             // Only while the screen looks where it is held.
-            if (state.following) TrueSizeLine(state.focal * state.zoom)
+            if (state.following) TrueSizeLine(window)
         }
         Column(Modifier.align(Alignment.TopEnd).onGloballyPositioned { val place = it.boundsInRoot(); painter.buttons.set(place.left, place.top, place.right, place.bottom) }.padding(end = 8.dp, top = 8.dp)) {
             QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
             QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
             QuickButton(Quick("find", stringResource(R.string.search), QuickIcon(Icons.SEARCH), state.finding, mode = true) { state.finding = !state.finding; state.query = "" }) {}
-            TrueSizeButton(state.focal, { state.zoom }, LEAST_ZOOM..MOST_SKY_ZOOM) { state.zoom = it }
-            QuickButton(Quick("bortle", stringResource(R.string.light_pollution), QuickIcon(DOME), state.choosing || state.bortle != null, mode = true) { state.choosing = !state.choosing; state.finding = false }) {}
+            TrueSizeButton(window, state.sizing) { state.sizing = it; state.choosing = false; state.finding = false }
+            QuickButton(Quick("bortle", stringResource(R.string.light_pollution), QuickIcon(DOME), state.choosing || state.bortle != null, mode = true) { state.choosing = !state.choosing; state.sizing = false; state.finding = false }) {}
             QuickButton(Quick("red", stringResource(R.string.red_light), QuickIcon(Icons.TORCH), state.red, mode = true) { night.showRed(!state.red) }) {}
         }
         val shape = RoundedCornerShape(30.dp)
@@ -172,6 +173,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             if (state.finding) return@Column Finder(state, Modifier.heightIn(max = cardMost), find)
             state.card?.let { SkyCardView(it, night, Modifier.heightIn(max = cardMost)) }
             if (state.choosing) BortleSlider(state, night)
+            if (state.sizing) TrueSizePanel(window)
             if (ui.tray == Tray.TIME) DayTray(ui, host)
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { night.endNight() }
@@ -181,7 +183,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             }
         }
     }
-    BackHandler { if (state.finding) state.finding = false else if (state.choosing) state.choosing = false else if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+    BackHandler { if (state.finding) state.finding = false else if (state.choosing) state.choosing = false else if (state.sizing) state.sizing = false else if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
 }
 
 /**
@@ -233,7 +235,7 @@ private const val MOST_FOUND = 8
 @Composable
 private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit) = Column {
     val typed = state.query.trim()
-    val found = remember(typed) {
+    val found = remember(typed, state.craftNames) {
         if (typed.isEmpty()) state.outstanding()
         else state.all.filter { (what, name) -> matches(name, typed) || what.kind == InSky.Kind.STAR && matches(state.otherNames[what.index] ?: "", typed) }.sortedByDescending { startsWith(it.second, typed) }
     }.take(MOST_FOUND)
@@ -241,6 +243,7 @@ private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit)
         for ((what, name) in found) Hit(name, when {
             what.kind == InSky.Kind.STAR -> stringResource(R.string.star)
             what.kind == InSky.Kind.FIGURE -> stringResource(R.string.constellation)
+            what.kind == InSky.Kind.CRAFT -> stringResource(if (what.index in state.stations) R.string.space_station else R.string.satellite)
             what.index > MOON -> stringResource(R.string.planet)
             else -> null
         }) { find(what) }
@@ -316,6 +319,7 @@ private fun SkyCardView(card: SkyCard, night: NightHost, modifier: Modifier) = C
     }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
         for (line in card.lines) Words(line, 16.sp, Quiet, lines = 2, modifier = Modifier.padding(top = 2.dp))
+        card.act?.let { act -> LineButton(act.label, act.icon) { act.run() } }
         card.article?.let { Words(it, 16.sp, lines = 12, modifier = Modifier.padding(top = 8.dp)) }
         // The words are Wikipedia's (CC BY-SA 4.0): its name leads to the article.
         card.url?.let { url ->

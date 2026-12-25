@@ -18,11 +18,13 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 25] = [
+const ONLY_ASK: [&str; 27] = [
     "article",
     "camera",
     "city_light",
     "constellation",
+    "craft_names",
+    "craft_pass",
     "download_status",
     "fling",
     "labels",
@@ -380,6 +382,17 @@ impl Globe {
                 self.city_light(lat, lon)
             }
             "sky_names" => self.sky_names(),
+            "craft_names" => self.craft_names(),
+            "craft_pass" => {
+                let watcher = globecraft_render::night_sky::Watcher {
+                    lat: number(&args, "lat")?,
+                    lon: number(&args, "lon")?,
+                    height_m: number(&args, "height_m")?,
+                    unix: number(&args, "unix")?,
+                    city_mcd: number(&args, "city_mcd")?,
+                };
+                self.craft_pass(text(&args, "norad"), &watcher)?
+            }
             "sky_place" => crate::night::sky_place(
                 (text(&args, "kind"), number(&args, "index")? as usize),
                 (number(&args, "lat")?, number(&args, "lon")?),

@@ -199,6 +199,8 @@
         <item>Marte</item>
         <item>Júpiter</item>
         <item>Saturno</item>
+        <item>Urano</item>
+        <item>Netuno</item>
     </string-array>
     <string-array name="sky_articles">
         <item>Sol</item>
@@ -208,6 +210,8 @@
         <item>Marte (planeta)</item>
         <item>Júpiter (planeta)</item>
         <item>Saturno (planeta)</item>
+        <item>Urano (planeta)</item>
+        <item>Netuno</item>
     </string-array>
     <string-array name="star_kinds">
         <item>estrela</item>
@@ -236,4 +240,21 @@
     <string name="sky_here">Aqui</string>
     <string name="sky_here_is">aqui: Bortle %d</string>
     <string name="red_light">Luz vermelha</string>
+    <string name="space_station">Estação espacial</string>
+    <string name="satellite">Satélite</string>
+    <string name="craft_shadow">na sombra da Terra</string>
+    <string name="craft_pass_seen">Visível das %1$s às %2$s, até %3$d° de altura a %4$s</string>
+    <string name="craft_pass_unseen">Próxima passagem das %1$s às %2$s, até %3$d° a %4$s, não visível</string>
+    <string name="craft_no_pass">Nenhuma passagem em um dia</string>
+    <string name="craft_show">Ir para a passagem</string>
+    <string-array name="craft_articles">
+        <item>Estação Espacial Internacional</item>
+        <item>Estação espacial Tiangong</item>
+        <item>Telescópio espacial Hubble</item>
+    </string-array>
+    <string name="size_true">Tamanho real 1:1</string>
+    <string name="size_overview">Visão geral</string>
+    <string name="eye_distance">Distância dos olhos</string>
+    <string name="size_cm">%d cm</string>
+    <string name="size_times">%s vezes o tamanho real</string>
 </resources>

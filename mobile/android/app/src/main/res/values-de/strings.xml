@@ -199,6 +199,8 @@
         <item>Mars</item>
         <item>Jupiter</item>
         <item>Saturn</item>
+        <item>Uranus</item>
+        <item>Neptun</item>
     </string-array>
     <string-array name="sky_articles">
         <item>Sonne</item>
@@ -208,6 +210,8 @@
         <item>Mars (Planet)</item>
         <item>Jupiter (Planet)</item>
         <item>Saturn (Planet)</item>
+        <item>Uranus (Planet)</item>
+        <item>Neptun (Planet)</item>
     </string-array>
     <string-array name="star_kinds">
         <item>Stern</item>
@@ -236,4 +240,21 @@
     <string name="sky_here">Hier</string>
     <string name="sky_here_is">hier: Bortle %d</string>
     <string name="red_light">Rotlicht</string>
+    <string name="space_station">Raumstation</string>
+    <string name="satellite">Satellit</string>
+    <string name="craft_shadow">im Erdschatten</string>
+    <string name="craft_pass_seen">Sichtbar von %1$s bis %2$s, bis %3$d° hoch im %4$s</string>
+    <string name="craft_pass_unseen">Nächster Überflug von %1$s bis %2$s, bis %3$d° hoch im %4$s, nicht sichtbar</string>
+    <string name="craft_no_pass">Kein Überflug innerhalb eines Tages</string>
+    <string name="craft_show">Zum Überflug</string>
+    <string-array name="craft_articles">
+        <item>Internationale Raumstation</item>
+        <item>Chinesische Raumstation</item>
+        <item>Hubble-Weltraumteleskop</item>
+    </string-array>
+    <string name="size_true">Wahre Größe 1:1</string>
+    <string name="size_overview">Übersicht</string>
+    <string name="eye_distance">Abstand zu den Augen</string>
+    <string name="size_cm">%d cm</string>
+    <string name="size_times">%s-mal so groß wie echt</string>
 </resources>

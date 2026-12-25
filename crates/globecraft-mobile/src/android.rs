@@ -447,6 +447,34 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_outlines(
     }
 }
 
+/// The bright satellites over a place (`Globe::sky_craft`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_skyCraft(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    lat: jdouble,
+    lon: jdouble,
+    height_m: jdouble,
+    unix: jdouble,
+    city_mcd: jdouble,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let watcher = globecraft_render::night_sky::Watcher {
+            lat,
+            lon,
+            height_m,
+            unix,
+            city_mcd,
+        };
+        float_array(env, &host.globe.sky_craft(&watcher))
+    }
+}
+
 /// The night sky over a place (`night::night_sky`), or null. It needs no globe: any
 /// thread may ask.
 #[unsafe(no_mangle)]

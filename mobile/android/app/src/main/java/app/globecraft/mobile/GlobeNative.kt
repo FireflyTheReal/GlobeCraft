@@ -48,6 +48,12 @@ object GlobeNative {
     external fun meshPositions(handle: Long, part: Int): FloatArray?
     external fun meshColours(handle: Long, part: Int): IntArray?
     external fun meshIndices(handle: Long, part: Int): ShortArray?
+    /**
+     * The bright satellites over a place, nine numbers each: catalogue number, bearing,
+     * height, magnitudes over the faintest seen, magnitude, distance (km), whether the Sun
+     * lights it, and its bearing and height some seconds before.
+     */
+    external fun skyCraft(handle: Long, lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double): FloatArray?
     /** The mountains' outlines: how many points, then for each its bearing, height (degrees) and distance (km). */
     external fun outlines(handle: Long): FloatArray?
     /**

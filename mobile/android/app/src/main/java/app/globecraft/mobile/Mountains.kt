@@ -218,6 +218,8 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
     if (state.camera) AndroidView({ context -> TextureView(context).also(host::cameraReady) }, Modifier.fillMaxSize()) { host.zoomCamera(state.zoom) }
     val summits = rememberLabels()
     var high by remember { mutableIntStateOf(0) }
+    var sizing by remember { mutableStateOf(false) }
+    val window = Window(state.focal, high.toFloat(), 1f..MOST_ZOOM, { state.zoom }) { state.zoom = it }
     // Without the camera's word on its lens: a view of our own.
     LaunchedEffect(high, state.focal) { if (state.focal == 0f && high > 0) state.focal = plainFocal(high) }
     Canvas(
@@ -241,10 +243,10 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
             Words(state.place, 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
             Words(state.where, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
-            TrueSizeLine(state.focal * state.zoom)
+            TrueSizeLine(window)
         }
         Box(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
-            TrueSizeButton(state.focal, { state.zoom }, 1f..MOST_ZOOM) { state.zoom = it }
+            TrueSizeButton(window, sizing) { sizing = it }
         }
         val shape = RoundedCornerShape(30.dp)
         Column(
@@ -258,6 +260,7 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
                 .border(1.dp, Edge, shape),
         ) {
             state.picked?.let { TopCard(it, host) }
+            if (sizing) TrueSizePanel(window)
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { host.endMountains() }
                 HeadingRuler(state, Modifier.weight(1f).height(60.dp))
@@ -266,7 +269,7 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
             }
         }
     }
-    BackHandler { if (state.picked != null) state.picked = null else host.endMountains() }
+    BackHandler { if (sizing) sizing = false else if (state.picked != null) state.picked = null else host.endMountains() }
 }
 
 fun plainFocal(height: Int) = (height / 2 / kotlin.math.tan(Math.toRadians(PLAIN_VIEW_DEG / 2))).toFloat()
