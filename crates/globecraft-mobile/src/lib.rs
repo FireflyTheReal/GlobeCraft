@@ -58,6 +58,7 @@ mod layers;
 mod look;
 pub mod mesh;
 mod mountains;
+mod night;
 mod offline;
 pub mod overlays;
 mod places;
@@ -70,6 +71,7 @@ mod vectors;
 mod view;
 pub mod wind;
 
+pub use night::night_sky;
 pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.
@@ -334,6 +336,8 @@ pub struct Globe {
     looking: Option<look::Look>,
     /// The mountains round a place, while they are looked at.
     mountains: Option<mountains::Mountains>,
+    /// What the night sky asked for last.
+    night: night::Night,
     /// How far the phone is tilted sideways while looking around (degrees, its right
     /// side down positive): the view turns against it, so the horizon stays level.
     roll_deg: f64,
@@ -644,6 +648,7 @@ impl Globe {
             ground: ground::Ground::default(),
             looking: None,
             mountains: None,
+            night: night::Night::default(),
             roll_deg: 0.0,
             grid: false,
             atmosphere: true,

@@ -163,4 +163,65 @@
         <item>南</item>
         <item>西</item>
     </string-array>
+    <string name="night_sky">星空</string>
+    <string name="stars_seen">見える星：%s個</string>
+    <string name="no_stars">明るくて星は見えません</string>
+    <string name="sky_class">%1$s、ボートル%2$d</string>
+    <string name="sky_day">昼の光</string>
+    <string name="sky_twilight">薄明</string>
+    <string name="sky_moon">月明かり</string>
+    <string name="sky_light_unknown">光害データを読み込めないため、光害がないものとして表示しています</string>
+    <string name="constellations">星座</string>
+    <string name="constellation">星座</string>
+    <string name="brightest_star">最も明るい星：%s</string>
+    <string name="sky_below">地平線の下</string>
+    <string name="sky_stands">%2$sの空、高さ%1$d°</string>
+    <string name="sky_far_millions">距離%s百万km</string>
+    <string name="sky_far_km">距離%s km</string>
+    <string name="moon_lit">%d%%が輝いています</string>
+    <string name="star_far">%s光年</string>
+    <string name="star_suns">太陽の%s倍の明るさ</string>
+    <string name="star_hot">%s℃</string>
+    <string name="star_magnitude">%s等級</string>
+    <string name="star_kind">%1$s%2$s</string>
+    <string-array name="sky_kinds">
+        <item>非常に暗い空</item>
+        <item>田舎の空</item>
+        <item>郊外の空</item>
+        <item>街の空</item>
+        <item>都心の空</item>
+    </string-array>
+    <string-array name="sky_bodies">
+        <item>太陽</item>
+        <item>月</item>
+        <item>水星</item>
+        <item>金星</item>
+        <item>火星</item>
+        <item>木星</item>
+        <item>土星</item>
+    </string-array>
+    <string-array name="sky_articles">
+        <item>太陽</item>
+        <item>月</item>
+        <item>水星</item>
+        <item>金星</item>
+        <item>火星</item>
+        <item>木星</item>
+        <item>土星</item>
+    </string-array>
+    <string-array name="star_kinds">
+        <item>恒星</item>
+        <item>準巨星</item>
+        <item>巨星</item>
+        <item>超巨星</item>
+    </string-array>
+    <string-array name="star_colours">
+        <item>青い</item>
+        <item>青白い</item>
+        <item>白い</item>
+        <item>黄色い</item>
+        <item>オレンジ色の</item>
+        <item>赤い</item>
+    </string-array>
+    <string name="light_pollution">光害</string>
 </resources>

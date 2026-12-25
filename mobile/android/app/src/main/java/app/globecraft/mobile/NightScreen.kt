@@ -1,0 +1,214 @@
+package app.globecraft.mobile
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.rememberSplineBasedDecay
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import kotlin.math.tan
+
+/** What the night sky asks of the activity. */
+interface NightHost {
+    fun endNight()
+    /** The time shown changed: the sky anew. */
+    fun turnSky()
+    fun followPhone(on: Boolean)
+    fun showFigures(on: Boolean)
+    fun pickInSky(what: InSky?)
+    fun openArticle(url: String)
+}
+
+/** The view is this wide from top to bottom, degrees, and may be drawn this far apart. */
+private const val NIGHT_VIEW_DEG = 74.0
+private const val LEAST_ZOOM = 0.7f
+private const val MOST_SKY_ZOOM = 12f
+
+@Composable
+fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+    val lying = maxWidth > maxHeight
+    val cardMost = maxHeight * (if (lying) 0.42f else 0.36f)
+    val context = LocalContext.current
+    val points = stringArrayResource(R.array.compass_points)
+    val painter = remember(points) { SkyPainter(context.resources.getFont(R.font.barlow_semibold), points, context.resources.displayMetrics.density) }
+    LaunchedEffect(Unit) { snapshotFlow { ui.offset }.collect { night.turnSky() } }
+    val scope = rememberCoroutineScope()
+    val decay = rememberSplineBasedDecay<Offset>()
+    val glide = remember { arrayOfNulls<Job>(1) }
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
+            .pointerInput(Unit) {
+                lookGestures(state, begun = { glide[0]?.cancel() }) { speed ->
+                    // Let go in motion it glides on.
+                    glide[0] = scope.launch {
+                        var was = Offset.Zero
+                        AnimationState(Offset.VectorConverter, Offset.Zero, speed).animateDecay(decay) {
+                            state.drag(value.x - was.x, value.y - was.y)
+                            was = value
+                        }
+                    }
+                }
+            }
+            .pointerInput(painter) { detectTapGestures { at -> night.pickInSky(painter.at(at)) } },
+    ) { painter.draw(this, state) }
+    // Bright skies and names run under the title.
+    Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.6f), Color.Transparent))))
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.align(Alignment.TopStart).onGloballyPositioned { painter.title.set(0f, 0f, it.boundsInRoot().right, it.boundsInRoot().bottom) }.padding(start = 20.dp, top = 12.dp, end = 76.dp)) {
+            state.sky?.let { sky ->
+                Words(starsSeen(sky), 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
+                Words(kindOfSky(sky), 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (state.where.isNotEmpty()) Words(state.where, 16.sp, weight = FontWeight.Medium, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
+            state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 3, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
+        }
+        Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
+            QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
+            QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
+        }
+        val shape = RoundedCornerShape(30.dp)
+        Column(
+            Modifier
+                .align(if (lying) Alignment.BottomStart else Alignment.BottomCenter)
+                .padding(12.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(Ink)
+                .border(1.dp, Edge, shape),
+        ) {
+            state.card?.let { SkyCardView(it, night, Modifier.heightIn(max = cardMost)) }
+            if (ui.tray == Tray.TIME) DayTray(ui, host)
+            Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { night.endNight() }
+                TimeRuler(ui, host, Modifier.weight(1f), state.lat, state.lon)
+                PlayButton(ui.playing) { host.setPlaying(!ui.playing) }
+            }
+        }
+    }
+    BackHandler { if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+}
+
+/** One finger turns the view, two draw it nearer; [thrown] hears how fast it was let go. */
+private suspend fun PointerInputScope.lookGestures(state: NightState, begun: () -> Unit, thrown: (Offset) -> Unit) = awaitEachGesture {
+    val slop = viewConfiguration.touchSlop
+    awaitFirstDown(requireUnconsumed = false)
+    begun()
+    val tracker = VelocityTracker()
+    var moved = Offset.Zero
+    var dragging = false
+    var fingers = 1
+    while (true) {
+        val event = awaitPointerEvent()
+        val pressed = event.changes.count { it.pressed }
+        if (pressed == 0) break
+        val zoom = event.calculateZoom()
+        val pan = event.calculatePan()
+        moved += pan
+        if (!dragging && (moved.getDistance() > slop || pressed > 1)) dragging = true
+        if (!dragging) continue
+        if (pressed > 1) state.zoom = (state.zoom * zoom).coerceIn(LEAST_ZOOM, MOST_SKY_ZOOM)
+        // Two fingers draw it nearer without taking the view from the phone.
+        if (pressed == 1 || !state.following) state.drag(pan.x, pan.y)
+        if (pressed != fingers) tracker.resetTracking()
+        fingers = pressed
+        tracker.addPosition(event.changes[0].uptimeMillis, event.calculateCentroid())
+        event.changes.forEach { if (it.positionChanged()) it.consume() }
+    }
+    if (dragging && fingers == 1 && !state.following) {
+        val speed = tracker.calculateVelocity()
+        thrown(Offset(speed.x, speed.y))
+    }
+}
+
+/** How many stars show, to the ten or the hundred. */
+@Composable
+private fun starsSeen(sky: SkyNow): String {
+    val seen = sky.seen
+    val step = if (seen >= 1_000) 100 else if (seen >= 100) 10 else 1
+    return if (seen == 0) stringResource(R.string.no_stars) else stringResource(R.string.stars_seen, "%,d".format((seen.toFloat() / step).roundToInt() * step))
+}
+
+/** What sort of sky it is, and what brightens it now. */
+@Composable
+private fun kindOfSky(sky: SkyNow): String {
+    val bortle = sky.bortle
+    val kinds = stringArrayResource(R.array.sky_kinds)
+    val kind = kinds[when (bortle) { 1, 2 -> 0; 3, 4 -> 1; 5, 6 -> 2; 7, 8 -> 3; else -> 4 }]
+    val brighter = if (sky.darkest - sky.darkness < 0.5f) null else stringResource(
+        when { sky.sun > -0.8f -> R.string.sky_day; sky.sun > -18 -> R.string.sky_twilight; else -> R.string.sky_moon },
+    )
+    return listOfNotNull(stringResource(R.string.sky_class, kind, bortle), brighter).joinToString(" · ")
+}
+
+@Composable
+private fun SkyCardView(card: SkyCard, night: NightHost, modifier: Modifier) = Column(modifier.verticalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f).padding(top = 4.dp)) {
+            Words(card.title, 21.sp, Amber, FontWeight.SemiBold, lines = 2)
+            card.sub?.let { Words(it, 16.sp, lines = 2, modifier = Modifier.padding(top = 2.dp)) }
+        }
+        IconButton(Icons.CLOSE, stringResource(R.string.close), 52.dp, 48.dp, 20.dp) { night.pickInSky(null) }
+    }
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
+        for (line in card.lines) Words(line, 16.sp, Quiet, lines = 2, modifier = Modifier.padding(top = 2.dp))
+        card.article?.let { Words(it, 16.sp, lines = 12, modifier = Modifier.padding(top = 8.dp)) }
+        // The words are Wikipedia's (CC BY-SA 4.0): its name leads to the article.
+        card.url?.let { url ->
+            Box(Modifier.padding(top = 2.dp)) { LineButton("Wikipedia, CC BY-SA 4.0", Icons.OUT) { night.openArticle(url) } }
+        }
+    }
+}

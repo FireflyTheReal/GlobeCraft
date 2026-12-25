@@ -121,7 +121,10 @@ private fun MainActivity.askKey(id: String, name: String) = ask(name, "") { key 
 }
 
 internal fun MainActivity.credits(back: (() -> Unit)? = null) =
-    Page("credits", getString(R.string.credits), listOf(Line.Note(layersNow().optString("credits"))), back)
+    Page("credits", getString(R.string.credits), listOf(Line.Note(layersNow().optString("credits")), Line.Note("${getString(R.string.night_sky)}: $NIGHT_CREDITS")), back)
+
+/** Whose work the night sky is drawn from (`assets/stars/README.md`). */
+private const val NIGHT_CREDITS = "HYG Database, David Nash (CC BY-SA 4.0); d3-celestial, © 2015 Olaf Frohn (BSD-3-Clause); VIIRS, EOG, Hengl et al. (CC BY 4.0); NASA SVS; Wikipedia (CC BY-SA 4.0)"
 
 /** A line of text asked for in a dialog. */
 private fun MainActivity.ask(title: String, suggested: String, done: (String) -> Unit) {

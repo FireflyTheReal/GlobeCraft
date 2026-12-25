@@ -50,6 +50,11 @@ object GlobeNative {
     external fun meshIndices(handle: Long, part: Int): ShortArray?
     /** The mountains' outlines: how many points, then for each its bearing, height (degrees) and distance (km). */
     external fun outlines(handle: Long): FloatArray?
+    /**
+     * The sky over a place at a moment (Unix seconds), [cityMcd] of light from cities
+     * straight up; read by [SkyNow]. It needs no globe: any thread may ask.
+     */
+    external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double): IntArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }

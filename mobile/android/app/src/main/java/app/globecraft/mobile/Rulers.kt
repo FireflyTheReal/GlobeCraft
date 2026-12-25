@@ -111,7 +111,7 @@ private fun rememberGlide(share: Float = 1f, settle: suspend ScrollScope.() -> U
  * band is the day's light, or a trip in its colours. A tap opens the day's tray.
  */
 @Composable
-fun TimeRuler(ui: ChromeState, host: ChromeHost, modifier: Modifier) {
+fun TimeRuler(ui: ChromeState, host: ChromeHost, modifier: Modifier, lat: Double = ui.lat, lon: Double = ui.lon) {
     val now = rememberNow()
     val trip = ui.trip
     val measurer = rememberTextMeasurer()
@@ -159,10 +159,10 @@ fun TimeRuler(ui: ChromeState, host: ChromeHost, modifier: Modifier) {
         val first = at - middle / hourPx * HOUR
         val last = at + middle / hourPx * HOUR
         if (trip == null) {
-            // The light where the globe is looked at.
+            // The light at the place: where the globe is looked at.
             var from = floor(first / LIGHT_STEP) * LIGHT_STEP
             while (from < last) {
-                band(from, from + LIGHT_STEP, light(from + LIGHT_STEP / 2, ui.lat, ui.lon))
+                band(from, from + LIGHT_STEP, light(from + LIGHT_STEP / 2, lat, lon))
                 from += LIGHT_STEP
             }
         } else {

@@ -290,6 +290,12 @@ private val ForestLoss = Symbol(
     "",
     "M30 19v18c-4 2-8 5-10 8h36c-2-3-6-6-10-8V19M30 19a8 3.500 0 1 0 16 0 8 3.500 0 1 0-16 0",
 )
+/** A town under the dome of its own light. */
+private val LightPollution = Symbol(
+    0xFF27304F, 0xFFF2A53C, 0xFF27304F,
+    "M9 46a29 29 0 0 1 58 0z",
+    "M20 46V37h9v9M33 46V29h10v17M47 46V35h9v11",
+)
 private val PowerPlants = Symbol(
     0xFF5B5F70, 0xFFFFFFFF, 0xFFFFFFFF,
     "M14 44V28l11 6v-6l11 6v-6l11 6 2-24h7l3 34z",
@@ -370,6 +376,7 @@ private val SYMBOLS = mapOf(
     "lib:ozone" to Ozone,
     "lib:forest_loss" to ForestLoss,
     "lib:power_plants" to PowerPlants,
+    "lib:light_pollution" to LightPollution,
 )
 
 fun symbolOf(id: String): Symbol = SYMBOLS[id] ?: Other

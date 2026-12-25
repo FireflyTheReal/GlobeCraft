@@ -272,10 +272,7 @@ private fun TopCard(top: Top, host: MountainsHost) = Row(
 
 fun topLine(top: Top, points: Array<String>): String {
     val far = if (top.km < 10) "%.1f km".format(top.km) else "${top.km.roundToInt()} km"
-    val eighth = (top.bearing / 45f).roundToInt() % 8
-    // Between two: both, that of north and south first.
-    val way = if (eighth % 2 == 0) points[eighth / 2] else points[if (eighth in 3..5) 2 else 0] + points[if (eighth < 4) 1 else 3]
-    return listOfNotNull(top.metres?.let { "%,d m".format(it) }, far, way).joinToString(" · ")
+    return listOfNotNull(top.metres?.let { "%,d m".format(it) }, far, way(top.bearing, points)).joinToString(" · ")
 }
 
 /** The directions as a ruler: what the phone points to stands in its middle. */

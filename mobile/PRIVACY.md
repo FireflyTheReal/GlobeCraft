@@ -26,6 +26,8 @@ viewed (a tile's position).
 | Tropical cyclones | GDACS | nothing but the request |
 | Webcams and street-level photos | each camera's or photo's own service | the area in view, the picture picked |
 | Everything under Sea, Hazards and Earth data | the service named with the layer | the tiles in view |
+| Light pollution, for its map and the night sky | GlobeCraft's archive on GitHub | the tiles in view, or the one you stand on (about 300 km wide) |
+| What a star is, picked in the night sky | Wikipedia in your language | the title of its article |
 | Clouds | Matt Eason's Live Cloud Maps | nothing but the request |
 | Rain radar | RainViewer | nothing but the request |
 
@@ -41,8 +43,8 @@ saved, looked into or sent.
 
 ## Your location
 
-The app asks for your location only when you tap My Location or open the mountain view. It is used on the device
-to put you on the globe, to draw the mountains round you, to work out when the space station passes over you, and to turn
+The app asks for your location only when you tap My Location or open the mountain view or the night sky. It is used on the device
+to put you on the globe, to draw the mountains and the stars round you, to work out when the space station passes over you, and to turn
 the compass's magnetic north into true north. It is
 never sent anywhere: the pass prediction runs on the device from CelesTrak's published
 orbit. Search results do not use your location.

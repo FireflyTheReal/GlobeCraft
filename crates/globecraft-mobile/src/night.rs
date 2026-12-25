@@ -1,0 +1,275 @@
+//! The night sky for the host to draw: what shows over a place at a moment
+//! ([`night_sky`], which needs no globe and runs on any thread), what is known of a star
+//! picked there, and how bright cities make the sky.
+use crate::{Globe, jobs::Slot};
+use globecraft_core::celestial::SkyBodyKind;
+use globecraft_data::encyclopedia::{self, Beginning};
+use globecraft_data::light_pollution;
+use globecraft_data::night_sky::{CONSTELLATIONS, Constellation, Kind, STARS, constellation};
+use globecraft_render::night_sky::{
+    Direction, NightSky, PICTURE_COLUMNS, Watcher, night_sky as sky_over, star_colour,
+};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// The sky's picture: half a degree a row.
+const PICTURE_ROWS: usize = 184;
+/// Without an answer (no network) the map is asked again this much later.
+const AGAIN_AFTER: Duration = Duration::from_secs(20);
+/// A place this near the last one has the same sky glow, degrees.
+const SAME_PLACE_DEG: f64 = 0.02;
+
+/// The sky `watcher` sees as the host reads it: whole numbers, those with a point as
+/// their bits. `darkness, darkest, faintest`; how many stars, bodies, lines, names,
+/// picture columns and rows there are; then
+/// - for each star its index, bearing, height, magnitudes over the faintest, colour;
+/// - for each body its kind (0 the Sun, 1 the Moon, then the planets outwards), bearing,
+///   height, magnitude, magnitudes over the faintest, lit share, where its light comes
+///   from, its distance in km;
+/// - for each line its constellation, and the bearing and height of both ends;
+/// - for each constellation the bearing and height of its name;
+/// - the picture (`NightSky::picture`), a colour a pixel.
+pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
+    let Ok(sky) = sky_over(watcher) else {
+        return Vec::new();
+    };
+    let NightSky {
+        stars,
+        bodies,
+        lines,
+        names,
+        ..
+    } = &sky;
+    let mut flat = Flat(Vec::with_capacity(
+        PICTURE_COLUMNS * PICTURE_ROWS + 5 * stars.len() + 5 * lines.len() + 512,
+    ));
+    for value in [sky.darkness, sky.darkest, sky.faintest] {
+        flat.number(value as f32);
+    }
+    for count in [
+        stars.len(),
+        bodies.len(),
+        lines.len(),
+        names.len(),
+        PICTURE_COLUMNS,
+        PICTURE_ROWS,
+    ] {
+        flat.0.push(count as i32);
+    }
+    for star in stars {
+        flat.0.push(star.index as i32);
+        flat.direction(star.at);
+        flat.number(star.over_faintest);
+        let colour = star_colour(STARS[star.index].colour_index) * 255.0;
+        flat.colour(colour.to_array().map(|channel| channel as u8));
+    }
+    for body in bodies {
+        flat.0.push(body.kind.map_or(0, kind_code));
+        flat.direction(body.at);
+        for value in [
+            body.magnitude,
+            body.over_faintest,
+            body.lit,
+            body.lit_towards,
+            body.distance_km as f32,
+        ] {
+            flat.number(value);
+        }
+    }
+    for (constellation, ends) in lines {
+        flat.0.push(*constellation as i32);
+        ends.iter().for_each(|end| flat.direction(*end));
+    }
+    names.iter().for_each(|name| flat.direction(*name));
+    for colour in sky.picture(PICTURE_ROWS) {
+        flat.colour(colour);
+    }
+    flat.0
+}
+
+struct Flat(Vec<i32>);
+
+impl Flat {
+    fn number(&mut self, value: f32) {
+        self.0.push(value.to_bits().cast_signed());
+    }
+    fn direction(&mut self, at: Direction) {
+        self.number(at.bearing);
+        self.number(at.up);
+    }
+    fn colour(&mut self, [red, green, blue]: [u8; 3]) {
+        self.0.push(i32::from_be_bytes([255, red, green, blue]));
+    }
+}
+
+fn kind_code(kind: SkyBodyKind) -> i32 {
+    match kind {
+        SkyBodyKind::Moon => 1,
+        SkyBodyKind::Mercury => 2,
+        SkyBodyKind::Venus => 3,
+        SkyBodyKind::Mars => 4,
+        SkyBodyKind::Jupiter => 5,
+        SkyBodyKind::Saturn => 6,
+    }
+}
+
+/// How bright cities make the sky over the place last asked about, and the article read
+/// last.
+#[derive(Default)]
+pub(crate) struct Night {
+    at: Option<(f64, f64)>,
+    asked: Option<Instant>,
+    city: Slot<Option<f64>>,
+    city_mcd: Option<f64>,
+    waiting: bool,
+    title: String,
+    article: Slot<Option<Beginning>>,
+}
+
+impl Globe {
+    /// How much light cities add straight up over a place, `{"mcd"}` or, until it is
+    /// known, `{"loading"}`.
+    pub(crate) fn city_light(&mut self, lat: f64, lon: f64) -> Value {
+        let night = &mut self.night;
+        let near = |(old_lat, old_lon): (f64, f64)| {
+            (old_lat - lat).abs() < SAME_PLACE_DEG && (old_lon - lon).abs() < SAME_PLACE_DEG
+        };
+        if !night.at.is_some_and(near) {
+            // The answer for the place before is not for this one.
+            (night.at, night.city, night.city_mcd) = (Some((lat, lon)), Slot::default(), None);
+            (night.asked, night.waiting) = (None, false);
+        }
+        if let Some(answer) = night.city.take() {
+            (night.city_mcd, night.waiting) = (answer, false);
+        }
+        let due = night
+            .asked
+            .is_none_or(|asked| asked.elapsed() > AGAIN_AFTER);
+        if night.city_mcd.is_none() && !night.waiting && due {
+            (night.asked, night.waiting) = (Some(Instant::now()), true);
+            let out = night.city.clone();
+            self.runtime.spawn(async move {
+                let answer = light_pollution::over(lat, lon).await;
+                if let Err(error) = &answer {
+                    globecraft_data::log_line!("light pollution: {error}");
+                }
+                out.put(answer.ok());
+            });
+        }
+        match self.night.city_mcd {
+            Some(mcd) => json!({ "mcd": mcd }),
+            None => json!({ "loading": self.night.waiting }),
+        }
+    }
+
+    /// The names of the stars that have one (`[index, name]`), and of the constellations
+    /// (`[name, rank]`), in the globe's language.
+    pub(crate) fn sky_names(&self) -> Value {
+        let named = STARS.iter().enumerate();
+        let named = named.filter(|(_, star)| !star.name.is_empty());
+        let stars: Vec<Value> = named
+            .map(|(index, star)| json!([index, star.name]))
+            .collect();
+        let all = CONSTELLATIONS.iter();
+        let constellations: Vec<Value> = all
+            .map(|one| json!([one.name(self.lang), one.rank]))
+            .collect();
+        json!({ "stars": stars, "constellations": constellations })
+    }
+
+    /// What is known of a star of the table.
+    pub(crate) fn star(&self, index: usize) -> Option<Value> {
+        let star = STARS.get(index)?;
+        let place = constellation(star.constellation).map(|one| one.name(self.lang));
+        Some(json!({
+            "name": star.name,
+            "letter": star.letter,
+            "code": star.constellation,
+            "constellation": place,
+            "hipparcos": star.hipparcos,
+            "magnitude": star.magnitude,
+            "light_years": star.light_years,
+            "suns": star.suns,
+            "kelvins": star.kelvins(),
+            "colour": star.colour_name(),
+            "kind": match star.kind() {
+                Kind::MainSequence => "main",
+                Kind::Subgiant => "subgiant",
+                Kind::Giant => "giant",
+                Kind::Supergiant => "supergiant",
+            },
+            "article": star.article(self.lang),
+        }))
+    }
+
+    /// What is told of a constellation: its Latin name and its brightest star.
+    pub(crate) fn constellation(&self, index: usize) -> Option<Value> {
+        let one: &Constellation = CONSTELLATIONS.get(index)?;
+        let brightest = STARS
+            .iter()
+            .position(|star| star.constellation == one.code)?;
+        let latin = one.name(globecraft_core::language::Lang::En);
+        Some(json!({
+            "name": one.name(self.lang),
+            "latin": latin,
+            "brightest": brightest,
+            "brightest_name": STARS[brightest].name,
+            "article": one.article(self.lang),
+        }))
+    }
+
+    /// The beginning of an article of the globe's language: `{"text", "url"}`, empty when
+    /// there is none; nothing while it is awaited.
+    pub(crate) fn article(&mut self, title: &str) -> Option<Value> {
+        if self.night.title != title {
+            title.clone_into(&mut self.night.title);
+            self.night.article = Slot::default();
+            let (out, lang, title) = (self.night.article.clone(), self.lang, title.to_owned());
+            self.runtime.spawn(async move {
+                let answer = encyclopedia::beginning(lang, &title).await;
+                out.put(answer.unwrap_or_else(|error| {
+                    globecraft_data::log_line!("article {title}: {error}");
+                    None
+                }));
+            });
+        }
+        let answer = self.night.article.take()?;
+        // Asked again, it is read again.
+        self.night.title.clear();
+        Some(answer.map_or_else(
+            || json!({}),
+            |beginning| json!({ "text": beginning.text, "url": beginning.url }),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sky_is_told_as_long_as_its_counts_say() {
+        // Jena on 10 December 2026, 21:00 UTC.
+        let flat = night_sky(&Watcher {
+            lat: 50.927,
+            lon: 11.589,
+            height_m: 150.0,
+            unix: 1_796_936_400.0,
+            city_mcd: 1.0,
+        });
+        let number = |at: usize| f32::from_bits(flat[at].cast_unsigned());
+        assert!((19.0..20.5).contains(&number(0)), "{}", number(0));
+        let counts: Vec<usize> = flat[3..9].iter().map(|count| *count as usize).collect();
+        let [stars, bodies, lines, names, columns, rows] = counts[..] else {
+            panic!("{counts:?}");
+        };
+        assert!(stars > 100 && lines > 100, "{counts:?}");
+        assert_eq!((bodies, names), (7, CONSTELLATIONS.len()));
+        let long = 9 + 5 * stars + 8 * bodies + 5 * lines + 2 * names + columns * rows;
+        assert_eq!(flat.len(), long);
+        // The brightest first: Sirius has risen.
+        assert_eq!(STARS[flat[9] as usize].name, "Sirius");
+        // The picture's last pixel is opaque.
+        assert_eq!(flat[long - 1].cast_unsigned() >> 24, 255);
+    }
+}

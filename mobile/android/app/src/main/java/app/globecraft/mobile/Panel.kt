@@ -201,7 +201,7 @@ private fun Note(text: String) = Words(text, 16.sp, Quiet, lines = 6, modifier =
 // --- Time -------------------------------------------------------------------------
 
 @Composable
-private fun DayTray(ui: ChromeState, host: ChromeHost) = Column {
+fun DayTray(ui: ChromeState, host: ChromeHost) = Column {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val step = { days: Int -> host.setPlaying(false); host.setOffset(ui.offset + days * 86_400.0, sliding = false) }
         IconButton(Icons.BACK, stringResource(R.string.day_before), 44.dp, 48.dp, 20.dp) { step(-1) }

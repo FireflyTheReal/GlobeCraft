@@ -97,6 +97,7 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
                     wake()
                     showViewshed()
                 },
+                Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
                 Act(getString(R.string.share), Icons.SHARE) {
                     shareText("$spot\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f".format(Locale.ROOT, lat, lon), name)
                 },

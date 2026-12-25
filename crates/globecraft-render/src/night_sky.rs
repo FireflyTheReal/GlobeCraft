@@ -1,0 +1,621 @@
+//! The sky over a place at a moment, as someone standing there sees it: how bright it is
+//! in every direction by twilight, the Moon, cities and its own faint light, and the
+//! stars that still show against it. A town hides all but the brightest; in the
+//! mountains without a moon some 4,000 are seen.
+//!
+//! Brightness is reckoned in mcd/m². Twilight at the zenith after Patat et al. (2006),
+//! moonlight after Krisciunas and Schaefer (1991), the faintest star seen after
+//! Schaefer (1990), the airmass after Kasten and Young (1989).
+use glam::{DMat3, DVec3, Vec3};
+use globecraft_core::celestial::{CelestialFrame, CelestialTimeError, SkyBodyKind, equatorial_uv};
+use globecraft_core::earth_model::EarthModel;
+use globecraft_core::{EARTH_RADIUS_KM, math::ll_to_v3};
+use globecraft_data::light_pollution::{NATURAL_MCD, luminance, magnitudes};
+use globecraft_data::night_sky::{CONSTELLATIONS, MILKY_WAY, STARS};
+
+/// Who looks: where, how high (metres), when (Unix seconds), and how bright cities make
+/// the sky straight up there (mcd/m²).
+#[derive(Clone, Copy, Debug)]
+pub struct Watcher {
+    pub lat: f64,
+    pub lon: f64,
+    pub height_m: f64,
+    pub unix: f64,
+    pub city_mcd: f64,
+}
+
+/// A direction: the bearing from north and the height over the level, degrees.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Direction {
+    pub bearing: f32,
+    pub up: f32,
+}
+
+/// A star that shows.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenStar {
+    /// Its place in [`STARS`].
+    pub index: usize,
+    pub at: Direction,
+    /// How many magnitudes brighter it is than the faintest seen there.
+    pub over_faintest: f32,
+}
+
+/// The Sun, the Moon or a planet; those under the horizon, too.
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    /// `None`: the Sun.
+    pub kind: Option<SkyBodyKind>,
+    pub at: Direction,
+    pub magnitude: f32,
+    pub distance_km: f64,
+    /// As [`SeenStar::over_faintest`].
+    pub over_faintest: f32,
+    /// The share of its disc the Sun lights, and which way its lit side faces: degrees
+    /// clockwise from up.
+    pub lit: f32,
+    pub lit_towards: f32,
+}
+
+/// The air's colours are told on this many bearings and at these heights, degrees.
+pub const AIR_BEARINGS: usize = 48;
+pub const AIR_HEIGHTS: [f32; 12] = [
+    -2.0, 0.0, 2.0, 5.0, 9.0, 14.0, 21.0, 30.0, 41.0, 54.0, 70.0, 90.0,
+];
+
+/// The sky over a watcher.
+pub struct NightSky {
+    pub stars: Vec<SeenStar>,
+    /// The Sun first, then the Moon and the planets.
+    pub bodies: Vec<Body>,
+    /// The constellations' lines, from one end to the other, each with its place in
+    /// [`CONSTELLATIONS`].
+    pub lines: Vec<(usize, [Direction; 2])>,
+    /// Where each of [`CONSTELLATIONS`] has its name.
+    pub names: Vec<Direction>,
+    /// The air's colour (0 to 1), height by height from [`AIR_HEIGHTS`], in each all
+    /// round from north.
+    pub air: Vec<Vec3>,
+    /// How dark it is straight up, magnitudes a square arcsecond: now, and on a night
+    /// there without a moon.
+    pub darkness: f64,
+    pub darkest: f64,
+    /// The faintest star seen straight up.
+    pub faintest: f64,
+    /// From the watcher's east, north and up to the stars' own axes.
+    pub to_stars: DMat3,
+}
+
+/// How bright the Milky Way's brightest part shows in the darkest sky (0 to 1).
+const MILKY_WAY_GLOW: f32 = 0.4;
+const MILKY_WAY_COLOUR: Vec3 = Vec3::new(0.82, 0.88, 1.0);
+/// The Milky Way's table: columns and rows, two degrees each.
+const MILKY_WAY_SIZE: (usize, usize) = (180, 90);
+
+impl NightSky {
+    /// The sky without its stars as a picture, a degree a column from north round and
+    /// `rows` of them from the zenith down to the first of [`AIR_HEIGHTS`]: its colour,
+    /// and the Milky Way where the sky is dark enough.
+    pub fn picture(&self, rows: usize) -> Vec<[u8; 3]> {
+        let (highest, lowest) = (AIR_HEIGHTS[AIR_HEIGHTS.len() - 1], AIR_HEIGHTS[0]);
+        // Against twice the light it shows less than half.
+        let shows = (NATURAL_MCD / luminance(self.darkness)).powf(1.3) as f32;
+        let mut picture = Vec::with_capacity(PICTURE_COLUMNS * rows);
+        for row in 0..rows {
+            let up = highest - (row as f32 + 0.5) / rows as f32 * (highest - lowest);
+            // Low down the air dims it.
+            let clear = (up.to_radians().sin().max(0.0) * 1.6).min(1.0);
+            for column in 0..PICTURE_COLUMNS {
+                let at = Direction {
+                    bearing: column as f32 + 0.5,
+                    up,
+                };
+                let mut colour = self.air_at(at);
+                if shows * clear > 0.02 {
+                    let band = milky_way(self.to_stars * local(at));
+                    colour += MILKY_WAY_COLOUR * (MILKY_WAY_GLOW * shows * clear * band);
+                }
+                let bytes = (colour.min(Vec3::ONE) * 255.0 + 0.5).to_array();
+                picture.push(bytes.map(|channel| channel as u8));
+            }
+        }
+        picture
+    }
+
+    /// The air's colour between its four nearest known ones.
+    fn air_at(&self, at: Direction) -> Vec3 {
+        let above = AIR_HEIGHTS.iter().position(|up| *up >= at.up);
+        let above = above.unwrap_or(AIR_HEIGHTS.len() - 1).max(1);
+        let (low, high) = (AIR_HEIGHTS[above - 1], AIR_HEIGHTS[above]);
+        let up = ((at.up - low) / (high - low)).clamp(0.0, 1.0);
+        let round = at.bearing / 360.0 * AIR_BEARINGS as f32;
+        let (first, on) = (round as usize % AIR_BEARINGS, round.fract());
+        let known = |height: usize, bearing: usize| {
+            self.air[height * AIR_BEARINGS + bearing % AIR_BEARINGS]
+        };
+        let row = |height: usize| known(height, first).lerp(known(height, first + 1), on);
+        row(above - 1).lerp(row(above), up)
+    }
+}
+
+/// The columns of [`NightSky::picture`].
+pub const PICTURE_COLUMNS: usize = 360;
+
+/// The Milky Way's brightness (0 to 1) in a direction on the stars' axes.
+fn milky_way(direction: DVec3) -> f32 {
+    let (columns, rows) = MILKY_WAY_SIZE;
+    let uv = equatorial_uv(direction).as_vec2();
+    let (x, y) = (uv.x * columns as f32 - 0.5, uv.y * rows as f32 - 0.5);
+    let known = |column: f32, row: f32| {
+        let column = column.rem_euclid(columns as f32) as usize % columns;
+        let row = row.clamp(0.0, rows as f32 - 1.0) as usize;
+        f32::from(MILKY_WAY[row * columns + column]) / 255.0
+    };
+    let (left, top) = (x.floor(), y.floor());
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let row = |row: f32| mix(known(left, row), known(left + 1.0, row), x - left);
+    mix(row(top), row(top + 1.0), y - top)
+}
+
+/// A star's colour (0 to 1) by its colour index B−V.
+pub fn star_colour(index: Option<f32>) -> Vec3 {
+    const COLOURS: [(f32, [f32; 3]); 7] = [
+        (-0.3, [0.66, 0.76, 1.0]),
+        (0.0, [0.82, 0.88, 1.0]),
+        (0.4, [0.98, 0.98, 1.0]),
+        (0.65, [1.0, 0.96, 0.89]),
+        (1.0, [1.0, 0.87, 0.7]),
+        (1.5, [1.0, 0.77, 0.52]),
+        (2.0, [1.0, 0.68, 0.42]),
+    ];
+    let index = index.unwrap_or(0.4);
+    let above = COLOURS.iter().position(|(at, _)| *at >= index);
+    let above = above.unwrap_or(COLOURS.len() - 1).max(1);
+    let ((from, low), (to, high)) = (COLOURS[above - 1], COLOURS[above]);
+    let on = ((index - from) / (to - from)).clamp(0.0, 1.0);
+    Vec3::from(low).lerp(Vec3::from(high), on)
+}
+
+/// A star this much fainter than the faintest is still told, for a smooth fading.
+const FADING_MAGNITUDES: f64 = 0.4;
+/// How many magnitudes clear air over the sea takes from a star at the zenith, by the
+/// height of the ground (metres): `least + rest · e^(−height / scale)`.
+const EXTINCTION: (f64, f64, f64) = (0.1, 0.23, 1_300.0);
+
+fn extinction(height_m: f64) -> f64 {
+    let (least, rest, scale) = EXTINCTION;
+    least + rest * (-height_m.max(0.0) / scale).exp()
+}
+
+/// How many times the air of the zenith lies in a direction this high (degrees).
+fn airmass(up: f64) -> f64 {
+    let up = up.max(-1.0);
+    1.0 / (up.to_radians().sin() + 0.50572 * (up + 6.07995).powf(-1.6364))
+}
+
+/// How much higher the air lifts what stands `up` degrees high (Sæmundsson).
+fn refraction(up: f64) -> f64 {
+    if up < -2.0 {
+        return 0.0;
+    }
+    1.02 / 60.0 / (up + 10.3 / (up + 5.11)).to_radians().tan()
+}
+
+/// The sky's brightness straight up with the Sun `sun_up` degrees high, by daylight
+/// alone: astronomers' magnitudes between these heights.
+const TWILIGHT: [(f64, f64); 11] = [
+    (-18.0, 28.0),
+    (-15.0, 22.5),
+    (-12.0, 19.67),
+    (-10.0, 18.0),
+    (-8.0, 15.88),
+    (-6.0, 13.3),
+    (-5.0, 11.84),
+    (-3.0, 9.2),
+    (0.0, 6.4),
+    (10.0, 4.7),
+    (45.0, 3.8),
+];
+
+fn daylight_mcd(sun_up: f64) -> f64 {
+    if sun_up <= TWILIGHT[0].0 {
+        return 0.0;
+    }
+    let after = TWILIGHT.iter().position(|(up, _)| *up >= sun_up);
+    let magnitude = match after {
+        Some(n) => {
+            let ((from, dark), (to, bright)) = (TWILIGHT[n - 1], TWILIGHT[n]);
+            dark + (bright - dark) * (sun_up - from) / (to - from)
+        }
+        None => TWILIGHT[TWILIGHT.len() - 1].1,
+    };
+    luminance(magnitude)
+}
+
+/// How much brighter twilight is towards the Sun and low than straight up.
+fn towards_the_sun(up: f64, from_sun_bearing_deg: f64) -> f64 {
+    let low = (1.0 - up.clamp(0.0, 90.0) / 90.0).powi(2);
+    let facing = from_sun_bearing_deg.to_radians().cos();
+    10f64.powf(0.4 * low * (1.0 + 1.6 * facing))
+}
+
+/// How much brighter a city's glow is this high than straight up.
+fn city_glow(up: f64) -> f64 {
+    let depth = |up: f64| 1.0 / (up.to_radians().sin() + 0.15).powf(0.9);
+    depth(up.clamp(0.0, 90.0)) / depth(90.0)
+}
+
+/// The Moon's light in the sky: `phase` degrees from full, `apart` degrees from the
+/// Moon, looking `up` high with the Moon at `moon_up`; mcd/m².
+fn moonlight_mcd(phase: f64, apart: f64, up: f64, moon_up: f64, extinction: f64) -> f64 {
+    if moon_up < -0.5 {
+        return 0.0;
+    }
+    let shine = 10f64.powf(-0.4 * (3.84 + 0.026 * phase + 4e-9 * phase.powi(4)));
+    let scattered = 10f64.powf(5.36) * (1.06 + apart.to_radians().cos().powi(2))
+        + 10f64.powf(6.15 - apart / 40.0);
+    let through = |up: f64| 10f64.powf(-0.4 * extinction * airmass(up));
+    let nanolamberts = scattered * shine * through(moon_up) * (1.0 - through(up));
+    nanolamberts * MCD_PER_NANOLAMBERT
+}
+const MCD_PER_NANOLAMBERT: f64 = 3.183e-3;
+
+/// The faintest star the eye sees against a sky this bright, magnitudes: after
+/// Schaefer (1990) with the eye adapted to the dark, and by the cones in twilight.
+/// There, few find a star at the very limit: up to a magnitude is taken off.
+fn faintest(sky_mcd: f64) -> f64 {
+    let nanolamberts = sky_mcd / MCD_PER_NANOLAMBERT;
+    let twilight = nanolamberts > CONES_FROM_NANOLAMBERTS;
+    // The least light seen against black, and how the sky raises it (powers of ten).
+    let (least, raised) = if twilight {
+        (-8.35, -5.9)
+    } else {
+        (-9.8, -1.9)
+    };
+    let times = 1.0 + (10f64.powf(raised) * nanolamberts).sqrt();
+    let hard_to_find = (nanolamberts / CONES_FROM_NANOLAMBERTS).log10() / 2.0;
+    -16.57 - 2.5 * least - 5.0 * times.log10() - hard_to_find.clamp(0.0, 1.0)
+}
+/// In a sky brighter than this the cones see.
+const CONES_FROM_NANOLAMBERTS: f64 = 1_479.0;
+
+/// The glow of a sky this bright (mcd/m²) on the screen, 0 to 1: the eye adapts, a
+/// thousand times the light looks some ten times as bright.
+fn glow(mcd: f64) -> f32 {
+    (0.27 * (mcd / (mcd + 6.0)).powf(0.6)) as f32
+}
+const CITY_COLOUR: Vec3 = Vec3::new(1.0, 0.74, 0.5);
+const MOON_COLOUR: Vec3 = Vec3::new(0.6, 0.74, 1.0);
+/// The darkest sky is not black.
+const NIGHT_COLOUR: Vec3 = Vec3::new(0.018, 0.026, 0.05);
+
+/// Turns directions fixed to the Earth into a watcher's.
+struct Level {
+    east: DVec3,
+    north: DVec3,
+    up: DVec3,
+}
+
+impl Level {
+    fn at(lat: f64, lon: f64) -> Self {
+        let up = ll_to_v3(lat, lon);
+        let east = DVec3::Z.cross(up).normalize_or(DVec3::Y);
+        Self {
+            east,
+            north: up.cross(east),
+            up,
+        }
+    }
+
+    fn local(&self, earth_fixed: DVec3) -> DVec3 {
+        DVec3::new(
+            earth_fixed.dot(self.east),
+            earth_fixed.dot(self.north),
+            earth_fixed.dot(self.up),
+        )
+    }
+
+    /// Where a unit direction is seen, lifted by the air.
+    fn seen(&self, earth_fixed: DVec3) -> Direction {
+        let local = self.local(earth_fixed);
+        let up = local.z.clamp(-1.0, 1.0).asin().to_degrees();
+        Direction {
+            bearing: local.x.atan2(local.y).to_degrees().rem_euclid(360.0) as f32,
+            up: (up + refraction(up)) as f32,
+        }
+    }
+}
+
+/// How bright the sky is in every direction.
+struct Brightness {
+    sun: Direction,
+    moon: Option<(DVec3, f64, f64)>,
+    city_mcd: f64,
+    extinction: f64,
+}
+
+impl Brightness {
+    /// Twilight, the Moon's light and the cities', mcd/m².
+    fn parts(&self, at: Direction) -> [f64; 3] {
+        let up = f64::from(at.up);
+        let from_sun = f64::from(at.bearing - self.sun.bearing);
+        let daylight = daylight_mcd(f64::from(self.sun.up)) * towards_the_sun(up, from_sun);
+        let moonlight = self.moon.map_or(0.0, |(moon, moon_up, phase)| {
+            let apart = local(at).angle_between(moon).to_degrees();
+            moonlight_mcd(phase, apart, up.max(0.5), moon_up, self.extinction)
+        });
+        [daylight, moonlight, self.city_mcd * city_glow(up)]
+    }
+
+    fn all(&self, at: Direction) -> f64 {
+        NATURAL_MCD + self.parts(at).iter().sum::<f64>()
+    }
+
+    /// How many magnitudes something of this `magnitude` is over the faintest seen.
+    fn over_faintest(&self, magnitude: f64, at: Direction) -> f64 {
+        let deep = airmass(f64::from(at.up)) - 1.0;
+        faintest(self.all(at)) - magnitude - self.extinction * deep
+    }
+}
+
+fn local(at: Direction) -> DVec3 {
+    let (sin_up, cos_up) = f64::from(at.up).to_radians().sin_cos();
+    let (east, north) = f64::from(at.bearing).to_radians().sin_cos();
+    DVec3::new(cos_up * east, cos_up * north, sin_up)
+}
+
+/// The sky `watcher` sees.
+pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
+    let frame = CelestialFrame::at_unix(watcher.unix)?;
+    let level = Level::at(watcher.lat, watcher.lon);
+    let geometry = EarthModel::default().geometry();
+    let stands_km = geometry.position(watcher.lat, watcher.lon) * EARTH_RADIUS_KM;
+    let sun_km = frame.earth_fixed(frame.sun_km().unwrap_or(DVec3::X * 1.496e8)) - stands_km;
+    let sun = level.seen(sun_km.normalize());
+    let mut bodies = vec![Body {
+        kind: None,
+        at: sun,
+        magnitude: -26.7,
+        distance_km: sun_km.length(),
+        over_faintest: f32::MAX,
+        lit: 1.0,
+        lit_towards: 0.0,
+    }];
+    for body in frame.sky_bodies() {
+        let to = frame.earth_fixed(body.position_km) - stands_km;
+        let at = level.seen(to.normalize());
+        // The angle at the body between the Sun and the watcher.
+        let phase = (sun_km - to).angle_between(-to);
+        let (there, sunward) = (local(at), level.local((sun_km - to).normalize()));
+        let right = there.cross(DVec3::Z).normalize_or_zero();
+        let above = right.cross(there);
+        bodies.push(Body {
+            kind: Some(body.kind),
+            at,
+            magnitude: body.magnitude as f32,
+            distance_km: to.length(),
+            over_faintest: 0.0,
+            lit: ((1.0 + phase.cos()) / 2.0) as f32,
+            lit_towards: sunward.dot(right).atan2(sunward.dot(above)).to_degrees() as f32,
+        });
+    }
+    let moon = (bodies.iter()).find(|body| body.kind == Some(SkyBodyKind::Moon));
+    let extinction = extinction(watcher.height_m);
+    let brightness = Brightness {
+        sun,
+        moon: moon.map(|moon| {
+            let phase = f64::from(2.0 * moon.lit - 1.0).acos().to_degrees();
+            (local(moon.at), f64::from(moon.at.up), phase)
+        }),
+        city_mcd: watcher.city_mcd.max(0.0),
+        extinction,
+    };
+    for body in &mut bodies[1..] {
+        body.over_faintest = brightness.over_faintest(f64::from(body.magnitude), body.at) as f32;
+    }
+    let stars = STARS
+        .iter()
+        .enumerate()
+        .filter_map(|(index, star)| {
+            let at = level.seen(frame.earth_fixed(star.direction));
+            if at.up < 0.0 {
+                return None;
+            }
+            let over_faintest = brightness.over_faintest(f64::from(star.magnitude), at);
+            (over_faintest > -FADING_MAGNITUDES).then_some(SeenStar {
+                index,
+                at,
+                over_faintest: over_faintest as f32,
+            })
+        })
+        .collect();
+    let see = |place: &DVec3| level.seen(frame.earth_fixed(*place));
+    let lines = CONSTELLATIONS
+        .iter()
+        .enumerate()
+        .flat_map(|(index, one)| one.lines.iter().map(move |line| (index, line)))
+        .flat_map(|(index, line)| line.windows(2).map(move |ends| (index, ends)))
+        .map(|(index, ends)| (index, [see(&ends[0]), see(&ends[1])]))
+        .filter(|(_, [a, b])| a.up > 0.0 || b.up > 0.0)
+        .collect();
+    let zenith = Direction {
+        bearing: 0.0,
+        up: 90.0,
+    };
+    let now_mcd = brightness.all(zenith);
+    let axes = [level.east, level.north, level.up].map(|axis| frame.direction(axis));
+    Ok(NightSky {
+        stars,
+        lines,
+        names: CONSTELLATIONS.iter().map(|one| see(&one.middle)).collect(),
+        air: air(
+            &level,
+            stands_km,
+            watcher.height_m,
+            sun_km.normalize(),
+            &brightness,
+        ),
+        darkness: magnitudes(now_mcd),
+        darkest: magnitudes(NATURAL_MCD + brightness.city_mcd),
+        faintest: faintest(now_mcd),
+        to_stars: DMat3::from_cols(axes[0], axes[1], axes[2]),
+        bodies,
+    })
+}
+
+/// The air's colours: the globe's own twilight and day, and over them the night's glows.
+fn air(
+    level: &Level,
+    stands_km: DVec3,
+    height_m: f64,
+    sun: DVec3,
+    brightness: &Brightness,
+) -> Vec<Vec3> {
+    let stands = stands_km / EARTH_RADIUS_KM;
+    let radius = 1.0 + height_m / 1000.0 / EARTH_RADIUS_KM;
+    let frame = crate::atmosphere::Frame::new(stands, radius, Some(sun), false);
+    AIR_HEIGHTS
+        .iter()
+        .flat_map(|&up| (0..AIR_BEARINGS).map(move |n| (up, n)))
+        .map(|(up, n)| {
+            let at = Direction {
+                bearing: n as f32 * 360.0 / AIR_BEARINGS as f32,
+                up,
+            };
+            let seen = local(Direction {
+                up: up.max(0.3),
+                ..at
+            });
+            let direction = level.east * seen.x + level.north * seen.y + level.up * seen.z;
+            let lit = frame.sky(direction, seen.z as f32);
+            let lit = lit.map_or(Vec3::ZERO, |air| air.behind().truncate());
+            let [_, moon, city] = brightness.parts(at);
+            let glows = CITY_COLOUR * glow(city) + MOON_COLOUR * glow(moon);
+            let colour = NIGHT_COLOUR.max(lit);
+            (colour + glows * (Vec3::ONE - colour)).min(Vec3::ONE)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Jena, 50.93° north.
+    fn jena(unix: f64, city_mcd: f64) -> NightSky {
+        let watcher = Watcher {
+            lat: 50.927,
+            lon: 11.589,
+            height_m: 150.0,
+            unix,
+            city_mcd,
+        };
+        night_sky(&watcher).unwrap()
+    }
+    /// 2026-12-10 00:00 UTC: new moon on the 9th.
+    const DARK_NIGHT: f64 = 1_796_860_800.0;
+
+    fn star(sky: &NightSky, name: &str) -> Option<SeenStar> {
+        let find = |seen: &&SeenStar| STARS[seen.index].name == name;
+        sky.stars.iter().find(find).copied()
+    }
+
+    #[test]
+    fn the_pole_star_stands_as_high_as_the_place_is_north() {
+        let polaris = star(&jena(DARK_NIGHT, 0.0), "Polaris").unwrap();
+        assert!((polaris.at.up - 50.93).abs() < 0.8, "{polaris:?}");
+        let off_north = (polaris.at.bearing + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(off_north.abs() < 1.2, "{polaris:?}");
+    }
+
+    #[test]
+    fn cities_take_the_stars_away() {
+        let seen = |city: f64| {
+            let sky = jena(DARK_NIGHT, city);
+            let stars = sky.stars.iter().filter(|star| star.over_faintest > 0.0);
+            (stars.count(), sky.faintest, sky.darkness)
+        };
+        let (dark, town, metropolis) = (seen(0.0), seen(1.08), seen(20.0));
+        assert!((2_000..5_000).contains(&dark.0), "{dark:?}");
+        assert!((6.3..6.8).contains(&dark.1), "{dark:?}");
+        assert!((300..1_200).contains(&town.0), "{town:?}");
+        assert!((19.5..20.1).contains(&town.2), "{town:?}");
+        assert!((10..120).contains(&metropolis.0), "{metropolis:?}");
+    }
+
+    #[test]
+    fn day_twilight_and_the_moon_hide_stars() {
+        // 9 December 2026 in Jena: noon, 20, 45 and 120 minutes after sunset (15:12 UTC).
+        let noon = 1_796_814_000.0;
+        let sunset = 1_796_829_120.0;
+        let count = |unix: f64| jena(unix, 0.0).stars.len();
+        assert_eq!(count(noon), 0);
+        let (early, later, night) = (
+            count(sunset + 1_200.0),
+            count(sunset + 2_700.0),
+            count(sunset + 7_800.0),
+        );
+        assert!(
+            early < 5 && early < later && later < night,
+            "{early} {later} {night}"
+        );
+        assert!((5..700).contains(&later), "{later}");
+        // Full moon on 24 December 2026, high at midnight.
+        let moonlit = jena(1_798_070_400.0, 0.0);
+        let moon = moonlit.bodies[1];
+        assert!(moon.lit > 0.98 && moon.at.up > 40.0, "{moon:?}");
+        assert!(moonlit.stars.len() * 2 < night, "{}", moonlit.stars.len());
+        assert!(
+            (17.0..19.6).contains(&moonlit.darkness),
+            "{}",
+            moonlit.darkness
+        );
+    }
+
+    #[test]
+    fn the_moons_lit_side_faces_the_sun() {
+        // A young moon at dusk, 13 December 2026, 16:30 UTC: a thin crescent in the
+        // south-west, lit from below right.
+        let sky = jena(1_797_179_400.0, 0.0);
+        let moon = sky.bodies[1];
+        assert!(moon.at.up > 0.0 && moon.lit < 0.35, "{moon:?}");
+        assert!((60.0..180.0).contains(&moon.lit_towards), "{moon:?}");
+    }
+
+    #[test]
+    fn the_milky_way_shows_only_in_the_dark() {
+        // An August midnight in the Alps: it stands high in the south.
+        let summer = 1_786_744_800.0;
+        let brightest_over_darkest = |city: f64| {
+            let picture = jena(summer, city).picture(92);
+            // Half way up, all round.
+            let row = &picture[45 * PICTURE_COLUMNS..46 * PICTURE_COLUMNS];
+            let blue = |pick: fn(u8, u8) -> u8| row.iter().map(|rgb| rgb[2]).reduce(pick).unwrap();
+            i32::from(blue(u8::max)) - i32::from(blue(u8::min))
+        };
+        let (dark, city) = (brightest_over_darkest(0.0), brightest_over_darkest(10.0));
+        assert!(dark > 25 && city < dark / 3, "{dark} {city}");
+        // The Eagle's part of it is bright, the Lion's sky is not.
+        let towards = |ascension: f64, declination: f64| {
+            let (ra, dec) = (ascension.to_radians(), declination.to_radians());
+            milky_way(DVec3::new(
+                dec.cos() * ra.cos(),
+                dec.cos() * ra.sin(),
+                dec.sin(),
+            ))
+        };
+        assert!(towards(285.0, -5.0) > 4.0 * towards(165.0, 15.0));
+    }
+
+    #[test]
+    fn day_is_blue_and_a_citys_night_glows() {
+        let middle = |sky: &NightSky| sky.air[9 * AIR_BEARINGS];
+        let day = middle(&jena(1_796_814_000.0, 1.0));
+        assert!(day.z > 0.4 && day.z > day.x, "{day:?}");
+        let (dark, city) = (jena(DARK_NIGHT, 0.0), jena(DARK_NIGHT, 20.0));
+        assert!(middle(&dark).max_element() < 0.07, "{:?}", middle(&dark));
+        assert!(middle(&city).x > 4.0 * middle(&dark).x);
+        // Low down it glows more than overhead.
+        assert!(city.air[3 * AIR_BEARINGS].x > city.air[11 * AIR_BEARINGS].x);
+    }
+}

@@ -166,6 +166,8 @@ class ChromeState {
     var looking by mutableStateOf(false)
     /** The mountain view, while it is open over everything. */
     var mountains by mutableStateOf<MountainsState?>(null)
+    /** The night sky, while it is open over everything. */
+    var night by mutableStateOf<NightState?>(null)
     var place by mutableStateOf("")
     /** What is loading or wrong, under the place's name. */
     var note by mutableStateOf<String?>(null)
@@ -229,7 +231,8 @@ private val SCALE_LYING = 190.dp
 
 /** Everything over the globe. */
 @Composable
-fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null) = GlobeCraftTheme {
+fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, night: NightHost? = null) = GlobeCraftTheme {
+    ui.night?.let { if (night != null) return@GlobeCraftTheme NightScreen(it, ui, host, night) }
     ui.mountains?.let { if (mountains != null) return@GlobeCraftTheme MountainScreen(it, mountains) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val lying = maxWidth > maxHeight
@@ -308,7 +311,7 @@ private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
 
 /** One of the user's own buttons; held down, another can be chosen. */
 @Composable
-private fun QuickButton(quick: Quick, choose: () -> Unit) = Box(
+fun QuickButton(quick: Quick, choose: () -> Unit) = Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
         .size(MAP_BUTTON)

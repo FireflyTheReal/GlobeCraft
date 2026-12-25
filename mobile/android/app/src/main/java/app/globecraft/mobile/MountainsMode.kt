@@ -64,6 +64,7 @@ class MountainsMode(private val app: MainActivity, private val sensors: Sensors)
     /** On again after the app was away. */
     fun go() {
         if (!open) return
+        if (may(Manifest.permission.ACCESS_FINE_LOCATION) || may(Manifest.permission.ACCESS_COARSE_LOCATION)) sensors.startLocation()
         sensors.startOrientation(steady = true)
         if (state?.camera == true) view?.let(camera::open)
         main.removeCallbacks(watch)

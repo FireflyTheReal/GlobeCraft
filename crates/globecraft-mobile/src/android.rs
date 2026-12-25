@@ -8,8 +8,8 @@
 
 use crate::Globe;
 use jni_sys::{
-    JNIEnv, jboolean, jclass, jfloat, jfloatArray, jint, jintArray, jlong, jobject, jshortArray,
-    jsize, jstring,
+    JNIEnv, jboolean, jclass, jdouble, jfloat, jfloatArray, jint, jintArray, jlong, jobject,
+    jshortArray, jsize, jstring,
 };
 use ndk_sys::{
     AHardwareBuffer_Desc, AHardwareBuffer_UsageFlags, AHardwareBuffer_describe,
@@ -444,6 +444,40 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_outlines(
             return std::ptr::null_mut();
         };
         float_array(env, &host.globe.outlines())
+    }
+}
+
+/// The night sky over a place (`night::night_sky`), or null. It needs no globe: any
+/// thread may ask.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
+    env: *mut JNIEnv,
+    _class: jclass,
+    lat: jdouble,
+    lon: jdouble,
+    height_m: jdouble,
+    unix: jdouble,
+    city_mcd: jdouble,
+) -> jintArray {
+    let values = crate::night_sky(&globecraft_render::night_sky::Watcher {
+        lat,
+        lon,
+        height_m,
+        unix,
+        city_mcd,
+    });
+    // SAFETY: `env` is the calling thread's environment; the array is as long as what is
+    // copied into it.
+    unsafe {
+        let functions = &**env;
+        let (Some(new), Some(set)) = (functions.NewIntArray, functions.SetIntArrayRegion) else {
+            return std::ptr::null_mut();
+        };
+        let array = new(env, values.len() as jsize);
+        if !array.is_null() && !values.is_empty() {
+            set(env, array, 0, values.len() as jsize, values.as_ptr());
+        }
+        array
     }
 }
 

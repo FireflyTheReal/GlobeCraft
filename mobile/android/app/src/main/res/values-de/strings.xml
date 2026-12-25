@@ -163,4 +163,65 @@
         <item>S</item>
         <item>W</item>
     </string-array>
+    <string name="night_sky">Nachthimmel</string>
+    <string name="stars_seen">%s Sterne sichtbar</string>
+    <string name="no_stars">Zu hell für Sterne</string>
+    <string name="sky_class">%1$s, Bortle %2$d</string>
+    <string name="sky_day">Tageslicht</string>
+    <string name="sky_twilight">Dämmerung</string>
+    <string name="sky_moon">Mondlicht</string>
+    <string name="sky_light_unknown">Lichtverschmutzung nicht geladen: gezeigt wie ohne sie</string>
+    <string name="constellations">Sternbilder</string>
+    <string name="constellation">Sternbild</string>
+    <string name="brightest_star">Hellster Stern: %s</string>
+    <string name="sky_below">Unter dem Horizont</string>
+    <string name="sky_stands">%1$d° hoch im %2$s</string>
+    <string name="sky_far_millions">%s Mio. km entfernt</string>
+    <string name="sky_far_km">%s km entfernt</string>
+    <string name="moon_lit">zu %d %% beleuchtet</string>
+    <string name="star_far">%s Lichtjahre entfernt</string>
+    <string name="star_suns">%s-mal so hell wie die Sonne</string>
+    <string name="star_hot">%s °C heiß</string>
+    <string name="star_magnitude">Helligkeit %s mag</string>
+    <string name="star_kind">%1$s %2$s</string>
+    <string-array name="sky_kinds">
+        <item>Sehr dunkler Himmel</item>
+        <item>Landhimmel</item>
+        <item>Vorstadthimmel</item>
+        <item>Stadthimmel</item>
+        <item>Innenstadthimmel</item>
+    </string-array>
+    <string-array name="sky_bodies">
+        <item>Sonne</item>
+        <item>Mond</item>
+        <item>Merkur</item>
+        <item>Venus</item>
+        <item>Mars</item>
+        <item>Jupiter</item>
+        <item>Saturn</item>
+    </string-array>
+    <string-array name="sky_articles">
+        <item>Sonne</item>
+        <item>Mond</item>
+        <item>Merkur (Planet)</item>
+        <item>Venus (Planet)</item>
+        <item>Mars (Planet)</item>
+        <item>Jupiter (Planet)</item>
+        <item>Saturn (Planet)</item>
+    </string-array>
+    <string-array name="star_kinds">
+        <item>Stern</item>
+        <item>Unterriese</item>
+        <item>Riese</item>
+        <item>Überriese</item>
+    </string-array>
+    <string-array name="star_colours">
+        <item>blauer</item>
+        <item>bläulich weißer</item>
+        <item>weißer</item>
+        <item>gelber</item>
+        <item>orangefarbener</item>
+        <item>roter</item>
+    </string-array>
+    <string name="light_pollution">Lichtverschmutzung</string>
 </resources>

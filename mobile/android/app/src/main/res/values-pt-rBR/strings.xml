@@ -163,4 +163,65 @@
         <item>S</item>
         <item>O</item>
     </string-array>
+    <string name="night_sky">Céu noturno</string>
+    <string name="stars_seen">%s estrelas visíveis</string>
+    <string name="no_stars">Claro demais para estrelas</string>
+    <string name="sky_class">%1$s, Bortle %2$d</string>
+    <string name="sky_day">luz do dia</string>
+    <string name="sky_twilight">crepúsculo</string>
+    <string name="sky_moon">luar</string>
+    <string name="sky_light_unknown">A poluição luminosa não foi carregada: mostrado como se não houvesse</string>
+    <string name="constellations">Constelações</string>
+    <string name="constellation">Constelação</string>
+    <string name="brightest_star">Estrela mais brilhante: %s</string>
+    <string name="sky_below">Abaixo do horizonte</string>
+    <string name="sky_stands">%1$d° de altura a %2$s</string>
+    <string name="sky_far_millions">a %s milhões de km</string>
+    <string name="sky_far_km">a %s km</string>
+    <string name="moon_lit">%d%% iluminada</string>
+    <string name="star_far">a %s anos-luz</string>
+    <string name="star_suns">%s vezes mais brilhante que o Sol</string>
+    <string name="star_hot">%s °C</string>
+    <string name="star_magnitude">magnitude %s</string>
+    <string name="star_kind">%2$s %1$s</string>
+    <string-array name="sky_kinds">
+        <item>Céu muito escuro</item>
+        <item>Céu rural</item>
+        <item>Céu suburbano</item>
+        <item>Céu de cidade</item>
+        <item>Céu de centro urbano</item>
+    </string-array>
+    <string-array name="sky_bodies">
+        <item>Sol</item>
+        <item>Lua</item>
+        <item>Mercúrio</item>
+        <item>Vênus</item>
+        <item>Marte</item>
+        <item>Júpiter</item>
+        <item>Saturno</item>
+    </string-array>
+    <string-array name="sky_articles">
+        <item>Sol</item>
+        <item>Lua</item>
+        <item>Mercúrio (planeta)</item>
+        <item>Vénus (planeta)</item>
+        <item>Marte (planeta)</item>
+        <item>Júpiter (planeta)</item>
+        <item>Saturno (planeta)</item>
+    </string-array>
+    <string-array name="star_kinds">
+        <item>estrela</item>
+        <item>subgigante</item>
+        <item>gigante</item>
+        <item>supergigante</item>
+    </string-array>
+    <string-array name="star_colours">
+        <item>azul</item>
+        <item>branco-azulada</item>
+        <item>branca</item>
+        <item>amarela</item>
+        <item>laranja</item>
+        <item>vermelha</item>
+    </string-array>
+    <string name="light_pollution">Poluição luminosa</string>
 </resources>

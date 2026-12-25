@@ -27,6 +27,8 @@ private const val HILLS = "M2.500 19 9 7.500l3.800 6.300 2.700-4.300 6 9.500z"
 private const val CLOUD = "M7.500 18.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.500-1 4.500 4.500 0 0 1-.6 9z"
 private const val STAR = "M12 3.200l2.600 5.700 6.200.7-4.600 4.200 1.300 6.100L12 16.800l-5.500 3.100 1.300-6.100-4.600-4.200 6.200-.7z"
 private const val HOUSES = "M4 20V10.500h6V20zM10 20V4.500h7V20zM17 20v-7.500h3.500V20z"
+/** A town under its dome of light. */
+private const val DOME = "M2.500 19a9.500 9.500 0 0 1 19 0zM6.500 19v-3.500h3V19M9.500 19v-6.500h4V19M13.500 19v-4.500h3.500V19"
 private const val SHIP = "M12 3c2.600 2.400 4 5 4 8v7.500a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V11c0-3 1.400-5.600 4-8z"
 /** The sun's disc, half in the night. */
 private const val DISC = "M12 6.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11z"
@@ -46,6 +48,7 @@ internal fun MainActivity.quickChoices(): List<Quick> {
     return listOf(
         Quick("look", getString(R.string.look_around), QuickIcon(Icons.LOOK), ui.looking, mode = true) { setLookAround(!ui.looking) },
         Quick("mountains", getString(R.string.mountains), QuickIcon(Icons.MOUNTAINS)) { mountains.begin() },
+        Quick("night", getString(R.string.night_sky), QuickIcon(Icons.DIPPER)) { night.begin() },
         layers("light", R.string.sun_and_night, QuickIcon("$DISC$RAYS", "M12 6.500a5.500 5.500 0 0 0 0 11z"), "sunlight", "night_lights"),
         layers("relief", R.string.relief, QuickIcon(HILLS, HILLS), "relief"),
         layers("clouds", R.string.clouds, QuickIcon(CLOUD, CLOUD), "clouds"),
@@ -53,6 +56,7 @@ internal fun MainActivity.quickChoices(): List<Quick> {
         layers("buildings", R.string.buildings, QuickIcon(HOUSES, HOUSES), "buildings"),
         layers("stars", R.string.stars, QuickIcon(STAR, STAR), "stars"),
         layers("aircraft", R.string.aircraft, QuickIcon(Icons.PLANE, Icons.PLANE), "aircraft"),
+        extra("lib:light_pollution", R.string.light_pollution, QuickIcon(DOME, "M2.500 19a9.500 9.500 0 0 1 19 0z")),
         extra("ships", R.string.ships, QuickIcon(SHIP, SHIP)),
         Quick("measure", getString(R.string.measure), QuickIcon(Icons.RULER)) { startMeasure() },
     )
