@@ -93,12 +93,27 @@ class SkyNow(flat: IntArray) {
     val moon get() = bodies.getOrNull(1)
 
     /** The Bortle scale's class of the place, 1 (the darkest) to 9 (within a great city). */
-    val bortle get() = BORTLE.indexOfFirst { darkest >= it }.let { if (it < 0) 9 else it + 1 }
+    val bortle get() = bortleOf(darkest)
 
-    private companion object {
-        /** The least darkness of classes 1 to 8. */
-        val BORTLE = listOf(21.85f, 21.6f, 21.3f, 20.8f, 19.7f, 18.9f, 18.3f, 17.8f)
-    }
+}
+
+/** The Bortle scale's least darkness of classes 1 to 8, magnitudes a square arcsecond (`light_pollution.rs`). */
+private val BORTLE = listOf(21.85f, 21.6f, 21.3f, 20.8f, 19.7f, 18.9f, 18.3f, 17.8f)
+const val WORST_BORTLE = 9
+/** The night's own light, and that of magnitude 0, mcd/m² (`light_pollution.rs`). */
+private const val NATURAL_MCD = 0.188
+private const val ZERO_MCD = 1.08e8
+
+private fun bortleOf(darkest: Float) = BORTLE.indexOfFirst { darkest >= it }.let { if (it < 0) WORST_BORTLE else it + 1 }
+
+/** The class of a place whose cities add [mcd] straight up. */
+fun bortleBy(mcd: Double) = bortleOf((-2.5 * kotlin.math.log10((mcd + NATURAL_MCD) / ZERO_MCD)).toFloat())
+
+/** How much light cities add in the middle of a class, mcd/m²; none in the first, the perfect sky. */
+fun cityLight(bortle: Int): Double {
+    if (bortle <= 1) return 0.0
+    val darkness = if (bortle >= WORST_BORTLE) BORTLE.last() - 0.6f else (BORTLE[bortle - 2] + BORTLE[bortle - 1]) / 2
+    return ZERO_MCD * 10.0.pow(-0.4 * darkness) - NATURAL_MCD
 }
 
 /** The night sky while it is open. */
@@ -119,6 +134,15 @@ class NightState {
     /** A radian in the middle of the screen, px, at zoom 1. */
     var focal by mutableFloatStateOf(0f)
     val aim get() = if (following) Aim(held.heading, held.pitch - 90, held.roll, focal * zoom) else Aim(heading, up, 0f, focal * zoom)
+
+    /** The sky shown as in this class of the Bortle scale; null: as it is here. */
+    var bortle by mutableStateOf<Int?>(null)
+    /** The class of the place itself, once it is known. */
+    var here by mutableStateOf<Int?>(null)
+    /** The panel to choose it is open. */
+    var choosing by mutableStateOf(false)
+    /** Everything in red, for eyes used to the dark. */
+    var red by mutableStateOf(false)
 
     /** The figures of the constellations show. */
     var figures by mutableStateOf(true)
@@ -213,8 +237,9 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     private class Drawn(val what: InSky, val at: Offset, val weight: Float)
     private val drawn = ArrayList<Drawn>()
     private val taken = ArrayList<RectF>()
-    /** Where the screen's title stands: no names under it. */
+    /** Where the screen's title and its buttons stand: no names under them. */
     val title = RectF()
+    val buttons = RectF()
     /** Where the panel at the bottom begins, px. */
     var panel = Float.MAX_VALUE
     private var middle = Offset.Zero
@@ -238,6 +263,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         drawn.clear()
         taken.clear()
         taken += title
+        taken += buttons
         val canvas = drawContext.canvas.nativeCanvas
         drawAir(canvas, aim, sky)
         if (state.figures) drawFigures(aim, state, sky)

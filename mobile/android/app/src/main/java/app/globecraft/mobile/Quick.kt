@@ -28,7 +28,7 @@ private const val CLOUD = "M7.500 18.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.500
 private const val STAR = "M12 3.200l2.600 5.700 6.200.7-4.600 4.200 1.300 6.100L12 16.800l-5.500 3.100 1.300-6.100-4.600-4.200 6.200-.7z"
 private const val HOUSES = "M4 20V10.500h6V20zM10 20V4.500h7V20zM17 20v-7.500h3.500V20z"
 /** A town under its dome of light. */
-private const val DOME = "M2.500 19a9.500 9.500 0 0 1 19 0zM6.500 19v-3.500h3V19M9.500 19v-6.500h4V19M13.500 19v-4.500h3.500V19"
+const val DOME = "M2.500 19a9.500 9.500 0 0 1 19 0zM6.500 19v-3.500h3V19M9.500 19v-6.500h4V19M13.500 19v-4.500h3.500V19"
 private const val SHIP = "M12 3c2.600 2.400 4 5 4 8v7.500a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V11c0-3 1.400-5.600 4-8z"
 /** The sun's disc, half in the night. */
 private const val DISC = "M12 6.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11z"

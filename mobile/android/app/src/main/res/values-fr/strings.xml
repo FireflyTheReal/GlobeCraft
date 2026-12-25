@@ -232,4 +232,8 @@
     <string name="sky_hidden">invisible à l’œil nu en ce moment</string>
     <string name="true_size">Taille réelle</string>
     <string name="true_size_hold">Écran de %1$s″ : à %2$d cm des yeux, il se fond dans la vue</string>
+    <string name="sky_perfect">Ciel parfait</string>
+    <string name="sky_here">Ici</string>
+    <string name="sky_here_is">ici : Bortle %d</string>
+    <string name="red_light">Lumière rouge</string>
 </resources>

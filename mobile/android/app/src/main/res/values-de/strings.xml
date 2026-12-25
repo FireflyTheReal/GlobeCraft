@@ -232,4 +232,8 @@
     <string name="sky_hidden">jetzt nicht mit bloßem Auge zu sehen</string>
     <string name="true_size">Wahre Größe</string>
     <string name="true_size_hold">%1$s″-Bildschirm: Mit %2$d cm Abstand zu den Augen geht er nahtlos in die Aussicht über</string>
+    <string name="sky_perfect">Perfekter Himmel</string>
+    <string name="sky_here">Hier</string>
+    <string name="sky_here_is">hier: Bortle %d</string>
+    <string name="red_light">Rotlicht</string>
 </resources>

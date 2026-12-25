@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,9 +41,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -53,6 +60,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +77,9 @@ interface NightHost {
     fun turnSky()
     fun followPhone(on: Boolean)
     fun showFigures(on: Boolean)
+    /** The sky as in a class of the Bortle scale, null as it is here. */
+    fun showBortle(bortle: Int?)
+    fun showRed(on: Boolean)
     fun pickInSky(what: InSky?)
     /** Picks [what], found by its name; true when the view should turn to it. */
     fun findInSky(what: InSky): Boolean
@@ -80,7 +92,7 @@ private const val LEAST_ZOOM = 0.7f
 private const val MOST_SKY_ZOOM = 12f
 
 @Composable
-fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().redLight(state.red).background(Ink)) {
     val lying = maxWidth > maxHeight
     val cardMost = maxHeight * (if (lying) 0.42f else 0.36f)
     val context = LocalContext.current
@@ -130,18 +142,20 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
         Column(Modifier.align(Alignment.TopStart).onGloballyPositioned { painter.title.set(0f, 0f, it.boundsInRoot().right, it.boundsInRoot().bottom) }.padding(start = 20.dp, top = 12.dp, end = 76.dp)) {
             state.sky?.let { sky ->
                 Words(starsSeen(sky), 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
-                Words(kindOfSky(sky), 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
+                Words(kindOfSky(sky, state.here.takeIf { state.bortle != null }), 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             }
             if (state.where.isNotEmpty()) Words(state.where, 16.sp, weight = FontWeight.Medium, shadow = OnMap, modifier = Modifier.padding(top = 2.dp))
             state.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 3, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
             // Only while the screen looks where it is held.
             if (state.following) TrueSizeLine(state.focal * state.zoom)
         }
-        Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
+        Column(Modifier.align(Alignment.TopEnd).onGloballyPositioned { val place = it.boundsInRoot(); painter.buttons.set(place.left, place.top, place.right, place.bottom) }.padding(end = 8.dp, top = 8.dp)) {
             QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
             QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
             QuickButton(Quick("find", stringResource(R.string.search), QuickIcon(Icons.SEARCH), state.finding, mode = true) { state.finding = !state.finding; state.query = "" }) {}
             TrueSizeButton(state.focal, { state.zoom }, LEAST_ZOOM..MOST_SKY_ZOOM) { state.zoom = it }
+            QuickButton(Quick("bortle", stringResource(R.string.light_pollution), QuickIcon(DOME), state.choosing || state.bortle != null, mode = true) { state.choosing = !state.choosing; state.finding = false }) {}
+            QuickButton(Quick("red", stringResource(R.string.red_light), QuickIcon(Icons.TORCH), state.red, mode = true) { night.showRed(!state.red) }) {}
         }
         val shape = RoundedCornerShape(30.dp)
         Column(
@@ -157,15 +171,58 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
         ) {
             if (state.finding) return@Column Finder(state, Modifier.heightIn(max = cardMost), find)
             state.card?.let { SkyCardView(it, night, Modifier.heightIn(max = cardMost)) }
+            if (state.choosing) BortleSlider(state, night)
             if (ui.tray == Tray.TIME) DayTray(ui, host)
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { night.endNight() }
                 TimeRuler(ui, host, Modifier.weight(1f), state.lat, state.lon)
-                PlayButton(ui.playing) { host.setPlaying(!ui.playing) }
+                // The open day tray has one of its own.
+                if (ui.tray != Tray.TIME) PlayButton(ui.playing) { host.setPlaying(!ui.playing) }
             }
         }
     }
-    BackHandler { if (state.finding) state.finding = false else if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+    BackHandler { if (state.finding) state.finding = false else if (state.choosing) state.choosing = false else if (state.picked != null) night.pickInSky(null) else if (ui.tray != Tray.NONE) ui.tray = Tray.NONE else night.endNight() }
+}
+
+/**
+ * Everything drawn in shades of red (Julien, 25 Dec 2026: "And red light setting"): red
+ * light leaves the eyes used to the dark.
+ */
+private fun Modifier.redLight(on: Boolean) = if (!on) this else drawWithContent {
+    drawIntoCanvas {
+        it.saveLayer(size.toRect(), RED_LIGHT)
+        drawContent()
+        it.restore()
+    }
+}
+
+/** The brightness of each colour as red, a little dimmed. */
+private val RED_LIGHT = Paint().apply {
+    colorFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        0.3f, 0.42f, 0.13f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )))
+}
+
+/** The sky from the perfect one to a great city's, and back to what it is here. */
+@Composable
+private fun BortleSlider(state: NightState, night: NightHost) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        val here = state.here
+        for ((words, on, shown) in listOf(
+            Triple(stringResource(R.string.sky_perfect), state.bortle == 1, 1),
+            Triple(if (here == null) stringResource(R.string.sky_here) else stringResource(R.string.sky_here_is, here).replaceFirstChar { it.uppercase() }, state.bortle == null, null),
+        )) Box(Modifier.heightIn(min = 48.dp).lineTouch { night.showBortle(shown) }, contentAlignment = Alignment.Center) {
+            Words(words, 18.sp, if (on) Amber else Light, if (on) FontWeight.SemiBold else FontWeight.Normal)
+        }
+    }
+    val at = (state.bortle ?: state.here ?: 1).toFloat()
+    ThinSlider(at, 1f..WORST_BORTLE.toFloat(), WORST_BORTLE - 2, Modifier.semantics { contentDescription = "Bortle" }) {
+        val chosen = it.roundToInt()
+        if (chosen != state.bortle) night.showBortle(chosen)
+    }
 }
 
 /** Turning to what was found takes this long. */
@@ -236,16 +293,16 @@ private fun starsSeen(sky: SkyNow): String {
     return if (seen == 0) stringResource(R.string.no_stars) else stringResource(R.string.stars_seen, "%,d".format((seen.toFloat() / step).roundToInt() * step))
 }
 
-/** What sort of sky it is, and what brightens it now. */
+/** What sort of sky it is, and what brightens it now; [here], the place's own class, when another is shown. */
 @Composable
-private fun kindOfSky(sky: SkyNow): String {
+private fun kindOfSky(sky: SkyNow, here: Int?): String {
     val bortle = sky.bortle
     val kinds = stringArrayResource(R.array.sky_kinds)
     val kind = kinds[when (bortle) { 1, 2 -> 0; 3, 4 -> 1; 5, 6 -> 2; 7, 8 -> 3; else -> 4 }]
     val brighter = if (sky.darkest - sky.darkness < 0.5f) null else stringResource(
         when { sky.sun > -0.8f -> R.string.sky_day; sky.sun > -18 -> R.string.sky_twilight; else -> R.string.sky_moon },
     )
-    return listOfNotNull(stringResource(R.string.sky_class, kind, bortle), brighter).joinToString(" · ")
+    return listOfNotNull(stringResource(R.string.sky_class, kind, bortle), here?.let { stringResource(R.string.sky_here_is, it) }, brighter).joinToString(" · ")
 }
 
 @Composable

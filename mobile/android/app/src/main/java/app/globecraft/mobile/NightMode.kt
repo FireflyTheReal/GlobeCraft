@@ -54,6 +54,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         chosen = name
         here = false
         state.figures = app.prefs().getBoolean(FIGURES, true)
+        state.red = app.prefs().getBoolean(RED, false)
+        darkenBars(state.red)
         state.bodyNames = app.resources.getStringArray(R.array.sky_bodies).toList()
         app.globe.call("sky_names")?.let { JSONObject(it) }?.let { names ->
             val stars = names.getJSONArray("stars")
@@ -77,6 +79,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         halt()
         state = null
         app.ui.night = null
+        darkenBars(false)
         app.ui.rest()
         app.globe.call("mountains_end")
         app.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -117,6 +120,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         state.lon = lon
         state.where = chosen ?: if (here) String.format(Locale.ROOT, "%.4f, %.4f", lat, lon) else ""
         city = null
+        state.here = null
         revision = -1
         app.globe.call("mountains", "lat" to lat, "lon" to lon)
     }
@@ -136,12 +140,12 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             val light = app.globe.call("city_light", "lat" to state.lat, "lon" to state.lon)?.let { JSONObject(it) }
             val asked = light?.optBoolean("loading") ?: false
             if (city == null && light != null && light.has("mcd")) {
-                city = light.getDouble("mcd")
+                city = light.getDouble("mcd").also { state.here = bortleBy(it) }
                 turnSky()
             }
             state.note = when {
                 chosen == null && !here -> app.getString(R.string.mountains_elsewhere)
-                city == null && !asked -> app.getString(R.string.sky_light_unknown)
+                city == null && !asked && state.bortle == null -> app.getString(R.string.sky_light_unknown)
                 else -> null
             }
             if (System.currentTimeMillis() - turned > TURN_MS) turnSky()
@@ -158,7 +162,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         turned = System.currentTimeMillis()
         val at = turned / 1000.0 + app.ui.offset
         val (lat, lon) = state.lat to state.lon
-        val (high, glow) = ground to (city ?: 0.0)
+        val (high, glow) = ground to (state.bortle?.let(::cityLight) ?: city ?: 0.0)
         worker.execute {
             val sky = GlobeNative.nightSky(lat, lon, high, at, glow)?.takeIf { it.isNotEmpty() }?.let(::SkyNow)
             main.post {
@@ -184,6 +188,25 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     override fun showFigures(on: Boolean) {
         state?.figures = on
         app.prefs().edit().putBoolean(FIGURES, on).apply()
+    }
+
+    override fun showBortle(bortle: Int?) {
+        state?.bortle = bortle
+        turnSky()
+    }
+
+    override fun showRed(on: Boolean) {
+        state?.red = on
+        app.prefs().edit().putBoolean(RED, on).apply()
+        darkenBars(on)
+    }
+
+    /** The clock and the battery above are white: away with them while all is red. */
+    private fun darkenBars(on: Boolean) {
+        val bars = app.window.insetsController ?: return
+        bars.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val kind = android.view.WindowInsets.Type.statusBars()
+        if (on) bars.hide(kind) else bars.show(kind)
     }
 
     /** Asked for the position: on, with it or without. */
@@ -328,6 +351,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         const val REQUEST_NIGHT = 4
         private const val ASKED = "night_asked"
         private const val FIGURES = "night_figures"
+        private const val RED = "night_red"
         /** The sky is another this far on. */
         private const val MOVED_METRES = 500f
         /** Now, it turns this often: a fiftieth of a degree. */

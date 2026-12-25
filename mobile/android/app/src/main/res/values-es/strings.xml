@@ -232,4 +232,8 @@
     <string name="sky_hidden">ahora no se ve a simple vista</string>
     <string name="true_size">Tamaño real</string>
     <string name="true_size_hold">Pantalla de %1$s″: a %2$d cm de los ojos se funde con la vista</string>
+    <string name="sky_perfect">Cielo perfecto</string>
+    <string name="sky_here">Aquí</string>
+    <string name="sky_here_is">aquí: Bortle %d</string>
+    <string name="red_light">Luz roja</string>
 </resources>

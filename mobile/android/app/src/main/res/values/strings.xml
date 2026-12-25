@@ -236,4 +236,8 @@
     <string name="sky_hidden">not visible to the eye now</string>
     <string name="true_size">True size</string>
     <string name="true_size_hold">%1$s″ screen: hold it %2$d cm from your eyes and it blends into the view</string>
+    <string name="sky_perfect">Perfect sky</string>
+    <string name="sky_here">Here</string>
+    <string name="sky_here_is">here: Bortle %d</string>
+    <string name="red_light">Red light</string>
 </resources>
