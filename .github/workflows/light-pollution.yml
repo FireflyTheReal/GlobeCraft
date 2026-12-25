@@ -1,0 +1,49 @@
+name: Light pollution
+
+# Computes the light pollution map from a year of night lights (scripts/light_pollution)
+# and publishes it into the one `map-data` pre-release as
+# `globecraft-light-pollution-2024.pmtiles`. The library's light pollution layer and the
+# phone's night sky read it.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the file into the map-data release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: map-data-light-pollution
+  cancel-in-progress: false
+
+env:
+  FILE: globecraft-light-pollution-2024.pmtiles
+  LIGHTS: https://zenodo.org/records/17294744/files/nightlights.average_viirs.v21_m_500m_s_20240101_20241231_go_epsg4326_v20250904.tif
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the tools
+        run: pip install numpy==2.1.3 scipy==1.14.1 rasterio==1.4.3 pillow==11.0.0 pmtiles==3.4.1
+      - name: Fetch the night lights
+        run: curl --fail --location --retry 5 --silent --show-error --output lights.tif "$LIGHTS"
+      - name: Work out the map
+        # Checks known places before it draws.
+        run: python3 scripts/light_pollution/build.py lights.tif "$FILE"
+      - name: Keep the file
+        uses: actions/upload-artifact@v7
+        with:
+          name: light-pollution
+          path: ${{ env.FILE }}
+          retention-days: 7
+      - name: Publish into the map data release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload map-data --repo "$GITHUB_REPOSITORY" --clobber "$FILE"

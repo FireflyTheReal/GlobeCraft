@@ -24,6 +24,7 @@ mod http;
 mod json_fields;
 pub mod keys;
 pub mod kml;
+pub mod light_pollution;
 pub mod lightning;
 pub mod links;
 pub mod live;

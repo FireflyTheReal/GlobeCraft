@@ -105,6 +105,9 @@ const GIBS_LEGENDS: [(&str, &str); 4] = [
 /// The legend image of a tile layer: a WMS's GetLegendGraphic (`wms_legend_url`), or
 /// GIBS's own for its layers the library offers, or an ArcGIS service's list.
 pub fn legend_url(template: &str) -> Option<String> {
+    if template.ends_with(crate::light_pollution::ARCHIVE) {
+        return Some(LIGHT_POLLUTION_KEY.to_owned());
+    }
     let own = wms_legend_url(template).or_else(|| super::arcgis::legend_url(template));
     own.or_else(|| {
         GIBS_LEGENDS
@@ -116,8 +119,34 @@ pub fn legend_url(template: &str) -> Option<String> {
     })
 }
 
+/// Stands for GlobeCraft's own key of its light pollution map, which needs no request.
+const LIGHT_POLLUTION_KEY: &str = "light-pollution";
+/// A colour's swatch in a key drawn here, px.
+const SWATCH_PX: (u32, u32) = (28, 16);
+
+fn light_pollution_key() -> LegendPicture {
+    let swatch = |[red, green, blue]: [u8; 3]| {
+        RgbaImage::from_pixel(
+            SWATCH_PX.0,
+            SWATCH_PX.1,
+            image::Rgba([red, green, blue, 255]),
+        )
+    };
+    let key = crate::light_pollution::key().into_iter();
+    LegendPicture::Entries(
+        key.map(|(colour, label)| LegendEntry {
+            symbol: swatch(colour),
+            label,
+        })
+        .collect(),
+    )
+}
+
 /// Fetches the legend at an address `legend_url` gave.
 pub async fn legend(url: String) -> Result<LegendPicture, crate::Error> {
+    if url == LIGHT_POLLUTION_KEY {
+        return Ok(light_pollution_key());
+    }
     if url.ends_with("/legend?f=json") {
         return super::arcgis::legend(&url)
             .await
@@ -169,6 +198,20 @@ mod tests {
             );
         }
         assert_eq!(legend_url("https://tiles.example/{z}/{x}/{y}.png"), None);
+    }
+
+    #[tokio::test]
+    async fn the_light_pollution_map_has_a_key_of_its_own() {
+        let preset = crate::user_data::presets::find("light_pollution").unwrap();
+        let crate::user_data::UserSource::Tiles { template, .. } = preset.source() else {
+            panic!("the map is tiles");
+        };
+        let url = legend_url(&template).unwrap();
+        let Ok(LegendPicture::Entries(entries)) = legend(url).await else {
+            panic!("the key has entries");
+        };
+        assert_eq!(entries.len(), 9);
+        assert!(entries[8].label.starts_with("Bortle 1"));
     }
 
     #[test]
