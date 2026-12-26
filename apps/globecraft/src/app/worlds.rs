@@ -38,6 +38,7 @@ pub(super) struct Worlds {
     /// The Sun lights the world as it does at the time shown; else all of it is light, as
     /// one looks at a map. The Earth has its own switch, for its nights have their lights.
     pub(super) sunlit: bool,
+    rings: super::space::rings::RingPicture,
     query: String,
     /// The names drawn last and where, to pick them.
     drawn: Vec<(eframe::egui::Rect, usize)>,
@@ -190,6 +191,15 @@ impl App {
                 let index = *(world_names::search(body, &name).first()).ok_or("no such place")?;
                 self.pick_place(Some(index), false);
                 Ok(self.place_json(body, index))
+            }
+            WorldCommand::Show(p) => {
+                let shown = match p.what.as_str() {
+                    "names" => &mut self.settings.layers.world_names,
+                    "landings" => &mut self.settings.layers.world_landings,
+                    _ => return Err("what: names or landings".into()),
+                };
+                *shown = p.on.unwrap_or(!*shown);
+                Ok(json!({"what": p.what, "on": *shown}))
             }
             _ => Err("not a place's command".into()),
         }

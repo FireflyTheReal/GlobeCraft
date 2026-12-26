@@ -296,6 +296,14 @@ impl App {
         {
             run.push(("sky.constellations", json!({"on": figures})));
         }
+        let mut through = !self.night.solid;
+        if ui
+            .checkbox(&mut through, lang.text("night-through-ground"))
+            .on_hover_text(lang.text("cmd-sky-ground-help"))
+            .changed()
+        {
+            run.push(("sky.ground", json!({"on": through})));
+        }
         ui.add_space(8.0);
         // From the perfect sky to a great city's, and back to what it is here.
         ui.label(RichText::new(lang.text("night-light-pollution")).font(semibold(13.0)));
@@ -446,7 +454,7 @@ fn outstanding(night: &SkyMode, lang: Lang) -> Vec<(InSky, String)> {
         .filter(|one| one.is_station && one.shows())
         .map(|one| (InSky::Craft(one.norad.clone()), one.name.clone()));
     let stars = (sky.stars.iter())
-        .filter(|one| one.over > 0.0)
+        .filter(|one| one.over > 0.0 && one.at.z > 0.0)
         .filter_map(|one| one.index)
         .filter(|index| !STARS[*index].name.is_empty())
         .map(InSky::Star);

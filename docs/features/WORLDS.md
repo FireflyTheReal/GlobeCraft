@@ -6,7 +6,7 @@ globes one can fly over, with the camera, the ruler and the timeline of the Eart
 
 ## Going there
 
-- Ribbon → View → **Worlds**, the World tab of the side pane, the Explorer, Command
+- Ribbon → Space → **Worlds**, the World tab of the side pane, the Explorer, Command
   Search, or the assistant (`world.body`, `world.find`).
 - Each world is found again as it was left: its camera and what was measured on it.
 - View links carry the world (`&world=mars`).
@@ -19,12 +19,14 @@ globes one can fly over, with the camera, the ruler and the timeline of the Eart
 | Relief: the Moon 330 m, Mars 160 m between heights | NASA LOLA, MOLA and HRSC |
 | 15,543 names in the size of what they name | IAU, USGS |
 | 44 landing sites, from Luna 9 to Blue Ghost and Athena | the missions' publications |
-| Saturn's rings | `core::planets::RINGS` |
+| Saturn's rings | `core::rings`, from Cassini's UVIS |
 | The Sun, and the Earth in the Moon's sky | `core::body::WorldSky` |
 
 A name clicked is told in the World tab: what it is, how large, after whom it is named,
 how high the Sun stands there and the beginning of its Wikipedia article. The tab also
 finds places by name, as the search box does while another world is shown.
+
+**Names of places** and **Landing sites** (World tab, `world.show`) take either off.
 
 **Day and night** (World tab) lights the world as the Sun does at the timeline's time.
 It is off at first: without cities and air a night side is black.

@@ -12,7 +12,8 @@ For their discs drawn near (`src/close_up.rs`). Made by `scripts/planet_maps.py`
 | `saturn.webp` | The bands of [Solar System Scope](https://www.solarsystemscope.com/textures/)'s map | CC BY 4.0 |
 
 Mercury, Venus, Uranus and Neptune have no map: small glasses show no marks on them.
-Saturn's rings are drawn from their measured radii (`globecraft-core/src/planets.rs`).
+Saturn's rings are drawn from how much of a star's light Cassini saw through them
+(`globecraft-core/src/rings.rs`, `scripts/saturn_rings.py`).
 
 ## `globes/`
 

@@ -142,9 +142,10 @@ impl App {
     }
 
     /// The moment dated imagery (`{date}` tiles) shows: the app's time, moved at most
-    /// every `IMAGERY_STEP` while the time plays.
+    /// every `IMAGERY_STEP` while the time plays. Of days to come there is none: the
+    /// newest stays (the sea ice vanished with an eclipse of 2027 on the globe).
     pub(super) fn imagery_time(&mut self) -> f64 {
-        let scene = self.scene_unix();
+        let scene = self.scene_unix().min(now_unix());
         let (shown, moved) = self.timeline.imagery;
         if self.time.speed() == 0.0 || moved.elapsed() >= IMAGERY_STEP || shown == 0.0 {
             self.timeline.imagery = (scene, std::time::Instant::now());

@@ -151,3 +151,91 @@ fn sun_and_eclipse_screenshots() {
     wait(&mut h, 1.0);
     save(&mut h, &dir, "sun-7-in-space");
 }
+
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn rings_calendar_and_large_sun_screenshots() {
+    let Ok(dir) = std::env::var("GLOBECRAFT_SHOTS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("create the pictures' folder");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 2.0);
+    run(
+        &mut h,
+        "camera.set",
+        json!({"lat": 50.93, "lon": 11.59, "altitude_km": 3000}),
+    );
+    run(
+        &mut h,
+        "sun.eclipses",
+        json!({"year": 2081, "whole": true, "here": true, "moon": false}),
+    );
+    wait(&mut h, 5.0);
+    save(&mut h, &dir, "new-1-calendar");
+    run(
+        &mut h,
+        "world.sky",
+        json!({"on": true, "lat": 50.93, "lon": 11.59}),
+    );
+    run(
+        &mut h,
+        "sky.look",
+        json!({"bearing": 180, "up": -20, "field": 90}),
+    );
+    wait(&mut h, 5.0);
+    save(&mut h, &dir, "new-8-under-the-horizon");
+    run(&mut h, "world.sky", json!({"on": false}));
+    run(&mut h, "sun.eclipse", json!({"date": "2081-09-03"}));
+    wait(&mut h, 4.0);
+    save(&mut h, &dir, "new-2-eclipse-2081");
+    run(&mut h, "sun.large", json!({"on": true}));
+    wait(&mut h, 12.0);
+    save(&mut h, &dir, "new-3-large-sun");
+    run(&mut h, "sun.large", json!({"on": false}));
+    run(&mut h, "world.sun", json!({"on": false}));
+    run(&mut h, "time.set", json!({"time": "now"}));
+    run(&mut h, "world.solarSystem", json!({"on": true}));
+    run(&mut h, "space.find", json!({"name": "Saturn"}));
+    wait(&mut h, 4.0);
+    save(&mut h, &dir, "new-4-saturn");
+    run(
+        &mut h,
+        "space.look",
+        json!({"center": "saturn", "along": 100, "over": 24}),
+    );
+    wait(&mut h, 1.0);
+    save(&mut h, &dir, "new-5-saturn");
+    run(&mut h, "time.set", json!({"time": "2032-06-01"}));
+    run(
+        &mut h,
+        "space.look",
+        json!({"center": "saturn", "along": 200, "over": 40}),
+    );
+    wait(&mut h, 1.0);
+    save(&mut h, &dir, "new-6-saturn-2032");
+    run(&mut h, "time.set", json!({"time": "now"}));
+    run(&mut h, "world.body", json!({"body": "mars"}));
+    run(&mut h, "world.show", json!({"what": "names", "on": false}));
+    wait(&mut h, 8.0);
+    save(&mut h, &dir, "new-7-mars-without-names");
+}
+
+#[test]
+#[ignore = "manual: writes pictures of the top bar"]
+fn top_bar_screenshots() {
+    use globecraft_core::commands::Tab;
+    let Ok(dir) = std::env::var("GLOBECRAFT_SHOTS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("create the pictures' folder");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 1.0);
+    for tab in [Tab::Map, Tab::Live, Tab::Space, Tab::View, Tab::Explore] {
+        h.state_mut().settings.workspace.ribbon_tab = tab;
+        wait(&mut h, 0.5);
+        save(&mut h, &dir, &format!("bar-{}", tab.code()));
+    }
+}

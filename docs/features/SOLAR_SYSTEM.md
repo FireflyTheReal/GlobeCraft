@@ -5,7 +5,7 @@ stand at the app's time (desktop plan, steps 3 and 4).
 
 ## Getting there and about
 
-- Ribbon → View → Sky → **Solar System**, Command Search, or the assistant
+- Ribbon → Space → **Solar System**, Command Search, or the assistant
   (`world.solarSystem`, `space.find`). The view draws back from the world shown, over the
   point one was over.
 - Drag turns the view, the wheel and + − go nearer or farther, a click picks, a double
@@ -23,7 +23,8 @@ stand at the app's time (desktop plan, steps 3 and 4).
 | Orbits as they are on that day | `core::orbits`, by place and speed |
 | 11,507 asteroids (all brighter than H 11.6, and known ones) and 341 comets | `small-bodies.bin` (`scripts/small_bodies.py`): JPL's Small-Body Database; the known ones and the periodic comets with their orbits of today from Horizons |
 | Comets near the Sun now, asteroids passing the Earth | JPL's services, every 6 hours |
-| Globes with maps, lit by the Sun; Saturn's rings with its shadow | `render::space_view`, `scripts/space_maps.py` |
+| Globes with maps, lit by the Sun, flattened as they are | `render::space_view`, `scripts/space_maps.py` |
+| Saturn's rings, 2,048 steps from the innermost to the outermost, lit and unlit side, with the planet's shadow | `core::rings`: a star seen through them by Cassini's UVIS (`scripts/saturn_rings.py`) |
 
 Everything is in true size and at its true distance: from afar the planets are dots.
 

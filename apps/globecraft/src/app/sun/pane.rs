@@ -32,7 +32,7 @@ fn storm_colour(kp: f64) -> Color32 {
 }
 
 /// The key of an eclipse's sort: "Total eclipse of the Sun".
-fn kind_key(eclipse: &Eclipse) -> &'static str {
+pub(super) fn kind_key(eclipse: &Eclipse) -> &'static str {
     match (eclipse.lunar, eclipse.kind) {
         (true, Kind::Total) => "sun-moon-total",
         (true, Kind::Penumbral) => "sun-moon-penumbral",
@@ -41,6 +41,23 @@ fn kind_key(eclipse: &Eclipse) -> &'static str {
         (false, Kind::Annular) => "sun-annular",
         (false, Kind::Hybrid) => "sun-hybrid",
         (false, _) => "sun-partial",
+    }
+}
+
+/// The six lights to choose from.
+pub(super) fn light_choice(
+    ui: &mut Ui,
+    lang: globecraft_core::language::Lang,
+    now: Light,
+    run: &mut Vec<(&'static str, Value)>,
+) {
+    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+    for light in Light::ALL {
+        let key = format!("sun-light-{}", light.code().replace('_', "-"));
+        let chosen = now == light;
+        if ui.selectable_label(chosen, lang.text(&key)).clicked() && !chosen {
+            run.push(("sun.picture", json!({"light": light.code()})));
+        }
     }
 }
 
@@ -59,12 +76,16 @@ impl App {
         if self.sun.shown.is_some() {
             self.eclipse_card(ui, &mut run);
             ui.separator();
+            self.eclipse_calendar(ui, &mut run);
+            ui.separator();
+            self.sun_picture(ui, &mut run);
+        } else {
+            self.sun_picture(ui, &mut run);
+            ui.separator();
+            self.eclipse_calendar(ui, &mut run);
         }
-        self.sun_picture(ui, &mut run);
         ui.separator();
         self.sun_weather(ui, &mut run);
-        ui.separator();
-        self.eclipse_list(ui, &mut run);
         for (id, params) in run {
             self.run_reporting(id, params);
         }
@@ -74,18 +95,10 @@ impl App {
         let lang = self.lang;
         ui.label(RichText::new(lang.text("sun-now")).font(semibold(15.0)));
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            for light in Light::ALL {
-                let key = format!("sun-light-{}", light.code().replace('_', "-"));
-                let words = lang.text(&key);
-                let chosen = self.sun.light == light;
-                if ui.selectable_label(chosen, words).clicked() && !chosen {
-                    run.push(("sun.picture", json!({"light": light.code()})));
-                }
-            }
+            light_choice(ui, lang, self.sun.light, run);
         });
         let side = ui.available_width().min(420.0);
-        let (place, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+        let (place, picture) = ui.allocate_exact_size(vec2(side, side), Sense::click());
         ui.painter().rect_filled(place, 8.0, Color32::BLACK);
         match &self.sun.picture {
             Some((light, _, texture)) => {
@@ -108,6 +121,12 @@ impl App {
                 let spinner = Rect::from_center_size(place.center(), vec2(24.0, 24.0));
                 ui.put(spinner, egui::Spinner::new());
             }
+        }
+        let picture = picture
+            .on_hover_cursor(egui::CursorIcon::ZoomIn)
+            .on_hover_text(lang.text("cmd-sun-large-help"));
+        if picture.clicked() || icons::button(ui, "open", lang.text("sun-large")).clicked() {
+            run.push(("sun.large", json!({"on": true})));
         }
         let about = format!("sun-about-{}", self.sun.light.code().replace('_', "-"));
         ui.label(lang.text(&about));
@@ -241,26 +260,6 @@ impl App {
         }
     }
 
-    fn eclipse_list(&self, ui: &mut Ui, run: &mut Vec<(&'static str, Value)>) {
-        let lang = self.lang;
-        ui.label(RichText::new(lang.text("sun-eclipses")).font(semibold(15.0)));
-        let Some((_, list)) = &self.sun.eclipses else {
-            ui.spinner();
-            return;
-        };
-        for eclipse in list {
-            let chosen = (self.sun.shown.as_ref())
-                .is_some_and(|shown| (shown.eclipse.unix - eclipse.unix).abs() < 60.0);
-            let day: String = self.date_and_clock(eclipse.unix).chars().take(10).collect();
-            ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(chosen, day).clicked() {
-                    run.push(("sun.eclipse", eclipse_params(eclipse)));
-                }
-                ui.label(lang.text(kind_key(eclipse)));
-            });
-        }
-    }
-
     /// The eclipse on the globe: where, when, and how it goes in the middle of the view.
     fn eclipse_card(&self, ui: &mut Ui, run: &mut Vec<(&'static str, Value)>) {
         let lang = self.lang;
@@ -307,7 +306,12 @@ impl App {
             ui.add_space(4.0);
             ui.label(RichText::new(lang.text("sun-here")).font(semibold(13.0)))
                 .on_hover_text(lang.text("sun-here-help"));
-            match eclipses::at_place(eclipse, self.cam.lat, self.cam.lon) {
+            match eclipses::at_place(
+                eclipse,
+                self.cam.lat,
+                self.cam.lon,
+                self.motion.ground_km.max(0.0),
+            ) {
                 Some(here) => self.eclipse_here(ui, eclipse, &here),
                 None => {
                     ui.label(lang.text("sun-not-here"));
@@ -418,7 +422,7 @@ impl App {
 }
 
 /// The command's words for an eclipse of the list.
-fn eclipse_params(eclipse: &Eclipse) -> Value {
+pub(super) fn eclipse_params(eclipse: &Eclipse) -> Value {
     let day = globecraft_core::time::format_utc(eclipse.unix);
     let day: String = day.chars().take(10).collect();
     json!({"date": day, "of": if eclipse.lunar { "moon" } else { "sun" }})

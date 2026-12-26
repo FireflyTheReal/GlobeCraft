@@ -132,6 +132,10 @@ impl App {
                     self.worlds.sunlit = visible;
                     return Ok(json!({"layer": layer.code(), "visible": visible}));
                 }
+                if self.world().is_some() && layer == MapLayer::PlaceLabels {
+                    self.settings.layers.world_names = visible;
+                    return Ok(json!({"layer": layer.code(), "visible": visible}));
+                }
                 self.settings.set_layer_visible(layer, visible);
                 // Buildings on the measured surface would stand on its roofs.
                 if visible && layer == MapLayer::Buildings && self.settings.layers.terrain_surface {
@@ -232,7 +236,9 @@ impl App {
                 self.touch_by_user();
                 json!({"body": p.body})
             }
-            find_or_select @ (WorldCommand::Find(_) | WorldCommand::Select(_)) => {
+            find_or_select @ (WorldCommand::Find(_)
+            | WorldCommand::Select(_)
+            | WorldCommand::Show(_)) => {
                 return self.run_place_of_world(find_or_select);
             }
             WorldCommand::Explorer => {

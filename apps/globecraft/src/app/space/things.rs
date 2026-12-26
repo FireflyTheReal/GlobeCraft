@@ -153,6 +153,17 @@ impl Thing {
         }
     }
 
+    /// How much shorter it is from pole to pole than across its equator, as a share.
+    pub(super) fn flattening(&self) -> f64 {
+        match self {
+            Self::Planet(planet) => sky_kind(*planet).map_or(0.0, |kind| {
+                let (wide, high) = planets::radii_km(kind);
+                1.0 - high / wide
+            }),
+            _ => 0.0,
+        }
+    }
+
     /// The colour of its dot, and of its globe without a map.
     pub(super) fn colour(&self) -> [u8; 3] {
         match self {

@@ -4,6 +4,7 @@
 //! flies to something, and going down to a world with maps lands on its globe.
 mod painter;
 mod pane;
+pub(super) mod rings;
 mod things;
 
 use super::App;
@@ -150,6 +151,17 @@ impl Space {
         });
     }
 
+    /// Whether something is drawn beside the planets (`space.show`'s words).
+    pub(super) fn is_shown(&self, what: &str) -> bool {
+        match what {
+            "orbits" => self.shows.orbits,
+            "names" => self.shows.names,
+            "asteroids" => self.shows.asteroids,
+            "comets" => self.shows.comets,
+            _ => false,
+        }
+    }
+
     /// Flies to something to see it well: a globe from the side the Sun lights.
     fn visit(&mut self, thing: Thing) {
         const BESIDE_SUN_DEG: f64 = 38.0;
@@ -158,21 +170,27 @@ impl Space {
         let place = (self.heavens.as_ref()).map(|(_, heavens)| heavens.place(&thing, &self.extra));
         let globe =
             thing != Thing::Sun && (thing.world().is_some() || !matches!(thing, Thing::Small(_)));
-        // Saturn from where its rings are lit.
         let unix = self.heavens.as_ref().map_or(0.0, |(unix, _)| *unix);
         let north = thing.fixed_from_ecliptic(unix).transpose().z_axis;
-        let below =
-            thing == Thing::Planet(SATURN) && place.is_some_and(|place| north.dot(-place) < 0.0);
+        let saturn = thing == Thing::Planet(SATURN);
         self.fly_to(thing, distance);
         if let (Some(place), true, Some(flight)) = (place, globe, &mut self.flight) {
             let sun = (-place.y).atan2(-place.x).to_degrees();
             // The shorter way round.
             let round = (sun - BESIDE_SUN_DEG - self.along + 540.0).rem_euclid(360.0) - 180.0;
             let from = (self.along, self.over);
-            flight.turns = Some([
-                from,
-                (self.along + round, if below { -OVER_DEG } else { OVER_DEG }),
-            ]);
+            let along = self.along + round;
+            // Saturn from where its rings are lit, and not from their edge.
+            let shows = |over: &f64| {
+                const LEAST: f64 = 0.22;
+                let ((sin, cos), (up, flat)) =
+                    (along.to_radians().sin_cos(), over.to_radians().sin_cos());
+                let eye = DVec3::new(cos * flat, sin * flat, up).dot(north);
+                !saturn || eye * north.dot(-place).signum() > LEAST
+            };
+            let over = [OVER_DEG, -OVER_DEG, 26.0, -26.0, 40.0, -40.0, 55.0, -55.0];
+            let over = over.into_iter().find(shows).unwrap_or(OVER_DEG);
+            flight.turns = Some([from, (along, over)]);
         }
     }
 

@@ -554,6 +554,12 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `world.show`
+    pub struct ShowOnWorld {
+        pub what: String,
+        pub on: Option<bool>,
+    }
+
     /// `space.find`
     pub struct FindInSpace {
         pub name: String,
@@ -587,6 +593,15 @@ params! {
     pub struct ShowEclipse {
         pub date: Option<String>,
         pub of: Option<String>,
+    }
+
+    /// `sun.eclipses`
+    pub struct ListEclipses {
+        pub year: Option<i64>,
+        pub sun: Option<bool>,
+        pub moon: Option<bool>,
+        pub whole: Option<bool>,
+        pub here: Option<bool>,
     }
 
     /// `world.sky`

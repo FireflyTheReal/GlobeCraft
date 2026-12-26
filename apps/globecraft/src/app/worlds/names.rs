@@ -6,7 +6,6 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Shape, Stroke, vec2};
 use globecraft_core::EARTH_RADIUS_KM;
 use globecraft_core::body::Body;
 use globecraft_core::camera::Basis;
-use globecraft_core::layers::MapLayer;
 use globecraft_core::math::{destination, ll_to_v3};
 use globecraft_data::world_names::{self, Kind, Place};
 use globecraft_render::overlays::{Ground, TerrainVisibility, project_unhidden};
@@ -90,9 +89,17 @@ impl App {
                 .map(|at| Pos2::new(at.x as f32, at.y as f32))
         };
         if world == Body::Saturn {
+            let sun = (self.worlds.sunlit)
+                .then(|| self.world_sky(self.scene_unix()))
+                .flatten()
+                .map(|sky| sky.sun);
+            let eye = basis.c.normalize().z;
             // Without the Sun's light they are as bright from either side.
-            let sun = (self.worlds.sunlit).then(|| self.subsolar(self.scene_unix()).0);
-            painter.add(rings(basis, rect, sun));
+            let light = sun.map_or(eye, |sun| sun.z);
+            // Their width beside the globe's half.
+            let wide = rect.height() as f64 / (2.0 * basis.half_tan() * basis.c.length());
+            let picture = (self.worlds.rings).of(painter.ctx(), (eye, light), 1.1 * wide as f32);
+            painter.add(rings(basis, rect, sun, picture));
         }
         let picked = self.worlds.picked;
         // On the Moon seen whole the landings without people would hide the seas.
@@ -104,9 +111,6 @@ impl App {
         let near = !crowded || self.cam.alt < LANDINGS_BELOW_KM;
         if let Some(place) = self.worlds.place(world) {
             ring(painter, place, scale, &on_screen_at);
-        }
-        if !self.settings.layer_visible(MapLayer::PlaceLabels) {
-            return;
         }
         let map_scale = self.settings.map_scale;
         let mut taken: Vec<Rect> = Vec::new();
@@ -130,6 +134,14 @@ impl App {
                 NAMED_FROM
             };
             let fits = (from * map_scale..rect.height() * NAMED_TO_VIEWS).contains(&size);
+            let switched_on = if landed {
+                self.settings.layers.world_landings
+            } else {
+                self.settings.layers.world_names
+            };
+            if !switched_on && Some(index) != picked {
+                continue;
+            }
             let landing_shown = landed && (near || place.kind == Kind::Landing { crewed: true });
             if !(landing_shown || fits || Some(index) == picked) {
                 continue;
@@ -220,51 +232,23 @@ impl App {
     }
 }
 
-/// Saturn's rings round its globe, without what the globe hides. The Sun lights them all,
-/// from `sun_lat` degrees over their plane.
-fn rings(basis: &Basis, rect: Rect, sun_lat: Option<f64>) -> egui::Mesh {
-    const TURN_STEPS: usize = 240;
-    const RING_STEPS: usize = 5;
-    /// The rings' light on the map's scale, as sunlit ice.
-    const ICE: [f64; 3] = [232.0, 214.0, 184.0];
-    let mut mesh = egui::Mesh::default();
-    // Seen from the side the Sun does not light they are dimmer.
-    let lit = if sun_lat.is_none_or(|sun| basis.c.z * sun >= 0.0) {
-        1.0
-    } else {
-        0.35
-    };
+/// Saturn's rings round its globe, without what the globe hides.
+fn rings(basis: &Basis, rect: Rect, sun: Option<glam::DVec3>, picture: egui::TextureId) -> Shape {
     let planet = Body::Saturn.radius_km();
-    let point = |turn: usize, radius: f64| {
-        let angle = turn as f64 * std::f64::consts::TAU / TURN_STEPS as f64;
-        glam::DVec3::new(angle.cos(), angle.sin(), 0.0) * radius / planet
-    };
-    for (inner, outer, stops, light) in globecraft_core::planets::RINGS {
-        let [red, green, blue] = ICE.map(|channel| (channel * light * lit) as u8);
-        let colour = Color32::from_rgba_unmultiplied(red, green, blue, (stops * 255.0) as u8);
-        for step in 0..RING_STEPS {
-            let radius = |step: usize| inner + (outer - inner) * step as f64 / RING_STEPS as f64;
-            for turn in 0..TURN_STEPS {
-                let corners = [
-                    point(turn, radius(step)),
-                    point(turn + 1, radius(step)),
-                    point(turn + 1, radius(step + 1)),
-                    point(turn, radius(step + 1)),
-                ];
-                let on_screen = corners.map(|corner| basis.project_above(corner, rect));
-                let [Some(a), Some(b), Some(c), Some(d)] = on_screen else {
-                    continue;
-                };
-                let first = mesh.vertices.len() as u32;
-                for corner in [a, b, c, d] {
-                    mesh.colored_vertex(corner, colour);
-                }
-                mesh.add_triangle(first, first + 1, first + 2);
-                mesh.add_triangle(first, first + 2, first + 3);
-            }
+    let eye = basis.c.y.atan2(basis.c.x);
+    let sun = sun.map(|sun| (sun.y.atan2(sun.x), sun.z.asin()));
+    let mut corners = Vec::new();
+    for piece in globecraft_core::rings::pieces(eye, sun).iter().flatten() {
+        let on_screen = piece.map(|spot| {
+            let out = glam::DVec3::new(spot.angle.cos(), spot.angle.sin(), 0.0);
+            let at = basis.project_above(out * spot.km / planet, rect)?;
+            Some(globecraft_render::space_view::ring_corner(at, spot))
+        });
+        if let [Some(a), Some(b), Some(c), Some(d)] = on_screen {
+            corners.extend([a, b, c, a, c, d]);
         }
     }
-    mesh
+    crate::app::space::rings::ring_mesh(&corners, picture)
 }
 
 /// The ring round a place, on the ground.

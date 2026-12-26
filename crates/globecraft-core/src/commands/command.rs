@@ -146,6 +146,7 @@ pub enum WorldCommand {
     Body(SetBody),
     Find(FindOnWorld),
     Select(SelectOnWorld),
+    Show(ShowOnWorld),
     Explorer,
 }
 
@@ -209,6 +210,7 @@ pub enum SkyCommand {
     Look(LookInSky),
     LightPollution(SkyLight),
     Constellations(Switch),
+    Ground(Switch),
 }
 
 /// The solar system: `world.solarSystem`, `space.*`.
@@ -227,6 +229,8 @@ pub enum SunCommand {
     Open(Switch),
     Picture(SunPicture),
     Eclipse(ShowEclipse),
+    Eclipses(ListEclipses),
+    Large(Switch),
 }
 
 /// The selected satellite: `satellite.*`.
@@ -478,6 +482,7 @@ command_table! {
     "world.body" => Worlds(WorldCommand::Body(SetBody)),
     "world.find" => Worlds(WorldCommand::Find(FindOnWorld)),
     "world.select" => Worlds(WorldCommand::Select(SelectOnWorld)),
+    "world.show" => Worlds(WorldCommand::Show(ShowOnWorld)),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
     "world.solarSystem" => Space(SpaceCommand::Open(Switch)),
     "space.find" => Space(SpaceCommand::Find(FindInSpace)),
@@ -487,12 +492,15 @@ command_table! {
     "world.sun" => Sun(SunCommand::Open(Switch)),
     "sun.picture" => Sun(SunCommand::Picture(SunPicture)),
     "sun.eclipse" => Sun(SunCommand::Eclipse(ShowEclipse)),
+    "sun.eclipses" => Sun(SunCommand::Eclipses(ListEclipses)),
+    "sun.large" => Sun(SunCommand::Large(Switch)),
     "world.sky" => Sky(SkyCommand::Open(OpenSky)),
     "sky.find" => Sky(SkyCommand::Find(FindInSky)),
     "sky.select" => Sky(SkyCommand::Select(SelectInSky)),
     "sky.look" => Sky(SkyCommand::Look(LookInSky)),
     "sky.lightPollution" => Sky(SkyCommand::LightPollution(SkyLight)),
     "sky.constellations" => Sky(SkyCommand::Constellations(Switch)),
+    "sky.ground" => Sky(SkyCommand::Ground(Switch)),
     "ui.pane.layers" => Interface(InterfaceCommand::LayersPane),
     "ui.pane.places" => Interface(InterfaceCommand::PlacesPane),
     "ui.pane.assistant" => Interface(InterfaceCommand::AssistantPane(AskAssistant)),

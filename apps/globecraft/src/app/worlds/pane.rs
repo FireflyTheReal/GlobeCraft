@@ -138,6 +138,22 @@ impl App {
         }
         self.world_card(ui, world);
         ui.add_space(4.0);
+        if !world_names::places(world).is_empty() {
+            let layers = &self.settings.layers;
+            let mut switches = vec![("names", layers.world_names)];
+            if world_names::places(world)
+                .iter()
+                .any(|place| place.kind.is_landing())
+            {
+                switches.push(("landings", layers.world_landings));
+            }
+            for (what, mut on) in switches {
+                let words = lang.text(&format!("world-show-{what}")).to_owned();
+                if ui.checkbox(&mut on, words).changed() {
+                    run.push(("world.show", json!({"what": what, "on": on})));
+                }
+            }
+        }
         let mut sunlit = self.worlds.sunlit;
         if ui
             .checkbox(&mut sunlit, lang.text("world-day-and-night"))

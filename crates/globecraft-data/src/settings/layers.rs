@@ -71,6 +71,9 @@ pub struct LayerPreferences {
     /// The regional models' surface (DSM: roofs, trees and bridges as measured)
     /// instead of their bare ground, where they have one (`layer.surface`).
     pub terrain_surface: bool,
+    /// The names of places on the other worlds, and where spacecraft landed.
+    pub world_names: bool,
+    pub world_landings: bool,
     /// The sea's depths as relief under the water's colour (`layer.seafloor`).
     pub seafloor: bool,
     /// The LiDAR view (`layer.lidarView`): shown while 3D Terrain is.
@@ -354,6 +357,8 @@ impl Default for LayerPreferences {
             building_models_off: BuildingModelsOff::default(),
             building_photos: true,
             terrain_surface: false,
+            world_names: true,
+            world_landings: true,
             seafloor: false,
             lidar_view: LidarViewPreferences::default(),
         }

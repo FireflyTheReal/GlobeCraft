@@ -164,7 +164,12 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
     ("explore.navigate", "camera.zoomOut"),
     ("explore.navigate", "camera.autoRotate"),
     ("explore.navigate", "camera.lookAround"),
+    ("explore.navigate", "camera.follow"),
     ("explore.navigate", "ui.explorer"),
+    ("explore.places", "places.addPath"),
+    ("explore.places", "places.addPolygon"),
+    ("explore.places", "places.addLink"),
+    ("explore.places", "places.viewshed"),
     ("explore.places", "places.save"),
     ("explore.places", "places.saveAs"),
     ("explore.places", "places.export"),
@@ -176,6 +181,14 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
     ("explore.measure", "edit.redo"),
     ("explore.measure", "ui.pane.measure"),
     ("explore.capture", "view.copyLink"),
+    ("explore.capture", "tour.new"),
+    ("explore.capture", "tour.play"),
+    ("map.nature", "layer.surface"),
+    ("map.ocean", "layer.seafloor"),
+    ("map.transport", "data.buildingPhotos"),
+    ("map.data", "offline.list"),
+    ("live.tracking", "layer.flatLiveObjects"),
+    ("live.tracking", "vessel.clear"),
     ("live.tracking", "flight.clear"),
     ("live.tracking", "satellite.clear"),
     ("view.panes", "ui.pane.layers"),
@@ -184,12 +197,26 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
     ("view.window", "ui.ribbon"),
 ];
 
+/// Library sources that are on the ribbon by default, beside their group's buttons: the
+/// others wait in its menu.
+const SOURCES_SHOWN: &[&str] = &[
+    "light_pollution",
+    "forest_loss",
+    "power_plants",
+    "gebco",
+    "eez_boundaries",
+    "marine_ecosystems",
+    "ozone",
+    "aerosols",
+];
+
 /// Whether a tool is on the ribbon by default.
 pub(in crate::app) fn pinned_by_default(group: &str, key: &str) -> bool {
     let listed = |list: &[(&str, &str)]| list.iter().any(|&(g, k)| g == group && k == key);
     // A topic's library sources beside its buttons (`topics::Topic::menu`).
     let menu_source = crate::app::ui::topics::of_group(group).is_some_and(|topic| {
-        topic.menu.iter().any(|code| {
+        let hidden = |code: &&&str| !SOURCES_SHOWN.contains(*code);
+        topic.menu.iter().filter(hidden).any(|code| {
             tool_key("data.source", &crate::app::ui::topics::source_params(code)) == key
         })
     });

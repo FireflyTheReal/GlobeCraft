@@ -1,14 +1,29 @@
 //! Eclipses of the Sun and of the Moon, and where on the Earth the Moon's shadow falls.
 //!
-//! The Moon's place is good to about 10 seconds of arc (`CelestialFrame::sky_bodies`): a
-//! path of totality lies within some 10 to 20 km of the published one, its times within
-//! half a minute. The Moon counts as a ball without mountains.
+//! From 1900 to 2100 the Sun and the Moon stand where JPL's DE440 has them (`table`), to
+//! some metres; at other times where `CelestialFrame` does, to 10 seconds of arc. The path
+//! is that of a Moon as round as its deepest valleys, at sea level, as NASA draws it
+//! (within 2 km of it); what is seen at a place counts with the Moon's mountains, the
+//! place's height and the Sun's size as eclipses show it. What is left is the Earth's
+//! turning: a second in 2030, half a minute in 2100 (`earth_turn`).
+mod table;
+
 use crate::celestial::{CelestialFrame, MOON_RADIUS_KM};
+use crate::earth_turn::Moment;
 use crate::math::ll_to_v3;
 use crate::time::DAY_SECS;
-use glam::DVec3;
+use glam::{DMat3, DVec3};
+use std::f64::consts::TAU;
+use std::sync::{LazyLock, OnceLock};
 
-const SUN_RADIUS_KM: f64 = 695_700.0;
+/// 959.63 seconds of arc from 1 au, by which the almanacs reckon.
+const SUN_RADIUS_KM: f64 = 696_000.0;
+/// 959.95: as large as the Sun looks at an eclipse (Quaglia et al. 2021).
+const SUN_AT_ECLIPSES_KM: f64 = 696_232.0;
+/// The Moon with its valleys, through which the last sunlight comes, and with its mean
+/// edge: 0.272281 and 0.2725076 of the Earth's radius (NASA, IAU).
+const MOON_VALLEYS_KM: f64 = 1_736.65;
+const MOON_EDGE_KM: f64 = 1_738.09;
 const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
 /// The Earth's equator and how much its poles are nearer (WGS 84).
 const EQUATOR_KM: f64 = 6_378.137;
@@ -24,36 +39,71 @@ pub struct Stand {
     pub sun: DVec3,
     /// Where its shadow comes from: where it was when the light that arrives now passed it.
     pub moon: DVec3,
+    /// The Moon's edge with its mountains, if it is known.
+    edge: Option<&'static [u8]>,
+}
+
+/// The turn from the celestial axes to the Earth's own, but for its daily turn, for each
+/// eclipse of the table: it hardly changes in some hours.
+static TURNS: LazyLock<Vec<OnceLock<DMat3>>> =
+    LazyLock::new(|| table::ALL.iter().map(|_| OnceLock::new()).collect());
+
+/// The Sun and the Moon on the celestial axes, from the Earth's middle, km.
+fn places(unix: f64) -> Option<(Moment, DVec3, DVec3)> {
+    let moment = Moment::at_unix(unix)?;
+    if let Some((_, known)) = table::at(moment.tt)
+        && let Some((sun, moon)) = known.places(moment.tt)
+    {
+        return Some((moment, sun, moon));
+    }
+    const STEP_SECS: f64 = 60.0;
+    let places = |unix: f64| {
+        let frame = CelestialFrame::at_unix(unix).ok()?;
+        Some((frame.sun_km()?, frame.moon_km()))
+    };
+    let (sun, moon) = places(unix)?;
+    let (sun_later, moon_later) = places(unix + STEP_SECS)?;
+    let sun_speed = (sun_later - sun) / STEP_SECS;
+    let moon_speed = (moon_later - moon) / STEP_SECS;
+    // Seen from the Sun the Earth goes the other way than the Sun seen from it.
+    let took = moon.length() / LIGHT_KM_PER_SECOND;
+    Some((moment, sun, moon - (moon_speed - sun_speed) * took))
+}
+
+/// How far the shadow's axis passes the Earth's middle, km, and how wide the half shadow is
+/// there.
+fn misses_by(sun: DVec3, moon: DVec3) -> (f64, f64) {
+    let way = moon - sun;
+    let between = way.length();
+    let axis = way / between;
+    let spread = (SUN_RADIUS_KM + MOON_EDGE_KM) / between;
+    let wide = MOON_EDGE_KM + moon.dot(-axis) * spread;
+    (moon.cross(axis).length(), wide)
 }
 
 impl Stand {
     pub fn at(unix: f64) -> Option<Self> {
-        const STEP_SECS: f64 = 60.0;
-        let places = |unix: f64| {
-            let frame = CelestialFrame::at_unix(unix).ok()?;
-            Some((frame, frame.sun_km()?, frame.moon_km()))
+        let (moment, sun, moon) = places(unix)?;
+        let known = table::at(moment.tt);
+        let turn = || {
+            let rows = sofars::pnp::c2i06a(2_451_545.0, moment.tt);
+            DMat3::from_cols_array_2d(&rows).transpose()
         };
-        let (frame, sun, moon) = places(unix)?;
-        let (_, sun_later, moon_later) = places(unix + STEP_SECS)?;
-        let sun_speed = (sun_later - sun) / STEP_SECS;
-        let moon_speed = (moon_later - moon) / STEP_SECS;
-        // Seen from the Sun the Earth goes the other way than the Sun seen from it.
-        let took = moon.length() / LIGHT_KM_PER_SECOND;
-        let moon = moon - (moon_speed - sun_speed) * took;
+        let celestial = match known {
+            Some((index, _)) => *TURNS[index].get_or_init(turn),
+            None => turn(),
+        };
+        let own = DMat3::from_rotation_z(-moment.turned()) * celestial;
         Some(Self {
-            sun: frame.earth_fixed(sun),
-            moon: frame.earth_fixed(moon),
+            sun: own * sun,
+            moon: own * moon,
+            edge: known.and_then(|(_, known)| known.edge),
         })
     }
 
     /// The way the shadow goes.
     fn axis(&self) -> DVec3 {
         (self.moon - self.sun).normalize()
-    }
-
-    /// How far the shadow's axis passes the Earth's middle, km.
-    fn misses_by(&self) -> f64 {
-        self.moon.cross(self.axis()).length()
     }
 
     /// Where the axis meets the ground first: latitude and longitude.
@@ -76,17 +126,35 @@ impl Stand {
     /// How the Sun looks from a place: how much of its width the Moon hides (1 and more:
     /// all of it), how much of its light's disc, and whether it is up.
     pub fn seen_from(&self, lat: f64, lon: f64) -> Seen {
-        let place = ground(lat, lon);
+        self.seen_at(lat, lon, 0.0, None)
+    }
+
+    /// The same from a place so high, km, with the Moon's mountains (`edge`) or without.
+    fn seen_at(&self, lat: f64, lon: f64, high: f64, edge: Option<&[u8]>) -> Seen {
+        let place = ground(lat, lon) + ll_to_v3(lat, lon) * high;
         let (sun, moon) = (self.sun - place, self.moon - place);
         let sun_size = (SUN_RADIUS_KM / sun.length()).asin();
-        let moon_size = (MOON_RADIUS_KM / moon.length()).asin();
+        let moon_size = (MOON_EDGE_KM / moon.length()).asin();
+        let valleys = (MOON_VALLEYS_KM / moon.length()).asin();
         let apart = sun.angle_between(moon);
         let covered = (sun_size + moon_size - apart) / (2.0 * sun_size);
+        let (total, annular) = match edge {
+            Some(edge) => rough(sun, moon, edge),
+            None => (
+                valleys > sun_size && apart < valleys - sun_size,
+                valleys <= sun_size && apart < sun_size - valleys,
+            ),
+        };
         Seen {
-            magnitude: covered.max(0.0),
+            // Where it is wholly hidden: how much larger the Moon is.
+            magnitude: if apart < (valleys - sun_size).abs() {
+                valleys / sun_size
+            } else {
+                covered.max(0.0)
+            },
             hidden: hidden_share(sun_size, moon_size, apart),
-            total: moon_size > sun_size && apart < moon_size - sun_size,
-            annular: moon_size <= sun_size && apart < sun_size - moon_size,
+            total,
+            annular,
             sun_up: sun.normalize().dot(ll_to_v3(lat, lon)).asin().to_degrees(),
         }
     }
@@ -114,8 +182,8 @@ impl Stand {
         let b = axis.cross(a);
         let between = (self.moon - self.sun).length();
         // The cone round both bodies: its tip lies behind the Moon.
-        let sin = (SUN_RADIUS_KM - MOON_RADIUS_KM) / between;
-        let tip = self.moon + axis * (MOON_RADIUS_KM / sin);
+        let sin = (SUN_RADIUS_KM - MOON_VALLEYS_KM) / between;
+        let tip = self.moon + axis * (MOON_VALLEYS_KM / sin);
         let cos = (1.0 - sin * sin).sqrt();
         let turn = turn * std::f64::consts::TAU;
         let side = a * turn.cos() + b * turn.sin();
@@ -124,6 +192,38 @@ impl Stand {
         let from = tip - along * (tip - self.moon).length();
         meets(from, along)
     }
+}
+
+/// Whether a Moon with this edge hides the whole Sun, or leaves a whole ring of it.
+fn rough(sun: DVec3, moon: DVec3, edge: &[u8]) -> (bool, bool) {
+    let far = moon.length();
+    let to = moon / far;
+    let east = DVec3::Z.cross(to).normalize();
+    let north = to.cross(east);
+    let sun_size = SUN_AT_ECLIPSES_KM / sun.length();
+    // The Sun's middle from the Moon's, on the sky.
+    let sun = sun.normalize();
+    let ahead = sun.dot(to);
+    let (x, y) = (sun.dot(east) / ahead, sun.dot(north) / ahead);
+    let apart = x.hypot(y);
+    if ahead <= 0.0 || apart > sun_size {
+        return (false, false);
+    }
+    let towards = x.atan2(y);
+    let (mut hidden, mut ring) = (true, true);
+    for index in 0..table::EDGE {
+        let turn = (index as f64 + 0.5) / table::EDGE as f64 * TAU;
+        let (sin, cos) = (turn - towards).sin_cos();
+        // How far the Sun reaches that way from the Moon's middle.
+        let reaches = apart * cos + (sun_size * sun_size - (apart * sin).powi(2)).sqrt();
+        let moon = (MOON_RADIUS_KM + table::height(edge, index)) / far;
+        hidden &= moon >= reaches;
+        ring &= moon < reaches;
+        if !hidden && !ring {
+            break;
+        }
+    }
+    (hidden, ring)
 }
 
 /// How an eclipse of the Sun looks from a place.
@@ -220,8 +320,35 @@ pub struct Eclipse {
     pub lasts: (f64, f64),
 }
 
+/// Every eclipse from 1900 to 2100, in order. Worked out once, in some tenths of a second.
+pub fn all() -> &'static [Eclipse] {
+    static ALL: LazyLock<Vec<Eclipse>> = LazyLock::new(|| {
+        (table::ALL.iter())
+            .filter_map(|known| {
+                let about = Moment::unix_of(known.middle);
+                if known.lunar {
+                    of_moon(about, NEAR_SECS)
+                } else {
+                    of_sun(about, NEAR_SECS)
+                }
+            })
+            .collect()
+    });
+    &ALL
+}
+
+/// The table's middles are the greatest moments but for a second.
+const NEAR_SECS: f64 = 30.0;
+/// The true new moon is up to 14 hours from the mean one.
+const FAR_SECS: f64 = 20.0 * HOURS;
+
 /// The `count` eclipses that end after `unix`, the Sun's and the Moon's.
 pub fn next(unix: f64, count: usize) -> Vec<Eclipse> {
+    let known = all();
+    let after = known.partition_point(|eclipse| eclipse.lasts.1 <= unix);
+    if after > 0 && known.len() >= after + count {
+        return known[after..after + count].to_vec();
+    }
     let months = ((unix - NEW_MOON_UNIX) / DAY_SECS / MONTH_DAYS).floor();
     let mut found = Vec::new();
     for half in 0.. {
@@ -230,9 +357,9 @@ pub fn next(unix: f64, count: usize) -> Vec<Eclipse> {
         }
         let about = NEW_MOON_UNIX + (months + f64::from(half as u32) / 2.0) * MONTH_DAYS * DAY_SECS;
         let eclipse = if half % 2 == 0 {
-            of_sun(about)
+            of_sun(about, FAR_SECS)
         } else {
-            of_moon(about)
+            of_moon(about, FAR_SECS)
         };
         found.extend(eclipse.filter(|eclipse| eclipse.lasts.1 > unix));
     }
@@ -254,7 +381,7 @@ fn least(about: f64, reach: f64, far: impl Fn(f64) -> Option<f64>) -> Option<(f6
     }
     let step = reach / f64::from(steps);
     let (mut from, mut to) = (best.0 - step, best.0 + step);
-    while to - from > 1.0 {
+    while to - from > 0.1 {
         let (a, b) = (from + GOLDEN * (to - from), to - GOLDEN * (to - from));
         if far(a)? < far(b)? {
             to = b;
@@ -269,7 +396,7 @@ fn least(about: f64, reach: f64, far: impl Fn(f64) -> Option<f64>) -> Option<(f6
 /// When something that holds at `inside` stops doing so, within `reach` seconds on.
 fn edge(inside: f64, reach: f64, holds: impl Fn(f64) -> bool) -> f64 {
     let (mut inside, mut outside) = (inside, inside + reach);
-    while (outside - inside).abs() > 1.0 {
+    while (outside - inside).abs() > 0.05 {
         let middle = (inside + outside) / 2.0;
         if holds(middle) {
             inside = middle;
@@ -282,18 +409,17 @@ fn edge(inside: f64, reach: f64, holds: impl Fn(f64) -> bool) -> f64 {
 
 const HOURS: f64 = 3_600.0;
 
-fn of_sun(about: f64) -> Option<Eclipse> {
-    let miss = |unix: f64| Some(Stand::at(unix)?.misses_by());
-    // The true new moon is up to 14 hours from the mean one.
-    let (unix, misses) = least(about, 20.0 * HOURS, miss)?;
-    let stand = Stand::at(unix)?;
-    let between = (stand.moon - stand.sun).length();
-    // How wide the half shadow is where it passes the Earth's middle.
-    let spread = (SUN_RADIUS_KM + MOON_RADIUS_KM) / between;
-    let half_shadow = |stand: &Stand| MOON_RADIUS_KM + stand.moon.dot(-stand.axis()) * spread;
-    if misses > EQUATOR_KM + half_shadow(&stand) {
+fn of_sun(about: f64, reach: f64) -> Option<Eclipse> {
+    let miss = |unix: f64| {
+        let (_, sun, moon) = places(unix)?;
+        Some(misses_by(sun, moon))
+    };
+    let (unix, _) = least(about, reach, |unix| Some(miss(unix)?.0))?;
+    let touches = |unix: f64| miss(unix).is_some_and(|(by, wide)| by < EQUATOR_KM + wide);
+    if !touches(unix) {
         return None;
     }
+    let stand = Stand::at(unix)?;
     let at = stand.nearest_ground();
     let seen = stand.seen_from(at.0, at.1);
     let kind = if stand.centre().is_none() && !(seen.total || seen.annular) {
@@ -305,8 +431,6 @@ fn of_sun(about: f64) -> Option<Eclipse> {
     } else {
         Kind::Total
     };
-    let touches =
-        |unix: f64| Stand::at(unix).is_some_and(|s| s.misses_by() < EQUATOR_KM + half_shadow(&s));
     Some(Eclipse {
         lunar: false,
         kind,
@@ -330,24 +454,28 @@ fn ends_annular(unix: f64) -> bool {
     there.is_some_and(|(stand, (lat, lon))| stand.seen_from(lat, lon).annular)
 }
 
-fn of_moon(about: f64) -> Option<Eclipse> {
+fn of_moon(about: f64, reach: f64) -> Option<Eclipse> {
     // The angles by which the Moon's middle is from the shadow's, and the shadows' sizes.
     let look = |unix: f64| {
-        let frame = CelestialFrame::at_unix(unix).ok()?;
-        let (sun, moon) = (frame.sun_km()?, frame.moon_km());
+        let (_, sun, moon) = places(unix)?;
         let apart = moon.angle_between(-sun);
         let far = moon.length();
-        let earth = EQUATOR_KM * (1.0 - FLATTENING / 2.0);
-        // Its air makes the Earth's shadow larger (Danjon).
-        let parallax = 1.01 * earth / far;
+        // The shadow is the flattened Earth's with 87 km of its air (Herald and Sinnott
+        // 2014, from the times of 22,539 craters).
+        const AIR_KM: f64 = 87.0;
+        let axis = -sun.normalize();
+        let beside = (moon - axis * moon.dot(axis)).normalize();
+        let earth = EQUATOR_KM * (1.0 - FLATTENING * beside.z * beside.z) + AIR_KM;
+        let parallax = (earth / far).asin();
         let (sun_size, sun_parallax) = (SUN_RADIUS_KM / sun.length(), earth / sun.length());
-        let moon_size = MOON_RADIUS_KM / far;
+        let moon_size = (MOON_EDGE_KM / far).asin();
         let full = parallax + sun_parallax - sun_size;
         let half = parallax + sun_parallax + sun_size;
-        Some((apart, moon_size, full, half, frame.earth_fixed(moon)))
+        Some((apart, moon_size, full, half))
     };
-    let (unix, _) = least(about, 20.0 * HOURS, |unix| Some(look(unix)?.0))?;
-    let (apart, moon_size, full, half, moon) = look(unix)?;
+    let (unix, _) = least(about, reach, |unix| Some(look(unix)?.0))?;
+    let (apart, moon_size, full, half) = look(unix)?;
+    let moon = Stand::at(unix)?.moon;
     if apart > half + moon_size {
         return None;
     }
@@ -362,7 +490,7 @@ fn of_moon(about: f64) -> Option<Eclipse> {
     };
     // One sees it begin when the Moon goes into the full shadow, if it does.
     let touches = |unix: f64| {
-        look(unix).is_some_and(|(apart, moon_size, full, half, _)| {
+        look(unix).is_some_and(|(apart, moon_size, full, half)| {
             let shadow = if in_full > 0.0 { full } else { half };
             apart < shadow + moon_size
         })
@@ -536,14 +664,17 @@ pub struct Here {
     pub full_secs: f64,
 }
 
-/// An eclipse of the Sun at a place; none where it is not seen or the Sun is down all the
-/// while.
-pub fn at_place(eclipse: &Eclipse, lat: f64, lon: f64) -> Option<Here> {
+/// An eclipse of the Sun at a place so many km over the sea; none where it is not seen or
+/// the Sun is down all the while.
+pub fn at_place(eclipse: &Eclipse, lat: f64, lon: f64, high: f64) -> Option<Here> {
     if eclipse.lunar {
         return None;
     }
-    let seen = |unix: f64| Stand::at(unix).map(|stand| stand.seen_from(lat, lon));
-    let place = ground(lat, lon);
+    let seen = |unix: f64| {
+        let stand = Stand::at(unix)?;
+        Some(stand.seen_at(lat, lon, high, stand.edge))
+    };
+    let place = ground(lat, lon) + ll_to_v3(lat, lon) * high;
     let apart = |unix: f64| {
         let stand = Stand::at(unix)?;
         Some((stand.sun - place).angle_between(stand.moon - place))
@@ -559,7 +690,6 @@ pub fn at_place(eclipse: &Eclipse, lat: f64, lon: f64) -> Option<Here> {
     }
     let fully = |unix: f64| seen(unix).is_some_and(|seen| seen.total || seen.annular);
     let full_secs = if there.total || there.annular {
-        // Finer than the seconds `edge` stops at does not matter.
         edge(greatest, 0.25 * HOURS, fully) - edge(greatest, -0.25 * HOURS, fully)
     } else {
         0.0
@@ -578,53 +708,42 @@ mod tests {
     use super::*;
     use crate::math::haversine_km;
 
-    /// NASA's figures (F. Espenak): when greatest, where, how wide the path is there and
-    /// how long the full eclipse lasts.
-    const KNOWN: [(Timed, Kind, f64, f64); 4] = [
-        // 8 April 2024, 18:17:21 UT.
-        (
-            (1_712_600_241.0, (25.29, -104.14)),
-            Kind::Total,
-            197.5,
-            268.0,
-        ),
-        // 12 August 2026, 17:45:51.
-        (
-            (1_786_556_751.0, (65.22, -25.23)),
-            Kind::Total,
-            293.9,
-            138.0,
-        ),
-        // 6 February 2027, 15:59:48: a ring.
-        (
-            (1_801_929_588.0, (-31.3, -48.5)),
-            Kind::Annular,
-            281.6,
-            471.0,
-        ),
-        // 2 August 2027, 10:06:36.
-        ((1_817_201_196.0, (25.5, 33.18)), Kind::Total, 257.7, 383.0),
+    /// NASA's figures (Eclipse Predictions by Fred Espenak, NASA's GSFC): when greatest
+    /// (hours TT from J2000's noon on that day), where, how wide the path is there and how
+    /// long the full eclipse lasts.
+    const KNOWN: [(Timed, Kind, f64, f64); 6] = [
+        // 8 April 2024, 18:18:29 TT.
+        ((8_864.262_84, (25.29, -104.14)), Kind::Total, 197.5, 268.0),
+        // 12 August 2026, 17:47:06.
+        ((9_720.241_04, (65.22, -25.23)), Kind::Total, 293.9, 138.0),
+        // 6 February 2027, 16:00:48: a ring.
+        ((9_898.167_22, (-31.3, -48.5)), Kind::Annular, 281.6, 471.0),
+        // 2 August 2027, 10:07:50.
+        ((10_074.922_11, (25.5, 33.18)), Kind::Total, 257.7, 383.0),
+        // 26 January 2028, 15:08:59: a ring.
+        ((10_252.131_24, (2.96, -51.56)), Kind::Annular, 323.0, 627.0),
+        // 22 July 2028, 02:56:40.
+        ((10_429.622_69, (-15.6, 126.7)), Kind::Total, 230.0, 310.0),
     ];
 
     #[test]
     fn eclipses_of_the_sun_are_where_and_when_nasa_has_them() {
-        for ((unix, at), kind, wide, lasts) in KNOWN {
+        for ((tt, at), kind, wide, lasts) in KNOWN {
+            let unix = Moment::unix_of(tt);
             let eclipse = next(unix - 5.0 * DAY_SECS, 1)[0];
             assert!(!eclipse.lunar && eclipse.kind == kind, "{eclipse:?}");
-            assert!(
-                (eclipse.unix - unix).abs() < 60.0,
-                "{}",
-                eclipse.unix - unix
-            );
+            let late = eclipse.unix - unix;
+            assert!(late.abs() < 1.5, "{late} s");
+            // NASA's tables turn the Earth by a forecast that is some 6 s too slow.
             let off = haversine_km(eclipse.at, at);
-            assert!(off < 40.0, "{off} km off: {eclipse:?}");
+            assert!(off < 8.0, "{off} km off: {eclipse:?}");
             let path = path(&eclipse).unwrap();
             assert!(path.middle.len() > 85);
             // The shadow comes and goes where the Sun rises and sets, but for its last leap.
             for edge in &path.edges {
                 for (when, at) in [edge.first().unwrap(), edge.last().unwrap()] {
                     let up = Stand::at(*when).unwrap().seen_from(at.0, at.1).sun_up;
-                    assert!(up.abs() < 3.0, "ends {up} degrees over the horizon");
+                    assert!(up.abs() < 4.0, "ends {up} degrees over the horizon");
                 }
             }
             let [one, other] = &path.edges;
@@ -644,9 +763,11 @@ mod tests {
                     assert!(way(0).dot(way(1)) > 0.0, "turns back at {pair:?}");
                 }
             }
-            assert!((width / wide - 1.0).abs() < 0.06, "{width} km wide");
-            let here = at_place(&eclipse, eclipse.at.0, eclipse.at.1).unwrap();
-            assert!((here.full_secs - lasts).abs() < 8.0, "{}", here.full_secs);
+            assert!((width / wide - 1.0).abs() < 0.02, "{width} km wide");
+            let here = at_place(&eclipse, eclipse.at.0, eclipse.at.1, 0.0).unwrap();
+            // The mountains and the Sun's true size make it shorter than NASA's round Moon.
+            let longer = here.full_secs - lasts;
+            assert!((-12.0..1.0).contains(&longer), "{longer} s, {eclipse:?}");
         }
     }
 
@@ -674,7 +795,7 @@ mod tests {
             (39.47, -0.38, true),
             (40.0, -4.0, false),
         ] {
-            let here = at_place(&eclipse, lat, lon).unwrap();
+            let here = at_place(&eclipse, lat, lon, 0.0).unwrap();
             assert_eq!(here.seen.total, whole, "{lat} {lon}: {here:?}");
         }
     }
@@ -684,24 +805,25 @@ mod tests {
         // 12 August 2026 from Jena: 84 % of the Sun hidden about 20:14 CEST, low in the
         // west.
         let eclipse = next(1_786_556_751.0 - DAY_SECS, 1)[0];
-        let jena = at_place(&eclipse, 50.927, 11.589).unwrap();
+        let jena = at_place(&eclipse, 50.927, 11.589, 0.2).unwrap();
         assert!((jena.seen.hidden - 0.86).abs() < 0.04, "{jena:?}");
         assert!((jena.greatest - 1_786_558_440.0).abs() < 240.0, "{jena:?}");
         assert!((0.0..8.0).contains(&jena.seen.sun_up) && jena.full_secs == 0.0);
-        assert!(at_place(&eclipse, -40.0, 150.0).is_none());
+        assert!(at_place(&eclipse, -40.0, 150.0, 0.0).is_none());
     }
 
     #[test]
     fn the_next_eclipses_come_in_their_order() {
         // After 26 December 2026: 6 February (ring), 20 February (Moon, half shadow),
-        // 2 August, 17 August (half shadow), 12 January 2028. That of 18 July 2027, when a
-        // seven hundredth of the Moon goes into the half shadow, is not found.
-        let next = next(1_798_243_200.0, 5);
+        // 18 July (a seven hundredth of the Moon in the half shadow), 2 August, 17 August
+        // (half shadow), 12 January 2028.
+        let next = next(1_798_243_200.0, 6);
         let told: Vec<(bool, Kind)> = next.iter().map(|one| (one.lunar, one.kind)).collect();
         assert_eq!(
             told,
             [
                 (false, Kind::Annular),
+                (true, Kind::Penumbral),
                 (true, Kind::Penumbral),
                 (false, Kind::Total),
                 (true, Kind::Penumbral),
@@ -726,5 +848,46 @@ mod tests {
             "{}",
             march.magnitude
         );
+    }
+
+    #[test]
+    fn there_are_as_many_eclipses_as_in_nasas_catalogues() {
+        // 1901 to 2100: 452 of the Sun and 457 of the Moon; 2001 to 2100: 77 partial, 72
+        // rings, 68 total and 7 of both.
+        let years = |from: f64, to: f64| {
+            let [from, to] = [from, to].map(|year| (year - 2_000.0) * 365.25 - 0.5);
+            let inside = move |one: &&Eclipse| {
+                let tt = Moment::at_unix(one.unix).unwrap().tt;
+                (from..to).contains(&tt)
+            };
+            all().iter().filter(inside)
+        };
+        assert_eq!(
+            years(1_901.0, 2_101.0).filter(|one| !one.lunar).count(),
+            452
+        );
+        assert_eq!(years(1_901.0, 2_101.0).filter(|one| one.lunar).count(), 457);
+        let of = |kind: Kind| {
+            let suns = years(2_001.0, 2_101.0).filter(|one| !one.lunar);
+            suns.filter(|one| one.kind == kind).count()
+        };
+        let kinds = [Kind::Partial, Kind::Annular, Kind::Total, Kind::Hybrid];
+        assert_eq!(kinds.map(of), [77, 72, 68, 7]);
+        assert!(all().windows(2).all(|pair| pair[0].unix < pair[1].unix));
+    }
+
+    #[test]
+    fn beside_the_paths_edge_the_mountains_count() {
+        // 2 August 2027: Luxor 6 min 20 s, Malaga under two minutes, Seville none.
+        let eclipse = next(1_817_201_196.0 - DAY_SECS, 1)[0];
+        let long =
+            |lat: f64, lon: f64, high: f64| at_place(&eclipse, lat, lon, high).unwrap().full_secs;
+        assert!((long(25.69, 32.64, 0.08) - 380.0).abs() < 6.0);
+        assert!((100.0..125.0).contains(&long(36.72, -4.42, 0.01)));
+        assert_eq!(long(37.39, -5.99, 0.01), 0.0);
+        // A place high up sees the low Sun of 12 August 2026 as from another place.
+        let eclipse = next(1_786_556_751.0 - DAY_SECS, 1)[0];
+        let long = |high: f64| at_place(&eclipse, 40.42, -3.0, high).unwrap().full_secs;
+        assert!((long(0.0) - long(2.0)).abs() > 1.0);
     }
 }

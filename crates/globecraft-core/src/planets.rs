@@ -117,17 +117,6 @@ pub fn great_red_spot_west_deg(days: f64) -> f64 {
     91.0 + 1.75 * 12.0 / 365.25 * (days - TOLD_ON)
 }
 
-/// Saturn's rings, from the planet out: from and to which radius (km), how much of the
-/// light they stop, and how bright they are.
-pub const RINGS: [(f64, f64, f64, f64); 6] = [
-    (74_658.0, 92_000.0, 0.12, 0.16),
-    (92_000.0, 99_000.0, 0.80, 0.66),
-    (99_000.0, 117_580.0, 0.97, 0.92),
-    (117_580.0, 122_170.0, 0.10, 0.12),
-    (122_170.0, 133_423.0, 0.62, 0.62),
-    (133_745.0, 136_775.0, 0.55, 0.56),
-];
-
 /// A planet's moon.
 #[derive(Clone, Copy, Debug)]
 pub struct Moon {

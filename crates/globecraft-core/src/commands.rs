@@ -26,34 +26,43 @@ pub enum Reach {
     Interface,
 }
 
-/// Where a command lives in the interface: one of the four ribbon tabs, or the File or
+/// Where a command lives in the interface: one of the five ribbon tabs, or the File or
 /// Help menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Explore,
     Map,
     Live,
+    Space,
     View,
     File,
     Help,
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Explore,
         Self::Map,
         Self::Live,
+        Self::Space,
         Self::View,
         Self::File,
         Self::Help,
     ];
     /// The ribbon's tabs, in order.
-    pub const RIBBON: [Self; 4] = [Self::Explore, Self::Map, Self::Live, Self::View];
+    pub const RIBBON: [Self; 5] = [
+        Self::Explore,
+        Self::Map,
+        Self::Live,
+        Self::Space,
+        Self::View,
+    ];
     pub fn label_key(self) -> &'static str {
         match self {
             Self::Explore => "ribbon-tab-explore",
             Self::Map => "ribbon-tab-map",
             Self::Live => "ribbon-tab-live",
+            Self::Space => "ribbon-tab-space",
             Self::View => "ribbon-tab-view",
             Self::File => "ribbon-file",
             Self::Help => "ribbon-tab-help",
@@ -64,6 +73,7 @@ impl Tab {
             Self::Explore => "explore",
             Self::Map => "map",
             Self::Live => "live",
+            Self::Space => "space",
             Self::View => "view",
             Self::File => "file",
             Self::Help => "help",
@@ -904,7 +914,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "world.body",
         "world-body",
         "planet",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","mercury","venus","mars","vesta","ceres","jupiter","io","europa","ganymede","callisto","saturn","mimas","enceladus","tethys","dione","rhea","titan","iapetus","custom"]}},"required":["body"]}"#
     ),
@@ -912,7 +922,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "world.find",
         "world-find",
         "search",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"A crater, sea, mountain, valley or landing site of another world: Tycho, Mare Imbrium, Olympus Mons, Apollo 11, Curiosity"},"body":{"type":"string","description":"The world to look on (moon, mars, …); left out, the one shown, then every other"}},"required":["name"]}"#
     ),
@@ -920,7 +930,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "world.select",
         "world-select",
         "identify",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"A place of the world shown, without flying there. Leave out to let go of what is picked"}}}"#
     ),
@@ -934,10 +944,18 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     // The solar system.
     command!(
+        "world.show",
+        "world-show",
+        "label",
+        Space,
+        View,
+        r#"{"type":"object","properties":{"what":{"type":"string","enum":["names","landings"],"description":"The names of the places of other worlds than the Earth, or where spacecraft landed"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["what"]}"#
+    ),
+    command!(
         "world.solarSystem",
         "world-solar-system",
         "orbit",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the solar system in the globe's place; false: back to the globe. Omit to toggle"}}}"#
     ),
@@ -945,7 +963,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "space.find",
         "space-find",
         "search",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"The Sun, a planet, a moon, an asteroid or a comet: Jupiter, Titan, Pluto, Apophis, Halley. Opens the solar system if it is not open"}},"required":["name"]}"#
     ),
@@ -953,7 +971,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "space.select",
         "space-select",
         "identify",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"id":{"type":"string","description":"The id space.find gives: sun, jupiter, titan, small:99942 (an asteroid's or comet's designation). Leave out to let go of what is picked"}}}"#
     ),
@@ -961,7 +979,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "space.look",
         "space-look",
         "compass",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"center":{"type":"string","description":"The id of what the view turns round"},"along":{"type":"number","description":"Degrees round the ecliptic the eye stands at"},"over":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the ecliptic: 89 looks down on the orbits"},"distance_au":{"type":"number","minimum":0,"description":"From how far, astronomical units: 5 shows the inner planets round the Sun, 80 all"}}}"#
     ),
@@ -969,7 +987,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "space.show",
         "space-show",
         "contents",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"what":{"type":"string","enum":["orbits","names","asteroids","comets"]},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["what"]}"#
     ),
@@ -978,7 +996,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "world.sun",
         "world-sun",
         "sun",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the Sun's tab with its newest picture, sunspots, the aurora forecast and the eclipses to come. Omit to toggle"}}}"#
     ),
@@ -986,7 +1004,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sun.picture",
         "sun-picture",
         "sun",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"light":{"type":"string","enum":["surface","magnetic","loops","corona","lower_air","flares"]}},"required":["light"]}"#
     ),
@@ -994,16 +1012,32 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sun.eclipse",
         "sun-eclipse",
         "dark",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"date":{"type":"string","description":"next, or the day of the eclipse, or a day to look from (ISO 8601). Shows its path on the globe at its greatest. Leave out to take the eclipse off"},"of":{"type":"string","enum":["sun","moon"],"description":"Leave out for either"}}}"#
+    ),
+    command!(
+        "sun.eclipses",
+        "sun-eclipses",
+        "dark",
+        Space,
+        View,
+        r#"{"type":"object","properties":{"year":{"type":"integer","minimum":1900,"maximum":2100,"description":"The list of eclipses goes to this year"},"sun":{"type":"boolean","description":"List eclipses of the Sun"},"moon":{"type":"boolean","description":"List eclipses of the Moon"},"whole":{"type":"boolean","description":"Only those that hide the Sun or the Moon wholly, or but for a ring"},"here":{"type":"boolean","description":"Only those seen from the middle of the view"}}}"#
+    ),
+    command!(
+        "sun.large",
+        "sun-large",
+        "sun",
+        Space,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the Sun's newest picture large, to be zoomed. Omit to toggle"}}}"#
     ),
     // The night sky.
     command!(
         "world.sky",
         "world-sky",
         "stars",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: look up at the night sky; false: back to the globe. Omit to toggle"},"lat":{"type":"number","minimum":-90,"maximum":90,"description":"Where one stands; left out with lon, the middle of the view"},"lon":{"type":"number","minimum":-180,"maximum":180}}}"#
     ),
@@ -1011,7 +1045,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sky.find",
         "sky-find",
         "search",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"A star, planet, moon, constellation, galaxy, nebula, cluster or bright satellite: Vega, Jupiter, Europa, Orion, M31, NGC 7000, ISS. Opens the night sky if it is not open"}},"required":["name"]}"#
     ),
@@ -1019,7 +1053,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sky.select",
         "sky-select",
         "identify",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"id":{"type":"string","description":"The id sky.find gives, e.g. star:91262, body:jupiter, object:NGC0224. Leave out to let go of what is picked"}}}"#
     ),
@@ -1027,7 +1061,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sky.look",
         "sky-look",
         "compass",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"bearing":{"type":"number","minimum":0,"maximum":360,"description":"The direction in degrees: 0 north, 90 east"},"up":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the horizon"},"field":{"type":"number","minimum":0.02,"maximum":110,"description":"From the top of the view to its bottom in degrees: 60 at first, 1 shows the Moon large, 0.05 a planet's disc"}}}"#
     ),
@@ -1035,7 +1069,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sky.lightPollution",
         "sky-light-pollution",
         "dark",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"bortle":{"type":"integer","minimum":0,"maximum":9,"description":"The class of the Bortle scale the sky is shown as: 1 perfectly dark, 9 inside a great city; 0 as it is at the place"}},"required":["bortle"]}"#
     ),
@@ -1043,9 +1077,17 @@ pub const COMMANDS: &[CommandSpec] = &[
         "sky.constellations",
         "sky-constellations",
         "poi",
-        View,
+        Space,
         View,
         r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: figures and names drawn; false: only the sky. Omit to toggle"}}}"#
+    ),
+    command!(
+        "sky.ground",
+        "sky-ground",
+        "earth",
+        Space,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: look through the ground at the stars under the horizon; false: the land hides them. Omit to toggle"}}}"#
     ),
     // Panes and interface.
     command!(

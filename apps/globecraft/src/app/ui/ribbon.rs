@@ -57,6 +57,7 @@ impl App {
                                 Tab::Explore | Tab::File | Tab::Help => self.explore_tab(ui),
                                 Tab::Map => self.map_tab(ui),
                                 Tab::Live => self.live_tab(ui),
+                                Tab::Space => self.space_tab(ui),
                                 Tab::View => self.view_tab(ui),
                             }
                         });

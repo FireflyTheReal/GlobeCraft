@@ -1,5 +1,6 @@
 //! Draws the solar system: stars, orbits, the asteroids' belt, globes lit by the Sun,
 //! comets with their tails, and names.
+use super::rings::{RingPicture, ring_mesh};
 use super::things::{
     EARTH, Extra, Heavens, PLANETS, SATURN, Thing, moon_path, planet_of, planet_orbits,
 };
@@ -13,6 +14,7 @@ use glam::DVec3;
 use globecraft_core::language::Lang;
 use globecraft_core::orbits::{Conic, ecliptic_from_celestial};
 use globecraft_core::planets::MOONS;
+use globecraft_core::rings;
 use globecraft_data::small_bodies::{SmallBody, bodies};
 use globecraft_render::space_view::{
     Corner, Globe, KM_PER_AU, SpaceView, globe_corners, ring_corners, sun_map, sun_tilt, sun_turned,
@@ -73,6 +75,7 @@ pub(super) struct SpacePainter {
     belt: Option<(f64, Vec<DVec3>)>,
     /// The Sun's map: of the picture of when, and where the Earth was then.
     sun_map: Option<(f64, TextureHandle, DVec3)>,
+    rings: RingPicture,
     drawn: Vec<Drawn>,
     /// The globes drawn: where, half as wide as they are, how far. They hide what is
     /// behind them.
@@ -428,6 +431,7 @@ impl SpacePainter {
                 [1.0, 0.93, 0.76]
             },
             night: 1.0,
+            flattening: 0.0,
         };
         let corners = globe_corners(scene.view, &globe);
         let texture = pictured.map(|(texture, _)| texture);
@@ -453,15 +457,25 @@ impl SpacePainter {
             sun: Some(-place.normalize()),
             tone,
             night: 0.035,
+            flattening: thing.flattening(),
         };
-        let rings = (*thing == Thing::Planet(SATURN)).then(|| ring_corners(scene.view, &globe));
-        if let Some([behind, _]) = &rings {
-            scene.painter.add(mesh_of(behind, None));
+        let rings = (*thing == Thing::Planet(SATURN)).then(|| {
+            let over = |to: DVec3| (globe.fixed_from_ecliptic * to).normalize().z;
+            let (eye, sun) = (over(scene.view.eye - place), over(-place));
+            let km = rings::TO_KM - rings::FROM_KM;
+            let far = (scene.view.eye - place).length();
+            let width = scene.view.half_width(km / KM_PER_AU, far);
+            let picture = self.rings.of(scene.painter.ctx(), (eye, sun), width);
+            ring_corners(scene.view, &globe).map(|corners| ring_mesh(&corners, picture))
+        });
+        let [behind, before] = rings.map_or([None, None], |rings| rings.map(Some));
+        if let Some(behind) = behind {
+            scene.painter.add(behind);
         }
         let corners = globe_corners(scene.view, &globe);
         scene.painter.add(mesh_of(&corners, texture));
-        if let Some([_, before]) = &rings {
-            scene.painter.add(mesh_of(before, None));
+        if let Some(before) = before {
+            scene.painter.add(before);
         }
     }
 

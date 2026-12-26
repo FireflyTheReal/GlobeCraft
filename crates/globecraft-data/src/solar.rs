@@ -4,11 +4,12 @@
 use crate::http::Policy;
 use globecraft_core::time::parse_iso;
 
-const PICTURES: &str = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_";
+const PICTURES: &str = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_";
 const REGIONS: &str = "https://services.swpc.noaa.gov/json/solar_regions.json";
 const FLARE: &str = "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-latest.json";
 const STORMS: &str = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json";
 const MAX_PICTURE_BYTES: u64 = 4_000_000;
+const MAX_LARGE_PICTURE_BYTES: u64 = 24_000_000;
 const MAX_ANSWER_BYTES: u64 = 2_000_000;
 /// Half as wide as the Sun is in the picture of its surface, of the picture's side.
 pub const DISC_SHARE: f64 = 0.471;
@@ -69,11 +70,20 @@ impl Light {
     }
 }
 
-/// The newest picture in a light.
+/// The newest picture in a light, 1,024 pixels wide.
 pub async fn picture(light: Light) -> Result<image::RgbImage, crate::Error> {
+    fetch(light, 1_024, MAX_PICTURE_BYTES).await
+}
+
+/// The same as large as the telescope takes it: 4,096 pixels.
+pub async fn large_picture(light: Light) -> Result<image::RgbImage, crate::Error> {
+    fetch(light, 4_096, MAX_LARGE_PICTURE_BYTES).await
+}
+
+async fn fetch(light: Light, side: u32, most: u64) -> Result<image::RgbImage, crate::Error> {
     let client = crate::http::client(Policy::Space)?;
-    let address = format!("{PICTURES}{}.jpg", light.channel());
-    let bytes = crate::http::body(client.get(address), MAX_PICTURE_BYTES).await?;
+    let address = format!("{PICTURES}{side}_{}.jpg", light.channel());
+    let bytes = crate::http::body(client.get(address), most).await?;
     crate::cpu::run(crate::cpu::Service::Tiles, move || {
         let picture = crate::bounded::image(&bytes, crate::bounded::ImageLimit::TILE)?;
         Ok(picture.into_rgb8())

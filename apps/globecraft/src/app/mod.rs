@@ -268,6 +268,10 @@ impl App {
         if self.explorer.world().is_some() && layer == MapLayer::Sunlight {
             return self.worlds.sunlit;
         }
+        // Another world's names have a switch of their own.
+        if self.explorer.world().is_some() && layer == MapLayer::PlaceLabels {
+            return self.settings.layers.world_names;
+        }
         Self::offers(layer)
             && (self.explorer.world().is_none() || worlds::shows(layer))
             && self.settings.layer_visible(layer)
