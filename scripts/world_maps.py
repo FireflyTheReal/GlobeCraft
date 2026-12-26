@@ -216,6 +216,20 @@ def warp(sheet, across, first, count, crossings):
     return out / np.maximum(known, 1e-6)[..., None], known
 
 
+def never_seen(sheet):
+    """Where a map has nothing over a wide stretch, by latitude and longitude: single black
+    pixels are shadows. A mask of the map, a sixteenth as fine."""
+    wide, high = sheet.width // 16, sheet.height // 16
+    share = np.empty((high, wide), np.float32)
+    for row in range(high):
+        _, seen = sheet.rows(row * 16, row * 16 + 16)
+        share[row] = seen[:, :wide * 16].reshape(16, wide, 16).mean(axis=(0, 2))
+    count, parts, about, _ = cv2.connectedComponentsWithStats((share < 0.5).astype(np.uint8), connectivity=8)
+    large = [part for part in range(1, count) if about[part, cv2.CC_STAT_AREA] > wide * high / 300]
+    # Up to its rim.
+    return cv2.dilate(np.isin(parts, large).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+
+
 def filled(values, known):
     """`values` with their gaps filled from coarser and coarser means of what is round them."""
     if known.min() > 0.999:
@@ -314,6 +328,7 @@ def picture(about, sheet, archive):
     bands = 1 if about.get("grey") else min(sheet.data.count, 3)
     half = np.empty((down // 2, across // 2, bands), np.uint8)
     unseen = about.get("unseen", 0)
+    empty = never_seen(sheet) if unseen else None
 
     def put(level, x, y, tile):
         tile = tile[..., ::-1] if tile.shape[2] == 3 else cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
@@ -327,7 +342,18 @@ def picture(about, sheet, archive):
             low, high = about["stretch"]
             block = np.clip((block - low) / (high - low), 0.02, 1) * 255
         # Black stays black where the app fills it from a coarser map.
-        block = block * share[..., None] + (unseen or 0) * (1 - share[..., None])
+        if empty is not None:
+            degree = across / 360
+            lat = 90 - (np.arange(first, first + SIDE) + 0.5) / degree
+            lon = (np.arange(across) + 0.5) / degree - 180
+            j = np.clip((sheet.north - lat) * sheet.per_degree / 16, 0, empty.shape[0] - 1).astype(int)
+            i = np.clip(((lon - sheet.west) % 360) * sheet.per_degree / 16, 0, empty.shape[1] - 1).astype(int)
+            here = empty[j[:, None], i[None]]
+            # A shadow is dark, but no gap (which 2 and less is to the app).
+            block = np.where(here[..., None], block * share[..., None] + unseen * (1 - share[..., None]),
+                             np.maximum(block * share[..., None], 4))
+        else:
+            block = block * share[..., None]
         block = np.clip(np.round(block), 0, 255).astype(np.uint8)
         for x in range(2 << finest):
             put(finest, x, first // SIDE, block[:, x * SIDE:(x + 1) * SIDE])
