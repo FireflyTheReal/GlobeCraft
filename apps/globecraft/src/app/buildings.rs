@@ -884,6 +884,7 @@ mod tests {
 
     /// A GPU to draw on (a software one will do), or none on a machine without.
     fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        crate::app::screenshots::hold_the_harness_lock();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..wgpu::InstanceDescriptor::new_without_display_handle()

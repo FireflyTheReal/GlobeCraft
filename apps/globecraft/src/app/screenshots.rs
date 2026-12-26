@@ -82,7 +82,8 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn hold_the_harness_lock() {
+/// Every test that makes a GPU device calls this first, not only the harness's.
+pub(super) fn hold_the_harness_lock() {
     HARNESS_GUARD.with(|guard| {
         let mut guard = guard.borrow_mut();
         if guard.is_none() {
