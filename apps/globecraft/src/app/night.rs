@@ -157,8 +157,9 @@ impl SkyMode {
         let near = self.field_for(&what, unix).filter(|_| what.is_small());
         let up = self.stands(&what, unix).map(|at| at.up);
         self.picked = Some(what);
-        // Under the horizon there is only ground to look at: the pane tells when it rises.
-        if up.is_none_or(|up| up < 0.0) {
+        // Under the horizon there is only ground to look at, unless one looks through it: the
+        // pane tells when it rises.
+        if up.is_none_or(|up| up < 0.0 && self.solid) {
             return;
         }
         self.glide_to(true, near.map_or(look.field, |near| look.field.min(near)));
@@ -222,7 +223,12 @@ impl SkyMode {
                 look.bearing = glide.from.bearing + round * eased;
                 // In a wide view what is low stands under the middle, not in the ground's.
                 let wide = glide.field > GOES_ALONG_DEG;
-                let up = up.max(if wide { glide.field * LOW_THINGS } else { 0.0 });
+                let least = if wide { glide.field * LOW_THINGS } else { 0.0 };
+                let up = if up < 0.0 && !self.solid {
+                    up
+                } else {
+                    up.max(least)
+                };
                 look.up = glide.from.up + (up - glide.from.up) * eased;
             }
             if part >= 1.0 {
@@ -510,6 +516,8 @@ impl App {
         }
         self.night = night;
         self.sky_words(ui, rect);
+        let under = rect.min + Vec2::new(18.0, 84.0);
+        self.view_buttons(ui, under, PaneTab::Sky, "world.sky");
         super::ui::surface::remember_globe_rect(ui.ctx(), rect);
         self.timeline_bar(&ui.ctx().clone(), rect);
         let escape = ui.input(|input| input.key_pressed(Key::Escape));

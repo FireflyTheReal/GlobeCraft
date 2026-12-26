@@ -302,6 +302,8 @@ impl App {
             settings.keep_files_beside_own_settings();
             settings
         };
+        let mut settings = settings;
+        tools::follow_new_defaults(&mut settings.workspace);
         // Pre-renders last one session (Julien 2 Dec: "delete with restart"). Not in
         // tests: harnesses in one process share a cache.
         #[cfg(not(test))]

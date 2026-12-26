@@ -11,6 +11,8 @@ pub const MAX_QUICK_TOOLS: usize = 10;
 /// Tools in the quick-access row of a new installation.
 pub const DEFAULT_QUICK_TOOLS: [&str; 3] = ["edit.undo", "edit.redo", "file.screenshot"];
 /// Caps on the saved lists, so a damaged file cannot grow them without bound.
+/// Counted up when tools move between the ribbon and the menus by default.
+pub const RIBBON_DEFAULTS: u8 = 1;
 const MAX_SAVED_TOOLS: usize = 500;
 const MAX_TOOL_KEY_LEN: usize = 200;
 
@@ -160,6 +162,8 @@ pub struct WorkspaceLayout {
     /// Ribbon tools whose place differs from the default, as `group/tool`: a tool shown on
     /// the ribbon by default and hidden by the user, or one the user pinned to it.
     pub ribbon_toggled: Vec<String>,
+    /// Which defaults `ribbon_toggled` differs from (`RIBBON_DEFAULTS`).
+    pub ribbon_defaults: u8,
     /// Tools in the quick-access row, in order. A tool is a command id, followed by a space
     /// and its parameters as JSON when it has any.
     pub quick_tools: Vec<String>,
@@ -178,6 +182,7 @@ impl Default for WorkspaceLayout {
             right_width_points: DEFAULT_RIGHT_PANE_WIDTH_POINTS,
             pane_side: PaneSide::Right,
             ribbon_toggled: Vec::new(),
+            ribbon_defaults: RIBBON_DEFAULTS,
             quick_tools: DEFAULT_QUICK_TOOLS.map(String::from).to_vec(),
             shortcuts: BTreeMap::new(),
         }
@@ -290,6 +295,10 @@ impl WorkspaceLayout {
 
     pub(super) fn apply(&mut self, value: &serde_json::Value) {
         super::lenient::apply(self, value, &OWN_RULES);
+        // Saved before the defaults were counted.
+        if value.get("ribbon_defaults").is_none() {
+            self.ribbon_defaults = 0;
+        }
         self.right_width_points = self
             .right_width_points
             .clamp(MIN_RIGHT_PANE_WIDTH_POINTS, MAX_RIGHT_PANE_WIDTH_POINTS);

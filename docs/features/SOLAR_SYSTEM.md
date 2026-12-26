@@ -6,7 +6,8 @@ stand at the app's time (desktop plan, steps 3 and 4).
 ## Getting there and about
 
 - Ribbon → Space → **Solar System**, Command Search, or the assistant
-  (`world.solarSystem`, `space.find`). The view draws back from the world shown, over the
+  (`world.solarSystem`, `space.find`), or zooming out on where the globe goes no
+  farther (half as far again, without a pause). The view draws back from the world shown, over the
   point one was over.
 - Drag turns the view, the wheel and + − go nearer or farther, a click picks, a double
   click flies there. Going down to a world with maps lands on its globe.
@@ -14,7 +15,8 @@ stand at the app's time (desktop plan, steps 3 and 4).
   shape is known.
 - The tab has the search, two views of the whole, what is known of what is picked, the
   brightest comets, the asteroids passing the Earth in the next 60 days (a click shows the
-  pass), and how fast the time runs. Escape or the tab's ✕ leads back.
+  pass), and how fast the time runs. Escape or **Back to the globe** leads
+  back; without the tab the view stays open.
 
 ## What it shows
 

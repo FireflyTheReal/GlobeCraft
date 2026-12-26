@@ -169,7 +169,7 @@ fn paint_big(ui: &mut Ui, r: &Resolved, menu: bool) -> Response {
         )
     });
     let line_count = 1 + usize::from(second.is_some());
-    bg(ui, rect, &resp, r.checked, &t);
+    bg(ui, rect, &resp, r.checked && on, &t);
     let ic = Rect::from_center_size(pos2(rect.center().x, rect.min.y + 21.0), vec2(32.0, 32.0));
     let (c, a) = if on {
         (t.icon, t.icon_accent)
@@ -358,7 +358,7 @@ fn paint_small(ui: &mut Ui, r: &Resolved, show_label: bool, menu: bool) -> Respo
     resp.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, on, r.checked, r.label)
     });
-    bg(ui, rect, &resp, r.checked, &t);
+    bg(ui, rect, &resp, r.checked && on, &t);
     let ic = Rect::from_center_size(pos2(rect.min.x + 13.0, rect.center().y), vec2(18.0, 18.0));
     let (c, a) = if on {
         (t.icon, t.icon_accent)

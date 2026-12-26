@@ -1,6 +1,6 @@
 //! The five ribbon tabs and their groups (`docs/plans/2026-11-09-ribbon-organization.md`).
-//! Each group shows at most one large button and two columns of small ones; its other
-//! tools are in the group's menu (`tools::EXTRAS`). A set of choices is one button.
+//! Each group shows a few of its tools; the others are in its menu until they are pinned
+//! (`tools::MENU_ONLY`, `tools::EXTRAS`). A set of choices is one button.
 use super::widgets::{
     Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_big, menu_item_with,
     small, small_menu, small_with,
@@ -204,10 +204,10 @@ impl App {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::CountryBorders);
                     app.layer_small(ui, MapLayer::StateBorders);
-                    app.layer_small(ui, MapLayer::MunicipalBorders);
+                    app.layer_small(ui, MapLayer::PlaceLabels);
                 });
                 col(ui, |ui| {
-                    app.layer_small(ui, MapLayer::PlaceLabels);
+                    app.layer_small(ui, MapLayer::MunicipalBorders);
                     app.layer_small(ui, MapLayer::PointsOfInterest);
                     app.layer_small(ui, MapLayer::Coastlines);
                 });
@@ -226,8 +226,8 @@ impl App {
                 }
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Waters);
-                    app.layer_small(ui, MapLayer::Parks);
                     app.layer_small(ui, MapLayer::Peaks);
+                    app.layer_small(ui, MapLayer::Parks);
                 });
             },
         );
@@ -248,14 +248,14 @@ impl App {
             lang.text("ribbon-group-transport-cities"),
             |ui, app| {
                 col(ui, |ui| {
+                    app.layer_small(ui, MapLayer::Buildings);
                     app.layer_small(ui, MapLayer::Roads);
-                    app.layer_small(ui, MapLayer::Railways);
-                    app.layer_small(ui, MapLayer::Airports);
+                    app.layer_small(ui, MapLayer::StreetPhotos);
                 });
                 col(ui, |ui| {
-                    app.layer_small(ui, MapLayer::Buildings);
+                    app.layer_small(ui, MapLayer::Railways);
+                    app.layer_small(ui, MapLayer::Airports);
                     app.layer_small(ui, MapLayer::Ferries);
-                    app.layer_small(ui, MapLayer::StreetPhotos);
                 });
             },
         );
@@ -267,8 +267,8 @@ impl App {
             |ui, app| {
                 col(ui, |ui| {
                     app.layer_small(ui, MapLayer::Grid);
-                    app.layer_small(ui, MapLayer::GridLabels);
                     app.layer_small(ui, MapLayer::TimeZones);
+                    app.layer_small(ui, MapLayer::GridLabels);
                 });
             },
         );

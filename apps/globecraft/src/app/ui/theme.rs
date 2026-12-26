@@ -164,16 +164,6 @@ impl Tokens {
     /// colors), kept readable: dark enough for white labels on it, and its text colour
     /// mixed toward the text colour until it reads at 4.5:1 on every surface.
     fn with_accent(self, accent: Color32) -> Self {
-        let towards = |from: Color32, to: Color32, amount: f32| {
-            let mix = |a: u8, b: u8| {
-                (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8
-            };
-            Color32::from_rgb(
-                mix(from.r(), to.r()),
-                mix(from.g(), to.g()),
-                mix(from.b(), to.b()),
-            )
-        };
         let surfaces = [
             self.header,
             self.ribbon,
@@ -236,6 +226,16 @@ pub(in crate::app) struct Look {
 const LOOK: &str = "globecraft-look";
 /// Where `Tokens::get` keeps the tokens it worked out, with the theme and look.
 const TOKENS: &str = "globecraft-tokens";
+
+/// `from` mixed with `to` by `amount`.
+fn towards(from: Color32, to: Color32, amount: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
+    Color32::from_rgb(
+        mix(from.r(), to.r()),
+        mix(from.g(), to.g()),
+        mix(from.b(), to.b()),
+    )
+}
 
 /// WCAG 2 contrast ratio, as Accessibility Inspector measures it.
 fn contrast(a: Color32, b: Color32) -> f32 {
@@ -303,7 +303,15 @@ fn visuals(t: &Tokens) -> Visuals {
     v.window_corner_radius = CornerRadius::same(10);
     v.menu_corner_radius = CornerRadius::same(8);
     v.selection.bg_fill = t.selection;
-    v.selection.stroke = Stroke::new(1.0, t.accent);
+    // Also the colour of the words on it: an accent of the user's own can be too near it.
+    let mut on_selection = t.accent_text;
+    for step in 1..=10 {
+        if contrast(on_selection, t.selection) >= 4.5 {
+            break;
+        }
+        on_selection = towards(t.accent_text, t.text, step as f32 / 10.0);
+    }
+    v.selection.stroke = Stroke::new(1.0, on_selection);
     v.hyperlink_color = t.accent_text;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, t.border);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.text);

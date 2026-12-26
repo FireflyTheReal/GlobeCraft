@@ -2,6 +2,7 @@
 //! and keyboard shortcuts know it. The user's pins and shortcuts are saved in the workspace
 //! settings; this module turns them into what the interface asks for each frame.
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
+use globecraft_data::settings::workspace::{RIBBON_DEFAULTS, WorkspaceLayout};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -154,8 +155,47 @@ pub(in crate::app) fn user_shortcuts() -> Vec<(String, KeyboardShortcut)> {
     })
 }
 
-/// Ribbon tools drawn in a group but kept in its menu until the user pins them.
-pub(in crate::app) const MENU_ONLY: &[(&str, &str)] = &[];
+/// Ribbon tools drawn in a group but kept in its menu until the user pins them: the ribbon
+/// shows a few of each group, its drop-down has all (Julien, 26 Dec 2026: "only a few
+/// nicely placed default pinned settings please").
+pub(in crate::app) const MENU_ONLY: &[(&str, &str)] = &[
+    ("map.borders", r#"layer.show {"layer":"municipal_borders"}"#),
+    (
+        "map.borders",
+        r#"layer.show {"layer":"points_of_interest"}"#,
+    ),
+    ("map.borders", r#"layer.show {"layer":"coastlines"}"#),
+    ("map.nature", r#"layer.show {"layer":"point_clouds"}"#),
+    ("map.nature", r#"layer.show {"layer":"parks"}"#),
+    ("map.transport", r#"layer.show {"layer":"railways"}"#),
+    ("map.transport", r#"layer.show {"layer":"airports"}"#),
+    ("map.transport", r#"layer.show {"layer":"ferries"}"#),
+    ("map.reference", r#"layer.show {"layer":"grid_labels"}"#),
+    ("live.weather", r#"layer.show {"layer":"aurora"}"#),
+    ("live.weather", r#"layer.show {"layer":"pressure"}"#),
+    ("live.weather", r#"layer.show {"layer":"air_quality"}"#),
+    ("live.tracking", r#"layer.show {"layer":"traffic"}"#),
+    ("live.hazards", r#"layer.show {"layer":"cyclones"}"#),
+    ("live.hazards", r#"data.source {"preset":"gdacs_alerts"}"#),
+    ("live.time", r#"time.set {"time":"now"}"#),
+    ("live.time", "time.play"),
+    ("live.time", "time.pause"),
+    ("space.worlds", r#"world.body {"body":"moon"}"#),
+    ("space.worlds", r#"world.body {"body":"mars"}"#),
+    ("space.worlds", r#"world.body {"body":"earth"}"#),
+    ("space.worlds", r#"world.show {"what":"names"}"#),
+    ("space.worlds", r#"world.show {"what":"landings"}"#),
+    ("space.sky", "sky.constellations"),
+    ("space.sky", "sky.ground"),
+    ("space.system", r#"space.show {"what":"orbits"}"#),
+    ("space.system", r#"space.show {"what":"names"}"#),
+    ("space.system", r#"space.show {"what":"asteroids"}"#),
+    ("space.system", r#"space.show {"what":"comets"}"#),
+    ("space.sun", "sun.large"),
+    ("space.sun", r#"sun.eclipse {"date":"next","of":"sun"}"#),
+    ("space.sun", r#"sun.eclipse {"date":"next","of":"moon"}"#),
+    ("space.sun", r#"layer.show {"layer":"aurora"}"#),
+];
 
 /// Tools a group's menu offers beyond its ribbon buttons; pinned, they join the ribbon.
 /// The plan's tables (`docs/plans/2026-11-09-ribbon-organization.md`) list them.
@@ -197,9 +237,8 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
     ("view.window", "ui.ribbon"),
 ];
 
-/// Library sources that are on the ribbon by default, beside their group's buttons: the
-/// others wait in its menu.
-const SOURCES_SHOWN: &[&str] = &[
+/// Library sources that were on the ribbon by default until 26 Dec 2026.
+const SOURCES_ONCE_SHOWN: &[&str] = &[
     "light_pollution",
     "forest_loss",
     "power_plants",
@@ -210,13 +249,29 @@ const SOURCES_SHOWN: &[&str] = &[
     "aerosols",
 ];
 
+/// Pins are saved as differences from the default. Where the default changed, one saved
+/// before means the opposite now: those tools the user had hidden are hidden anyway.
+pub(in crate::app) fn follow_new_defaults(workspace: &mut WorkspaceLayout) {
+    if workspace.ribbon_defaults >= RIBBON_DEFAULTS {
+        return;
+    }
+    let changed = |entry: &str| {
+        MENU_ONLY.iter().any(|(g, k)| group_entry(g, k) == entry)
+            || SOURCES_ONCE_SHOWN.iter().any(|code| {
+                let key = tool_key("data.source", &crate::app::ui::topics::source_params(code));
+                entry.split_once('/').is_some_and(|(_, tool)| tool == key)
+            })
+    };
+    workspace.ribbon_toggled.retain(|entry| !changed(entry));
+    workspace.ribbon_defaults = RIBBON_DEFAULTS;
+}
+
 /// Whether a tool is on the ribbon by default.
 pub(in crate::app) fn pinned_by_default(group: &str, key: &str) -> bool {
     let listed = |list: &[(&str, &str)]| list.iter().any(|&(g, k)| g == group && k == key);
     // A topic's library sources beside its buttons (`topics::Topic::menu`).
     let menu_source = crate::app::ui::topics::of_group(group).is_some_and(|topic| {
-        let hidden = |code: &&&str| !SOURCES_SHOWN.contains(*code);
-        topic.menu.iter().filter(hidden).any(|code| {
+        topic.menu.iter().any(|code| {
             tool_key("data.source", &crate::app::ui::topics::source_params(code)) == key
         })
     });
@@ -250,6 +305,36 @@ mod tests {
         assert_eq!(tool_key("ui.legend", &json!({})), "ui.legend");
         assert!(pinned_by_default("explore.navigate", "search.place"));
         assert!(!pinned_by_default("explore.navigate", "camera.zoomIn"));
+    }
+
+    #[test]
+    fn what_was_hidden_before_the_defaults_changed_stays_hidden() {
+        let source = r#"data.source {"preset":"ozone"}"#;
+        let mut workspace = WorkspaceLayout {
+            ribbon_defaults: 0,
+            ribbon_toggled: vec![
+                group_entry("live.weather", source),
+                group_entry("explore.navigate", "camera.zoomIn"),
+            ],
+            ..WorkspaceLayout::default()
+        };
+        follow_new_defaults(&mut workspace);
+        assert!(!pinned_by_default("live.weather", source));
+        let kept = [group_entry("explore.navigate", "camera.zoomIn")];
+        assert_eq!(workspace.ribbon_toggled, kept);
+        // Pinned since then, it stays.
+        workspace.set_ribbon_toggled(&group_entry("live.weather", source), true);
+        follow_new_defaults(&mut workspace);
+        assert_eq!(workspace.ribbon_toggled.len(), 2);
+    }
+
+    #[test]
+    fn what_waits_in_a_menu_is_a_command() {
+        for (_, tool) in MENU_ONLY {
+            let (id, params) = parse_tool(tool).unwrap_or_else(|| panic!("{tool}"));
+            assert!(globecraft_core::commands::find(&id).is_some(), "{tool}");
+            assert_eq!(tool_key(&id, &params), *tool);
+        }
     }
 
     #[test]

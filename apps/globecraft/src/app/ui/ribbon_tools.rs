@@ -239,7 +239,7 @@ impl App {
             Some(t.pressed)
         } else if row_hovered || more_open {
             Some(t.hover)
-        } else if row.checked {
+        } else if row.checked && row.enabled {
             Some(t.checked)
         } else {
             None

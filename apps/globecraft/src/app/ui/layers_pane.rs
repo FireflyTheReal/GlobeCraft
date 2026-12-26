@@ -288,7 +288,7 @@ fn image_legend(ui: &mut Ui, texture: &egui::TextureHandle) {
         let size = texture.size_vec2();
         let room = vec2((ui.available_width() - 4.0).max(1.0), MAX_LEGEND_HEIGHT);
         let fit = (room.x / size.x).min(room.y / size.y).min(1.0);
-        ui.image((texture.id(), size * fit));
+        crate::app::user_layers::legend_picture(ui, texture, size * fit);
     });
 }
 

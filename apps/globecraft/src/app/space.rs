@@ -239,6 +239,11 @@ impl Space {
     fn input(&mut self, ui: &egui::Ui, response: &egui::Response) -> bool {
         let mut nearer = false;
         let mut zoom = |space: &mut Self, times: f64| {
+            // A wheel still turning takes nothing from a flight that draws back.
+            let draws_back = |flight: &Flight| flight.to_distance > flight.from_distance;
+            if times < 1.0 && space.flight.as_ref().is_some_and(draws_back) {
+                return;
+            }
             if let Some(flight) = space.flight.take() {
                 space.distance = flight.to_distance;
             }
@@ -539,6 +544,8 @@ impl App {
             self.run_reporting("space.select", json!({ "id": id }));
         }
         self.space_words(ui, rect, &view, unix);
+        let under = rect.min + egui::vec2(18.0, 64.0);
+        self.view_buttons(ui, under, PaneTab::Space, "world.solarSystem");
         super::ui::surface::remember_globe_rect(ui.ctx(), rect);
         self.timeline_bar(&ui.ctx().clone(), rect);
         if flying || self.time.speed() != 0.0 {

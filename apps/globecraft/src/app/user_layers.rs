@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 mod arcgis;
 mod legend;
-pub(in crate::app) use legend::{LegendImage, legend_entries};
+pub(in crate::app) use legend::{LegendImage, legend_entries, legend_picture};
 mod points;
 pub(in crate::app) use points::{DEPTH_BANDS_KM, EARTHQUAKES_PRESET, depth_colour};
 

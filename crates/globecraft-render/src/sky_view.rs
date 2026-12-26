@@ -152,6 +152,24 @@ impl SkyView {
         )
     }
 
+    /// The same for a corner of something flat with another corner at `other`: one behind
+    /// gives the point towards the other as far aside as things are drawn, and how far
+    /// along that is.
+    pub fn find_towards(&self, corner: DVec3, other: DVec3) -> Option<(Pos2, f32)> {
+        if let Some(at) = self.find(corner) {
+            return Some((at, 0.0));
+        }
+        // A hair further, or rounding would put it behind again.
+        let least = LEAST_AHEAD * 1.001;
+        let (from, to) = (corner.dot(self.ahead), other.dot(self.ahead));
+        if to <= least {
+            return None;
+        }
+        let along = (least - from) / (to - from);
+        let at = self.find(corner + (other - corner) * along)?;
+        Some((at, along as f32))
+    }
+
     /// The same, only where it shows or nearly (`beside`: this many points off).
     pub fn see(&self, vector: DVec3, beside: f32) -> Option<Pos2> {
         self.find(vector).filter(|at| {
@@ -287,6 +305,27 @@ mod tests {
         let along = SkyView::new(look.along(50.0, 3_600.0), RECT).for_sky(later);
         let (was, still) = (now.find(at(180.0, 40.0)), along.find(at(180.0, 40.0)));
         assert!((was.unwrap() - still.unwrap()).length() < 0.05);
+    }
+
+    #[test]
+    fn a_corner_behind_is_cut_off_where_things_end() {
+        let look = Look {
+            bearing: 0.0,
+            up: 0.0,
+            field: 110.0,
+        };
+        let view = SkyView::new(look, RECT);
+        let (seen, behind) = (at(10.0, -30.0), at(100.0, -30.0));
+        assert_eq!(view.find(behind), None);
+        let (cut, along) = view.find_towards(behind, seen).unwrap();
+        assert!((0.0..1.0).contains(&along), "{along}");
+        // Off the screen, on the right.
+        assert!(cut.x > RECT.max.x && cut.y > RECT.center().y, "{cut:?}");
+        assert_eq!(
+            view.find_towards(seen, behind),
+            Some((view.find(seen).unwrap(), 0.0))
+        );
+        assert_eq!(view.find_towards(behind, at(180.0, 0.0)), None);
     }
 
     #[test]

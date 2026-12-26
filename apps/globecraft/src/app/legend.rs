@@ -670,7 +670,7 @@ impl App {
                             Some(LegendImage::Ready(texture)) => {
                                 let size = texture.size_vec2();
                                 let fit = ((ui.available_width() - 4.0).max(1.0) / size.x).min(1.0);
-                                ui.image((texture.id(), size * fit));
+                                super::user_layers::legend_picture(ui, &texture, size * fit);
                             }
                             Some(LegendImage::Entries(entries)) => {
                                 super::user_layers::legend_entries(ui, &entries);

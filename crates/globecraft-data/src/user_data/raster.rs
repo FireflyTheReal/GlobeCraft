@@ -96,7 +96,7 @@ pub struct RasterSnapshot {
     min_zoom: u8,
     /// The next maps, seen through this day's gaps (`RasterTiles::under`).
     under: Option<Arc<RasterSnapshot>>,
-    /// A gap no other day fills is black, as GIBS draws it (a dated layer's gaps are
+    /// A gap no other day fills is black, as GIBS draws it (a dated photograph's gaps are
     /// made transparent to show the days either side, `NO_DATA_MAX`).
     opaque_gaps: bool,
     /// Its tiles are of GIBS's geographic grid at `caps::CAP_LEVEL` (a cap layer).
@@ -552,7 +552,10 @@ impl RasterTiles {
             zoom,
             min_zoom: self.min_zoom,
             under,
-            opaque_gaps: dated,
+            // Only a photograph of the Earth: a map of something, drawn over the imagery,
+            // leaves its gaps clear (smoke and dust hid the Earth under black, Julien,
+            // 26 Dec 2026).
+            opaque_gaps: dated && is_photograph(&self.template),
             geographic: self.geographic,
             caps,
         });
@@ -606,6 +609,11 @@ fn gibs_domains_url(template: &str) -> Option<String> {
     Some(format!(
         "{base}/1.0.0/{layer}/default/{matrix_set}/all/all.xml"
     ))
+}
+
+/// Whether a template asks for JPEGs: photographs, which cannot say where they have no data.
+fn is_photograph(template: &str) -> bool {
+    [".jpg", ".jpeg"].iter().any(|end| template.ends_with(end))
 }
 
 /// Whether a GIBS tile is garbage (`DAMAGED_PARTLY_TRANSPARENT_SHARE`).
@@ -952,6 +960,22 @@ mod tests {
         transparent_black(&mut image);
         assert_eq!(image.get_pixel(0, 0).0[3], 0);
         assert_eq!(image.get_pixel(1, 0).0[3], 255);
+    }
+
+    /// Smoke and dust, sea ice: what they leave out shows the Earth.
+    #[test]
+    fn only_photographs_have_black_gaps() {
+        let template = |code: &str| {
+            let preset = crate::user_data::presets::find(code).expect(code);
+            match preset.source() {
+                crate::user_data::UserSource::Tiles { template, .. } => template,
+                _ => panic!("{code} is tiles"),
+            }
+        };
+        assert!(is_photograph(&template("gibs_true_colour")));
+        for code in ["aerosols", "sea_ice", "ozone", "gibs_imerg"] {
+            assert!(!is_photograph(&template(code)), "{code}");
+        }
     }
 
     #[test]

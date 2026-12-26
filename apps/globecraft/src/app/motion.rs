@@ -25,6 +25,8 @@ pub(super) struct MotionState {
     pub(super) last_drag: Option<DragKind>,
     /// The view coasting on after a drag was let go.
     pub(super) glide: Option<Glide>,
+    /// How many times farther than the globe goes the view was drawn out, and when last.
+    pub(super) beyond: Option<(std::time::Instant, f64)>,
     /// Dragging looks around from the eye instead of moving the globe
     /// (`camera.lookAround` without angles; Ctrl/⌘+drag does it any time).
     pub(super) look_mode: bool,
