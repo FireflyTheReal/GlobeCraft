@@ -3,7 +3,11 @@
 comets that are no balls, as spacecraft measured them.
 
     pip install numpy scipy spiceypy trimesh embreex fast-simplification opencv-python-headless
-    python3 scripts/shapes.py FOLDER        (FOLDER keeps what is downloaded)
+    python3 scripts/shapes.py FOLDER [NAME ...]
+
+FOLDER keeps what is downloaded; with NAMEs only those are made anew, the others stay as they
+are in the file. sbnarchive.psi.edu answers no scripts: load Hyperion's and Phoebe's files in
+a browser and put them into FOLDER.
 
 Each is thinned out to some thousand triangles; how its ground lies there (the normals) is
 taken from the full shape, how bright it is from a map where there is one, and how much of
@@ -31,12 +35,17 @@ AGENT = {"User-Agent": "GlobeCraft-build (+https://github.com/FireflyTheReal/Glo
 NAIF = "https://naif.jpl.nasa.gov/pub/naif/"
 PDS = "https://pdssbn.astro.umd.edu/holdings/"
 USGS = "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/"
+PSI = "https://sbnarchive.psi.edu/pds4/cassini/"
 TREK = "https://trek.nasa.gov/tiles/Phobos/EQ/Base_Orthomosaik_MExLab/1.0.0/default/default028mm/2/{y}/{x}.png"
 
 # Name, file, km a unit of it, triangles, map of its brightness and how far that counts.
 SHAPES = [
     ("phobos", NAIF + "MEX/kernels/dsk/PHOBOS_K275_DLR_V02.BDS", 1, 14_000, "phobos", 0.8),
     ("deimos", NAIF + "MEX/kernels/dsk/DEIMOS_K005_THO_V02.BDS", 1, 9_000, None, 0),
+    # Saturn Small Moon Shape Models V1.0 (P. Thomas), its plates written as an OBJ.
+    ("hyperion", PSI + "saturn_satellite_shape_models_V1_0/data/hyperion_30k_plt.tab.obj", 1, 14_000, None, 0),
+    # Weirich, Gaskell, Palmer, Domingue, Hare 2023, doi:10.26033/3k3c-5713.
+    ("phoebe", PSI + "satellite-phoebe.cassini.shape-models-maps_V1_0/data/phoebe_128_o.obj", 1, 14_000, PSI + "satellite-phoebe.cassini.shape-models-maps_V1_0/data/phoebe_albedo_g.tif", 0.8),
     ("433", NAIF + "generic_kernels/dsk/asteroids/eros/near-a-msi-5-erosshape-v1_0_64q.bds", 1, 14_000, None, 0),
     ("25143", NAIF + "generic_kernels/dsk/asteroids/itokawa/hay_a_amica_5_itokawashape_v1_0_64q.bds", 1, 14_000, None, 0),
     ("101955", NAIF + "ORX/kernels/dsk/bennu_g_06370mm_alt_obj_0000n00000_v021.bds", 1, 14_000, USGS + "Bennu/Bennu_global_ShapeV20_GndControl_ROLOphase_ALBEDO_8bit_v6.tif", 0.8),
@@ -159,8 +168,22 @@ def shape(name, url, unit, wanted, chart, share):
     return out + triangles[order].astype("<u2").T.tobytes()
 
 
+def there():
+    """What the file holds now, by name."""
+    raw, at, kept = zlib.decompress(TO.read_bytes(), -15), 0, {}
+    while at < len(raw):
+        long = raw[at]
+        points, triangles = struct.unpack_from("<HH", raw, at + 9 + long)
+        end = at + 13 + long + points * 10 + triangles * 6
+        kept[raw[at + 1 : at + 1 + long].decode()] = raw[at:end]
+        at = end
+    return kept
+
+
 def main():
-    raw = b"".join(shape(*one) for one in SHAPES)
+    names = sys.argv[2:]
+    kept = there() if names else {}
+    raw = b"".join(shape(*one) if one[0] in names or not names else kept[one[0]] for one in SHAPES)
     squeeze = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
     packed = squeeze.compress(raw) + squeeze.flush()
     TO.write_bytes(packed)
