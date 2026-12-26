@@ -465,6 +465,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_skyCraft(
             return std::ptr::null_mut();
         };
         let watcher = globecraft_render::night_sky::Watcher {
+            through_ground: false,
             lat,
             lon,
             height_m,
@@ -490,6 +491,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
     gain: jdouble,
 ) -> jintArray {
     let watcher = globecraft_render::night_sky::Watcher {
+        through_ground: false,
         lat,
         lon,
         height_m,
@@ -518,6 +520,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
     radius: jdouble,
 ) -> jintArray {
     let watcher = globecraft_render::night_sky::Watcher {
+        through_ground: false,
         lat,
         lon,
         height_m,
