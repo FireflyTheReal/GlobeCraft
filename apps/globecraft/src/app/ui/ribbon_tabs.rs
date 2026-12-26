@@ -401,6 +401,10 @@ impl App {
                     app.layer_small(ui, MapLayer::Stars);
                     app.layer_small(ui, MapLayer::MilkyWay);
                 });
+                col(ui, |ui| {
+                    small(ui, app, "world.solarSystem", json!({}));
+                    small(ui, app, "world.sun", json!({}));
+                });
             },
         );
         group(

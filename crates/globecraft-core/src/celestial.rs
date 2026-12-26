@@ -134,6 +134,12 @@ impl CelestialFrame {
         Some(-DVec3::from_array(heliocentric[0]) * KM_PER_AU)
     }
 
+    /// The Moon's place from the Earth's centre, celestial (J2000) frame, km.
+    pub fn moon_km(self) -> DVec3 {
+        let (tt1, tt2) = self.tt;
+        DVec3::from_array(sofars::eph::moon98(tt1, tt2)[0]) * KM_PER_AU
+    }
+
     /// The Moon and the planets, from the Earth's centre: the
     /// Moon from SOFA's `moon98` (to some 10″), the planets from `plan94` (to under
     /// 1′). TT stands in for TDB (they differ by under 2 ms).
@@ -142,7 +148,7 @@ impl CelestialFrame {
             return Vec::new();
         };
         let (tt1, tt2) = self.tt;
-        let moon = DVec3::from_array(sofars::eph::moon98(tt1, tt2)[0]) * KM_PER_AU;
+        let moon = self.moon_km();
         let mut bodies = vec![SkyBody {
             kind: SkyBodyKind::Moon,
             position_km: moon,

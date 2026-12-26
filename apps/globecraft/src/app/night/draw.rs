@@ -9,7 +9,7 @@ use globecraft_render::night_sky::Direction;
 use globecraft_render::sky_view::{SkyView, vector};
 
 /// The shade behind words.
-pub(super) const SHADE: Color32 = Color32::from_rgba_premultiplied(5, 9, 13, 0x90);
+pub(in crate::app) const SHADE: Color32 = Color32::from_rgba_premultiplied(5, 9, 13, 0x90);
 
 /// White that lets a texture show by `share`.
 pub(super) fn tint(share: f32) -> Color32 {
@@ -63,7 +63,7 @@ pub(super) fn picture(
 
 /// Light round `at` that fades as `stops` say (how far out, how strong); its axes are
 /// `wide` across and `long` along `turn`.
-pub(super) fn glow(
+pub(in crate::app) fn glow(
     painter: &Painter,
     at: Pos2,
     (wide, long): (f32, f32),
@@ -191,7 +191,7 @@ pub(super) fn outline(
 }
 
 /// A line of the view's own words, with a shade so that a bright sky does not hide it.
-pub(super) fn words(painter: &Painter, at: Pos2, text: &str, size: f32, colour: Color32) {
+pub(in crate::app) fn words(painter: &Painter, at: Pos2, text: &str, size: f32, colour: Color32) {
     let font = FontId::proportional(size);
     let place = at + vec2(0.0, 1.0);
     painter.text(place, Align2::LEFT_TOP, text, font.clone(), SHADE);

@@ -3,7 +3,7 @@
 //! land's outline round them. Drag looks around, the wheel looks closer; what is clicked
 //! is told in a tab of the side pane, which also holds the search and the sky's darkness.
 //! The sky itself is reckoned by `globecraft_render::night_sky`.
-mod draw;
+pub(super) mod draw;
 mod facts;
 mod labels;
 mod names;
@@ -414,6 +414,7 @@ impl App {
             return Err("the night sky is seen from the Earth".into());
         }
         self.flat_earth.open = false;
+        self.space.close();
         self.motion.fly = None;
         let look = self.night.look;
         self.night.close();

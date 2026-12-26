@@ -1002,6 +1002,7 @@ impl App {
         } else {
             None
         };
+        self.paint_eclipse(painter, &display_basis, rect);
         self.paint_time_zones(&faded(MapLayer::TimeZones), &display_basis, rect);
         self.paint_antarctic_claims(painter, &display_basis, rect);
         self.paint_point_cloud_coverage(painter, &display_basis, rect);

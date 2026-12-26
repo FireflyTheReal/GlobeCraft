@@ -932,6 +932,72 @@ pub const COMMANDS: &[CommandSpec] = &[
         Interface,
         NO_PARAMS
     ),
+    // The solar system.
+    command!(
+        "world.solarSystem",
+        "world-solar-system",
+        "orbit",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the solar system in the globe's place; false: back to the globe. Omit to toggle"}}}"#
+    ),
+    command!(
+        "space.find",
+        "space-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"The Sun, a planet, a moon, an asteroid or a comet: Jupiter, Titan, Pluto, Apophis, Halley. Opens the solar system if it is not open"}},"required":["name"]}"#
+    ),
+    command!(
+        "space.select",
+        "space-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The id space.find gives: sun, jupiter, titan, small:99942 (an asteroid's or comet's designation). Leave out to let go of what is picked"}}}"#
+    ),
+    command!(
+        "space.look",
+        "space-look",
+        "compass",
+        View,
+        View,
+        r#"{"type":"object","properties":{"center":{"type":"string","description":"The id of what the view turns round"},"along":{"type":"number","description":"Degrees round the ecliptic the eye stands at"},"over":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the ecliptic: 89 looks down on the orbits"},"distance_au":{"type":"number","minimum":0,"description":"From how far, astronomical units: 5 shows the inner planets round the Sun, 80 all"}}}"#
+    ),
+    command!(
+        "space.show",
+        "space-show",
+        "contents",
+        View,
+        View,
+        r#"{"type":"object","properties":{"what":{"type":"string","enum":["orbits","names","asteroids","comets"]},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["what"]}"#
+    ),
+    // The Sun and eclipses.
+    command!(
+        "world.sun",
+        "world-sun",
+        "sun",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the Sun's tab with its newest picture, sunspots, the aurora forecast and the eclipses to come. Omit to toggle"}}}"#
+    ),
+    command!(
+        "sun.picture",
+        "sun-picture",
+        "sun",
+        View,
+        View,
+        r#"{"type":"object","properties":{"light":{"type":"string","enum":["surface","magnetic","loops","corona","lower_air","flares"]}},"required":["light"]}"#
+    ),
+    command!(
+        "sun.eclipse",
+        "sun-eclipse",
+        "dark",
+        View,
+        View,
+        r#"{"type":"object","properties":{"date":{"type":"string","description":"next, or the day of the eclipse, or a day to look from (ISO 8601). Shows its path on the globe at its greatest. Leave out to take the eclipse off"},"of":{"type":"string","enum":["sun","moon"],"description":"Leave out for either"}}}"#
+    ),
     // The night sky.
     command!(
         "world.sky",

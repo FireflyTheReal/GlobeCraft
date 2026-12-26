@@ -57,6 +57,10 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
 - The Moon, Mars, Venus, Mercury, Ceres, Vesta, Jupiter, Saturn and 11 of their moons as
   full globes: imagery down to 5 m, relief on the Moon and Mars, 15,500 names and every
   landing site
+- The solar system from the Sun to Pluto at any time: planets and their moons, 11,500
+  asteroids, comets as bright as they are now, asteroids passing the Earth
+- The Sun today in six lights, sunspots and the aurora forecast; the next eclipses with
+  the Moon's shadow on the globe
 - Real sunlight, atmosphere, night lights, stars, the Milky Way and your own planet images
 - National terrain and 3D building models, webcams, weather and offline regions
 - Screenshots without the interface (up to 8× the screen), game controllers

@@ -43,6 +43,8 @@ fn tab_title(tab: PaneTab) -> &'static str {
         PaneTab::Tour => "pane-tour-title",
         PaneTab::Sky => "night-title",
         PaneTab::World => "cmd-world-body",
+        PaneTab::Space => "space-title",
+        PaneTab::Sun => "sun-title",
     }
 }
 
@@ -64,6 +66,8 @@ fn tab_icon(tab: PaneTab) -> &'static str {
         PaneTab::Tour => "tour",
         PaneTab::Sky => "stars",
         PaneTab::World => "planet",
+        PaneTab::Space => "orbit",
+        PaneTab::Sun => "sun",
     }
 }
 
@@ -181,6 +185,7 @@ impl App {
             (PaneTab::Webcam, self.live.webcams.selected.is_some()),
             (PaneTab::Airport, self.picked.airport.shown()),
             (PaneTab::Sky, self.night.open),
+            (PaneTab::Space, self.space.open),
         ];
         let workspace = &mut self.settings.workspace;
         for (tab, on) in selected {
@@ -204,6 +209,8 @@ impl App {
             PaneTab::Ship => drop(self.run("vessel.clear", json!({}))),
             PaneTab::Airport => drop(self.run("airport.clear", json!({}))),
             PaneTab::Sky => drop(self.run("world.sky", json!({"on": false}))),
+            PaneTab::Space => drop(self.run("world.solarSystem", json!({"on": false}))),
+            PaneTab::Sun => drop(self.run("world.sun", json!({"on": false}))),
             _ => {}
         }
         self.settings.workspace.close_right(tab);
@@ -372,6 +379,8 @@ impl App {
             PaneTab::Tour => scrolled(body, "tour-scroll", self, |app, ui| app.tour_pane(ui)),
             PaneTab::Sky => scrolled(body, "sky-scroll", self, |app, ui| app.sky_pane(ui)),
             PaneTab::World => scrolled(body, "world-scroll", self, |app, ui| app.world_pane(ui)),
+            PaneTab::Space => scrolled(body, "space-scroll", self, |app, ui| app.space_pane(ui)),
+            PaneTab::Sun => scrolled(body, "sun-scroll", self, |app, ui| app.sun_pane(ui)),
         }
     }
 

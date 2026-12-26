@@ -53,6 +53,8 @@ pub mod search;
 pub mod secret_store;
 pub mod settings;
 pub mod sky;
+pub mod small_bodies;
+pub mod solar;
 pub mod street_photos;
 pub mod surface_weather;
 #[cfg(test)]

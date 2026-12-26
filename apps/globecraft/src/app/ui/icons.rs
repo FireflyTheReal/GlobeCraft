@@ -1555,6 +1555,18 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.circle(10.0, 9.8, 2.2, Some(Color32::from_white_alpha(80)), None);
             p.line(&ring(0.0, 180.0), 1.3, ink);
         }
+        // The Sun with a planet on its way round it.
+        "orbit" => {
+            let ring: Vec<(f32, f32)> = (0..=40)
+                .map(|i| {
+                    let angle = (i as f32 * 9.0).to_radians();
+                    (12.0 + 10.0 * angle.cos(), 12.0 + 5.6 * angle.sin())
+                })
+                .collect();
+            p.line(&ring, 1.2, ink);
+            p.circle(12.0, 12.0, 3.4, Some(amber), None);
+            p.circle(19.1, 8.1, 2.3, Some(teal), Some((1.0, ink)));
+        }
         // A grid of cells shaded low to high.
         "raster_layer" => {
             for (i, a) in [40u8, 90, 150, 70, 130, 200, 110, 180, 240]

@@ -226,6 +226,12 @@ impl App {
                 on(str_param(params, "body")
                     .is_some_and(|body| body == self.explorer.active.code()))
             }
+            "world.solarSystem" => on(self.space.open),
+            "world.sun" => on(self.settings.workspace.right_is_open(PaneTab::Sun)),
+            "space.select" | "space.look" | "space.show" => CommandState {
+                enabled: self.space.open,
+                checked: false,
+            },
             "world.select" => CommandState {
                 enabled: self.world().is_some(),
                 checked: false,
@@ -315,7 +321,7 @@ impl App {
             },
             "camera.zoomIn" | "camera.zoomOut" | "camera.resetNorth" | "camera.globalView"
             | "search.place" | "camera.flyTo" | "camera.set" => CommandState {
-                enabled: !self.flat_earth.open && !self.night.open,
+                enabled: !self.flat_earth.open && !self.night.open && !self.space.open,
                 checked: false,
             },
             _ => on(false),

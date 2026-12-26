@@ -383,9 +383,13 @@ impl App {
         if self.night.open {
             return self.sky_legend(ui);
         }
+        if self.space.open {
+            return self.space_legend(ui);
+        }
         if self.world().is_some() {
             return self.world_legend(ui);
         }
+        self.eclipse_legend(ui);
         let kinds = self.legend_kinds();
         let lang = self.lang;
         let units = self.distance_units();
@@ -395,7 +399,7 @@ impl App {
         } else {
             Vec::new()
         };
-        if kinds.is_empty() && models.is_empty() {
+        if kinds.is_empty() && models.is_empty() && self.sun.shown.is_none() {
             ui.label(lang.text("legend-empty"));
         }
         for (index, kind) in kinds.iter().enumerate() {

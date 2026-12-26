@@ -25,6 +25,7 @@ mod performance;
 mod poster;
 mod scripted;
 mod sight;
+mod space;
 mod tools;
 mod tour;
 mod user_data;

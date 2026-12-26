@@ -554,6 +554,41 @@ params! {
         pub name: Option<String>,
     }
 
+    /// `space.find`
+    pub struct FindInSpace {
+        pub name: String,
+    }
+
+    /// `space.select`
+    pub struct SelectInSpace {
+        pub id: Option<String>,
+    }
+
+    /// `space.look`
+    pub struct LookInSpace {
+        pub center: Option<String>,
+        pub along: Option<f64>,
+        pub over: Option<f64>,
+        pub distance_au: Option<f64>,
+    }
+
+    /// `space.show`
+    pub struct ShowInSpace {
+        pub what: String,
+        pub on: Option<bool>,
+    }
+
+    /// `sun.picture`
+    pub struct SunPicture {
+        pub light: String,
+    }
+
+    /// `sun.eclipse`
+    pub struct ShowEclipse {
+        pub date: Option<String>,
+        pub of: Option<String>,
+    }
+
     /// `world.sky`
     pub struct OpenSky {
         pub on: Option<bool>,

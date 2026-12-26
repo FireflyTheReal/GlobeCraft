@@ -253,6 +253,7 @@ impl App {
                 || (self.world()).is_some_and(globecraft_data::tiles::worlds::has_heights))
             && !self.flat_earth.open
             && !self.night.open
+            && !self.space.open
     }
 
     /// Moves the looked-at point onto the terrain under the view centre, and keeps a

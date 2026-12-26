@@ -178,6 +178,27 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(600),
     },
     Service {
+        id: "small-bodies",
+        name: "NASA/JPL Small-Body Database",
+        name_key: None,
+        category: Category::Live,
+        // The comets near the Sun and the asteroids passing the Earth, while the solar
+        // system is shown.
+        hosts: &["ssd-api.jpl.nasa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::Every(6 * 3_600),
+    },
+    Service {
+        id: "sun-pictures",
+        name: "NASA Solar Dynamics Observatory",
+        name_key: None,
+        category: Category::Live,
+        // The newest picture in the light chosen, while the Sun is shown.
+        hosts: &["sdo.gsfc.nasa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::Every(15 * 60),
+    },
+    Service {
         id: "planetary-maps",
         name: "Esri planetary services (Mars)",
         name_key: None,

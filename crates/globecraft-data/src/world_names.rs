@@ -315,20 +315,21 @@ pub fn places(body: Body) -> &'static [Place] {
 /// The places of a world whose names begin with what is typed, then those with a word
 /// that does, the largest of each first: their indices in [`places`].
 pub fn search(body: Body, typed: &str) -> Vec<usize> {
-    let plain = |name: &str| fold_name(name).replace('’', "'");
-    let typed = plain(typed.trim());
+    let typed = fold_name(typed.trim());
     if typed.is_empty() {
         return Vec::new();
     }
     let rank = |name: &str| {
-        let name = plain(name);
-        if name == typed {
+        // Folded, a name is one word: "mareimbrium".
+        let whole = fold_name(name);
+        if whole == typed {
             Some(0)
-        } else if name.starts_with(&typed) {
+        } else if whole.starts_with(&typed) {
             Some(1)
         } else {
             let mut words = name.split([' ', '-', '(']).skip(1);
-            words.any(|word| word.starts_with(&typed)).then_some(2)
+            let found = words.any(|word| fold_name(word).starts_with(&typed));
+            found.then_some(2)
         }
     };
     let mut found: Vec<(u8, usize)> = (places(body).iter().enumerate())
@@ -365,6 +366,8 @@ mod tests {
         assert!((rover.lat - gale.lat).abs() < 1.5 && (rover.lon - gale.lon).abs() < 1.5);
         assert_eq!(named(Body::Moon, "chang'e 4").name, "Chang’e 4");
         assert_eq!(named(Body::Titan, "kraken").kind, Kind::Lake);
+        assert_eq!(named(Body::Moon, "tranquil").name, "Mare Tranquillitatis");
+        assert_eq!(named(Body::Moon, "mare imb").name, "Mare Imbrium");
     }
 
     #[test]

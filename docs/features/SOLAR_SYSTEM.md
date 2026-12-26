@@ -1,0 +1,35 @@
+# The solar system
+
+The Sun, the planets and their moons, asteroids and comets in the globe's place, as they
+stand at the app's time (desktop plan, steps 3 and 4).
+
+## Getting there and about
+
+- Ribbon → View → Sky → **Solar System**, Command Search, or the assistant
+  (`world.solarSystem`, `space.find`). The view draws back from the world shown, over the
+  point one was over.
+- Drag turns the view, the wheel and + − go nearer or farther, a click picks, a double
+  click flies there. Going down to a world with maps lands on its globe.
+- The tab has the search, two views of the whole, what is known of what is picked, the
+  brightest comets, the asteroids passing the Earth in the next 60 days (a click shows the
+  pass), and how fast the time runs. Escape or the tab's ✕ leads back.
+
+## What it shows
+
+| What | From |
+| --- | --- |
+| The Sun, the Moon and the planets | SOFA (`core::celestial`): planets to 1′ |
+| 17 moons on their ways | `core::planets` |
+| Orbits as they are on that day | `core::orbits`, by place and speed |
+| 11,507 asteroids (all brighter than H 11.6, and known ones) and 341 comets | `small-bodies.bin` (`scripts/small_bodies.py`): JPL's Small-Body Database; the known ones and the periodic comets with their orbits of today from Horizons |
+| Comets near the Sun now, asteroids passing the Earth | JPL's services, every 6 hours |
+| Globes with maps, lit by the Sun; Saturn's rings with its shadow | `render::space_view`, `scripts/space_maps.py` |
+
+Everything is in true size and at its true distance: from afar the planets are dots.
+
+## How exact it is
+
+Small bodies move on the ellipse (or hyperbola) they are on now: within months of today to
+some thousandths of an au, but decades away Jupiter's pull makes them drift from it. A
+comet's brightness follows JPL's formula and can be off by a magnitude or two. An
+asteroid's size, where it is not measured, is guessed from its brightness.

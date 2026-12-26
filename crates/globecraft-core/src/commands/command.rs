@@ -18,6 +18,8 @@ pub enum Command {
     Layers(LayerCommand),
     Worlds(WorldCommand),
     Sky(SkyCommand),
+    Space(SpaceCommand),
+    Sun(SunCommand),
     Data(DataCommand),
     Offline(OfflineCommand),
     Time(TimeCommand),
@@ -207,6 +209,24 @@ pub enum SkyCommand {
     Look(LookInSky),
     LightPollution(SkyLight),
     Constellations(Switch),
+}
+
+/// The solar system: `world.solarSystem`, `space.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpaceCommand {
+    Open(Switch),
+    Find(FindInSpace),
+    Select(SelectInSpace),
+    Look(LookInSpace),
+    Show(ShowInSpace),
+}
+
+/// The Sun and eclipses: `world.sun`, `sun.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SunCommand {
+    Open(Switch),
+    Picture(SunPicture),
+    Eclipse(ShowEclipse),
 }
 
 /// The selected satellite: `satellite.*`.
@@ -459,6 +479,14 @@ command_table! {
     "world.find" => Worlds(WorldCommand::Find(FindOnWorld)),
     "world.select" => Worlds(WorldCommand::Select(SelectOnWorld)),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
+    "world.solarSystem" => Space(SpaceCommand::Open(Switch)),
+    "space.find" => Space(SpaceCommand::Find(FindInSpace)),
+    "space.select" => Space(SpaceCommand::Select(SelectInSpace)),
+    "space.look" => Space(SpaceCommand::Look(LookInSpace)),
+    "space.show" => Space(SpaceCommand::Show(ShowInSpace)),
+    "world.sun" => Sun(SunCommand::Open(Switch)),
+    "sun.picture" => Sun(SunCommand::Picture(SunPicture)),
+    "sun.eclipse" => Sun(SunCommand::Eclipse(ShowEclipse)),
     "world.sky" => Sky(SkyCommand::Open(OpenSky)),
     "sky.find" => Sky(SkyCommand::Find(FindInSky)),
     "sky.select" => Sky(SkyCommand::Select(SelectInSky)),

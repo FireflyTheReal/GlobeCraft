@@ -111,6 +111,7 @@ impl App {
         let from = self.explorer.active;
         self.flat_earth.open = false;
         self.night.close();
+        self.space.close();
         if from == body {
             return;
         }

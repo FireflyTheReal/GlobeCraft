@@ -1271,6 +1271,7 @@ pub mod night_sky;
 pub mod panorama;
 pub mod sky_craft;
 pub mod sky_view;
+pub mod space_view;
 pub mod still;
 pub mod street_photos;
 pub mod surface_weather;

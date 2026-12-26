@@ -13,3 +13,11 @@ For their discs drawn near (`src/close_up.rs`). Made by `scripts/planet_maps.py`
 
 Mercury, Venus, Uranus and Neptune have no map: small glasses show no marks on them.
 Saturn's rings are drawn from their measured radii (`globecraft-core/src/planets.rs`).
+
+## `globes/`
+
+15 worlds for the solar system view, 1,024 × 512 pixels, longitude 0 in the middle, made by
+`scripts/space_maps.py` on 2026-12-26: the Earth from
+[NASA GIBS](https://earthdata.nasa.gov/gibs) (Blue Marble), the others from the maps their
+globes are drawn from ([NASA Solar System Treks](https://trek.nasa.gov/); sources of each
+in `docs/features/WORLDS.md`). Free to use with the credit.
