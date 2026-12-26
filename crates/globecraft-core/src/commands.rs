@@ -916,6 +916,55 @@ pub const COMMANDS: &[CommandSpec] = &[
         Interface,
         NO_PARAMS
     ),
+    // The night sky.
+    command!(
+        "world.sky",
+        "world-sky",
+        "stars",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: look up at the night sky; false: back to the globe. Omit to toggle"},"lat":{"type":"number","minimum":-90,"maximum":90,"description":"Where one stands; left out with lon, the middle of the view"},"lon":{"type":"number","minimum":-180,"maximum":180}}}"#
+    ),
+    command!(
+        "sky.find",
+        "sky-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A star, planet, moon, constellation, galaxy, nebula, cluster or bright satellite: Vega, Jupiter, Europa, Orion, M31, NGC 7000, ISS. Opens the night sky if it is not open"}},"required":["name"]}"#
+    ),
+    command!(
+        "sky.select",
+        "sky-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The id sky.find gives, e.g. star:91262, body:jupiter, object:NGC0224. Leave out to let go of what is picked"}}}"#
+    ),
+    command!(
+        "sky.look",
+        "sky-look",
+        "compass",
+        View,
+        View,
+        r#"{"type":"object","properties":{"bearing":{"type":"number","minimum":0,"maximum":360,"description":"The direction in degrees: 0 north, 90 east"},"up":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the horizon"},"field":{"type":"number","minimum":0.02,"maximum":110,"description":"From the top of the view to its bottom in degrees: 60 at first, 1 shows the Moon large, 0.05 a planet's disc"}}}"#
+    ),
+    command!(
+        "sky.lightPollution",
+        "sky-light-pollution",
+        "dark",
+        View,
+        View,
+        r#"{"type":"object","properties":{"bortle":{"type":"integer","minimum":0,"maximum":9,"description":"The class of the Bortle scale the sky is shown as: 1 perfectly dark, 9 inside a great city; 0 as it is at the place"}},"required":["bortle"]}"#
+    ),
+    command!(
+        "sky.constellations",
+        "sky-constellations",
+        "poi",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: figures and names drawn; false: only the sky. Omit to toggle"}}}"#
+    ),
     // Panes and interface.
     command!(
         "ui.pane.layers",

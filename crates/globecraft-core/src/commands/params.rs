@@ -543,6 +543,35 @@ params! {
         pub body: String,
     }
 
+    /// `world.sky`
+    pub struct OpenSky {
+        pub on: Option<bool>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+    }
+
+    /// `sky.find`
+    pub struct FindInSky {
+        pub name: String,
+    }
+
+    /// `sky.select`
+    pub struct SelectInSky {
+        pub id: Option<String>,
+    }
+
+    /// `sky.look`
+    pub struct LookInSky {
+        pub bearing: Option<f64>,
+        pub up: Option<f64>,
+        pub field: Option<f64>,
+    }
+
+    /// `sky.lightPollution`
+    pub struct SkyLight {
+        pub bortle: u64,
+    }
+
     /// `ui.pane.assistant`
     pub struct AskAssistant {
         pub ask: Option<String>,

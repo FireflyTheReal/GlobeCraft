@@ -309,6 +309,7 @@ impl App {
             && self.windows.altitude_editor.is_none()
             && self.measure.point_editor.is_none()
             && !self.flat_earth.open
+            && !self.night.open
             && !self.updates.restart.is_saving()
             && !egui::Popup::is_any_open(ctx);
         let (motion, actions) = self

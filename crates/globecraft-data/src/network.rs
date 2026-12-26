@@ -216,6 +216,23 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::OnDemand,
     },
     Service {
+        id: "wikipedia",
+        name: "Wikipedia",
+        name_key: None,
+        category: Category::Search,
+        // One host for each language of the interface.
+        hosts: &[
+            "de.wikipedia.org",
+            "en.wikipedia.org",
+            "es.wikipedia.org",
+            "fr.wikipedia.org",
+            "ja.wikipedia.org",
+            "pt.wikipedia.org",
+        ],
+        user_agent: Some(SEARCH_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
         id: "photon",
         name: "Photon (Komoot)",
         name_key: None,

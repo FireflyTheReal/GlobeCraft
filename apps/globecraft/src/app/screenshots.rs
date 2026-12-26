@@ -20,6 +20,7 @@ mod interface;
 mod live;
 mod map_layers;
 mod network_links;
+mod night;
 mod performance;
 mod poster;
 mod scripted;

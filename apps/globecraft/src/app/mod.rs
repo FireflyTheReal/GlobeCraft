@@ -64,6 +64,7 @@ mod menu;
 mod motion;
 mod navigation;
 mod network_links;
+mod night;
 mod overlay_handles;
 mod overlays;
 mod panes;
@@ -160,6 +161,8 @@ pub(crate) struct App {
     updates: update_restart::UpdatesState,
     explorer: explorer::Explorer,
     flat_earth: flat_earth::FlatEarth,
+    /// Looking up at the night sky.
+    night: night::SkyMode,
     /// Borders and place names: their data, loading and overlay geometry.
     borders: borders::BordersState,
     /// The language in use; the choice behind it is in `locale`.
@@ -217,9 +220,10 @@ pub(crate) struct App {
 }
 
 impl App {
-    /// Whether the Earth is on screen as a globe (not another body, not the flat map).
+    /// Whether the Earth is on screen as a globe (not another body, not the flat map, not
+    /// the night sky).
     pub(super) fn earth_shown(&self) -> bool {
-        self.explorer.on_earth() && !self.flat_earth.open
+        self.explorer.on_earth() && !self.flat_earth.open && !self.night.open
     }
     /// Whether any layer draws from the border tiles (borders or place names).
     pub(super) fn uses_border_tiles(&self) -> bool {
@@ -328,6 +332,7 @@ impl App {
             },
             explorer: explorer::Explorer::default(),
             flat_earth: flat_earth::FlatEarth::default(),
+            night: Default::default(),
             borders: borders::BordersState::new(
                 boundary_loader,
                 BoundaryUpdates::new(boundaries_rx, repaint()).expect("start boundary preparation"),
@@ -581,7 +586,7 @@ impl eframe::App for App {
                 earth,
                 cam: &self.cam,
                 vessels: self.layer(MapLayer::Vessels),
-                satellites: self.layer(MapLayer::Satellites),
+                satellites: self.layer(MapLayer::Satellites) || self.night.open,
                 aurora: self.layer(MapLayer::Aurora),
                 cyclones: self.layer(MapLayer::Cyclones),
                 lightning: self.layer(MapLayer::Lightning),
@@ -867,6 +872,8 @@ impl eframe::App for App {
                 if self.flat_earth.open {
                     let ctx = ui.ctx().clone();
                     self.flat_earth_view(ui, &ctx);
+                } else if self.night.open {
+                    self.sky_view(ui);
                 } else {
                     self.globe_view(ui);
                 }

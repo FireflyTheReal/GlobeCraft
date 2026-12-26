@@ -220,6 +220,22 @@ impl App {
                 Some("custom") => self.explorer.active == Body::Custom,
                 _ => false,
             }),
+            "world.sky" => CommandState {
+                enabled: earth,
+                checked: self.night.open,
+            },
+            "sky.find" => CommandState {
+                enabled: earth,
+                checked: false,
+            },
+            "sky.select" | "sky.look" | "sky.lightPollution" => CommandState {
+                enabled: self.night.open,
+                checked: false,
+            },
+            "sky.constellations" => CommandState {
+                enabled: self.night.open,
+                checked: self.night.figures(),
+            },
             "ui.explorer" => on(self.settings.workspace.right_pane == Some(PaneTab::Explorer)),
             "ui.pane.layers" => on(self.settings.workspace.right_pane == Some(PaneTab::Layers)),
             "ui.pane.places" => on(self.settings.workspace.right_pane == Some(PaneTab::Places)),
@@ -289,7 +305,7 @@ impl App {
             },
             "camera.zoomIn" | "camera.zoomOut" | "camera.resetNorth" | "camera.globalView"
             | "search.place" | "camera.flyTo" | "camera.set" => CommandState {
-                enabled: !self.flat_earth.open,
+                enabled: !self.flat_earth.open && !self.night.open,
                 checked: false,
             },
             _ => on(false),

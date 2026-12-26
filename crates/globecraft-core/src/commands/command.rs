@@ -17,6 +17,7 @@ pub enum Command {
     Files(FileCommand),
     Layers(LayerCommand),
     Worlds(WorldCommand),
+    Sky(SkyCommand),
     Data(DataCommand),
     Offline(OfflineCommand),
     Time(TimeCommand),
@@ -193,6 +194,17 @@ pub enum TimeCommand {
 pub enum FlightCommand {
     Select(SelectFlight),
     Clear,
+}
+
+/// The night sky: `world.sky`, `sky.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SkyCommand {
+    Open(OpenSky),
+    Find(FindInSky),
+    Select(SelectInSky),
+    Look(LookInSky),
+    LightPollution(SkyLight),
+    Constellations(Switch),
 }
 
 /// The selected satellite: `satellite.*`.
@@ -443,6 +455,12 @@ command_table! {
     "world.earthModel" => Worlds(WorldCommand::EarthModel(SetEarthModel)),
     "world.body" => Worlds(WorldCommand::Body(SetBody)),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
+    "world.sky" => Sky(SkyCommand::Open(OpenSky)),
+    "sky.find" => Sky(SkyCommand::Find(FindInSky)),
+    "sky.select" => Sky(SkyCommand::Select(SelectInSky)),
+    "sky.look" => Sky(SkyCommand::Look(LookInSky)),
+    "sky.lightPollution" => Sky(SkyCommand::LightPollution(SkyLight)),
+    "sky.constellations" => Sky(SkyCommand::Constellations(Switch)),
     "ui.pane.layers" => Interface(InterfaceCommand::LayersPane),
     "ui.pane.places" => Interface(InterfaceCommand::PlacesPane),
     "ui.pane.assistant" => Interface(InterfaceCommand::AssistantPane(AskAssistant)),

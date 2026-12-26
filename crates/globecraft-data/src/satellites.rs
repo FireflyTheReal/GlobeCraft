@@ -20,6 +20,8 @@ const GROUPS: [(SatelliteGroup, &str); 4] = [
     (SatelliteGroup::Bright, "VISUAL"),
 ];
 const REFRESH: Duration = Duration::from_secs(6 * 3600);
+/// The largest group is under a megabyte.
+const MAX_ELEMENTS_BYTES: u64 = 4_000_000;
 const RETRY: Duration = Duration::from_secs(10 * 60);
 const SECONDS_PER_DAY: f64 = 86_400.0;
 /// Element sets are shown up to this long from their epoch.
@@ -296,6 +298,44 @@ impl LiveSatellites {
         )
     }
 }
+/// A group's element sets. CelesTrak asks not to be asked for the same sets again and
+/// again: they are kept on disk until they are due anew, and older ones serve while it
+/// does not answer (`parse_omm` leaves out those too old to use).
+async fn elements(client: &reqwest::Client, name: &str) -> Result<serde_json::Value, crate::Error> {
+    let kept = crate::paths::cache_dir()
+        .join("satellites")
+        .join(format!("{name}.json"));
+    let read = tokio::fs::read(&kept).await.ok();
+    let age = (tokio::fs::metadata(&kept).await.ok())
+        .and_then(|known| known.modified().ok())
+        .and_then(|at| at.elapsed().ok());
+    let known: Option<serde_json::Value> =
+        read.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    if let Some(known) = &known
+        && age.is_some_and(|age| age < REFRESH)
+    {
+        return Ok(known.clone());
+    }
+    let url = format!("https://celestrak.org/NORAD/elements/gp.php?GROUP={name}&FORMAT=JSON");
+    let fresh = async {
+        let bytes = crate::http::body(client.get(url), MAX_ELEMENTS_BYTES).await?;
+        let sets: serde_json::Value = crate::http::parse_json(bytes).await?;
+        Ok::<_, crate::Error>(sets)
+    };
+    match fresh.await {
+        Ok(sets) => {
+            if sets.as_array().is_some_and(|sets| !sets.is_empty()) {
+                // Unable to keep them, they are asked for again next time.
+                let folder = kept.parent().unwrap_or(&kept).to_owned();
+                let _ = tokio::fs::create_dir_all(folder).await;
+                let _ = tokio::fs::write(&kept, sets.to_string()).await;
+            }
+            Ok(sets)
+        }
+        Err(error) => known.ok_or(error),
+    }
+}
+
 async fn download() -> Result<Arc<[Satellite]>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::Satellites)?;
     // All groups at once: one slow answer does not hold up the others.
@@ -303,10 +343,7 @@ async fn download() -> Result<Arc<[Satellite]>, crate::Error> {
     for (order, (group, name)) in GROUPS.into_iter().enumerate() {
         let client = client.clone();
         jobs.spawn(async move {
-            let url =
-                format!("https://celestrak.org/NORAD/elements/gp.php?GROUP={name}&FORMAT=JSON");
-            let bytes = crate::http::body(client.get(url), 4_000_000).await?;
-            let v = crate::http::parse_json(bytes).await?;
+            let v = elements(&client, name).await?;
             let satellites = crate::cpu::run(crate::cpu::Service::Features, move || {
                 Ok(parse_omm(&v, now_unix(), group))
             })

@@ -400,6 +400,7 @@ impl App {
                     app.layer_small(ui, MapLayer::NightLights);
                 });
                 col(ui, |ui| {
+                    small(ui, app, "world.sky", json!({}));
                     app.layer_small(ui, MapLayer::Stars);
                     app.layer_small(ui, MapLayer::MilkyWay);
                 });

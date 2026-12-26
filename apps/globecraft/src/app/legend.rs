@@ -380,6 +380,9 @@ impl App {
 
     /// The legend's pane: a key per layer on the globe that has one.
     pub(super) fn legend_pane(&mut self, ui: &mut egui::Ui) {
+        if self.night.open {
+            return self.sky_legend(ui);
+        }
         let kinds = self.legend_kinds();
         let lang = self.lang;
         let units = self.distance_units();

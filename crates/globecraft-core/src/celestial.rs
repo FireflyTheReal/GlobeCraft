@@ -43,6 +43,10 @@ impl CelestialFrame {
             tt: (tt1, tt2),
         }
     }
+    /// Days in Terrestrial Time since J2000, for how the planets turn ([`crate::planets`]).
+    pub fn days(self) -> f64 {
+        self.tt.0 - 2_451_545.0 + self.tt.1
+    }
     pub fn direction(self, earth_fixed: DVec3) -> DVec3 {
         self.celestial_from_earth_fixed * earth_fixed
     }

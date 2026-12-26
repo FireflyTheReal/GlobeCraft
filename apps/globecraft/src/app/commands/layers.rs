@@ -227,6 +227,7 @@ impl App {
                     _ => return Err("body must be earth, moon or custom".into()),
                 };
                 self.flat_earth.open = false;
+                self.night.close();
                 self.explorer.choose(body, &self.files.jobs);
                 if body == Body::Custom {
                     self.settings.workspace.open_right(PaneTab::Explorer);

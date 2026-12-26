@@ -25,6 +25,8 @@ pub(crate) enum Policy {
     Boundary,
     Wayback,
     Search,
+    /// Wikipedia: the beginning of one article.
+    Encyclopedia,
     Suggest,
     Cloud,
     Radar,
@@ -106,7 +108,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     let mut builder = reqwest::Client::builder();
     let agent = match policy {
         Policy::Tile | Policy::RegionalTerrain | Policy::GlobalHeights => TILE_USER_AGENT,
-        Policy::Search => SEARCH_USER_AGENT,
+        Policy::Search | Policy::Encyclopedia => SEARCH_USER_AGENT,
         Policy::Boundary => BOUNDARY_USER_AGENT,
         Policy::Wayback => WAYBACK_USER_AGENT,
         Policy::Suggest => SUGGEST_USER_AGENT,
@@ -184,7 +186,7 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         }
         // A place search that never answers must end: without a limit its
         // "searching" status stayed for good.
-        Policy::Search => {
+        Policy::Search | Policy::Encyclopedia => {
             builder = builder
                 .connect_timeout(SEARCH_CONNECT_TIMEOUT)
                 .timeout(SEARCH_TOTAL_TIMEOUT)

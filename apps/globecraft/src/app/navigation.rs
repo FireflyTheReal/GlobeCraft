@@ -241,6 +241,7 @@ impl App {
                 <= globecraft_render::relief_max_altitude_km(self.settings.smooth_relief)
             && self.explorer.on_earth()
             && !self.flat_earth.open
+            && !self.night.open
     }
 
     /// Moves the looked-at point onto the terrain under the view centre, and keeps a

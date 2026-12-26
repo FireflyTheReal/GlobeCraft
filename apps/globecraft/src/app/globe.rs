@@ -1218,6 +1218,7 @@ impl App {
                 }
                 ui.separator();
                 let at = serde_json::json!({"lat": la, "lon": lo});
+                let up = serde_json::json!({"on": true, "lat": la, "lon": lo});
                 let fly = serde_json::json!({"lat": la, "lon": lo,
                     "altitude_km": (self.cam.alt * POINT_FLY_ALTITUDE_RATIO).max(MIN_POINT_FLY_ALTITUDE_KM)});
                 for (icon, key, id, params) in [
@@ -1231,6 +1232,7 @@ impl App {
                     ),
                     ("copy", "globe-copy-coordinates-action", "copy", at.clone()),
                     ("identify", "globe-whats-here-action", "ui.here", at),
+                    ("stars", "night-from-here", "world.sky", up),
                 ] {
                     if super::ui::icons::button(ui, icon, lg.text(key)).clicked() {
                         chosen = Some((id, params));
