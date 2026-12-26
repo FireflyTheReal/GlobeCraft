@@ -23,8 +23,8 @@ stand at the app's time (desktop plan, steps 3 and 4).
 | What | From |
 | --- | --- |
 | The Sun, the Moon and the planets | SOFA (`core::celestial`): planets to 1′ |
-| 21 moons on their ways, Charon and Dimorphos | `core::planets`, `core::body` |
-| 18 true shapes: Phobos, Deimos, Hyperion, Phoebe, Eros, Bennu, Itokawa, Lutetia, Psyche, Didymos and Dimorphos, Donaldjohanson, Steins, Apophis, Arrokoth, the comets 67P, Tempel 1 and Hartley 2 | `data::shapes`, `render::shape_view`: `scripts/shapes.py` from the missions' models |
+| 31 moons on their ways, Charon and Dimorphos | `core::planets`, `core::body` |
+| 28 true shapes: Phobos, Deimos, Hyperion, Phoebe, ten small moons of Saturn (Janus, Epimetheus, Prometheus, Pandora, Helene, Atlas, Pan, Telesto, Calypso, Daphnis), Eros, Bennu, Itokawa, Lutetia, Psyche, Didymos and Dimorphos, Donaldjohanson, Steins, Apophis, Arrokoth, the comets 67P, Tempel 1 and Hartley 2 | `data::shapes`, `render::shape_view`: `scripts/shapes.py` from the missions' models |
 | Orbits as they are on that day | `core::orbits`, by place and speed |
 | 11,507 asteroids (all brighter than H 11.6, and known ones) and 341 comets | `small-bodies.bin` (`scripts/small_bodies.py`): JPL's Small-Body Database; the known ones and the periodic comets with their orbits of today from Horizons |
 | Comets near the Sun now, asteroids passing the Earth | JPL's services, every 6 hours |
@@ -42,6 +42,9 @@ asteroid's size, where it is not measured, is guessed from its brightness.
 
 The moons stand within a quarter of a degree of where JPL has them, seen from their
 planet; Hyperion, which Titan drives to and fro, within 2, Phoebe within 1 (2005 to 2045).
+The small ones at Saturn's rings pull at each other: Prometheus is within 1 degree,
+Pandora and Janus within 2, Atlas within 3, Epimetheus within 5. JPL tells Daphnis' way
+until January 2018 only: later it is a guess.
 
 The shapes turn as fast as they were measured to; how they stood at a given hour is known
 only for those the IAU lists (Phoebe, Eros, Bennu, 67P, Lutetia, Steins). Hyperion

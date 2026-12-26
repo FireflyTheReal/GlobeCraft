@@ -6,8 +6,8 @@ comets that are no balls, as spacecraft measured them.
     python3 scripts/shapes.py FOLDER [NAME ...]
 
 FOLDER keeps what is downloaded; with NAMEs only those are made anew, the others stay as they
-are in the file. sbnarchive.psi.edu answers no scripts: load Hyperion's and Phoebe's files in
-a browser and put them into FOLDER.
+are in the file. sbnarchive.psi.edu answers no scripts: load the files of Saturn's small moons
+in a browser and put them into FOLDER.
 
 Each is thinned out to some thousand triangles; how its ground lies there (the normals) is
 taken from the full shape, how bright it is from a map where there is one, and how much of
@@ -44,6 +44,11 @@ SHAPES = [
     ("deimos", NAIF + "MEX/kernels/dsk/DEIMOS_K005_THO_V02.BDS", 1, 9_000, None, 0),
     # Saturn Small Moon Shape Models V1.0 (P. Thomas), its plates written as an OBJ.
     ("hyperion", PSI + "saturn_satellite_shape_models_V1_0/data/hyperion_30k_plt.tab.obj", 1, 14_000, None, 0),
+    *(
+        (moon, PSI + f"saturn_satellite_shape_models_V1_0/data/{moon}_30k_plt.tab", 1, wanted, None, 0)
+        for moon, wanted in (("janus", 9_000), ("epimetheus", 9_000), ("prometheus", 8_000), ("pandora", 8_000), ("helene", 7_000),
+                             ("atlas", 6_000), ("pan", 6_000), ("telesto", 6_000), ("calypso", 6_000), ("daphnis", 4_000))
+    ),
     # Weirich, Gaskell, Palmer, Domingue, Hare 2023, doi:10.26033/3k3c-5713.
     ("phoebe", PSI + "satellite-phoebe.cassini.shape-models-maps_V1_0/data/phoebe_128_o.obj", 1, 14_000, PSI + "satellite-phoebe.cassini.shape-models-maps_V1_0/data/phoebe_albedo_g.tif", 0.8),
     ("433", NAIF + "generic_kernels/dsk/asteroids/eros/near-a-msi-5-erosshape-v1_0_64q.bds", 1, 14_000, None, 0),
@@ -89,6 +94,11 @@ def read(path):
         spiceypy.dascls(handle)
         return places, plates - 1
     text = path.read_text("utf8", "replace")
+    if kind == ".tab":
+        # How many corners and triangles, then these, then those.
+        rows = [line.split() for line in text.splitlines()]
+        corners, triangles = map(int, rows[0])
+        return np.array(rows[1 : corners + 1], float), np.array(rows[corners + 1 : corners + triangles + 1], int) - 1
     if kind == ".obj":
         places = np.array([line.split()[1:4] for line in text.splitlines() if line.startswith("v ")], float)
         plates = np.array([[part.split("/")[0] for part in line.split()[1:4]] for line in text.splitlines() if line.startswith("f ")], int)

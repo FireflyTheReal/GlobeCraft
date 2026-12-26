@@ -186,7 +186,7 @@ impl Moon {
 /// The planets' larger moons, each planet's from the inside out; new ones come last, for
 /// their texts are named by their places.
 #[allow(clippy::excessive_precision, clippy::unreadable_literal)]
-pub const MOONS: [Moon; 21] = [
+pub const MOONS: [Moon; 31] = [
     Moon {
         name: "Io",
         planet: SkyBodyKind::Jupiter,
@@ -646,6 +646,248 @@ pub const MOONS: [Moon; 21] = [
             ],
         },
     },
+    // In the Encke gap of the rings.
+    Moon {
+        name: "Pan",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 14.0,
+        brightness: 9.0,
+        orbit: Orbit {
+            wide_km: 133584.5,
+            longitude: 2.559504675,
+            motion: 10.926315005783712,
+            periapsis: 2.50636125,
+            eccentricity: 3.34336347e-07,
+            periapsis_moves: 0.01746858019,
+            tilt: 0.0001248834641,
+            node: 1.145815253,
+            node_moves: -2.212000142e-05,
+            pole: (0.7072580833, 1.458059064),
+            sways: &[],
+        },
+    },
+    // In the Keeler gap: 0.03 degrees off, at most 0.17. JPL tells its way until 2018 only.
+    Moon {
+        name: "Daphnis",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 3.8,
+        brightness: 11.8,
+        orbit: Orbit {
+            wide_km: 136505.6,
+            longitude: 2.700156095,
+            motion: 10.576324710737884,
+            periapsis: -1.406166864,
+            eccentricity: -1.094705983e-06,
+            periapsis_moves: 0.01677924767,
+            tilt: -2.587504819e-06,
+            node: -2.417832419,
+            node_moves: -0.04136184497,
+            pole: (0.7083319926, 1.458002855),
+            sways: &[
+                (0.006341105837, 0.001525559351, 1.862892182),
+                (0.0008301816046, 0.003791282306, -0.7382775731),
+                (0.0006880959954, 0.005469313824, -0.5270517122),
+                (0.0004593317609, 0.007957883263, 2.670926118),
+            ],
+        },
+    },
+    // At the edge of the A ring: 1 degree off, at most 2.5.
+    Moon {
+        name: "Atlas",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 14.9,
+        brightness: 8.4,
+        orbit: Orbit {
+            wide_km: 137645.7,
+            longitude: 0.04189908742,
+            motion: 10.442574612730866,
+            periapsis: -2.95972332,
+            eccentricity: 4.930825181e-06,
+            periapsis_moves: 0.02178718246,
+            tilt: 1.49674689e-07,
+            node: 0.217292698,
+            node_moves: -0.09505421965,
+            pole: (0.7081517134, 1.457985983),
+            sways: &[
+                (0.1107856157, 0.0004165017226, 1.081129744),
+                (0.02331378914, 0.001429515405, 1.860277529),
+                (0.02416188311, 0.003417364277, -1.311193166),
+                (0.0498907435, 0.0007037445646, 0.3927026105),
+            ],
+        },
+    },
+    // Inside the F ring: 0.2 degrees off, at most 0.7.
+    Moon {
+        name: "Prometheus",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 42.8,
+        brightness: 6.4,
+        orbit: Orbit {
+            wide_km: 139376.9,
+            longitude: -2.336276567,
+            motion: 10.24993859420246,
+            periapsis: 1.730250587,
+            eccentricity: 6.369269703e-06,
+            periapsis_moves: 0.02010049587,
+            tilt: 1.570335282e-05,
+            node: 2.797723709,
+            node_moves: -0.0002014246268,
+            pole: (0.7080658688, 1.457992223),
+            sways: &[
+                (2.255256434, 8.490555387e-05, -1.276644934),
+                (0.01033010142, 0.001022301201, -2.565265365),
+                (0.004208073881, 0.002460621275, 0.391804753),
+                (0.004145090809, 0.001505139824, -0.1758900313),
+            ],
+        },
+    },
+    // Outside the F ring: 0.6 degrees off, at most 1.8.
+    Moon {
+        name: "Pandora",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 40.0,
+        brightness: 6.4,
+        orbit: Orbit {
+            wide_km: 141707.1,
+            longitude: -0.3756008901,
+            motion: 9.997008012635256,
+            periapsis: 1.088148671,
+            eccentricity: 2.002864265e-05,
+            periapsis_moves: 0.007220825621,
+            tilt: -6.780218395e-06,
+            node: -2.971407975,
+            node_moves: 0.0004248827347,
+            pole: (0.7081537691, 1.457986142),
+            sways: &[
+                (0.2619855704, 0.000258063312, -0.4634935833),
+                (0.008737568649, 0.00982810359, -2.550429583),
+                (0.007879141713, 0.01034707442, -2.046491295),
+                (0.00899299485, 0.001140300395, -0.353951821),
+            ],
+        },
+    },
+    // It and Janus change places every four years: 1.4 degrees off, at most 4.4.
+    Moon {
+        name: "Epimetheus",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 58.3,
+        brightness: 5.4,
+        orbit: Orbit {
+            wide_km: 151417.6,
+            longitude: 1.822772337,
+            motion: 9.045901560151064,
+            periapsis: 2.097942133,
+            eccentricity: -8.249552592e-05,
+            periapsis_moves: 0.05197475282,
+            tilt: 5.898252646e-05,
+            node: 1.243017692,
+            node_moves: -0.02171482549,
+            pole: (0.7081443349, 1.457985107),
+            sways: &[
+                (1.994607155, 0.002152012923, 3.085599759),
+                (0.2289371218, 0.006454062847, -0.1490943435),
+                (0.07268679207, 0.01075913054, 2.870492497),
+                (0.03353310627, 0.01506819898, -0.4294240307),
+            ],
+        },
+    },
+    // 0.7 degrees off, at most 1.8.
+    Moon {
+        name: "Janus",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 89.0,
+        brightness: 4.4,
+        orbit: Orbit {
+            wide_km: 151445.3,
+            longitude: -1.31659478,
+            motion: 9.045901344623953,
+            periapsis: -2.919462814,
+            eccentricity: -6.376997348e-05,
+            periapsis_moves: 0.02100479841,
+            tilt: 2.162079518e-05,
+            node: 0.3852171825,
+            node_moves: -0.01825660809,
+            pole: (0.7081822958, 1.457985629),
+            sways: &[
+                (0.553327113, 0.002151718247, -0.05319009898),
+                (0.06349248947, 0.006455302521, 2.979953038),
+                (0.02021843462, 0.01076060332, -0.2851038536),
+                (0.009300489787, 0.01506408906, 2.753497353),
+            ],
+        },
+    },
+    // 60 degrees ahead of Tethys.
+    Moon {
+        name: "Telesto",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 12.3,
+        brightness: 8.9,
+        orbit: Orbit {
+            wide_km: 294673.2,
+            longitude: -1.96063209,
+            motion: 3.328306308084835,
+            periapsis: -0.1678455406,
+            eccentricity: 0.0002319376966,
+            periapsis_moves: 0.00345681341,
+            tilt: 0.02059331591,
+            node: -2.281799758,
+            node_moves: -0.003453003876,
+            pole: (0.7079511826, 1.457995562),
+            sways: &[
+                (0.02278017842, 0.00902451722, -2.34161003),
+                (0.0504883632, 0.0001983399955, -0.2811920935),
+            ],
+        },
+    },
+    // 60 degrees behind Tethys.
+    Moon {
+        name: "Calypso",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 9.5,
+        brightness: 9.1,
+        orbit: Orbit {
+            wide_km: 294673.1,
+            longitude: 2.226282765,
+            motion: 3.328306315727048,
+            periapsis: -0.544234557,
+            eccentricity: 0.0004782593228,
+            periapsis_moves: 0.00346459949,
+            tilt: 0.02616794329,
+            node: -0.7993211179,
+            node_moves: -0.003452293904,
+            pole: (0.7079437364, 1.457995647),
+            sways: &[
+                (0.06372521181, 0.009016737306, 0.3954838848),
+                (0.05009767274, 0.0001993785723, -0.2900059397),
+                (0.0008801625362, 0.01803382328, -0.779585817),
+            ],
+        },
+    },
+    // 60 degrees ahead of Dione.
+    Moon {
+        name: "Helene",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 18.1,
+        brightness: 8.4,
+        orbit: Orbit {
+            wide_km: 377414.9,
+            longitude: -2.103968093,
+            motion: 2.2957176142446616,
+            periapsis: -2.65045175,
+            eccentricity: 0.00762185389,
+            periapsis_moves: 0.001483405371,
+            tilt: 0.003732109952,
+            node: 2.85288581,
+            node_moves: -0.001470154216,
+            pole: (0.7073121543, 1.458027072),
+            sways: &[
+                (0.2580909158, 0.00818395277, -2.393859062),
+                (0.01444908781, 0.01636792282, 3.062825433),
+                (0.001330667515, 0.02455179363, 2.236722167),
+                (0.0007069574107, 0.004417247294, 1.91084915),
+            ],
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -728,13 +970,26 @@ mod tests {
             ("Triton", -287_482.7, -194_382.8, -73_657.9),
             ("Hyperion", 1_358_605.8, 587_173.5, -157_434.2),
             ("Phoebe", -429_320.2, 13_548_252.6, 6_141_380.1),
+            ("Pan", 132_717.2, 9_194.4, -12_096.0),
+            ("Daphnis", -35_813.4, 131_558.6, -6_617.6),
+            ("Atlas", 137_003.8, 4_770.9, -12_140.1),
+            ("Prometheus", -31_658.1, 135_243.9, -7_245.1),
+            ("Pandora", -116_637.0, 80_455.7, 3_981.9),
+            ("Epimetheus", -141_846.4, 48_893.9, 8_201.1),
+            ("Janus", -32_303.4, -148_324.3, 14_127.5),
+            ("Telesto", -255_268.4, -144_268.6, 29_438.3),
+            ("Calypso", 25_984.5, 292_463.2, -23_608.4),
+            ("Helene", -283_270.4, 244_815.1, 6_348.4),
         ] {
             let moon = MOONS.iter().find(|moon| moon.name == name).unwrap();
             let true_place = DVec3::new(x, y, z);
             let off = (moon.position_km(1_826.5) - true_place).length() / true_place.length();
-            // The orbits of these two change more than an ellipse that turns can follow.
-            let pulled = ["Hyperion", "Phoebe"].contains(&name);
-            let most = if pulled { 0.035 } else { 0.004 };
+            // The orbits of these change more than an ellipse that turns can follow.
+            let most = match name {
+                "Epimetheus" => 0.08,
+                "Atlas" | "Hyperion" | "Janus" | "Pandora" | "Phoebe" | "Prometheus" => 0.035,
+                _ => 0.004,
+            };
             assert!(off < most, "{name}: {off}");
         }
     }

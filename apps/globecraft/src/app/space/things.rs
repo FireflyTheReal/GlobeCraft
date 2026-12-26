@@ -76,6 +76,11 @@ fn shape_colour(id: &str) -> Option<[u8; 3]> {
         "deimos" => [178, 162, 142],
         "hyperion" => [198, 172, 146],
         "phoebe" => [146, 142, 136],
+        // Saturn's small ones: the dust of the rings lies on those near them.
+        "pan" | "daphnis" | "atlas" => [206, 194, 174],
+        "prometheus" | "pandora" => [200, 194, 184],
+        "janus" | "epimetheus" => [192, 189, 184],
+        "telesto" | "calypso" | "helene" => [220, 219, 216],
         "433" => [204, 174, 136],
         "25143" => [190, 176, 156],
         "101955" => [128, 131, 136],
