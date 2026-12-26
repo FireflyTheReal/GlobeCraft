@@ -172,6 +172,7 @@
     <string name="sky_moon">moonlight</string>
     <string name="sky_light_unknown">Light pollution is not loaded: shown as if there were none</string>
     <string name="constellations">Constellations</string>
+    <string name="sky_below_horizon">Sky below the horizon</string>
     <string name="constellation">Constellation</string>
     <string name="brightest_star">Brightest star: %s</string>
     <string name="sky_below">Below the horizon</string>

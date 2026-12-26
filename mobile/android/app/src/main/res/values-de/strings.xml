@@ -170,6 +170,7 @@
     <string name="sky_moon">Mondlicht</string>
     <string name="sky_light_unknown">Lichtverschmutzung nicht geladen: gezeigt wie ohne sie</string>
     <string name="constellations">Sternbilder</string>
+    <string name="sky_below_horizon">Himmel unter dem Horizont</string>
     <string name="constellation">Sternbild</string>
     <string name="brightest_star">Hellster Stern: %s</string>
     <string name="sky_below">Unter dem Horizont</string>

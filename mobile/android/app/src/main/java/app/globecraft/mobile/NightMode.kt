@@ -56,6 +56,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         chosen = name
         here = false
         state.figures = app.prefs().getBoolean(FIGURES, true)
+        state.through = app.prefs().getBoolean(THROUGH, true)
         state.red = app.prefs().getBoolean(RED, false)
         darkenBars(state.red)
         state.bodyNames = app.resources.getStringArray(R.array.sky_bodies).toList()
@@ -214,8 +215,9 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (lat, lon) = state.lat to state.lon
         val (high, glow) = ground to glowMcd
         val gain = state.gain
+        val through = state.through
         worker.execute {
-            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble())?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
+            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
             main.post {
                 working = false
                 val now = this.state ?: return@post
@@ -245,16 +247,16 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (east, north, up) = aim.axes.drop(6)
         val at = skyTime()
         val known = state.faint?.asked
-        if (known != null && known.gain == gain && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
+        if (known != null && known.gain == gain && known.through == state.through && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
             val apart = Math.toDegrees(kotlin.math.acos((east * known.about.east + north * known.about.north + up * known.about.high).coerceIn(-1.0, 1.0)))
             if (apart + needed < known.radius) return
         }
         val about = Stands(Math.toDegrees(kotlin.math.atan2(east, north)).toFloat().mod(360f), Math.toDegrees(kotlin.math.asin(up.coerceIn(-1.0, 1.0))).toFloat())
-        val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon)
+        val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon, state.through)
         val high = ground
         deepening = true
         worker.execute {
-            val told = GlobeNative.faintStars(asked.lat, asked.lon, high, at, asked.glow, gain.toDouble(), about.bearing, about.up, asked.radius.toDouble())
+            val told = GlobeNative.faintStars(asked.lat, asked.lon, high, at, asked.glow, gain.toDouble(), asked.through, about.bearing, about.up, asked.radius.toDouble())
             val faint = told?.let { FaintStars(it, asked) }
             main.post {
                 deepening = false
@@ -314,6 +316,12 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         app.prefs().edit().putBoolean(FIGURES, on).apply()
     }
 
+    override fun lookThrough(on: Boolean) {
+        state?.through = on
+        app.prefs().edit().putBoolean(THROUGH, on).apply()
+        turnSky()
+    }
+
     override fun showBortle(bortle: Int?) {
         state?.bortle = bortle
         turnSky()
@@ -344,8 +352,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     override fun findInSky(what: InSky): Boolean {
         pickInSky(what)
         val state = state ?: return false
-        // The phone is turned by hand, an arrow shows where; under the horizon is nothing to see.
-        return !state.following && (state.target?.second ?: -1f) > 0
+        // The phone is turned by hand, an arrow shows where; under the horizon there is only ground, unless one looks through it.
+        return !state.following && state.target?.let { it.second > 0 || state.through } == true
     }
 
     override fun pickInSky(what: InSky?) {
@@ -620,6 +628,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         /** The Sun this low, only a long look shows stars. */
         private const val NIGHT_SUN_DEG = -8f
         private const val FIGURES = "night_figures"
+        private const val THROUGH = "night_through_ground"
         private const val RED = "night_red"
         /** The sky is another this far on. */
         private const val MOVED_METRES = 500f

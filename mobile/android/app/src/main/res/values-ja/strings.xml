@@ -170,6 +170,7 @@
     <string name="sky_moon">月明かり</string>
     <string name="sky_light_unknown">光害データを読み込めないため、光害がないものとして表示しています</string>
     <string name="constellations">星座</string>
+    <string name="sky_below_horizon">地平線の下の空</string>
     <string name="constellation">星座</string>
     <string name="brightest_star">最も明るい星：%s</string>
     <string name="sky_below">地平線の下</string>

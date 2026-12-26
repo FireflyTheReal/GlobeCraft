@@ -170,6 +170,7 @@
     <string name="sky_moon">luar</string>
     <string name="sky_light_unknown">A poluição luminosa não foi carregada: mostrado como se não houvesse</string>
     <string name="constellations">Constelações</string>
+    <string name="sky_below_horizon">Céu abaixo do horizonte</string>
     <string name="constellation">Constelação</string>
     <string name="brightest_star">Estrela mais brilhante: %s</string>
     <string name="sky_below">Abaixo do horizonte</string>

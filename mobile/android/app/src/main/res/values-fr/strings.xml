@@ -170,6 +170,7 @@
     <string name="sky_moon">clair de lune</string>
     <string name="sky_light_unknown">Pollution lumineuse non chargée : affiché comme s’il n’y en avait pas</string>
     <string name="constellations">Constellations</string>
+    <string name="sky_below_horizon">Ciel sous l’horizon</string>
     <string name="constellation">Constellation</string>
     <string name="brightest_star">Étoile la plus brillante : %s</string>
     <string name="sky_below">Sous l’horizon</string>

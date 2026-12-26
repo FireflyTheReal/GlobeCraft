@@ -489,9 +489,10 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
     unix: jdouble,
     city_mcd: jdouble,
     gain: jdouble,
+    through_ground: jboolean,
 ) -> jintArray {
     let watcher = globecraft_render::night_sky::Watcher {
-        through_ground: false,
+        through_ground: through_ground != 0,
         lat,
         lon,
         height_m,
@@ -515,12 +516,13 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
     unix: jdouble,
     city_mcd: jdouble,
     gain: jdouble,
+    through_ground: jboolean,
     bearing: jfloat,
     up: jfloat,
     radius: jdouble,
 ) -> jintArray {
     let watcher = globecraft_render::night_sky::Watcher {
-        through_ground: false,
+        through_ground: through_ground != 0,
         lat,
         lon,
         height_m,

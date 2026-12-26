@@ -91,6 +91,8 @@ interface NightHost {
     fun cameraReady(view: TextureView)
     fun zoomCamera(zoom: Float)
     fun showFigures(on: Boolean)
+    /** Shows what stands under the horizon, as if the ground were of glass. */
+    fun lookThrough(on: Boolean)
     /** The sky as in a class of the Bortle scale, null as it is here. */
     fun showBortle(bortle: Int?)
     fun showRed(on: Boolean)
@@ -158,7 +160,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     LaunchedEffect(state.zoomTo) {
         val to = state.zoomTo ?: return@LaunchedEffect
         state.zoomTo = null
-        glideTo(to > state.zoom && !state.following && (state.target?.second ?: -1f) > 0, to)
+        glideTo(to > state.zoom && !state.following && state.target?.let { it.second > 0 || state.through } == true, to)
     }
     if (state.camera) AndroidView({ TextureView(it).also(night::cameraReady) }, Modifier.fillMaxSize()) { night.zoomCamera(state.zoom) }
     Canvas(
@@ -204,10 +206,11 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             // Only while the screen looks where it is held.
             if (state.following) TrueSizeLine(window)
         }
-        Column(Modifier.align(Alignment.TopEnd).onGloballyPositioned { val place = it.boundsInRoot(); painter.buttons.set(place.left, place.top, place.right, place.bottom) }.padding(end = 8.dp, top = 8.dp)) {
+        Column(Modifier.align(Alignment.TopEnd).onGloballyPositioned { val place = it.boundsInRoot(); painter.buttons.set(place.left, place.top, place.right, place.bottom) }.verticalScroll(rememberScrollState()).padding(end = 8.dp, top = 8.dp)) {
             QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
             QuickButton(Quick("camera", stringResource(if (state.camera) R.string.camera_off else R.string.camera_on), QuickIcon(Icons.CAMERA), state.camera, mode = true) { night.showCamera(!state.camera) }) {}
             QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
+            QuickButton(Quick("below", stringResource(R.string.sky_below_horizon), QuickIcon(BELOW), state.through, mode = true) { night.lookThrough(!state.through) }) {}
             QuickButton(Quick("find", stringResource(R.string.search), QuickIcon(Icons.SEARCH), state.finding, mode = true) { state.finding = !state.finding; state.query = "" }) {}
             TrueSizeButton(window, state.sizing) { state.sizing = it; state.choosing = false; state.finding = false }
             QuickButton(Quick("bortle", stringResource(R.string.light_pollution), QuickIcon(DOME), state.choosing || state.bortle != null, mode = true) { state.choosing = !state.choosing; state.sizing = false; state.finding = false }) {}
@@ -281,6 +284,9 @@ private fun BortleSlider(state: NightState, night: NightHost) = Column(Modifier.
         if (chosen != state.bortle) night.showBortle(chosen)
     }
 }
+
+/** The horizon, and stars under it. */
+private const val BELOW = "M2.500 8.500h19M7 12.500v4M5 14.500h4M15 15v5M12.500 17.500h5M18.500 11.500v2.500M17.250 12.750h2.500"
 
 /** Turning to what was found takes this long. */
 private const val TURN_TO_MS = 700

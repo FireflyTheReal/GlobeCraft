@@ -136,7 +136,7 @@ class SkyNow(flat: IntArray, val at: Double, val gain: Float) {
     }
 
     /** How many stars the eye sees, without a glass. */
-    val seen = stars.count { it.over > gain }
+    val seen = stars.count { it.up > 0 && it.over > gain }
     val sun get() = bodies.firstOrNull()?.up ?: -90f
     val moon get() = bodies.getOrNull(1)
 
@@ -225,6 +225,8 @@ class NightState {
 
     /** The figures of the constellations show. */
     var figures by mutableStateOf(true)
+    /** The ground is of glass: what stands under the horizon shows, too. */
+    var through by mutableStateOf(true)
     /** The names of the stars that have one, and of the constellations with their rank. */
     var starNames: Map<Int, String> = emptyMap()
     /** The same stars by their international names: "Vega" finds Wega, too. */
@@ -285,7 +287,7 @@ class NightState {
     fun outstanding(): List<Pair<InSky, String>> {
         val sky = sky ?: return emptyList()
         val bodies = sky.bodies.filter { it.kind != SUN && it.up > 0 && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
-        val stars = sky.stars.filter { it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
+        val stars = sky.stars.filter { it.up > 0 && it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
         val flying = craft.filter { it.seen && it.norad in stations }.map { InSky(InSky.Kind.CRAFT, it.norad) to (craftNames[it.norad] ?: "") }
         val shining = stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
         // The most famous galaxies and nebulae that are up, seen or not.
@@ -480,6 +482,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         moons.clear()
         // Before the camera's picture there is no sky of ours.
         if (!state.camera) drawAir(canvas, aim, sky)
+        // Looked through, the land lies behind what stands in the sky.
+        if (state.through) drawLand(canvas, aim, state)
         if (state.figures) drawFigures(state, sky)
         drawObjects(canvas, state, sky)
         state.faint?.let { faint ->
@@ -495,7 +499,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         for (one in state.craft) drawCraft(canvas, aim, one, state)
         state.pass?.let { drawPass(aim, it) }
         // What stands behind the land does not show.
-        drawLand(canvas, aim, state)
+        if (!state.through) drawLand(canvas, aim, state)
         name(canvas, aim, state, sky)
         ring(aim, state)
         arrow(canvas, aim, state)
@@ -543,7 +547,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     private val airOn = FloatArray(airNet.corners.size)
     private val edgeNet = Net(LAND_STEPS + 1, 2)
     private val edgeColours = IntArray(edgeNet.behind.size)
-    private val footNet = Net(NET_ACROSS + 1, 4)
+    private val footNet = Net(NET_ACROSS + 1, FOOT_DOWN + 1)
     private val footColours = IntArray(footNet.behind.size)
 
     /** A net over the whole sky, the picture stretched over it. */
@@ -677,7 +681,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
             val disc = state.discs?.of(body.kind, 2 * radius * reach, clock) ?: return false
             val north = ObjectPainter.northOn(turned, body, body.northwards)
             val half = disc.half / 3600 * aim.perDegree * radius / real
-            val before = if (state.camera) android.graphics.Color.BLACK else sky.colourAt(body.bearing.toDouble(), body.up.toDouble())
+            val before = if (state.camera) android.graphics.Color.BLACK else if (body.up < 0) landColour(sky, 0.13f) else sky.colourAt(body.bearing.toDouble(), body.up.toDouble())
             discs.lay(canvas, disc, at.x, at.y, north, half, before, strength)
             return true
         }
@@ -782,7 +786,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         edgeNet.place(aim, middle) { step, row -> aim.find(360f * step / LAND_STEPS, if (row == 0) land[step % LAND_STEPS] else LAND_FOOT) }
         if (!state.camera) edgeNet.draw(canvas, null, edgeColours, ground)
         // Under it wide steps are enough.
-        footNet.place(aim, middle) { column, row -> aim.find(360f * column / NET_ACROSS, LAND_FOOT + (-90 - LAND_FOOT) * row / 3) }
+        footNet.place(aim, middle) { column, row -> aim.find(360f * column / NET_ACROSS, LAND_FOOT + (-90 - LAND_FOOT) * row / FOOT_DOWN) }
         if (!state.camera) footNet.draw(canvas, null, footColours, ground)
         val rim = Path()
         val axes = aim.axes
@@ -798,8 +802,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         drawPath(rim, Light.copy(alpha = 0.3f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
     }
 
-    /** Whether something [up] high at [bearing] stands over the land. */
-    private fun NightState.clear(bearing: Float, up: Float) = up > land[Math.floorMod((bearing * LAND_STEPS / 360).toInt(), LAND_STEPS)]
+    /** Whether something [up] high at [bearing] stands over the land, or shows through it. */
+    private fun NightState.clear(bearing: Float, up: Float) = through || up > land[Math.floorMod((bearing * LAND_STEPS / 360).toInt(), LAND_STEPS)]
 
     private fun DrawScope.name(canvas: android.graphics.Canvas, aim: Aim, state: NightState, sky: SkyNow) {
         fun write(words: String, x: Float, y: Float, sizeSp: Float, colour: Int, centred: Boolean): Offset? {
@@ -902,7 +906,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     /** The way to what is picked, while it stands beside the screen or under the panel. */
     private fun DrawScope.arrow(canvas: android.graphics.Canvas, aim: Aim, state: NightState) {
         val (bearing, up) = state.targetNow()?.let { (bearing, up) -> bearing.toFloat() to up.toFloat() } ?: return
-        if (up < 0) return
+        if (up < 0 && !state.through) return
         val low = min(panel, size.height)
         val seen = aim.see(bearing, up)
         if (seen != null && seen.x in 0f..size.width && seen.y in 0f..low) return
@@ -934,6 +938,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         const val FLAT_FROM = 400f
         const val NET_ACROSS = 72
         const val NET_DOWN = 24
+        /** Cells that reach behind one are left out: larger ones left holes in the ground of a wide view. */
+        const val FOOT_DOWN = 10
         /** The picture reaches this far under the horizon, degrees (`AIR_HEIGHTS`). */
         const val LOWEST = -2f
         /** The land's edge is drawn finely down to here, degrees. */

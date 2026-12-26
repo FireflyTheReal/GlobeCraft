@@ -170,6 +170,7 @@
     <string name="sky_moon">luz de la luna</string>
     <string name="sky_light_unknown">Contaminación lumínica sin cargar: se muestra como si no la hubiera</string>
     <string name="constellations">Constelaciones</string>
+    <string name="sky_below_horizon">Cielo bajo el horizonte</string>
     <string name="constellation">Constelación</string>
     <string name="brightest_star">Estrella más brillante: %s</string>
     <string name="sky_below">Bajo el horizonte</string>
