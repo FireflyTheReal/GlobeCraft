@@ -567,6 +567,13 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         airNet.draw(canvas, airOn, null, air)
     }
 
+    /** Draws a way ([wayOf]) on from where the last one ended, if it begins there. */
+    private fun Path.follow(way: FloatArray, last: FloatArray? = null) {
+        val on = last != null && hypot(last[2] - way[0], last[3] - way[1]) < 0.2f
+        if (!on) moveTo(middle.x + way[0], middle.y + way[1])
+        lineTo(middle.x + way[2], middle.y + way[3])
+    }
+
     private fun DrawScope.drawFigures(state: NightState, sky: SkyNow) {
         val chosen = when (state.picked?.kind) {
             InSky.Kind.FIGURE -> state.picked?.index
@@ -574,17 +581,11 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         }
         val faint = Path()
         val bold = Path()
+        // The lines stop short of the stars, where stars show.
+        val short = 5 * density * ((sky.faintest - 3) / 2.5f).coerceIn(0f, 1f)
         for (line in sky.lines) {
-            val from = turned.see(line.from) ?: continue
-            val to = turned.see(line.to) ?: continue
-            // The lines stop short of the stars, where stars show.
-            val along = to - from
-            val long = along.getDistance()
-            val short = min(5 * density * ((sky.faintest - 3) / 2.5f).coerceIn(0f, 1f), long / 4)
-            val step = if (long > 0) along / long * short else Offset.Zero
-            val path = if (line.figure == chosen) bold else faint
-            path.moveTo(from.x + step.x, from.y + step.y)
-            path.lineTo(to.x - step.x, to.y - step.y)
+            val way = turned.way(line.from, line.to, reach, short) ?: continue
+            (if (line.figure == chosen) bold else faint).follow(way)
         }
         // Over a bright sky a little stronger, or they would be lost.
         val bright = ((20 - sky.darkness) / 14).coerceIn(0f, 1f)
@@ -638,7 +639,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         if (!craft.seen && !(picked && craft.up > 0)) return
         val at = aim.see(craft.bearing, craft.up) ?: return
         val radius = (1.1f + 0.36f * craft.over.coerceAtLeast(0f)) * density
-        aim.see(craft.wasBearing, craft.wasUp)?.let { was ->
+        wayOf(aim.axes, aim.focal, Stands(craft.wasBearing, craft.wasUp), Stands(craft.bearing, craft.up), reach, 0f)?.let { way ->
+            val was = Offset(middle.x + way[0], middle.y + way[1])
             drawLine(Brush.linearGradient(listOf(Color.Transparent, CRAFT.copy(alpha = if (craft.seen) 0.8f else 0.3f)), was, at), was, at, radius * 1.2f, StrokeCap.Round)
         }
         dot.color = CRAFT.toArgb()
@@ -651,12 +653,10 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     private fun DrawScope.drawPass(aim: Aim, pass: CraftPass) {
         val bright = Path()
         val faint = Path()
+        val axes = aim.axes
         for ((from, to) in pass.way.zipWithNext()) {
-            val a = aim.see(from.first, from.second) ?: continue
-            val b = aim.see(to.first, to.second) ?: continue
-            val path = if (from.third && to.third) bright else faint
-            path.moveTo(a.x, a.y)
-            path.lineTo(b.x, b.y)
+            val way = wayOf(axes, aim.focal, Stands(from.first, from.second), Stands(to.first, to.second), reach, 0f) ?: continue
+            (if (from.third && to.third) bright else faint).follow(way)
         }
         drawPath(faint, Amber.copy(alpha = 0.3f), style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round))
         drawPath(bright, Amber.copy(alpha = 0.85f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
@@ -785,12 +785,15 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         footNet.place(aim, middle) { column, row -> aim.find(360f * column / NET_ACROSS, LAND_FOOT + (-90 - LAND_FOOT) * row / 3) }
         if (!state.camera) footNet.draw(canvas, null, footColours, ground)
         val rim = Path()
-        var pen = false
-        for (step in 0..LAND_STEPS) {
-            val at = aim.see(360f * step / LAND_STEPS, land[step % LAND_STEPS])
-            if (at == null) { pen = false; continue }
-            if (pen) rim.lineTo(at.x, at.y) else rim.moveTo(at.x, at.y)
-            pen = true
+        val axes = aim.axes
+        var last: FloatArray? = null
+        var from = Stands(0f, land[0])
+        for (step in 1..LAND_STEPS) {
+            val to = Stands(360f * step / LAND_STEPS, land[step % LAND_STEPS])
+            val way = wayOf(axes, aim.focal, from, to, reach, 0f)
+            way?.let { rim.follow(it, last) }
+            last = way
+            from = to
         }
         drawPath(rim, Light.copy(alpha = 0.3f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
     }

@@ -116,7 +116,7 @@ class OverlayView(context: Context) : View(context) {
         when (name.kind) {
             COUNTRY -> { text.textSize = sp(14f); text.typeface = strong }
             STATE -> { text.textSize = sp(12f); text.typeface = slanted }
-            TOWN -> { text.textSize = sp(12f); text.typeface = plain }
+            TOWN, TOWN_HELD -> { text.textSize = sp(12f); text.typeface = plain }
             PICKED -> { text.textSize = sp(13f); text.typeface = strong }
             else -> { text.textSize = sp(11f); text.typeface = strong }
         }
@@ -150,6 +150,8 @@ class OverlayView(context: Context) : View(context) {
         const val TOWN = 2
         const val BESIDE = 3
         const val PICKED = 4
+        /** The town one is in, its own place out of view. */
+        const val TOWN_HELD = 6
         const val MAX_NAMES = 500
         /** The controls' ink, let through a little: black looked cut out. */
         val HALO = Color.argb(178, 10, 17, 24)

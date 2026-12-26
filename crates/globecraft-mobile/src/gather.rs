@@ -183,7 +183,7 @@ impl Globe {
     /// The names over the frame shown, the most important first, for the host to write:
     /// `{"taken":[[x0,y0,x1,y1]],"names":[{"x","y","k","t","r"?}]}` in points. `k`: 0
     /// country, 1 state, 2 town (with its dot), 3 beside a symbol (`r` from its middle),
-    /// 4 the same for what is picked, 5 centred.
+    /// 4 the same for what is picked, 5 centred, 6 a town held in view away from its place.
     pub fn names_json(&self) -> String {
         use crate::scene::Hand;
         let craft = |name: &scene::Name| {

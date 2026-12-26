@@ -11,7 +11,7 @@ use globecraft_data::{
     },
     runtime::ServiceRuntime,
 };
-use globecraft_render::overlays::{BorderKind, OverlayGeometry};
+use globecraft_render::overlays::{BorderKind, OverlayGeometry, PreparedName};
 use std::sync::Arc;
 
 /// The border tiles' disk cache (the desktop's default under Settings › Cache).
@@ -21,7 +21,7 @@ const BORDER_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 pub struct Label {
     pub x: f32,
     pub y: f32,
-    /// 0 country, 1 state, 2 city.
+    /// 0 country, 1 state, 2 city, 6 the city one is in, held in view away from its place.
     pub kind: u8,
     pub text: String,
 }
@@ -96,18 +96,21 @@ pub(crate) fn frame_overlays(geometry: &OverlayGeometry, lang: Lang) -> OverlayF
     let labels = geometry
         .labels
         .iter()
-        .filter_map(|prepared| {
-            let label = geometry.data.labels.get(prepared.source_index)?;
-            Some(Label {
+        .map(|prepared| {
+            let label = geometry.name(prepared);
+            let held = matches!(prepared.name, PreparedName::Held(_));
+            Label {
                 x: prepared.position.x,
                 y: prepared.position.y,
                 kind: match label.kind {
                     LabelKind::Country => 0,
                     LabelKind::State => 1,
+                    // Held away from its place: written without a town's dot.
+                    LabelKind::City if held => 6,
                     LabelKind::City => 2,
                 },
                 text: label.text(lang).to_owned(),
-            })
+            }
         })
         .collect();
     OverlayFrame { lines, labels }

@@ -15,9 +15,11 @@ import android.os.Looper
 import org.json.JSONArray
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
@@ -97,8 +99,57 @@ class SkyAim(aim: Aim, lat: Double, seconds: Double) {
         return true
     }
 
+    /** See [wayOf]. */
+    fun way(from: Stands, to: Stands, reach: Float, short: Float) = wayOf(axes, focal, from, to, reach, short)
+
     /** How many px a degree takes in the middle. */
     val perDegree get() = (PI / 180).toFloat() * focal
+}
+
+/**
+ * What shows of the straight way across the sky from one direction to another, however far
+ * off its ends are: both ends' x and y from the middle of the screen, inside a square that
+ * [reach]es so far; null where none of it does. It is drawn [short] of its ends, but by no
+ * more than a quarter of it each. [axes] are the screen's right, its down and the way into
+ * it, [focal] px a radian. (`SkyView::way` of the desktop.)
+ */
+fun wayOf(axes: DoubleArray, focal: Float, from: Stands, to: Stands, reach: Float, short: Float): FloatArray? {
+    // As near to straight aside as a way is followed.
+    val least = 0.02
+    fun own(at: Stands) = DoubleArray(3) { axes[3 * it] * at.east + axes[3 * it + 1] * at.north + axes[3 * it + 2] * at.high }
+    val one = own(from)
+    val other = own(to)
+    if (one[2] < least && other[2] < least) return null
+    fun flat(at: DoubleArray, beside: DoubleArray): Pair<Double, Double> {
+        val share = if (at[2] >= least) 0.0 else (least - at[2]) / (beside[2] - at[2])
+        val deep = at[2] + (beside[2] - at[2]) * share
+        return (at[0] + (beside[0] - at[0]) * share) / deep * focal to (at[1] + (beside[1] - at[1]) * share) / deep * focal
+    }
+    var (x, y) = flat(one, other)
+    val (endX, endY) = flat(other, one)
+    var acrossX = endX - x
+    var acrossY = endY - y
+    val step = min(short / max(hypot(acrossX, acrossY), 1e-9), 0.25)
+    x += acrossX * step
+    y += acrossY * step
+    acrossX *= 1 - 2 * step
+    acrossY *= 1 - 2 * step
+    var first = 0.0
+    var last = 1.0
+    for ((at, by) in listOf(x to acrossX, y to acrossY)) {
+        if (abs(by) < 1e-9) {
+            if (abs(at) > reach) return null
+            continue
+        }
+        val (a, b) = (-reach - at) / by to (reach - at) / by
+        first = max(first, min(a, b))
+        last = min(last, max(a, b))
+    }
+    if (first >= last) return null
+    return floatArrayOf(
+        (x + acrossX * first).toFloat(), (y + acrossY * first).toFloat(),
+        (x + acrossX * last).toFloat(), (y + acrossY * last).toFloat(),
+    )
 }
 
 /** A galaxy, nebula or cluster of the table (`deep_sky.rs`). */
