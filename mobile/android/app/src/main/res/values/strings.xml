@@ -305,6 +305,8 @@
         <item>Triton</item>
         <item>Phobos</item>
         <item>Deimos</item>
+        <item>Hyperion</item>
+        <item>Phoebe</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Io (moon)</item>
@@ -326,5 +328,7 @@
         <item>Triton (moon)</item>
         <item>Phobos (moon)</item>
         <item>Deimos (moon)</item>
+        <item>Hyperion (moon)</item>
+        <item>Phoebe (moon)</item>
     </string-array>
 </resources>

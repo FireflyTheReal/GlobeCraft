@@ -427,4 +427,29 @@ mod tests {
         // The picture's last pixel is opaque.
         assert_eq!(flat[long - 1].cast_unsigned() >> 24, 255);
     }
+
+    /// The app keeps lists of its own beside the table of the moons: one that is shorter
+    /// ends it when such a moon is touched, as Phobos did.
+    #[test]
+    fn the_app_knows_every_moon() {
+        use globecraft_core::planets::MOONS;
+        let app = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../mobile/android/app/src/main"
+        );
+        let read = |path: &str| std::fs::read_to_string(format!("{app}/{path}")).unwrap();
+        for lang in ["", "-de", "-es", "-fr", "-ja", "-pt-rBR"] {
+            let texts = read(&format!("res/values{lang}/strings.xml"));
+            for list in ["moon_names", "moon_articles"] {
+                let (_, rest) = texts.split_once(&format!("name=\"{list}\"")).unwrap();
+                let (items, _) = rest.split_once("</string-array>").unwrap();
+                let count = items.matches("<item>").count();
+                assert_eq!(count, MOONS.len(), "{list}{lang}");
+            }
+        }
+        let discs = read("java/app/globecraft/mobile/Discs.kt");
+        let (_, reach) = discs.split_once("MOON_REACH = floatArrayOf(").unwrap();
+        let (reach, _) = reach.split_once(')').unwrap();
+        assert_eq!(reach.split(',').count(), MOONS.len());
+    }
 }

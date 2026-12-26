@@ -301,6 +301,8 @@
         <item>Tritão</item>
         <item>Fobos</item>
         <item>Deimos</item>
+        <item>Hipérion</item>
+        <item>Febe</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Io (satélite)</item>
@@ -322,5 +324,7 @@
         <item>Tritão (satélite)</item>
         <item>Fobos (satélite)</item>
         <item>Deimos (satélite)</item>
+        <item>Hipérion (satélite)</item>
+        <item>Febe (satélite)</item>
     </string-array>
 </resources>
