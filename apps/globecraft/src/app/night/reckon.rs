@@ -473,6 +473,7 @@ impl Reckoner {
 /// Whether two watchers see the sky in the same light from the same place.
 fn same_light(a: &Watcher, b: &Watcher) -> bool {
     (a.lat, a.lon, a.city_mcd, a.gain) == (b.lat, b.lon, b.city_mcd, b.gain)
+        && a.through_ground == b.through_ground
         && (a.height_m - b.height_m).abs() < 1.0
 }
 

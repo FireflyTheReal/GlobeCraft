@@ -4,6 +4,7 @@ use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::{
     self, Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, TextureId, Vec2, pos2, vec2,
 };
+use glam::DVec3;
 use globecraft_data::deep_sky::ObjectKind;
 use globecraft_render::night_sky::Direction;
 use globecraft_render::sky_view::{SkyView, vector};
@@ -95,28 +96,27 @@ pub(in crate::app) fn glow(
     painter.add(Shape::mesh(mesh));
 }
 
-/// A net over directions, `across` by `down` corners, without the cells that reach
-/// behind.
+/// A net over directions, `across` by `down` corners. Cells that reach behind are cut off
+/// there: left out, they were holes in the ground of a wide view (Julien, 26 Dec 2026).
 pub(super) fn net(
     view: &SkyView,
     (across, down): (usize, usize),
     corner: impl Fn(usize, usize) -> (Direction, Pos2, Color32),
     texture: Option<TextureId>,
 ) -> Shape {
+    let textured = texture.is_some();
     let mut mesh = texture.map_or_else(Mesh::default, Mesh::with_texture);
-    let mut shown = Vec::with_capacity(across * down);
+    let mut corners = Vec::with_capacity(across * down);
     for row in 0..down {
         for column in 0..across {
             let (at, uv, color) = corner(column, row);
-            let pos = view.find(vector(at));
-            shown.push(pos.is_some());
+            let uv = if textured { uv } else { egui::epaint::WHITE_UV };
+            let at = vector(at);
+            let pos = view.find(at);
+            corners.push((at, uv, color, pos.is_some()));
             mesh.vertices.push(Vertex {
                 pos: pos.unwrap_or_default(),
-                uv: if texture.is_some() {
-                    uv
-                } else {
-                    egui::epaint::WHITE_UV
-                },
+                uv,
                 color,
             });
         }
@@ -124,15 +124,52 @@ pub(super) fn net(
     for row in 0..down - 1 {
         for column in 0..across - 1 {
             let a = row * across + column;
-            let corners = [a, a + 1, a + across, a + across + 1];
-            if corners.iter().all(|corner| shown[*corner]) {
-                let [a, b, c, d] = corners.map(|corner| corner as u32);
-                mesh.add_triangle(a, b, c);
-                mesh.add_triangle(b, c, d);
+            let (b, c, d) = (a + 1, a + across, a + across + 1);
+            for three in [[a, b, c], [b, c, d]] {
+                match three.iter().filter(|n| corners[**n].3).count() {
+                    0 => {}
+                    3 => {
+                        let [a, b, c] = three.map(|n| n as u32);
+                        mesh.add_triangle(a, b, c);
+                    }
+                    _ => cut(&mut mesh, view, three.map(|n| corners[n])),
+                }
             }
         }
     }
     Shape::mesh(mesh)
+}
+
+/// The part of a triangle that is not behind.
+fn cut(mesh: &mut Mesh, view: &SkyView, corners: [(DVec3, Pos2, Color32, bool); 3]) {
+    let first = mesh.vertices.len() as u32;
+    let mut add = |pos: Pos2, uv: Pos2, color: Color32| {
+        mesh.vertices.push(Vertex { pos, uv, color });
+    };
+    for n in 0..3 {
+        let (at, uv, color, shown) = corners[n];
+        if shown {
+            add(view.find(at).unwrap_or_default(), uv, color);
+        }
+        let next = corners[(n + 1) % 3];
+        if shown == next.3 {
+            continue;
+        }
+        // Where the side between the two passes out of what is drawn.
+        let (behind, seen) = if shown {
+            (next, corners[n])
+        } else {
+            (corners[n], next)
+        };
+        if let Some((pos, along)) = view.find_towards(behind.0, seen.0) {
+            let uv = behind.1 + (seen.1 - behind.1) * along;
+            add(pos, uv, behind.2.lerp_to_gamma(seen.2, along));
+        }
+    }
+    let last = mesh.vertices.len() as u32;
+    for n in first + 2..last {
+        mesh.add_triangle(first, n - 1, n);
+    }
 }
 
 /// A star as large as it is brighter than the faintest seen.

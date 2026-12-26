@@ -27,6 +27,44 @@ fn scripted_screenshots() {
             println!("{id}: {answer:?}");
             h.step();
         }
+        if let [Some(width), Some(height)] = [0, 1].map(|n| step["size"][n].as_f64()) {
+            h.set_size(egui::vec2(width as f32, height as f32));
+            h.step();
+        }
+        if let Some(tab) = step["tab"].as_str().and_then(Tab::ribbon_from_code) {
+            h.state_mut().settings.workspace.ribbon_tab = tab;
+            h.step();
+        }
+        // A click at a place, points.
+        if let [Some(x), Some(y)] = [0, 1].map(|n| step["click"][n].as_f64()) {
+            let at = egui::pos2(x as f32, y as f32);
+            h.hover_at(at);
+            h.step();
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.step();
+            }
+        }
+        // The wheel turned by so many points in the middle of the window's left half.
+        if let Some(points) = step["wheel"].as_f64() {
+            const STEPS: u8 = 12;
+            let size = h.ctx.content_rect().size();
+            h.hover_at(egui::pos2(size.x / 3.0, size.y / 2.0));
+            for _ in 0..STEPS {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, points as f32 / f32::from(STEPS)),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                h.step();
+            }
+        }
         if let Some(seconds) = step["settle"].as_f64() {
             let mut left = seconds as f32;
             while left > 0.0 {

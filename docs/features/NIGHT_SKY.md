@@ -8,7 +8,8 @@ star view has (desktop plan, step 1).
 - Ribbon → Space → **Night Sky** (from the middle of the view), right-click on the
   globe → **Night sky from here**, Command Search, or the assistant (`world.sky`,
   `sky.find`).
-- **Back to the globe** in its tab, the tab's ✕ or Escape closes it.
+- **Back to the globe** in its tab or Escape closes it. Without its tab the view stays
+  open and shows two buttons: back to the globe, and to the tab.
 
 ## What it shows
 

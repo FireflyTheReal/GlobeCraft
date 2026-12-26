@@ -99,7 +99,32 @@ impl App {
     }
     pub(super) fn zoom(&mut self, factor: f64) {
         self.cam.zoom(factor);
+        self.zoom_beyond(factor);
     }
+
+    /// Drawn out on where the globe goes no farther, the view leaves for the solar system
+    /// (Julien, 26 Dec 2026); going down to a world lands on its globe again (`space`).
+    fn zoom_beyond(&mut self, factor: f64) {
+        /// So many times farther, without a pause as long as this.
+        const LEAVES_AT: f64 = 1.5;
+        const PAUSE_SECS: f32 = 1.0;
+        let at_the_end = self.cam.alt >= MAX_CAMERA_ALTITUDE_KM * 0.999;
+        let globe = self.explorer.on_globe() && !self.flat_earth.open && !self.space.open;
+        if !at_the_end || !globe || factor <= 1.0 {
+            self.motion.beyond = None;
+            return;
+        }
+        let before = (self.motion.beyond)
+            .filter(|(at, _)| at.elapsed().as_secs_f32() < PAUSE_SECS)
+            .map_or(1.0, |(_, times)| times);
+        let times = before * factor;
+        self.motion.beyond = Some((std::time::Instant::now(), times));
+        if times > LEAVES_AT {
+            self.motion.beyond = None;
+            self.run_reporting("world.solarSystem", serde_json::json!({"on": true}));
+        }
+    }
+
     pub(super) fn zoom_at(&mut self, factor: f64, cursor: Option<Pos2>, rect: Rect, aspect: f64) {
         self.cam.zoom_at_over_ground(
             factor,
@@ -109,6 +134,7 @@ impl App {
             self.active_earth_model(),
             self.motion.ground_km,
         );
+        self.zoom_beyond(factor);
     }
 
     /// Turns the view about the eye (`Cam::look_around`) over the relief as drawn. A

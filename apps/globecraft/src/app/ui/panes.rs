@@ -184,10 +184,18 @@ impl App {
             (PaneTab::Photo, self.map_data.photos.selected.is_some()),
             (PaneTab::Webcam, self.live.webcams.selected.is_some()),
             (PaneTab::Airport, self.picked.airport.shown()),
+        ];
+        let views = [
             (PaneTab::Sky, self.night.open),
             (PaneTab::Space, self.space.open),
         ];
         let workspace = &mut self.settings.workspace;
+        // A view outlives its tab (Julien, 26 Dec 2026), not the other way round.
+        for (tab, on) in views {
+            if !on && workspace.right_is_open(tab) {
+                workspace.close_right(tab);
+            }
+        }
         for (tab, on) in selected {
             match (on, workspace.right_is_open(tab)) {
                 (true, false) => workspace.add_right(tab),
@@ -208,12 +216,35 @@ impl App {
             PaneTab::Webcam => drop(self.run("webcam.clear", json!({}))),
             PaneTab::Ship => drop(self.run("vessel.clear", json!({}))),
             PaneTab::Airport => drop(self.run("airport.clear", json!({}))),
-            PaneTab::Sky => drop(self.run("world.sky", json!({"on": false}))),
-            PaneTab::Space => drop(self.run("world.solarSystem", json!({"on": false}))),
             PaneTab::Sun => drop(self.run("world.sun", json!({"on": false}))),
             _ => {}
         }
         self.settings.workspace.close_right(tab);
+    }
+
+    /// On a view that has the globe's place (the night sky, the solar system) while its tab
+    /// is not in sight: the way back to the globe, and to the tab.
+    pub(in crate::app) fn view_buttons(
+        &mut self,
+        ui: &mut Ui,
+        at: egui::Pos2,
+        tab: PaneTab,
+        view: &str,
+    ) {
+        if self.settings.workspace.right_pane == Some(tab) {
+            return;
+        }
+        let lang = self.lang;
+        let room = Rect::from_min_size(at, vec2(480.0, 30.0));
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(layout));
+        if icons::button(&mut row, "globe_view", lang.text("night-close")).clicked() {
+            self.run_reporting(view, json!({"on": false}));
+        }
+        if icons::button(&mut row, tab_icon(tab), lang.text(tab_title(tab))).clicked() {
+            self.settings.workspace.open_right(tab);
+            self.touch();
+        }
     }
 
     pub(in crate::app) fn side_pane(&mut self, ui: &mut Ui) {

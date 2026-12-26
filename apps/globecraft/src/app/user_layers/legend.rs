@@ -125,6 +125,22 @@ fn picture(image: &image::RgbaImage) -> ColorImage {
     ColorImage::from_rgba_unmultiplied(size, image.as_raw())
 }
 
+/// A service's legend. Many are black words on nothing: in the dark theme they need paper
+/// under them.
+pub(in crate::app) fn legend_picture(ui: &mut egui::Ui, texture: &TextureHandle, size: egui::Vec2) {
+    const PAPER: egui::Color32 = egui::Color32::from_rgb(0xEC, 0xEE, 0xF1);
+    const EDGE_POINTS: f32 = 3.0;
+    if !ui.visuals().dark_mode {
+        ui.image((texture.id(), size));
+        return;
+    }
+    let (picture, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter()
+        .rect_filled(picture.expand(EDGE_POINTS), 4.0, PAPER);
+    let whole = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+    (ui.painter()).image(texture.id(), picture, whole, egui::Color32::WHITE);
+}
+
 /// The symbols of a service's legend with their names, one under the other.
 pub(in crate::app) fn legend_entries(ui: &mut egui::Ui, entries: &[(TextureHandle, String)]) {
     for (symbol, label) in entries {
