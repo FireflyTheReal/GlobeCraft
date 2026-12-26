@@ -38,6 +38,7 @@ pub(super) struct Worlds {
     /// The Sun lights the world as it does at the time shown; else all of it is light, as
     /// one looks at a map. The Earth has its own switch, for its nights have their lights.
     pub(super) sunlit: bool,
+    rings: super::space::rings::RingPicture,
     query: String,
     /// The names drawn last and where, to pick them.
     drawn: Vec<(eframe::egui::Rect, usize)>,
@@ -73,6 +74,11 @@ fn first_look(world: Body) -> (f64, f64) {
         Body::Jupiter => (-10.0, -20.0),
         Body::Europa => (0.0, 180.0),
         Body::Mimas => (0.0, -104.0),
+        // Where Voyager 2 saw them, and the heart of Pluto.
+        Body::Miranda | Body::Ariel | Body::Umbriel | Body::Titania | Body::Oberon => (-55.0, 0.0),
+        Body::Triton => (-25.0, 0.0),
+        Body::Pluto => (22.0, 178.0),
+        Body::Charon => (25.0, 0.0),
         _ => (10.0, 0.0),
     }
 }
@@ -191,6 +197,15 @@ impl App {
                 self.pick_place(Some(index), false);
                 Ok(self.place_json(body, index))
             }
+            WorldCommand::Show(p) => {
+                let shown = match p.what.as_str() {
+                    "names" => &mut self.settings.layers.world_names,
+                    "landings" => &mut self.settings.layers.world_landings,
+                    _ => return Err("what: names or landings".into()),
+                };
+                *shown = p.on.unwrap_or(!*shown);
+                Ok(json!({"what": p.what, "on": *shown}))
+            }
             _ => Err("not a place's command".into()),
         }
     }
@@ -265,6 +280,8 @@ pub(super) fn world_name(lang: Lang, body: Body) -> String {
         Body::Custom => "top-custom-planet".to_owned(),
         Body::Ceres => "world-ceres".to_owned(),
         Body::Vesta => "world-vesta".to_owned(),
+        Body::Pluto => "world-pluto".to_owned(),
+        Body::Charon => "world-charon".to_owned(),
         _ => match moon_index(body) {
             Some(index) => format!("night-moon-name-{index}"),
             None => format!("night-body-{}", body.code()),

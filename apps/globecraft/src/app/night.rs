@@ -67,6 +67,8 @@ pub(super) struct SkyMode {
     pub(super) open: bool,
     /// The constellations' figures are not drawn.
     plain: bool,
+    /// The ground hides what is under the horizon; else one looks through it.
+    solid: bool,
     /// Where one stands.
     lat: f64,
     lon: f64,
@@ -91,6 +93,7 @@ impl SkyMode {
         // The settings of the view are kept for the next time, its data is not.
         *self = Self {
             plain: self.plain,
+            solid: self.solid,
             bortle: self.bortle,
             ..Self::default()
         };
@@ -103,6 +106,11 @@ impl SkyMode {
 
     fn look(&self) -> Look {
         self.look.unwrap_or(FIRST_LOOK)
+    }
+
+    /// Whether one looks through the ground at what is under the horizon.
+    pub(super) fn through_ground(&self) -> bool {
+        !self.solid
     }
 
     /// How much light cities add to the sky shown.
@@ -124,6 +132,7 @@ impl SkyMode {
             unix,
             city_mcd: self.city_mcd(),
             gain: (self.look().gain() * STEPS).round() / STEPS,
+            through_ground: self.through_ground(),
         }
     }
 
@@ -405,6 +414,10 @@ impl App {
             SkyCommand::Constellations(p) => {
                 self.night.plain = !p.on.unwrap_or(self.night.plain);
                 json!({"on": self.night.figures()})
+            }
+            SkyCommand::Ground(p) => {
+                self.night.solid = !p.on.unwrap_or(self.night.solid);
+                json!({"on": !self.night.solid})
             }
         })
     }

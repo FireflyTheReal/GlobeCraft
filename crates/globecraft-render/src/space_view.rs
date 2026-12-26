@@ -5,6 +5,7 @@
 //! the middle.
 use emath::{Pos2, Rect, Vec2};
 use glam::{DMat3, DVec3};
+use globecraft_core::rings;
 
 pub const KM_PER_AU: f64 = 149_597_870.7;
 /// The view's height, degrees.
@@ -93,8 +94,10 @@ pub struct Corner {
 #[derive(Clone, Copy, Debug)]
 pub struct Globe {
     pub middle: DVec3,
-    /// au
+    /// At its equator, au.
     pub radius: f64,
+    /// How much shorter it is from pole to pole, as a share.
+    pub flattening: f64,
     /// From the ecliptic's axes to its own (x through longitude 0, z the north pole).
     pub fixed_from_ecliptic: DMat3,
     /// Where its light comes from; none for the Sun, which is bright all over.
@@ -109,7 +112,11 @@ pub struct Globe {
 /// repeating sideways).
 pub fn globe_corners(view: &SpaceView, globe: &Globe) -> Vec<Corner> {
     let mut corners = Vec::new();
-    let to_eye = view.eye - globe.middle;
+    // Drawn out along its axis it is a ball: worked out there, and pressed again.
+    let pole = globe.fixed_from_ecliptic.transpose().z_axis;
+    let round = 1.0 - globe.flattening;
+    let along = |to: DVec3, times: f64| to + pole * (to.dot(pole) * (times - 1.0));
+    let to_eye = along(view.eye - globe.middle, 1.0 / round);
     let distance = to_eye.length();
     if distance <= globe.radius * 1.000_1 {
         return corners;
@@ -132,9 +139,11 @@ pub fn globe_corners(view: &SpaceView, globe: &Globe) -> Vec<Corner> {
     let corner = |ring: usize, spoke: usize| -> Option<Corner> {
         let angle = edge * ring as f64 / rings as f64;
         let turn = spoke as f64 / spokes as f64 * std::f64::consts::TAU;
-        let normal = out * angle.cos() + (side.0 * turn.cos() + side.1 * turn.sin()) * angle.sin();
-        let (at, _) = view.find(globe.middle + normal * globe.radius)?;
-        let own = globe.fixed_from_ecliptic * normal;
+        let ball = out * angle.cos() + (side.0 * turn.cos() + side.1 * turn.sin()) * angle.sin();
+        let (at, _) = view.find(globe.middle + along(ball, round) * globe.radius)?;
+        let normal = along(ball, 1.0 / round).normalize();
+        // The maps count latitude from the planet's middle.
+        let own = globe.fixed_from_ecliptic * along(ball, round).normalize();
         let u = own.y.atan2(own.x) / std::f64::consts::TAU + 0.5;
         let v = 0.5 - own.z.clamp(-1.0, 1.0).asin() / std::f64::consts::PI;
         let light = light(normal);
@@ -170,61 +179,62 @@ pub fn globe_corners(view: &SpaceView, globe: &Globe) -> Vec<Corner> {
     corners
 }
 
-/// Saturn's rings, the half behind the planet and the half before it.
+/// Saturn's rings, the half behind the planet and the half before it: `on_map` goes along
+/// [`ring_picture`], the colours only darken what is in the planet's shadow.
 pub fn ring_corners(view: &SpaceView, globe: &Globe) -> [Vec<Corner>; 2] {
-    const TURN_STEPS: usize = 240;
-    const RING_STEPS: usize = 5;
-    const ICE: [f64; 3] = [232.0, 214.0, 184.0];
-    let mut halves = [Vec::new(), Vec::new()];
     let ecliptic_from_fixed = globe.fixed_from_ecliptic.transpose();
-    let pole = ecliptic_from_fixed.z_axis;
-    let from = view.eye - globe.middle;
-    // Lit from the other side they are dimmer.
-    let lit = match globe.sun {
-        Some(sun) if sun.dot(pole) * from.dot(pole) < 0.0 => 0.35,
-        _ => 1.0,
+    let angle = |to: DVec3| {
+        let own = globe.fixed_from_ecliptic * to;
+        (own.y.atan2(own.x), (own.z / own.length()).asin())
     };
-    let planet_km = globe.radius * KM_PER_AU;
-    for (inner, outer, stops, light) in globecraft_core::planets::RINGS {
-        let width = (outer - inner) / RING_STEPS as f64;
-        for (ring, step) in
-            (0..RING_STEPS).flat_map(|ring| (0..TURN_STEPS).map(move |step| (ring, step)))
-        {
-            let inner = inner + width * ring as f64;
-            let outer = inner + width;
-            let corner = |step: usize, km: f64| {
-                let angle = step as f64 / TURN_STEPS as f64 * std::f64::consts::TAU;
-                let out = ecliptic_from_fixed * DVec3::new(angle.cos(), angle.sin(), 0.0);
-                globe.middle + out * km / KM_PER_AU
-            };
-            let middle = corner(step, (inner + outer) / 2.0) - globe.middle;
-            // The planet's shadow.
-            let shadowed = globe.sun.is_some_and(|sun| {
-                let behind = -middle.dot(sun);
-                behind > 0.0 && (middle + sun * behind).length() * KM_PER_AU < planet_km
+    let (eye, _) = angle(view.eye - globe.middle);
+    rings::pieces(eye, globe.sun.map(angle)).map(|pieces| {
+        let mut corners = Vec::with_capacity(pieces.len() * 6);
+        for piece in pieces {
+            let on_screen = piece.map(|spot| {
+                let out = DVec3::new(spot.angle.cos(), spot.angle.sin(), 0.0) * spot.km;
+                let (at, _) = view.find(globe.middle + ecliptic_from_fixed * out / KM_PER_AU)?;
+                Some(ring_corner(at, spot))
             });
-            let light = light * lit * if shadowed { 0.06 } else { 1.0 };
-            let [red, green, blue] = ICE.map(|channel| (channel * light) as u8);
-            let colour = [red, green, blue, (stops * 255.0) as u8];
-            let corners = [
-                corner(step, inner),
-                corner(step + 1, inner),
-                corner(step + 1, outer),
-                corner(step, outer),
-            ];
-            let on_screen = corners.map(|corner| view.find(corner).map(|(at, _)| at));
-            let [Some(a), Some(b), Some(c), Some(d)] = on_screen else {
-                continue;
-            };
-            let before = usize::from(middle.dot(from) > 0.0);
-            halves[before].extend([a, b, c, a, c, d].map(|at| Corner {
-                at,
-                on_map: [0.0; 2],
-                colour,
-            }));
+            if let [Some(a), Some(b), Some(c), Some(d)] = on_screen {
+                corners.extend([a, b, c, a, c, d]);
+            }
         }
+        corners
+    })
+}
+
+/// A corner of the rings on the screen.
+pub fn ring_corner(at: Pos2, spot: rings::Spot) -> Corner {
+    let light = (spot.light * 255.0) as u8;
+    let along = (spot.km - rings::FROM_KM) / (rings::TO_KM - rings::FROM_KM);
+    Corner {
+        at,
+        on_map: [along as f32, 0.5],
+        colour: [light, light, light, 255],
     }
-    halves
+}
+
+/// The rings from the inside out as they look with the eye and the Sun so high over their
+/// plane (sines): `pixels` premultiplied colours.
+pub fn ring_picture(eye: f64, sun: f64, pixels: usize) -> Vec<[u8; 4]> {
+    const LOOKS: usize = 2_048;
+    let looks = LOOKS.div_ceil(pixels).max(1);
+    (0..pixels)
+        .map(|pixel| {
+            let mut sum = [0.0; 4];
+            for look in 0..looks {
+                let at = pixel as f64 + (look as f64 + 0.5) / looks as f64;
+                let share = at / pixels as f64;
+                let km = rings::FROM_KM + (rings::TO_KM - rings::FROM_KM) * share;
+                let ([red, green, blue], stops) = rings::look(km, eye, sun);
+                for (sum, value) in sum.iter_mut().zip([red, green, blue, stops * 255.0]) {
+                    *sum += value / looks as f64;
+                }
+            }
+            sum.map(|value| value.round() as u8)
+        })
+        .collect()
 }
 
 /// The Sun's map from a picture of its disc whose half width is `share` of its side: its
@@ -288,7 +298,7 @@ pub fn sun_tilt(earth: DVec3) -> f64 {
     earth.normalize().dot(sun_pole()).asin()
 }
 
-/// The maps of the worlds as they come with the app (`scripts/space_maps.py`,
+/// The maps of the worlds as they come with the app (`scripts/world_pictures.py`,
 /// `scripts/planet_maps.py`), by the code of the world.
 pub fn world_picture(code: &str) -> Option<&'static [u8]> {
     macro_rules! globe {
@@ -316,6 +326,16 @@ pub fn world_picture(code: &str) -> Option<&'static [u8]> {
         "rhea" => globe!("rhea"),
         "titan" => globe!("titan"),
         "iapetus" => globe!("iapetus"),
+        "uranus" => globe!("uranus"),
+        "miranda" => globe!("miranda"),
+        "ariel" => globe!("ariel"),
+        "umbriel" => globe!("umbriel"),
+        "titania" => globe!("titania"),
+        "oberon" => globe!("oberon"),
+        "neptune" => globe!("neptune"),
+        "triton" => globe!("triton"),
+        "pluto" => globe!("pluto"),
+        "charon" => globe!("charon"),
         _ => return None,
     })
 }
@@ -375,6 +395,7 @@ mod tests {
         let globe = Globe {
             middle: DVec3::new(1.0, 0.0, 0.0),
             radius: 1e-4,
+            flattening: 0.0,
             fixed_from_ecliptic: DMat3::IDENTITY,
             sun: Some(-DVec3::X),
             tone: [1.0; 3],

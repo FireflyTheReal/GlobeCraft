@@ -169,11 +169,10 @@ impl App {
                         && layer
                             .and_then(MapLayer::parent)
                             .is_none_or(|parent| self.layer(parent)),
-                    // Another world's names go by the switch of the Earth's.
-                    checked: layer.is_some_and(|l| {
-                        let names = self.world().is_some() && l == MapLayer::PlaceLabels;
-                        self.layer(l) || names && self.settings.layer_visible(l)
-                    }),
+                    checked: match layer {
+                        Some(MapLayer::PlaceLabels) if !earth => self.settings.layers.world_names,
+                        layer => layer.is_some_and(|l| self.layer(l)),
+                    },
                 }
             }
             "data.show" => on(params
@@ -228,10 +227,27 @@ impl App {
             }
             "world.solarSystem" => on(self.space.open),
             "world.sun" => on(self.settings.workspace.right_is_open(PaneTab::Sun)),
-            "space.select" | "space.look" | "space.show" => CommandState {
+            "space.show" => CommandState {
+                enabled: self.space.open,
+                checked: str_param(params, "what").is_some_and(|what| self.space.is_shown(what)),
+            },
+            "space.find" => CommandState {
+                enabled: true,
+                checked: self.space.open
+                    && str_param(params, "name").is_some_and(|name| self.space.is_picked(name)),
+            },
+            "space.select" | "space.look" => CommandState {
                 enabled: self.space.open,
                 checked: false,
             },
+            "world.show" => CommandState {
+                enabled: self.world().is_some(),
+                checked: match str_param(params, "what") {
+                    Some("landings") => self.settings.layers.world_landings,
+                    _ => self.settings.layers.world_names,
+                },
+            },
+            "sun.large" => on(self.sun.large_is_open()),
             "world.select" => CommandState {
                 enabled: self.world().is_some(),
                 checked: false,
@@ -251,6 +267,10 @@ impl App {
             "sky.constellations" => CommandState {
                 enabled: self.night.open,
                 checked: self.night.figures(),
+            },
+            "sky.ground" => CommandState {
+                enabled: self.night.open,
+                checked: self.night.through_ground(),
             },
             "ui.explorer" => on(self.settings.workspace.right_pane == Some(PaneTab::Explorer)),
             "ui.pane.layers" => on(self.settings.workspace.right_pane == Some(PaneTab::Layers)),

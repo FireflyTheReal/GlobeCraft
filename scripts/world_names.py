@@ -25,7 +25,7 @@ import zlib
 from pathlib import Path
 
 WORLDS = """moon mars mercury venus ceres vesta io europa ganymede callisto mimas enceladus
-tethys dione rhea titan iapetus""".split()
+tethys dione rhea titan iapetus miranda ariel umbriel titania oberon triton pluto charon""".split()
 SOURCE = "https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/%s_nomenclature_center_pts.kmz"
 AGENT = "GlobeCraft/1.0 (github.com/FireflyTheReal/GlobeCraft)"
 LANGUAGES = ["en", "de", "es", "fr", "ja", "pt"]

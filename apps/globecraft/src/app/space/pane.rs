@@ -1,6 +1,6 @@
 //! The solar system's tab of the side pane, the words over the view and its legend.
 use super::painter::{ASTEROID, COMET, PICKED, comets_now};
-use super::things::{EARTH, Heavens, PLANETS, Thing, planet_of, search};
+use super::things::{EARTH, Heavens, PLANETS, Thing, search};
 use super::{App, scale_of};
 use crate::app::night::{decimal, whole};
 use crate::app::ui::icons;
@@ -8,7 +8,6 @@ use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Align2, Color32, Key, Rect, RichText, Sense, Stroke, Ui, vec2};
 use globecraft_core::language::Lang;
 use globecraft_core::orbits::{day_of_unix, unix_of_day};
-use globecraft_core::planets::MOONS;
 use globecraft_core::time::DAY_SECS;
 use globecraft_data::small_bodies::{LUNAR_DISTANCE_AU, SmallBody};
 use globecraft_render::space_view::{KM_PER_AU, SpaceView};
@@ -36,6 +35,10 @@ const WHOLES: [(f64, &str); 2] = [(5.2, "space-inner"), (82.0, "space-all")];
 fn far(au: f64, lang: Lang) -> String {
     let km = au * KM_PER_AU;
     if km < 1e7 {
+        if km < 10.0 {
+            let metres = whole((km * 1_000.0).round(), lang);
+            return lang.format("space-metres", &[("count", metres.into())]);
+        }
         let rounded = if km < 1e4 {
             km.round()
         } else {
@@ -151,8 +154,13 @@ impl App {
                 let digits = usize::from(au < 1.0) + usize::from(au < 0.1);
                 lang.format("space-au", &[("au", decimal(au, digits, lang).into())])
             } else {
-                let km = whole((au * KM_PER_AU).round(), lang);
-                lang.format("space-km", &[("count", km.into())])
+                let km = au * KM_PER_AU;
+                let (key, count) = if km < 0.999 {
+                    ("space-metres", km * 1_000.0)
+                } else {
+                    ("space-km", km)
+                };
+                lang.format(key, &[("count", whole(count.round(), lang).into())])
             };
             let font = crate::app::fonts::map_font(painter.ctx(), 12.0);
             let at = left - vec2(0.0, 6.0);
@@ -194,6 +202,20 @@ impl App {
                     ));
                 }
             }
+        });
+        ui.add_space(4.0);
+        let heading = lang.text("space-true-shapes");
+        egui::CollapsingHeader::new(heading).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                for thing in Thing::with_shapes() {
+                    let name = thing.name(lang, &self.space.extra);
+                    let chosen = self.space.picked.as_ref() == Some(&thing);
+                    if ui.selectable_label(chosen, name).clicked() {
+                        run.push(("space.find", json!({"name": thing.id()})));
+                    }
+                }
+            });
         });
         let unix = self.scene_unix();
         let heavens = self.space.heavens.take();
@@ -258,12 +280,9 @@ impl App {
         match thing {
             Thing::Sun => lang.text("night-star").to_owned(),
             Thing::Planet(_) => lang.text("night-planet").to_owned(),
-            Thing::Moon | Thing::MoonOf(_) => {
-                let planet = match thing {
-                    Thing::MoonOf(moon) => planet_of(*moon),
-                    _ => EARTH,
-                };
-                let planet = Thing::Planet(planet).name(lang, &self.space.extra);
+            Thing::Moon | Thing::MoonOf(_) | Thing::Companion(_) => {
+                let host = thing.goes_round().map(|(host, _)| host).unwrap_or_default();
+                let planet = host.name(lang, &self.space.extra);
                 lang.format("night-moon-of", &[("planet", planet.into())])
             }
             Thing::Small(designation) => {
@@ -322,7 +341,7 @@ impl App {
                 run.push(("world.body", json!({"body": world.code()})));
             }
             let in_sky = match &thing {
-                Thing::Planet(EARTH) | Thing::Small(_) => None,
+                Thing::Planet(EARTH) | Thing::Companion(_) | Thing::Small(_) => None,
                 _ => Some(thing.name(Lang::En, &self.space.extra)),
             };
             if let Some(name) = in_sky
@@ -396,15 +415,10 @@ impl App {
                 None => lang.text("space-never-back").to_owned(),
             });
         }
-        let round_planet = match thing {
-            Thing::Moon => Some((EARTH, 27.32)),
-            Thing::MoonOf(moon) => Some((planet_of(*moon), MOONS[*moon].period_days())),
-            _ => None,
-        };
-        if let Some((planet, days)) = round_planet {
-            let away = place.distance(heavens.planets[planet]);
+        if let Some((host, days)) = thing.goes_round() {
+            let away = place.distance(heavens.place(&host, extra));
             let args = [
-                ("planet", Thing::Planet(planet).name(lang, extra).into()),
+                ("planet", host.name(lang, extra).into()),
                 ("far", far(away, lang).into()),
                 ("time", period(days, lang).into()),
             ];

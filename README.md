@@ -54,13 +54,13 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
 - The night sky over any place at any time: 9,000 stars (and those a telescope shows),
   1,581 galaxies, nebulae and clusters, the Moon, the planets and their moons up close,
   passes of the ISS, the land's outline and the place's light pollution
-- The Moon, Mars, Venus, Mercury, Ceres, Vesta, Jupiter, Saturn and 11 of their moons as
-  full globes: imagery down to 5 m, relief on the Moon and Mars, 15,500 names and every
-  landing site
+- 29 other worlds as full globes, from the Moon at 10 m and Mars at 5 m to Pluto and
+  Charon: relief on nine of them, 15,800 names and every landing site
 - The solar system from the Sun to Pluto at any time: planets and their moons, 11,500
-  asteroids, comets as bright as they are now, asteroids passing the Earth
-- The Sun today in six lights, sunspots and the aurora forecast; the next eclipses with
-  the Moon's shadow on the globe
+  asteroids, comets as bright as they are now, asteroids passing the Earth, and the true
+  shapes of Phobos, Bennu, Eros, comet 67P and twelve more
+- The Sun today in six lights, sunspots and the aurora forecast; every eclipse from 1900
+  to 2100 with the Moon's shadow on the globe
 - Real sunlight, atmosphere, night lights, stars, the Milky Way and your own planet images
 - National terrain and 3D building models, webcams, weather and offline regions
 - Screenshots without the interface (up to 8× the screen), game controllers

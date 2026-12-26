@@ -117,17 +117,6 @@ pub fn great_red_spot_west_deg(days: f64) -> f64 {
     91.0 + 1.75 * 12.0 / 365.25 * (days - TOLD_ON)
 }
 
-/// Saturn's rings, from the planet out: from and to which radius (km), how much of the
-/// light they stop, and how bright they are.
-pub const RINGS: [(f64, f64, f64, f64); 6] = [
-    (74_658.0, 92_000.0, 0.12, 0.16),
-    (92_000.0, 99_000.0, 0.80, 0.66),
-    (99_000.0, 117_580.0, 0.97, 0.92),
-    (117_580.0, 122_170.0, 0.10, 0.12),
-    (122_170.0, 133_423.0, 0.62, 0.62),
-    (133_745.0, 136_775.0, 0.55, 0.56),
-];
-
 /// A planet's moon.
 #[derive(Clone, Copy, Debug)]
 pub struct Moon {
@@ -194,9 +183,10 @@ impl Moon {
     }
 }
 
-/// The planets' larger moons, each planet's from the inside out.
+/// The planets' larger moons, each planet's from the inside out; new ones come last, for
+/// their texts are named by their places.
 #[allow(clippy::excessive_precision, clippy::unreadable_literal)]
-pub const MOONS: [Moon; 17] = [
+pub const MOONS: [Moon; 19] = [
     Moon {
         name: "Io",
         planet: SkyBodyKind::Jupiter,
@@ -562,6 +552,48 @@ pub const MOONS: [Moon; 17] = [
             node_moves: -2.511495994e-05,
             pole: (2.083782308, -0.7570234333),
             sways: &[],
+        },
+    },
+    Moon {
+        name: "Phobos",
+        planet: SkyBodyKind::Mars,
+        radius_km: 11.1,
+        brightness: 11.8,
+        orbit: Orbit {
+            wide_km: 9374.9,
+            longitude: -2.486664066,
+            motion: 19.702060680627397,
+            periapsis: 0.447072559,
+            eccentricity: 0.01512259339,
+            periapsis_moves: 0.007595427485,
+            tilt: 0.01876617796,
+            node: 2.953386809,
+            node_moves: -0.007606050451,
+            pole: (-0.7392539011, 0.9228883867),
+            sways: &[(0.05352084115, 7.932316287e-05, -2.278574962)],
+        },
+    },
+    Moon {
+        name: "Deimos",
+        planet: SkyBodyKind::Mars,
+        radius_km: 6.2,
+        brightness: 12.89,
+        orbit: Orbit {
+            wide_km: 23457.5,
+            longitude: -1.754937152,
+            motion: 4.977013813758182,
+            periapsis: -1.875960511,
+            eccentricity: 0.0002703932537,
+            periapsis_moves: 0.0003087571702,
+            tilt: 0.03116528064,
+            node: 0.9653662445,
+            node_moves: -0.0003168772938,
+            pole: (-0.7572266392, 0.9341009858),
+            sways: &[
+                (0.004643262708, 0.0003189030854, -0.2172950432),
+                (0.0004111047706, 0.009145356073, -2.827148947),
+                (0.0001983052865, 0.01825782482, 0.2756617521),
+            ],
         },
     },
 ];

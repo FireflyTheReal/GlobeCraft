@@ -9,6 +9,7 @@ pub mod compass;
 pub mod controller;
 pub mod coordinates;
 pub mod earth_model;
+pub mod earth_turn;
 pub mod ecef;
 pub mod eclipses;
 pub mod flight;
@@ -24,6 +25,7 @@ pub mod placemark;
 pub mod planets;
 pub mod polar;
 pub mod profile;
+pub mod rings;
 pub mod ruler;
 #[cfg(test)]
 mod test_inputs;

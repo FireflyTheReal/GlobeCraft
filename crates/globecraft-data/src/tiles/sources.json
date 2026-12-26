@@ -622,11 +622,11 @@
         "type": "worlds"
       },
       "max_zoom": 14,
-      "cache_dir": "worlds",
+      "cache_dir": "worlds-2",
       "attribution": "NASA Solar System Treks",
       "prefetch": "allowed",
       "max_parallel": 6,
-      "notes": "Made from the public maps of each world (tiles/worlds.rs): WMTS tiles in latitude and longitude of trek.nasa.gov, Mars's 5 m CTX mosaic and its heights from Esri's planetary services (astro.arcgis.com, their terms as for World Imagery: no offline regions). Checked 2026-12-26."
+      "notes": "Made from the public maps of each world (tiles/worlds.rs): WMTS tiles in latitude and longitude of trek.nasa.gov, archives of our own in the map-data release (scripts/world_maps.py), Mars's 5 m CTX mosaic and its heights from Esri's planetary services (astro.arcgis.com, their terms as for World Imagery: no offline regions). Checked 2026-12-26."
     }
   ]
 }

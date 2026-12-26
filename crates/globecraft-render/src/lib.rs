@@ -1269,6 +1269,7 @@ pub mod weather;
 pub mod close_up;
 pub mod night_sky;
 pub mod panorama;
+pub mod shape_view;
 pub mod sky_craft;
 pub mod sky_view;
 pub mod space_view;

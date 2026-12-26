@@ -1,7 +1,9 @@
 //! Draws the solar system: stars, orbits, the asteroids' belt, globes lit by the Sun,
 //! comets with their tails, and names.
+use super::rings::{RingPicture, ring_mesh};
 use super::things::{
-    EARTH, Extra, Heavens, PLANETS, SATURN, Thing, moon_path, planet_of, planet_orbits,
+    COMPANIONS, EARTH, Extra, Heavens, PLANETS, PLUTO, SATURN, Thing, moon_path, planet_of,
+    planet_orbits,
 };
 use crate::app::night::draw::{SHADE, glow};
 use eframe::egui::epaint::{Mesh, Vertex};
@@ -13,7 +15,9 @@ use glam::DVec3;
 use globecraft_core::language::Lang;
 use globecraft_core::orbits::{Conic, ecliptic_from_celestial};
 use globecraft_core::planets::MOONS;
+use globecraft_core::rings;
 use globecraft_data::small_bodies::{SmallBody, bodies};
+use globecraft_render::shape_view::{Placed, shape_corners};
 use globecraft_render::space_view::{
     Corner, Globe, KM_PER_AU, SpaceView, globe_corners, ring_corners, sun_map, sun_tilt, sun_turned,
 };
@@ -26,6 +30,8 @@ const ORBIT_STEPS: usize = 110;
 const FAR_AU: f64 = 60.0;
 /// From half this wide on a globe is drawn, not a dot, points.
 const GLOBE_FROM: f32 = 2.6;
+/// The orbit of what is picked is drawn when the eye is farther from it than this.
+const ORBIT_FROM_AU: f64 = 1e-4;
 /// A moon is drawn this far from its planet on the screen, and named this far, points.
 const MOON_APART: f32 = 5.0;
 const MOON_NAMED_APART: f32 = 22.0;
@@ -73,6 +79,7 @@ pub(super) struct SpacePainter {
     belt: Option<(f64, Vec<DVec3>)>,
     /// The Sun's map: of the picture of when, and where the Earth was then.
     sun_map: Option<(f64, TextureHandle, DVec3)>,
+    rings: RingPicture,
     drawn: Vec<Drawn>,
     /// The globes drawn: where, half as wide as they are, how far. They hide what is
     /// behind them.
@@ -150,6 +157,8 @@ impl SpacePainter {
         }
         if let Some(Thing::Small(designation)) = scene.picked
             && let Some(body) = scene.extra.small(designation)
+            // From near by its way is too coarse a line, and in the way.
+            && scene.distance > ORBIT_FROM_AU
         {
             let line = body.orbit.line(scene.heavens.day, 2 * ORBIT_STEPS, FAR_AU);
             way(scene, &line, DVec3::ZERO, PICKED, 1.7);
@@ -266,7 +275,9 @@ impl SpacePainter {
             .chain((0..PLANETS.len()).map(Thing::Planet))
             .chain([Thing::Moon])
             .chain((0..MOONS.len()).map(Thing::MoonOf))
-            .chain(["1", "4"].map(|small| Thing::Small(small.to_owned())));
+            .chain(["1", "4", PLUTO].map(|small| Thing::Small(small.to_owned())))
+            .chain((0..COMPANIONS.len()).map(Thing::Companion))
+            .chain(Thing::with_shapes().filter(|thing| matches!(thing, Thing::Small(_))));
         let mut there: Vec<(Thing, DVec3, Pos2, f64)> = things
             .filter_map(|thing| {
                 let place = scene.heavens.place(&thing, scene.extra);
@@ -280,13 +291,9 @@ impl SpacePainter {
         for (thing, place, at, far) in there {
             let radius = thing.radius_km(scene.extra) / KM_PER_AU;
             let half = scene.view.half_width(radius, far);
-            let apart = match thing {
-                Thing::Moon => Some(EARTH),
-                Thing::MoonOf(moon) => Some(planet_of(moon)),
-                _ => None,
-            }
-            .and_then(|planet| scene.view.find(scene.heavens.planets[planet]))
-            .map(|(planet, _)| planet.distance(at));
+            let apart = (thing.goes_round())
+                .and_then(|(host, _)| scene.view.find(scene.heavens.place(&host, scene.extra)))
+                .map(|(host, _)| host.distance(at));
             if apart.is_some_and(|apart| apart < MOON_APART) && half < GLOBE_FROM {
                 continue;
             }
@@ -428,6 +435,7 @@ impl SpacePainter {
                 [1.0, 0.93, 0.76]
             },
             night: 1.0,
+            flattening: 0.0,
         };
         let corners = globe_corners(scene.view, &globe);
         let texture = pictured.map(|(texture, _)| texture);
@@ -435,6 +443,17 @@ impl SpacePainter {
     }
 
     fn globe(&mut self, scene: &Scene<'_>, thing: &Thing, place: DVec3, radius: f64) {
+        if let Some(shape) = thing.shape() {
+            let placed = Placed {
+                middle: place,
+                fixed_from_ecliptic: thing.fixed_from_ecliptic(scene.unix),
+                tone: thing.colour().map(|channel| f32::from(channel) / 255.0),
+                night: 0.035,
+            };
+            let corners = shape_corners(scene.view, shape, &placed);
+            scene.painter.add(mesh_of(&corners, None));
+            return;
+        }
         let ctx = scene.painter.ctx();
         let texture = (thing.world().or_else(|| {
             // The Earth is drawn by its own map, too.
@@ -453,15 +472,25 @@ impl SpacePainter {
             sun: Some(-place.normalize()),
             tone,
             night: 0.035,
+            flattening: thing.flattening(),
         };
-        let rings = (*thing == Thing::Planet(SATURN)).then(|| ring_corners(scene.view, &globe));
-        if let Some([behind, _]) = &rings {
-            scene.painter.add(mesh_of(behind, None));
+        let rings = (*thing == Thing::Planet(SATURN)).then(|| {
+            let over = |to: DVec3| (globe.fixed_from_ecliptic * to).normalize().z;
+            let (eye, sun) = (over(scene.view.eye - place), over(-place));
+            let km = rings::TO_KM - rings::FROM_KM;
+            let far = (scene.view.eye - place).length();
+            let width = scene.view.half_width(km / KM_PER_AU, far);
+            let picture = self.rings.of(scene.painter.ctx(), (eye, sun), width);
+            ring_corners(scene.view, &globe).map(|corners| ring_mesh(&corners, picture))
+        });
+        let [behind, before] = rings.map_or([None, None], |rings| rings.map(Some));
+        if let Some(behind) = behind {
+            scene.painter.add(behind);
         }
         let corners = globe_corners(scene.view, &globe);
         scene.painter.add(mesh_of(&corners, texture));
-        if let Some([_, before]) = &rings {
-            scene.painter.add(mesh_of(before, None));
+        if let Some(before) = before {
+            scene.painter.add(before);
         }
     }
 
@@ -498,6 +527,10 @@ impl SpacePainter {
                 continue;
             }
             let place = body.orbit.position_au(scene.heavens.day);
+            if self.found(&thing).is_some() {
+                // Its true shape is there.
+                continue;
+            }
             tail(scene, place, magnitude);
             let named = picked || magnitude < COMET_NAMED;
             self.dot(scene, &thing, place, 2.4, COMET, named);

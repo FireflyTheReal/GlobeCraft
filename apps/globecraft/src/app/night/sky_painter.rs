@@ -184,6 +184,11 @@ impl SkyMode {
             .push(Rect::from_min_size(rect.min, vec2(330.0, 92.0)));
         let reckoner = &mut self.reckoner;
         scene.air(reckoner.air.as_ref().map(egui::TextureHandle::id));
+        // Looked through, the land lies behind what stands in the sky.
+        let through = sky.of.through_ground;
+        if through {
+            scene.land(&reckoner.land);
+        }
         if scene.figures {
             scene.lines();
         }
@@ -197,7 +202,9 @@ impl SkyMode {
             scene.body(&mut on, reckoner, body);
         }
         scene.craft(&mut on, reckoner);
-        scene.land(&reckoner.land);
+        if !through {
+            scene.land(&reckoner.land);
+        }
         scene.names(&mut on, reckoner);
         let at = (self.picked.as_ref()).and_then(|picked| self.stands(picked, unix));
         if let Some(at) = at {

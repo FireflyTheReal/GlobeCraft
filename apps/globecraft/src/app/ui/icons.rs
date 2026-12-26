@@ -1567,6 +1567,86 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.circle(12.0, 12.0, 3.4, Some(amber), None);
             p.circle(19.1, 8.1, 2.3, Some(teal), Some((1.0, ink)));
         }
+        // A lump of rock with two craters.
+        "asteroid" => {
+            let rock = [
+                (4.0, 13.0),
+                (5.5, 7.5),
+                (10.0, 4.5),
+                (15.5, 5.0),
+                (20.0, 9.0),
+                (19.5, 14.0),
+                (15.5, 18.5),
+                (9.0, 19.0),
+            ];
+            p.fill(&rock, ink.gamma_multiply(0.3));
+            p.closed(&rock, 1.3, ink);
+            p.circle(10.0, 10.5, 2.0, None, Some((1.1, ink)));
+            p.circle(14.5, 14.0, 1.4, None, Some((1.1, ink)));
+        }
+        // A head with its tail blown to the upper right.
+        "comet" => {
+            for (from, to) in [
+                ((9.5, 10.5), (17.0, 3.0)),
+                ((11.0, 12.0), (21.0, 5.5)),
+                ((12.5, 14.0), (20.0, 10.5)),
+            ] {
+                p.line(&[from, to], 1.3, teal);
+            }
+            p.circle(
+                7.5,
+                16.0,
+                4.2,
+                Some(teal.gamma_multiply(0.45)),
+                Some((1.3, ink)),
+            );
+        }
+        // Stars joined by lines.
+        "constellation" => {
+            let stars = [
+                (4.0, 6.0),
+                (9.5, 9.0),
+                (13.0, 14.5),
+                (20.0, 12.5),
+                (18.0, 20.0),
+            ];
+            p.line(&stars[..4], 1.1, ink);
+            p.line(&[stars[2], stars[4]], 1.1, ink);
+            for (x, y) in stars {
+                p.circle(x, y, 1.9, Some(amber), None);
+            }
+        }
+        // A star under the line of the ground.
+        "below" => {
+            p.line(&[(2.5, 10.0), (21.5, 10.0)], 1.5, ink);
+            p.line(&[(12.0, 3.0), (12.0, 6.5)], 1.2, ink);
+            for (x, y, r) in [(6.0, 14.5, 1.4), (13.0, 17.5, 2.0), (19.0, 14.0, 1.2)] {
+                p.circle(x, y, r, Some(amber), None);
+            }
+        }
+        // A floe between two waves.
+        "ice" => {
+            let top = [(3.0, 11.0), (8.0, 5.0), (14.0, 6.5), (20.5, 11.0)];
+            let foot = [(20.5, 11.0), (17.0, 14.5), (7.0, 14.5), (3.0, 11.0)];
+            let whole: Vec<(f32, f32)> = top.into_iter().chain(foot).collect();
+            p.fill(&whole, teal.gamma_multiply(0.35));
+            p.line(&top, 1.3, ink);
+            p.line(&foot, 1.3, ink);
+            p.line(&[(3.0, 11.0), (10.5, 11.0), (14.0, 6.5)], 1.0, ink);
+            for y in [18.0, 21.0] {
+                p.line(
+                    &[
+                        (3.0, y),
+                        (7.5, y - 1.2),
+                        (12.0, y),
+                        (16.5, y - 1.2),
+                        (21.0, y),
+                    ],
+                    1.2,
+                    teal,
+                );
+            }
+        }
         // A grid of cells shaded low to high.
         "raster_layer" => {
             for (i, a) in [40u8, 90, 150, 70, 130, 200, 110, 180, 240]

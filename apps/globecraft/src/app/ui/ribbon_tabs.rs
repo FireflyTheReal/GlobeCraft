@@ -1,9 +1,9 @@
-//! The four ribbon tabs and their groups (`docs/plans/2026-11-09-ribbon-organization.md`).
+//! The five ribbon tabs and their groups (`docs/plans/2026-11-09-ribbon-organization.md`).
 //! Each group shows at most one large button and two columns of small ones; its other
 //! tools are in the group's menu (`tools::EXTRAS`). A set of choices is one button.
 use super::widgets::{
-    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_item_with, small,
-    small_menu, small_with,
+    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_big, menu_item_with,
+    small, small_menu, small_with,
 };
 use crate::app::App;
 use eframe::egui::{self, Ui};
@@ -236,7 +236,10 @@ impl App {
             self,
             "map.ocean",
             lang.text("ribbon-group-ocean"),
-            |ui, app| app.layer_big(ui, MapLayer::SeaNames),
+            |ui, app| {
+                app.layer_big(ui, MapLayer::SeaNames);
+                app.source_big(ui, super::topics::SEA_ICE, "ice", "ribbon-source-sea-ice");
+            },
         );
         group(
             ui,
@@ -359,32 +362,155 @@ impl App {
         );
     }
 
+    /// The other worlds, the night sky, the solar system and the Sun.
+    pub(super) fn space_tab(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        // A switch with words of its own.
+        let switch = |ui: &mut Ui, app: &mut Self, id, params: Value, icon: &str, key: &str| {
+            let look = Look {
+                icon: Some(icon),
+                label: Some(lang.text(key)),
+                ..Look::default()
+            };
+            small_with(ui, app, id, params, look);
+        };
+        group(
+            ui,
+            self,
+            "space.worlds",
+            lang.text("ribbon-group-worlds"),
+            |ui, app| {
+                let worlds = Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]);
+                let worlds: Vec<(Body, String)> = worlds
+                    .map(|body| (body, crate::app::worlds::world_name(lang, body)))
+                    .collect();
+                let choices: Vec<Choice> = (worlds.iter())
+                    .map(|(body, name)| Choice {
+                        id: "world.body",
+                        params: json!({"body": body.code()}),
+                        icon: crate::app::worlds::icon(*body),
+                        label: name,
+                    })
+                    .collect();
+                choice_big(ui, app, lang.text("cmd-world-body-help"), &choices);
+                col(ui, |ui| {
+                    for (code, icon) in [("moon", "moon"), ("mars", "planet"), ("earth", "earth")] {
+                        let body = Body::from_code(code).unwrap_or_default();
+                        let name = crate::app::worlds::world_name(lang, body);
+                        let look = Look {
+                            icon: Some(icon),
+                            label: Some(&name),
+                            ..Look::default()
+                        };
+                        small_with(ui, app, "world.body", json!({"body": code}), look);
+                    }
+                });
+                col(ui, |ui| {
+                    let names = json!({"what": "names"});
+                    switch(ui, app, "world.show", names, "label", "world-show-names");
+                    let landings = json!({"what": "landings"});
+                    switch(
+                        ui,
+                        app,
+                        "world.show",
+                        landings,
+                        "poi",
+                        "world-show-landings",
+                    );
+                });
+            },
+        );
+        group(
+            ui,
+            self,
+            "space.sky",
+            lang.text("night-title"),
+            |ui, app| {
+                big(ui, app, "world.sky", json!({}));
+                col(ui, |ui| {
+                    switch(
+                        ui,
+                        app,
+                        "sky.constellations",
+                        Value::Null,
+                        "constellation",
+                        "cmd-sky-constellations",
+                    );
+                    switch(
+                        ui,
+                        app,
+                        "sky.ground",
+                        Value::Null,
+                        "below",
+                        "cmd-sky-ground",
+                    );
+                });
+            },
+        );
+        group(
+            ui,
+            self,
+            "space.system",
+            lang.text("space-title"),
+            |ui, app| {
+                big(ui, app, "world.solarSystem", json!({}));
+                let small: Vec<(String, String)> = app.small_worlds();
+                let choices: Vec<Choice> = (small.iter())
+                    .map(|(id, name)| Choice {
+                        id: "space.find",
+                        params: json!({"name": id}),
+                        icon: "asteroid",
+                        label: name,
+                    })
+                    .collect();
+                let look = ("asteroid", lang.text("ribbon-small-worlds"));
+                menu_big(ui, app, look, lang.text("space-true-shapes"), &choices);
+                for pair in [
+                    [("orbits", "orbit"), ("names", "label")],
+                    [("asteroids", "asteroid"), ("comets", "comet")],
+                ] {
+                    col(ui, |ui| {
+                        for (what, icon) in pair {
+                            let params = json!({"what": what});
+                            let key = format!("space-{what}");
+                            switch(ui, app, "space.show", params, icon, &key);
+                        }
+                    });
+                }
+            },
+        );
+        group(ui, self, "space.sun", lang.text("sun-title"), |ui, app| {
+            big(ui, app, "world.sun", json!({}));
+            col(ui, |ui| {
+                small(ui, app, "sun.large", Value::Null);
+                let next = json!({"date": "next", "of": "sun"});
+                switch(
+                    ui,
+                    app,
+                    "sun.eclipse",
+                    next,
+                    "dark",
+                    "ribbon-next-sun-eclipse",
+                );
+                let next = json!({"date": "next", "of": "moon"});
+                switch(
+                    ui,
+                    app,
+                    "sun.eclipse",
+                    next,
+                    "moon",
+                    "ribbon-next-moon-eclipse",
+                );
+            });
+            if cfg!(feature = "live") {
+                col(ui, |ui| app.layer_small(ui, MapLayer::Aurora));
+            }
+        });
+    }
+
     /// How the globe, the sky and the window look.
     pub(super) fn view_tab(&mut self, ui: &mut Ui) {
         let lang = self.lang;
-        if self.settings.experience.is_advanced() {
-            group(
-                ui,
-                self,
-                "view.worlds",
-                lang.text("ribbon-group-worlds"),
-                |ui, app| {
-                    let worlds = Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]);
-                    let worlds: Vec<(Body, String)> = worlds
-                        .map(|body| (body, crate::app::worlds::world_name(lang, body)))
-                        .collect();
-                    let choices: Vec<Choice> = (worlds.iter())
-                        .map(|(body, name)| Choice {
-                            id: "world.body",
-                            params: json!({"body": body.code()}),
-                            icon: crate::app::worlds::icon(*body),
-                            label: name,
-                        })
-                        .collect();
-                    choice_big(ui, app, lang.text("cmd-world-body-help"), &choices);
-                },
-            );
-        }
         group(
             ui,
             self,
@@ -397,13 +523,8 @@ impl App {
                     app.layer_small(ui, MapLayer::NightLights);
                 });
                 col(ui, |ui| {
-                    small(ui, app, "world.sky", json!({}));
                     app.layer_small(ui, MapLayer::Stars);
                     app.layer_small(ui, MapLayer::MilkyWay);
-                });
-                col(ui, |ui| {
-                    small(ui, app, "world.solarSystem", json!({}));
-                    small(ui, app, "world.sun", json!({}));
                 });
             },
         );

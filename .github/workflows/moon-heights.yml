@@ -1,0 +1,60 @@
+name: Moon heights
+
+# Makes the Moon's heights from NASA's LOLA map (scripts/moon_heights.py) and publishes
+# them into the one `map-data` pre-release as `globecraft-moon-heights.pmtiles`. The
+# Moon's globe takes its mountains from there.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the file into the map-data release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: map-data-moon-heights
+  cancel-in-progress: false
+
+env:
+  FILE: globecraft-moon-heights.pmtiles
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the tools
+        run: pip install numpy==2.5.3 pmtiles==3.4.1
+      - name: Make the file
+        run: python3 scripts/moon_heights.py "$FILE"
+      - name: Check it
+        run: |
+          sha256sum "$FILE"
+          test "$(stat -c %s "$FILE")" -gt 600000000
+          python3 - <<'PY'
+          import os, struct, zlib
+          from pmtiles.reader import MmapSource, Reader
+          with open(os.environ["FILE"], "rb") as file:
+              reader = Reader(MmapSource(file))
+              assert reader.header()["addressed_tiles_count"] == 2730
+              for z, x, y in [(1, 0, 0), (1, 1, 0), (6, 0, 0), (6, 63, 31), (6, 32, 16)]:
+                  tile = reader.get(z, x, y)
+                  assert tile[:4] == b"GCH1", (z, x, y)
+                  raw = zlib.decompress(tile[4:], -15)
+                  total = lowest = highest = 0
+                  for (step,) in struct.iter_unpack("<i", raw):
+                      total += step
+                      lowest, highest = min(lowest, total), max(highest, total)
+                  assert len(raw) == 512 * 512 * 4
+                  # The Moon's lowest place is 9.1 km down, its highest 10.8 km up.
+                  assert -92_000 < lowest and highest < 108_500, (lowest, highest)
+          PY
+      - name: Publish into the map data release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload map-data --repo "$GITHUB_REPOSITORY" --clobber "$FILE"

@@ -14,321 +14,8 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 use tokio::sync::OnceCell;
 
-/// A map in latitude and longitude: two tiles across at level 0, from 180° west and
-/// 90° north.
-struct EqMap {
-    from: From,
-    /// The coarsest level it is served in.
-    min_level: u8,
-    max_level: u8,
-    /// Pixels a tile's side.
-    side: usize,
-    /// Its values stand on its grid's crossings (heights), not in its cells (colours).
-    crossings: bool,
-    /// Where it has nothing, degrees from the equator: it is not asked there.
-    within_deg: f64,
-}
-
-/// Where a map's tiles are.
-enum From {
-    /// `{z}`, `{y}` and `{x}` are a tile's level, row and column.
-    Address(&'static str),
-    /// In an archive of ours: its level counts from the whole square, one more than the
-    /// map's.
-    Archive(&'static str),
-    /// Cut from a picture of the whole world that comes with the app.
-    Picture(&'static [u8]),
-}
-
-/// What is known of a world's surface.
-struct World {
-    body: Body,
-    imagery: EqMap,
-    /// A finer map in grey, which takes its colours from `imagery`.
-    detail: Option<EqMap>,
-    /// The colour a grey map is drawn in, its middle grey (white: as it is).
-    tone: [u8; 3],
-    heights: Option<EqMap>,
-    /// A coarse map that comes with the app, shown while the maps cannot be had.
-    stand_in: Option<EqMap>,
-    credit: &'static str,
-}
-
-macro_rules! trek {
-    ($body:literal, $map:literal, $kind:literal) => {
-        concat!(
-            "https://trek.nasa.gov/tiles/",
-            $body,
-            "/EQ/",
-            $map,
-            "/1.0.0/default/default028mm/{z}/{y}/{x}.",
-            $kind
-        )
-    };
-}
-
-const fn map(template: &'static str, max_level: u8) -> EqMap {
-    EqMap {
-        from: From::Address(template),
-        min_level: 0,
-        max_level,
-        side: 256,
-        crossings: false,
-        within_deg: 90.0,
-    }
-}
-
-/// Heights stand on the grid's crossings, colours fill its cells.
-const fn heights(from: From, max_level: u8) -> EqMap {
-    EqMap {
-        from,
-        min_level: 0,
-        max_level,
-        side: 512,
-        crossings: true,
-        within_deg: 90.0,
-    }
-}
-
-const fn world(body: Body, imagery: EqMap, tone: [u8; 3], credit: &'static str) -> World {
-    World {
-        body,
-        imagery,
-        detail: None,
-        tone,
-        heights: None,
-        stand_in: None,
-        credit,
-    }
-}
-
-const GREY: [u8; 3] = [128, 128, 128];
-
-/// The Moon's heights (NASA LOLA, 118 m, public domain) as `scripts/moon_heights.py`
-/// makes them, every 330 m: nobody else serves them.
-const MOON_HEIGHTS: &str = "https://github.com/FireflyTheReal/GlobeCraft/releases/download/map-data/globecraft-moon-heights.pmtiles";
-
-/// The picture of a planet that has no ground, as the night sky draws its disc.
-const fn picture(bytes: &'static [u8], max_level: u8) -> EqMap {
-    EqMap {
-        from: From::Picture(bytes),
-        min_level: 0,
-        max_level,
-        side: 256,
-        crossings: false,
-        within_deg: 90.0,
-    }
-}
-
-/// Names another place of that archive (`scripts/moon_heights.py`).
-const MOON_HEIGHTS_VAR: &str = "GLOBECRAFT_MOON_HEIGHTS";
-
-static WORLDS: [World; 19] = [
-    World {
-        heights: Some(heights(From::Archive(MOON_HEIGHTS), 5)),
-        stand_in: Some(picture(
-            include_bytes!("../../../globecraft-render/assets/planets/moon.webp"),
-            3,
-        )),
-        ..world(
-            Body::Moon,
-            map(trek!("Moon", "LRO_WAC_Mosaic_Global_303ppd_v02", "jpg"), 8),
-            GREY,
-            "NASA/GSFC/Arizona State University (LRO) · Relief: NASA LOLA",
-        )
-    },
-    World {
-        detail: Some(EqMap {
-            side: 512,
-            within_deg: 88.0,
-            ..map(
-                "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/{z}/{y}/{x}",
-                12,
-            )
-        }),
-        heights: Some(EqMap {
-            min_level: 3,
-            ..heights(
-                From::Address(
-                    "https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer/tile/{z}/{y}/{x}",
-                ),
-                7,
-            )
-        }),
-        stand_in: Some(picture(
-            include_bytes!("../../../globecraft-render/assets/planets/mars.webp"),
-            1,
-        )),
-        ..world(
-            Body::Mars,
-            map(
-                trek!("Mars", "Mars_Viking_MDIM21_ClrMosaic_global_232m", "jpg"),
-                7,
-            ),
-            [172, 122, 94],
-            "NASA/JPL/USGS (Viking) · NASA/JPL/MSSS/The Murray Lab (CTX) · Relief: NASA MOLA, ESA HRSC, USGS, Esri",
-        )
-    },
-    world(
-        Body::Mercury,
-        map(
-            trek!(
-                "Mercury",
-                "Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m",
-                "jpg"
-            ),
-            7,
-        ),
-        [134, 128, 121],
-        "NASA/JHUAPL/Carnegie Institution (MESSENGER)",
-    ),
-    world(
-        Body::Venus,
-        map(
-            trek!(
-                "Venus",
-                "Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m",
-                "png"
-            ),
-            4,
-        ),
-        GREY,
-        "NASA/JPL/USGS (Magellan radar)",
-    ),
-    world(
-        Body::Ceres,
-        map(
-            trek!("Ceres", "Ceres_Dawn_FC_DLR_global_59ppd_Feb2016", "jpg"),
-            5,
-        ),
-        GREY,
-        "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA (Dawn)",
-    ),
-    world(
-        Body::Vesta,
-        map(
-            trek!("Vesta", "Vesta_Dawn_FC_HAMO_Mosaic_Global_74ppd", "jpg"),
-            6,
-        ),
-        [134, 128, 122],
-        "NASA/JPL-Caltech/UCLA/MPS/DLR/IDA (Dawn)",
-    ),
-    world(
-        Body::Jupiter,
-        picture(
-            include_bytes!("../../../globecraft-render/assets/planets/jupiter.webp"),
-            2,
-        ),
-        GREY,
-        "NASA/JPL/Space Science Institute (Cassini)",
-    ),
-    world(
-        Body::Saturn,
-        picture(
-            include_bytes!("../../../globecraft-render/assets/planets/saturn.webp"),
-            1,
-        ),
-        GREY,
-        "Solar System Scope (CC BY 4.0)",
-    ),
-    world(
-        Body::Io,
-        map(
-            trek!("Io", "Io_GalileoSSI_Voyager_Global_Mosaic_1km", "png"),
-            5,
-        ),
-        [172, 150, 92],
-        "NASA/JPL/USGS (Galileo, Voyager)",
-    ),
-    world(
-        Body::Europa,
-        map(
-            trek!(
-                "Europa",
-                "Europa_Voyager_GalileoSSI_global_mosaic_500m",
-                "png"
-            ),
-            5,
-        ),
-        [138, 128, 116],
-        "NASA/JPL/USGS (Galileo, Voyager)",
-    ),
-    world(
-        Body::Ganymede,
-        map(
-            trek!(
-                "Ganymede",
-                "Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m",
-                "png"
-            ),
-            4,
-        ),
-        GREY,
-        "NASA/JPL/USGS (Galileo, Voyager)",
-    ),
-    world(
-        Body::Callisto,
-        map(
-            trek!(
-                "Callisto",
-                "Callisto_Voyager_GalileoSSI_global_mosaic_1km",
-                "png"
-            ),
-            5,
-        ),
-        [134, 128, 119],
-        "NASA/JPL/USGS (Galileo, Voyager)",
-    ),
-    world(
-        Body::Mimas,
-        map(trek!("Mimas", "MI_170630_DLR_basemap", "jpg"), 4),
-        GREY,
-        "NASA/JPL-Caltech/SSI/DLR (Cassini)",
-    ),
-    world(
-        Body::Enceladus,
-        map(
-            trek!(
-                "Enceladus",
-                "Enceladus_Cassini_ISS_Global_Mosaic_100m_HPF",
-                "png"
-            ),
-            5,
-        ),
-        GREY,
-        "NASA/JPL-Caltech/SSI/LPI (Cassini)",
-    ),
-    world(
-        Body::Tethys,
-        map(trek!("Tethys", "TE_131203_DLR_basemap", "jpg"), 4),
-        GREY,
-        "NASA/JPL-Caltech/SSI/DLR (Cassini)",
-    ),
-    world(
-        Body::Dione,
-        map(trek!("Dione", "DI_120723_DLR_basemap", "png"), 5),
-        GREY,
-        "NASA/JPL-Caltech/SSI/DLR (Cassini)",
-    ),
-    world(
-        Body::Rhea,
-        map(trek!("Rhea", "RH_120803_DLR_basemap", "jpg"), 4),
-        GREY,
-        "NASA/JPL-Caltech/SSI/DLR (Cassini)",
-    ),
-    world(
-        Body::Titan,
-        map(trek!("Titan", "TitanISS2018June.proj.scale", "jpg"), 3),
-        [168, 128, 72],
-        "NASA/JPL-Caltech/Univ. Arizona (Cassini, near infrared)",
-    ),
-    world(
-        Body::Iapetus,
-        map(trek!("Iapetus", "IA_080529_DLR_basemap", "jpg"), 4),
-        [134, 128, 120],
-        "NASA/JPL-Caltech/SSI/DLR (Cassini)",
-    ),
-];
+mod maps;
+use maps::{Colours, EqMap, From, Laid, WORLDS, World};
 
 fn find(body: Body) -> Option<&'static World> {
     WORLDS.iter().find(|world| world.body == body)
@@ -346,8 +33,7 @@ pub fn has_heights(body: Body) -> bool {
 
 /// How fine a world's finest imagery is: its pixels' size at the equator, km.
 pub fn pixel_km(body: Body) -> Option<f64> {
-    let world = find(body)?;
-    let map = world.detail.as_ref().unwrap_or(&world.imagery);
+    let map = find(body)?.finest();
     let across = ((2 * map.side) << map.max_level) as f64;
     Some(std::f64::consts::TAU * body.radius_km() / across)
 }
@@ -395,6 +81,11 @@ const MOST_MAP_TILES: usize = 40;
 const POLAR_FROM_DEG: f64 = 82.0;
 
 impl EqMap {
+    /// How wide a pixel of its finest level is, degrees.
+    fn pixel_deg(&self) -> f64 {
+        360.0 / ((2 * self.side) << self.max_level) as f64
+    }
+
     /// The level of the imagery's tiles, 256 pixels a side, that is as fine as this map.
     fn finest_zoom(&self) -> u8 {
         self.max_level + if self.side == 512 { 2 } else { 1 }
@@ -486,16 +177,29 @@ fn or_none<T>(answer: Result<T, crate::Error>) -> Result<Option<T>, crate::Error
     }
 }
 
-/// The one archive there is, opened once; `None` where it is not published.
-async fn archive(address: &'static str) -> Result<Option<&'static Archive>, crate::Error> {
-    static OPENED: OnceCell<Option<Archive>> = OnceCell::const_new();
-    let open = || async {
-        // Before an archive is published it is tried from this computer.
-        let elsewhere = std::env::var(MOON_HEIGHTS_VAR);
-        let address = elsewhere.as_deref().unwrap_or(address);
-        or_none(Archive::open(address, crate::http::Policy::UserData).await)
+/// Names a folder the archives are read from instead, before they are published.
+const ARCHIVES_VAR: &str = "GLOBECRAFT_WORLD_MAPS";
+
+/// An archive, opened once; `None` where it is not published.
+async fn archive(address: &'static str) -> Result<Option<Arc<Archive>>, crate::Error> {
+    type Opened = std::collections::HashMap<&'static str, Arc<OnceCell<Option<Arc<Archive>>>>>;
+    static OPENED: LazyLock<std::sync::Mutex<Opened>> = LazyLock::new(Default::default);
+    let cell = {
+        let mut opened = OPENED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(opened.entry(address).or_default())
     };
-    Ok(OPENED.get_or_try_init(open).await?.as_ref())
+    let open = || async {
+        let own = std::env::var_os(ARCHIVES_VAR).and_then(|folder| {
+            let file = std::path::Path::new(&folder).join(address.rsplit('/').next()?);
+            file.is_file().then(|| file.to_string_lossy().into_owned())
+        });
+        let address = own.as_deref().unwrap_or(address);
+        let opened = Archive::open(address, crate::http::Policy::UserData).await;
+        or_none(opened).map(|archive| archive.map(Arc::new))
+    };
+    cell.get_or_try_init(open).await.cloned()
 }
 
 fn decode(bytes: &[u8], side: usize) -> Result<Source, crate::Error> {
@@ -660,22 +364,27 @@ impl Read {
         Some((tile, (y % side * side + x % side) as usize))
     }
 
-    /// The colour at a place, 0 to 255.
+    /// The colour at a place, 0 to 255; black, which is a gap, only where all round it is.
     fn colour(&self, place: (f64, f64)) -> Option<[f32; 3]> {
         let mut sum = [0.0; 3];
         let mut whole = 0.0;
+        let mut any = false;
         for (at, share) in self.around(place) {
             if share > 1e-4
                 && let Some((Source::Colours(image), index)) = self.pixel(at)
             {
                 let pixel = &image.as_raw()[index * 3..][..3];
+                any = true;
+                if pixel.iter().all(|channel| f32::from(*channel) <= GAP) {
+                    continue;
+                }
                 for (sum, channel) in sum.iter_mut().zip(pixel) {
                     *sum += f32::from(*channel) * share;
                 }
                 whole += share;
             }
         }
-        (whole > 0.0).then(|| sum.map(|channel| channel / whole))
+        any.then(|| sum.map(|channel| channel / whole.max(1e-6)))
     }
 
     fn height(&self, place: (f64, f64)) -> Option<f32> {
@@ -762,38 +471,63 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
         _ => Places::mercator((z, x, y), side),
     };
     // Level by level the maps end: past them the last one is enlarged by the renderer.
-    let finest = world.detail.as_ref().unwrap_or(&world.imagery);
-    if provider == Provider::Worlds && z > finest.finest_zoom() {
+    if provider == Provider::Worlds && z > world.finest().finest_zoom() {
         return Err(Missing::Never);
     }
-    let mut standing_in = false;
-    let base = match (Read::of(&world.imagery, &places).await, &world.stand_in) {
-        (Ok(read), _) => read,
-        (Err(_), Some(coarse)) if z <= coarse.finest_zoom() => {
-            standing_in = true;
-            Read::of(coarse, &places).await?
-        }
-        (Err(error), _) => return Err(error.into()),
+    let own = match &world.own {
+        Some(own) => Read::of(own, &places).await?,
+        None => None,
     };
-    let base = base.ok_or(Missing::Never)?;
-    let detail = match &world.detail {
-        Some(detail) if provider == Provider::Worlds && z > world.imagery.finest_zoom() => {
-            // Finer than either map there, the coarser tile stands in.
-            Some(Read::of(detail, &places).await?.ok_or(Missing::Never)?)
+    let mut found = None;
+    let mut failed = None;
+    for (index, map) in world.imagery.iter().enumerate() {
+        match Read::of(map, &places).await {
+            Ok(Some(read)) => {
+                found = Some((index, map, read));
+                break;
+            }
+            Ok(None) => {}
+            Err(error) => failed = Some(error),
         }
-        _ => None,
+    }
+    let mut standing_in = !world.imagery.is_empty();
+    let mut details = Vec::new();
+    let (over, base) = match (found, &world.own) {
+        (Some((index, map, base)), _) => {
+            standing_in = index > 0;
+            (map, Some(base))
+        }
+        // The picture that comes with the app, as far as it is any good.
+        (None, Some(coarse))
+            if world.imagery.is_empty()
+                || provider != Provider::Worlds
+                || z <= coarse.finest_zoom() =>
+        {
+            (coarse, None)
+        }
+        (None, _) => return Err(failed.map_or(Missing::Never, Missing::Now)),
     };
+    if places.pixel_deg < over.pixel_deg() * 0.99 {
+        details = Fine::all(world, over, &places).await?;
+        // Finer than any of the maps there, the coarser tile stands in.
+        if details.is_empty() && provider == Provider::Worlds {
+            return Err(Missing::Never);
+        }
+    }
     // Finer, the colours of a map put together from pictures in three lights part at every
     // slope: they are taken from a coarse level, and drawn towards the world's own tone.
-    let hue = if world.detail.is_some() && !standing_in {
-        Read::to_level(&world.imagery, &places, HUE_LEVEL).await?
-    } else {
-        None
+    let hue = match world.colours {
+        Colours::Coarse(_) if standing_in => Read::to_level(over, &places, HUE_LEVEL).await?,
+        _ => None,
     };
-    let tone = world.tone.map(f32::from);
-    let made = crate::cpu::run(crate::cpu::Service::Tiles, move || {
-        paint(&places, &base, detail.as_ref(), hue.as_ref(), tone)
-    });
+    let picture = Picture {
+        base,
+        own,
+        details,
+        hue,
+        colours: &world.colours,
+    };
+    let made = crate::cpu::run(crate::cpu::Service::Tiles, move || picture.paint(&places));
     let mut made = made.await?;
     if standing_in {
         // Asked for again another time.
@@ -806,50 +540,153 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
 const HUE_LEVEL: u8 = 2;
 /// How far they go from the world's own tone.
 const HUE_SHARE: f32 = 0.35;
+/// As dark as this a map has a gap.
+const GAP: f32 = 2.0;
 
-fn paint(
-    places: &Places,
-    base: &Read,
-    detail: Option<&Read>,
-    hue: Option<&Read>,
-    tone: [f32; 3],
-) -> Result<Made, crate::Error> {
-    const QUALITY: u8 = 90;
-    let toned = tone != GREY.map(f32::from);
-    let mut pixels = Vec::with_capacity(places.at.len() * 3);
-    for place in &places.at {
-        let colour = place.and_then(|place| {
-            let colour = base.colour(place)?;
-            let fine = detail.and_then(|detail| detail.colour(place));
-            // Black is where the finer mosaic has a gap.
-            let fine = fine.map(brightness).filter(|light| *light > 2.0);
-            let hue = hue.and_then(|hue| hue.colour(place));
-            Some(match hue {
-                Some(hue) => {
-                    let hue = lit_as(hue, 128.0);
-                    let tone = lit_as(tone, 128.0);
-                    let mixed = std::array::from_fn(|channel| {
-                        tone[channel] + (hue[channel] - tone[channel]) * HUE_SHARE
-                    });
-                    lit_as(mixed, fine.unwrap_or_else(|| brightness(colour)))
-                }
-                None if toned => lit_as(tone, brightness(colour)),
-                None => colour,
-            })
-        });
-        pixels.extend(
-            colour
-                .unwrap_or_default()
-                .map(|channel| channel.min(255.0) as u8),
-        );
+/// A finer map laid over a coarser one.
+struct Fine {
+    read: Read,
+    /// The same map as coarse as the one it is laid over: what is finer than that is taken
+    /// from it, how bright the ground is on the whole from the other.
+    coarse: Option<Read>,
+    /// The map it is laid over as coarse as that, if it is not as it is there.
+    under: Option<Arc<Read>>,
+}
+
+impl Fine {
+    /// The finer maps of a world, as many as it takes to have no gaps.
+    async fn all(world: &World, over: &EqMap, places: &Places) -> Result<Vec<Self>, crate::Error> {
+        let mut all: Vec<Self> = Vec::new();
+        let (level, under) = match world.laid {
+            Laid::Even => (over.max_level, None),
+            Laid::EvenFrom(level) => {
+                let under = Read::to_level(over, places, level).await?;
+                (level, under.map(Arc::new))
+            }
+        };
+        for map in world.details {
+            let Some(read) = Read::of(map, places).await? else {
+                continue;
+            };
+            let finer = map.side.ilog2() as i32 - over.side.ilog2() as i32;
+            let level = (i32::from(level) - finer).clamp(0, i32::from(map.max_level));
+            let coarse = Read::to_level(map, places, level as u8).await?;
+            all.push(Self {
+                read,
+                coarse,
+                under: under.clone(),
+            });
+            // Every so many pixels are looked at: gaps are wider.
+            let mut looked = places.at.iter().flatten().step_by(37);
+            if looked.all(|place| all.iter().any(|fine| fine.light(*place).is_some())) {
+                break;
+            }
+        }
+        Ok(all)
     }
-    let side = places.side as u32;
-    let mut bytes = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, QUALITY);
-    image::ImageEncoder::write_image(encoder, &pixels, side, side, image::ExtendedColorType::Rgb8)
-        .map_err(|error| crate::Error::msg(format!("a world's tile: {error}")))?;
-    let tile = Tile::decode(&bytes)?;
-    Ok(Made { tile, bytes })
+
+    fn light(&self, place: (f64, f64)) -> Option<f32> {
+        let light = self.read.colour(place).map(brightness);
+        light.filter(|light| *light > GAP)
+    }
+
+    /// How bright a place is, where the coarser map has it at `light`.
+    fn over(&self, place: (f64, f64), light: f32) -> Option<f32> {
+        const DARK: f32 = 5.0;
+        let own = self.light(place)?;
+        let Some(coarse) = &self.coarse else {
+            return Some(own);
+        };
+        let whole = coarse.colour(place).map(brightness);
+        let under = self.under.as_ref().and_then(|under| under.colour(place));
+        // Laid over the ground as it is, a slope is not lit twice as much.
+        let (least, most) = if under.is_some() {
+            (0.1, 8.0)
+        } else {
+            (0.3, 2.4)
+        };
+        let light = under.map_or(light, brightness);
+        Some(match whole.filter(|whole| *whole > DARK) {
+            Some(whole) => light * (own / whole).clamp(least, most),
+            None => light,
+        })
+    }
+}
+
+/// What a tile's picture is made from.
+struct Picture {
+    base: Option<Read>,
+    own: Option<Read>,
+    details: Vec<Fine>,
+    hue: Option<Read>,
+    colours: &'static Colours,
+}
+
+impl Picture {
+    fn colour(&self, place: (f64, f64)) -> Option<[f32; 3]> {
+        let own = || self.own.as_ref()?.colour(place);
+        let base = (self.base.as_ref())
+            .and_then(|base| base.colour(place))
+            .filter(|colour| brightness(*colour) > GAP || self.own.is_none());
+        // The picture that comes with the app has its colours already.
+        let base = base.or_else(own)?;
+        self.lit(place, base)
+    }
+
+    /// The ground as the coarser map or picture has it, `base`, with what the finer ones
+    /// tell and in the world's colours.
+    fn lit(&self, place: (f64, f64), base: [f32; 3]) -> Option<[f32; 3]> {
+        let own = || self.own.as_ref()?.colour(place);
+        let mut light = brightness(base);
+        if let Some(over) = (self.details.iter()).find_map(|fine| fine.over(place, light)) {
+            light = over;
+        }
+        let toned = |tone: &[u8; 3]| lit_as(tone.map(f32::from), 128.0);
+        let mixed = |from: [f32; 3], to: [f32; 3], share: f32| {
+            std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * share)
+        };
+        let colour = match self.colours {
+            Colours::Map(share) => mixed([brightness(base); 3], base, *share),
+            Colours::Tone(tone) => toned(tone),
+            Colours::Own => own().map_or([128.0; 3], |own| {
+                // In its shadows the picture's colours are chance.
+                let share = ((brightness(own) - 20.0) / 40.0).clamp(0.0, 1.0);
+                mixed([brightness(own); 3], own, share)
+            }),
+            Colours::Scale(steps) => {
+                let at = light.clamp(0.0, 255.0) / 255.0 * (steps.len() - 1) as f32;
+                let from = (at as usize).min(steps.len() - 2);
+                let [a, b] = [steps[from], steps[from + 1]].map(|step| step.map(f32::from));
+                return Some(mixed(a, b, at - from as f32));
+            }
+            Colours::Coarse(tone) => match &self.hue {
+                Some(hue) => {
+                    let hue = lit_as(hue.colour(place).unwrap_or(base), 128.0);
+                    mixed(toned(tone), hue, HUE_SHARE)
+                }
+                None => base,
+            },
+        };
+        Some(lit_as(colour, light))
+    }
+
+    fn paint(&self, places: &Places) -> Result<Made, crate::Error> {
+        const QUALITY: u8 = 90;
+        let mut pixels = Vec::with_capacity(places.at.len() * 3);
+        for place in &places.at {
+            let colour = place.and_then(|place| self.colour(place));
+            let colour = colour.unwrap_or_default();
+            pixels.extend(colour.map(|channel| channel.min(255.0) as u8));
+        }
+        let side = places.side as u32;
+        let mut bytes = Vec::new();
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, QUALITY);
+        let kind = image::ExtendedColorType::Rgb8;
+        image::ImageEncoder::write_image(encoder, &pixels, side, side, kind)
+            .map_err(|error| crate::Error::msg(format!("a world's tile: {error}")))?;
+        let tile = Tile::decode(&bytes)?;
+        Ok(Made { tile, bytes })
+    }
 }
 
 /// The heights kept on disk: this, then decimetres (i32) as differences from the texel
@@ -983,7 +820,7 @@ mod tests {
 
     #[test]
     fn a_mercator_tile_is_read_from_the_maps_under_it() {
-        let map = map("", 8);
+        let map = maps::map("", 8);
         // Tycho's tile: 43.3 S, 11.4 W, in level 5.
         let places = Places::mercator((5, 14, 20), 256);
         let wanted = map.tiles_under(&places, 4);
@@ -997,7 +834,7 @@ mod tests {
 
     #[test]
     fn a_polar_tile_needs_few_tiles_and_knows_its_places() {
-        let map = map("", 8);
+        let map = maps::map("", 8);
         for pole in [Pole::North, Pole::South] {
             let places = Places::polar(pole, (3, 8, 8), 512);
             let near = places.at.iter().flatten().map(|(lat, _)| lat.abs());
@@ -1030,15 +867,18 @@ mod tests {
         for body in Body::WORLDS {
             assert_eq!(has_map(body), body != Body::Earth, "{body:?}");
             if let Some(world) = find(body) {
-                let giant = matches!(body, Body::Jupiter | Body::Saturn);
-                match world.imagery.from {
-                    From::Address(at) => assert!(!giant && at.starts_with("https://")),
-                    From::Picture(bytes) => {
-                        let tile = cut(bytes, 256, (1, 3, 1)).unwrap();
-                        assert!(giant && tile.get_pixel(128, 10).0[0] > 60);
-                    }
-                    From::Archive(_) => panic!("an archive of colours"),
+                for map in world.imagery.iter().chain(world.details) {
+                    let (From::Address(at) | From::Archive(at)) = map.from else {
+                        panic!("a picture among the maps");
+                    };
+                    assert!(at.starts_with("https://"));
                 }
+                // Each is seen without a network too.
+                let Some(From::Picture(bytes)) = world.own.as_ref().map(|own| &own.from) else {
+                    panic!("{body:?} has no picture of its own");
+                };
+                let tile = cut(bytes, 256, (0, 1, 0)).unwrap();
+                assert!(tile.get_pixel(128, 128).0[1] > 12, "{body:?}");
                 assert!(!world.credit.is_empty());
             }
         }
@@ -1079,6 +919,28 @@ mod tests {
                 made.bytes.len()
             );
             assert!((from..to).contains(&heights[at]));
+        }
+    }
+
+    /// Writes the tiles named in `GLOBECRAFT_WORLD_TILES` ("moon/12/1920/2600 …") as JPEG
+    /// files into `GLOBECRAFT_SHOTS`.
+    #[tokio::test]
+    #[ignore = "manual: needs the network and writes pictures"]
+    async fn tiles_to_look_at() {
+        let wanted = std::env::var("GLOBECRAFT_WORLD_TILES").expect("GLOBECRAFT_WORLD_TILES");
+        let folder = std::env::var("GLOBECRAFT_SHOTS").expect("GLOBECRAFT_SHOTS");
+        for name in wanted.split_whitespace() {
+            let parts: Vec<&str> = name.split('/').collect();
+            let body = Body::from_code(parts[0]).expect("a world");
+            let number = |at: usize| parts[at].parse::<u32>().expect("a number");
+            let (z, x, y) = (number(1) as u8, number(2), number(3));
+            let key = super::super::make_key(Provider::Worlds, z, x, y, body.index());
+            let file = std::path::Path::new(&folder).join(name.replace('/', "-") + ".jpg");
+            match make(key).await {
+                Ok(made) => std::fs::write(file, made.bytes).expect("written"),
+                Err(Missing::Never) => println!("{name}: nothing"),
+                Err(Missing::Now(error)) => println!("{name}: {error}"),
+            }
         }
     }
 

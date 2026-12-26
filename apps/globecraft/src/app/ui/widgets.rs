@@ -288,20 +288,26 @@ fn choice_menu(ui: &mut Ui, app: &mut App, choices: &[Choice]) {
     // One option marked: the one in effect (Earth yesterday covers the basemap under
     // it, which stays chosen but is not what shows).
     let current = current_choice(app, choices).map(|c| c as *const Choice);
-    for choice in choices {
-        menu_item_with(
-            ui,
-            app,
-            choice.id,
-            choice.params.clone(),
-            Look {
-                icon: Some(choice.icon),
-                label: Some(choice.label),
-                checked: Some(current == Some(choice as *const Choice)),
-                ..Look::default()
-            },
-        );
-    }
+    // As many as fit, the rest by scrolling.
+    let most = (ui.ctx().content_rect().height() - 220.0).max(200.0);
+    egui::ScrollArea::vertical()
+        .max_height(most)
+        .show(ui, |ui| {
+            for choice in choices {
+                menu_item_with(
+                    ui,
+                    app,
+                    choice.id,
+                    choice.params.clone(),
+                    Look {
+                        icon: Some(choice.icon),
+                        label: Some(choice.label),
+                        checked: Some(current == Some(choice as *const Choice)),
+                        ..Look::default()
+                    },
+                );
+            }
+        });
 }
 
 /// A large button for a set of choices (basemap, world): it shows the one in effect and
@@ -310,9 +316,21 @@ pub(in crate::app) fn choice_big(ui: &mut Ui, app: &mut App, help: &str, choices
     let Some(current) = current_choice(app, choices) else {
         return;
     };
+    let (icon, label) = (current.icon, current.label);
+    menu_big(ui, app, (icon, label), help, choices);
+}
+
+/// A large button that opens a menu of choices and keeps its own name.
+pub(in crate::app) fn menu_big(
+    ui: &mut Ui,
+    app: &mut App,
+    (icon, label): (&str, &str),
+    help: &str,
+    choices: &[Choice],
+) {
     let r = Resolved {
-        icon: current.icon,
-        label: current.label,
+        icon,
+        label,
         help,
         checked: false,
         enabled: true,

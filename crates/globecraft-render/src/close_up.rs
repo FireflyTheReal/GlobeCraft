@@ -6,8 +6,9 @@ use globecraft_core::EARTH_RADIUS_KM;
 use globecraft_core::celestial::{CelestialFrame, SkyBodyKind};
 use globecraft_core::earth_model::EarthModel;
 use globecraft_core::planets::{
-    MOONS, Moon, RINGS, body_from_celestial, great_red_spot_west_deg, radii_km,
+    MOONS, Moon, body_from_celestial, great_red_spot_west_deg, radii_km,
 };
+use globecraft_core::rings;
 use std::sync::{Arc, Mutex};
 
 const SUN_RADIUS_KM: f64 = 695_700.0;
@@ -110,7 +111,7 @@ pub fn close_up(
     let far = view.watcher.length();
     let radius = body.map_or(SUN_RADIUS_KM, |kind| radii_km(kind).0);
     let reaches = if body == Some(SkyBodyKind::Saturn) {
-        RINGS[RINGS.len() - 1].1
+        A_RING_KM
     } else {
         radius
     };
@@ -401,14 +402,16 @@ const SPOT_ON_MAP_EAST_DEG: f64 = (0.365 - 0.5) * 360.0;
 /// How brightly a full Earth lights the Moon's night, against the Sun: more than it does,
 /// as an eye that has got used to it sees it.
 const EARTHSHINE: f64 = 0.012;
+/// Where Saturn's bright rings end, km from its middle.
+const A_RING_KM: f64 = 136_775.0;
 const RING_COLOUR: Vec3 = Vec3::new(0.80, 0.70, 0.54);
 
 /// How much the ring stops and how bright it is so far from Saturn's middle.
 fn ring_at(far_km: f64) -> Option<(f64, f64)> {
-    let ring = RINGS
-        .iter()
-        .find(|ring| (ring.0..ring.1).contains(&far_km))?;
-    Some((ring.2, ring.3))
+    // The Earth and the Sun are never more than 27 degrees over their plane.
+    const HIGH: f64 = 0.35;
+    let ([light, ..], stops) = rings::look(far_km, HIGH, HIGH);
+    (stops > 0.0).then(|| (stops, light / 232.0 / stops))
 }
 
 /// The colour of a body without a map: clouds without marks, or none known well enough.

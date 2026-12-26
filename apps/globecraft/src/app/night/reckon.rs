@@ -114,7 +114,7 @@ impl Sky {
             low: Color32::from_rgb(mean(0), mean(1), mean(2)),
             air: Arc::new(air),
             seen: (sky.stars.iter())
-                .filter(|star| star.over_faintest > gain)
+                .filter(|star| star.over_faintest > gain && star.at.up > 0.0)
                 .count(),
             stars: (sky.stars.iter())
                 .map(|star| DrawnStar {
@@ -556,6 +556,7 @@ mod tests {
             unix: 1_796_936_400.0,
             city_mcd: 0.0,
             gain: 0.0,
+            through_ground: false,
         })
         .unwrap();
         assert!(sky.seen > 1_500, "{}", sky.seen);

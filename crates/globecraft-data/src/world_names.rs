@@ -373,7 +373,8 @@ mod tests {
     #[test]
     fn every_world_with_a_map_of_its_ground_has_names() {
         for body in Body::WORLDS {
-            let gas = [Body::Earth, Body::Jupiter, Body::Saturn].contains(&body);
+            use Body::{Earth, Jupiter, Neptune, Saturn, Uranus};
+            let gas = [Earth, Jupiter, Saturn, Uranus, Neptune].contains(&body);
             assert_eq!(places(body).is_empty(), gas, "{}", body.code());
             for place in places(body) {
                 assert!(place.lat.abs() <= 90.0 && place.lon.abs() <= 180.0);

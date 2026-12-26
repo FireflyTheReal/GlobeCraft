@@ -24,6 +24,9 @@ impl Scene<'_> {
         let land = &reckoner.land;
         // Over the land, by the direction the place on the screen shows.
         let clear = |at: Pos2| {
+            if self.sky.of.through_ground {
+                return true;
+            }
             let (bearing, up) = angles(self.view.direction(at));
             let step = (bearing * LAND_STEPS as f64 / 360.0) as usize % LAND_STEPS;
             up > f64::from(land.get(step).copied().unwrap_or_default())

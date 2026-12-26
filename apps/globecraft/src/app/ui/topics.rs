@@ -64,7 +64,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
         group: "map.ocean",
         title: "ribbon-group-ocean",
         layers: &[],
-        buttons: &[],
+        buttons: &[SEA_ICE],
         menu: &[
             "gebco",
             "emodnet_bathymetry",
@@ -76,7 +76,6 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
             "marine_ecosystems",
             "fishing_areas",
             "marine_heritage",
-            SEA_ICE,
         ],
     },
     Topic {

@@ -1,6 +1,8 @@
 //! The Sun (desktop plan, step 5): its newest pictures, its spots, flares and the magnetic
 //! storms it brings, and the eclipses to come, whose shadow is drawn on the globe as it
 //! goes.
+mod calendar;
+mod large;
 mod pane;
 mod shadow;
 
@@ -22,9 +24,6 @@ const WEATHER_AGAIN: Duration = Duration::from_secs(10 * 60);
 const RETRY: Duration = Duration::from_secs(2 * 60);
 /// Eclipses listed.
 const LISTED: usize = 8;
-/// The list is made anew when the time shown has gone past its first one, or before it by
-/// this much.
-const LIST_FOR_SECS: f64 = 30.0 * DAY_SECS;
 /// An eclipse of the Sun is looked at from this high.
 const SHADOW_ALTITUDE_KM: f64 = 7_500.0;
 /// From here the line up to which the Moon is seen is mostly in view.
@@ -49,13 +48,12 @@ pub(super) struct SunState {
     weather: Option<(Instant, Weather)>,
     weather_job: Job<Result<Weather, globecraft_data::Error>>,
     failed: Option<Instant>,
-    /// The eclipses after a time.
-    eclipses: Option<(f64, Vec<Eclipse>)>,
-    eclipse_job: Job<(f64, Vec<Eclipse>)>,
     pub(super) shown: Option<Shown>,
     /// The path of the eclipse that is greatest at a time.
     path_job: Job<(f64, Option<Path>)>,
     shade: shadow::Shade,
+    large: large::Large,
+    calendar: calendar::Calendar,
 }
 
 impl SunState {
@@ -66,7 +64,6 @@ impl SunState {
         ctx: &egui::Context,
         runtime: &globecraft_data::runtime::ServiceRuntime,
         (tab, surface): (bool, bool),
-        unix: f64,
     ) {
         if let Some((light, picture)) = self.picture_job.take() {
             match picture {
@@ -101,9 +98,6 @@ impl SunState {
         {
             shown.path = path;
         }
-        if let Some(list) = self.eclipse_job.take() {
-            self.eclipses = Some(list);
-        }
         let rests = self.failed.is_some_and(|failed| failed.elapsed() < RETRY);
         let wanted = if tab { self.light } else { Light::Surface };
         let old =
@@ -125,16 +119,6 @@ impl SunState {
             let done = self.weather_job.begin(ctx);
             runtime.spawn(async move { done(solar::weather().await) });
         }
-        let passed = |(from, list): &(f64, Vec<Eclipse>)| {
-            let first = list.first().map_or(*from, |eclipse| eclipse.lasts.1);
-            unix > first + DAY_SECS || unix < from - LIST_FOR_SECS
-        };
-        // While an eclipse is on the globe the list stays: it is chosen from there.
-        let stays = self.shown.is_some() && self.eclipses.is_some();
-        if self.eclipses.as_ref().is_none_or(passed) && !stays && self.eclipse_job.idle() {
-            let done = self.eclipse_job.begin(ctx);
-            (runtime.handle()).spawn_blocking(move || done((unix, eclipses::next(unix, LISTED))));
-        }
     }
 }
 
@@ -143,9 +127,9 @@ impl App {
     pub(super) fn update_sun(&mut self, ctx: &egui::Context) {
         let tab = self.settings.workspace.right_is_open(PaneTab::Sun);
         if tab || self.space.open {
-            let unix = self.scene_unix();
-            (self.sun).update(ctx, &self.runtime, (tab, self.space.open), unix);
+            (self.sun).update(ctx, &self.runtime, (tab, self.space.open));
         }
+        self.large_sun(ctx);
     }
 
     /// Runs `world.sun` and the `sun.*` commands.
@@ -166,6 +150,15 @@ impl App {
                 self.sun.light = Light::from_code(&p.light).ok_or("no such light")?;
                 self.settings.workspace.open_right(PaneTab::Sun);
                 json!({"light": self.sun.light.code()})
+            }
+            SunCommand::Large(p) => {
+                self.sun.large.open = p.on.unwrap_or(!self.sun.large.open);
+                json!({ "on": self.sun.large.open })
+            }
+            SunCommand::Eclipses(p) => {
+                self.sun.calendar.set(&p);
+                self.settings.workspace.open_right(PaneTab::Sun);
+                self.sun.calendar.told()
             }
             SunCommand::Eclipse(p) => {
                 let Some(date) = p.date else {
@@ -210,7 +203,7 @@ impl App {
             path: None,
             eclipse,
         });
-        // A third of a second's work.
+        // Some hundredths of a second's work.
         let done = self.sun.path_job.begin(&self.ctx);
         (self.runtime.handle())
             .spawn_blocking(move || done((eclipse.unix, eclipses::path(&eclipse))));

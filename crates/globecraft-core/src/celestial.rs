@@ -1,8 +1,7 @@
 //! Earth-fixed directions to the NASA map's ICRF/J2000 frame.
+use crate::earth_turn::Moment;
 use glam::{DMat3, DVec2, DVec3};
 use std::f64::consts::{PI, TAU};
-const UNIX_EPOCH_JULIAN_DATE: f64 = 2_440_587.5;
-const SECONDS_PER_DAY: f64 = 86_400.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CelestialFrame {
     celestial_from_earth_fixed: DMat3,
@@ -30,17 +29,14 @@ impl std::fmt::Display for CelestialTimeError {
 }
 impl std::error::Error for CelestialTimeError {}
 impl CelestialFrame {
-    /// UTC is used as UT1 and polar motion is zero: suitable for a 4K backdrop,
-    /// not an astrometric observation. TT uses SOFA's embedded leap-second table.
+    /// Polar motion is left out; the Earth turns and clocks go as `earth_turn` has it.
     pub fn at_unix(unix_secs: f64) -> Result<Self, CelestialTimeError> {
         if !unix_secs.is_finite() {
             return Err(CelestialTimeError(-1));
         }
-        let days = unix_secs / SECONDS_PER_DAY;
-        let (tai1, tai2) =
-            sofars::ts::utctai(UNIX_EPOCH_JULIAN_DATE, days).map_err(CelestialTimeError)?;
-        let (tt1, tt2) = sofars::ts::taitt(tai1, tai2).map_err(CelestialTimeError)?;
-        Ok(Self::from_times(tt1, tt2, UNIX_EPOCH_JULIAN_DATE, days))
+        let moment = Moment::at_unix(unix_secs).ok_or(CelestialTimeError(-1))?;
+        const J2000: f64 = 2_451_545.0;
+        Ok(Self::from_times(J2000, moment.tt, J2000, moment.ut))
     }
     fn from_times(tt1: f64, tt2: f64, ut1: f64, ut2: f64) -> Self {
         let rows = sofars::pnp::c2t06a(tt1, tt2, ut1, ut2, 0.0, 0.0);

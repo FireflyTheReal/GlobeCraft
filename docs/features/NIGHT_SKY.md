@@ -5,7 +5,7 @@ star view has (desktop plan, step 1).
 
 ## Opening it
 
-- Ribbon → View → Sky → **Night Sky** (from the middle of the view), right-click on the
+- Ribbon → Space → **Night Sky** (from the middle of the view), right-click on the
   globe → **Night sky from here**, Command Search, or the assistant (`world.sky`,
   `sky.find`).
 - **Back to the globe** in its tab, the tab's ✕ or Escape closes it.
@@ -24,6 +24,10 @@ star view has (desktop plan, step 1).
 Drag looks around, the wheel or a pinch looks closer at what is under the pointer, arrow
 keys and + − do the same. Closer than 30° the view goes along with the sky, or stays on
 what was found. A click picks, a second one lets go, a double click goes there.
+
+Below the horizon the ground is drawn as if it were glass: the sky on the other side of
+the Earth, always as dark as can be (`sky.ground`, **See through the ground**). What
+stands out now and how many stars are seen count only what is up.
 
 The tab holds the search, what is known of what is picked (with the beginning of its
 Wikipedia article in the interface's language), how dark the sky is (as it is here, or a

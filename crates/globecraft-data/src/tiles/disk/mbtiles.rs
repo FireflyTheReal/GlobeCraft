@@ -76,7 +76,10 @@ impl Address {
         // grids (NASA GIBS EPSG:3413 and EPSG:3031) start with two a side at level 0.
         let polar = matches!(
             provider,
-            super::Provider::PolarNorth | super::Provider::PolarSouth
+            super::Provider::PolarNorth
+                | super::Provider::PolarSouth
+                | super::Provider::PolarNorthDay
+                | super::Provider::PolarSouthDay
         );
         if zoom > 30 {
             return Err(fail());

@@ -29,6 +29,9 @@ pub struct Watcher {
     /// How many magnitudes fainter things show through the glass looked through; 0 for
     /// the naked eye.
     pub gain: f64,
+    /// The ground is of glass: what is under the horizon is told, too, as dark as the sky
+    /// is without light.
+    pub through_ground: bool,
 }
 
 /// A direction: the bearing from north and the height over the level, degrees.
@@ -374,6 +377,9 @@ impl Brightness {
     /// Twilight, the Moon's light and the cities', mcd/m².
     fn parts(&self, at: Direction) -> [f64; 3] {
         let up = f64::from(at.up);
+        if up < 0.0 {
+            return [0.0; 3];
+        }
         let from_sun = f64::from(at.bearing - self.sun.bearing);
         let daylight = daylight_mcd(f64::from(self.sun.up)) * towards_the_sun(up, from_sun);
         let moonlight = self.moon.map_or(0.0, |(moon, moon_up, phase)| {
@@ -389,7 +395,8 @@ impl Brightness {
 
     /// How many magnitudes something of this `magnitude` is over the faintest seen.
     fn over_faintest(&self, magnitude: f64, at: Direction) -> f64 {
-        let deep = airmass(f64::from(at.up)) - 1.0;
+        let up = f64::from(at.up);
+        let deep = if up < 0.0 { 0.0 } else { airmass(up) - 1.0 };
         faintest(self.all(at)) + self.gain - magnitude - self.extinction * deep
     }
 
@@ -466,11 +473,13 @@ pub fn faint_stars_about(
             .filter_map(|star| {
                 let at = level.seen(frame.earth_fixed(star.direction));
                 let over = brightness.over_faintest(f64::from(star.magnitude), at);
-                (at.up > 0.0 && over > -FADING_MAGNITUDES).then_some(SeenFaintStar {
-                    at,
-                    over_faintest: over as f32,
-                    colour_index: star.colour_index,
-                })
+                ((at.up > 0.0 || watcher.through_ground) && over > -FADING_MAGNITUDES).then_some(
+                    SeenFaintStar {
+                        at,
+                        over_faintest: over as f32,
+                        colour_index: star.colour_index,
+                    },
+                )
             })
             .collect(),
     )
@@ -676,7 +685,7 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
         .enumerate()
         .filter_map(|(index, star)| {
             let at = level.seen(frame.earth_fixed(star.direction));
-            if at.up < 0.0 {
+            if at.up < 0.0 && !watcher.through_ground {
                 return None;
             }
             let over_faintest = brightness.over_faintest(f64::from(star.magnitude), at);
@@ -693,7 +702,7 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
         .enumerate()
         .filter_map(|(index, object)| {
             let at = see(&object.direction);
-            if at.up < 0.0 {
+            if at.up < 0.0 && !watcher.through_ground {
                 return None;
             }
             let (bright, stands_out) = brightness.object(object, at);
@@ -712,7 +721,7 @@ pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
         .flat_map(|(index, one)| one.lines.iter().map(move |line| (index, line)))
         .flat_map(|(index, line)| line.windows(2).map(move |ends| (index, ends)))
         .map(|(index, ends)| (index, [see(&ends[0]), see(&ends[1])]))
-        .filter(|(_, [a, b])| a.up > 0.0 || b.up > 0.0)
+        .filter(|(_, [a, b])| a.up > 0.0 || b.up > 0.0 || watcher.through_ground)
         .collect();
     let zenith = Direction {
         bearing: 0.0,
@@ -787,6 +796,7 @@ mod tests {
             unix,
             city_mcd,
             gain: 0.0,
+            through_ground: false,
         };
         night_sky(&watcher).unwrap()
     }
@@ -839,6 +849,35 @@ mod tests {
     }
 
     #[test]
+    fn through_the_ground_the_other_half_of_the_sky_shows() {
+        // Noon in June: no star over Jena, but thousands under it.
+        let watcher = Watcher {
+            lat: 50.927,
+            lon: 11.589,
+            height_m: 150.0,
+            unix: 1_781_348_400.0,
+            city_mcd: 1.0,
+            gain: 0.0,
+            through_ground: false,
+        };
+        let plain = night_sky(&watcher).unwrap();
+        assert!(plain.stars.iter().all(|star| star.over_faintest < 1.0));
+        let glass = night_sky(&Watcher {
+            through_ground: true,
+            ..watcher
+        });
+        let glass = glass.unwrap();
+        let under = glass.stars.iter().filter(|star| star.at.up < -5.0);
+        assert!(under.filter(|star| star.over_faintest > 0.0).count() > 2_000);
+        // The Southern Cross never rises there.
+        let cross = |sky: &NightSky| {
+            let crux = CONSTELLATIONS.iter().position(|one| one.code == "Cru");
+            sky.lines.iter().any(|(index, _)| Some(*index) == crux)
+        };
+        assert!(cross(&glass) && !cross(&plain));
+    }
+
+    #[test]
     fn a_satellite_is_bright_near_and_lit_and_dark_in_the_shadow() {
         let over = |unix: f64| {
             let watcher = Watcher {
@@ -848,6 +887,7 @@ mod tests {
                 unix,
                 city_mcd: 1.0,
                 gain: 0.0,
+                through_ground: false,
             };
             CraftSky::over(&watcher).unwrap()
         };
@@ -932,6 +972,7 @@ mod tests {
             unix: 1_791_583_200.0,
             city_mcd,
             gain,
+            through_ground: false,
         };
         let over = |watcher: &Watcher, designation: &str| {
             let sky = night_sky(watcher).unwrap();
