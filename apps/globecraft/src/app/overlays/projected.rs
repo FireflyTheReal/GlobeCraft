@@ -88,7 +88,9 @@ pub(super) fn build(
             },
             &mut galleys,
             &grid_labels,
-            labels.iter().map(|label| (label.position, label.label)),
+            labels
+                .iter()
+                .map(|label| (label.position, label.label.as_ref())),
         );
         if built.complete {
             return shapes;
@@ -182,7 +184,7 @@ pub(super) fn build_prepared(
         geometry
             .labels
             .iter()
-            .map(|label| (label.position, &geometry.data.labels[label.source_index])),
+            .map(|label| (label.position, geometry.name(label))),
     );
     BuiltOverlay {
         shapes,
@@ -234,7 +236,7 @@ pub(super) fn remembered_rects(
         geometry
             .labels
             .iter()
-            .map(|label| (label.position, &geometry.data.labels[label.source_index])),
+            .map(|label| (label.position, geometry.name(label))),
     );
     rects
 }

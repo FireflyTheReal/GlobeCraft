@@ -55,6 +55,36 @@ const PINNED_MAX_ZOOM: u8 = 6;
 /// at zoom 11).
 pub const MUNICIPAL_MIN_ZOOM: u8 = 11;
 
+/// The border tiles in memory, to tell which state and municipality a point lies in.
+#[derive(Clone, Default)]
+pub struct AdminTiles(Arc<HashMap<TileKey, Arc<TileContent>>>);
+
+impl std::fmt::Debug for AdminTiles {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "AdminTiles({})", self.0.len())
+    }
+}
+
+impl AdminTiles {
+    /// The state and municipality there. Lines are read for it: not on the interface's
+    /// thread.
+    pub fn areas_at(&self, lat: f64, lon: f64) -> AdminAreas {
+        areas_in(&self.0, lat, lon)
+    }
+
+    /// The same for the same tiles.
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+}
+
+fn admin_tiles(tiles: &HashMap<TileKey, Entry>) -> HashMap<TileKey, Arc<TileContent>> {
+    (tiles.iter())
+        .filter(|(key, _)| key.z >= pick::STATE_MIN_ZOOM)
+        .map(|(key, entry)| (*key, entry.content.clone()))
+        .collect()
+}
+
 /// Border lines from the tiles on show, by administrative level.
 #[derive(Clone, Debug, Default)]
 pub struct OsmBorderLines {
@@ -77,6 +107,7 @@ pub struct OsmBorderLines {
     /// Below this altitude (at the view's latitude) the tiles hold municipal lines;
     /// they and the village names fade in from here.
     pub municipal_max_km: f64,
+    pub admin: AdminTiles,
 }
 
 impl OsmBorderLines {
@@ -276,14 +307,7 @@ impl OsmTileStreamer {
         self.context
             .store
             .lock()
-            .map(|store| {
-                store
-                    .tiles
-                    .iter()
-                    .filter(|(key, _)| key.z >= pick::STATE_MIN_ZOOM)
-                    .map(|(key, entry)| (*key, entry.content.clone()))
-                    .collect()
-            })
+            .map(|store| admin_tiles(&store.tiles))
             .unwrap_or_default()
     }
 
@@ -378,11 +402,13 @@ impl OsmTileStreamer {
             })
             .collect();
         self.published_revision = store.revision;
+        let admin = AdminTiles(Arc::new(admin_tiles(&store.tiles)));
         drop(store);
         self.published = shown;
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let job = Publication {
             contents,
+            admin,
             zoom,
             municipal_max_km: pick::max_altitude_km_for_municipal(view.lat),
             generation,
@@ -594,6 +620,7 @@ fn prefetch(wanted: &[TileKey]) -> Vec<TileKey> {
 /// Builds and sends one view's borders and names, off the UI thread.
 struct Publication {
     contents: Vec<(TileKey, TileKey, Arc<TileContent>)>,
+    admin: AdminTiles,
     zoom: u8,
     municipal_max_km: f64,
     generation: u64,
@@ -652,6 +679,7 @@ impl Publication {
             state_big: Vec::new(),
             zoom: self.zoom,
             municipal_max_km: self.municipal_max_km,
+            admin: self.admin.clone(),
         };
         let places: Vec<MapLabel> = contents
             .iter()

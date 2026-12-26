@@ -67,6 +67,14 @@ towns, villages and hamlets follow at ranks 11, 12 and 13, so small names appear
 with the municipal lines. Tile names replace each other on every update; the bundled
 names stay underneath as fallback.
 
+**Names held in view.** The country (above 15 km), the state (above 3 km) and the
+municipality (above 300 m) one looks at keep their names in view when their own places are
+off the screen: the name stands towards its place, on the straight way from the middle of
+the view (`globecraft-render/src/overlays/held.rs`). The country comes from the bundled
+coarse outlines, so none is named within some 10 km of a border; state and municipality
+come from the border tiles in memory (`AdminTiles`). Every other name slides out at the
+edge with its place.
+
 ## 4. Disk cache (`osm_tiles/store.rs`)
 
 Tiles are stored in the compact format (format version 4) in `osm_borders.sqlite`

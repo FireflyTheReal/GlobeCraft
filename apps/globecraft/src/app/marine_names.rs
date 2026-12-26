@@ -117,13 +117,11 @@ impl App {
             .map(|p| Pos2::new(p.x as f32, p.y as f32)) else {
                 continue;
             };
-            if !rect.contains(at) {
-                continue;
-            }
             let galley = layout(painter, name, scale);
             let bounds =
                 Rect::from_center_size(at, galley.size()).expand(LABEL_PADDING_POINTS * scale);
-            if !rect.contains_rect(bounds)
+            // A name slides out at the edge with its place instead of vanishing there.
+            if !rect.intersects(bounds)
                 || !room.is_free(bounds)
                 || taken.iter().any(|other| other.intersects(bounds))
             {

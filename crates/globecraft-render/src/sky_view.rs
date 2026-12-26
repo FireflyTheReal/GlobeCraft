@@ -160,6 +160,48 @@ impl SkyView {
         })
     }
 
+    /// What shows of the straight way across the sky from one direction to another (or
+    /// nearly, `beside` points off), however far off its ends are. Before that it is
+    /// drawn `short` of its ends, but by no more than a quarter of it each.
+    pub fn way(&self, from: DVec3, to: DVec3, beside: f32, short: f32) -> Option<[Pos2; 2]> {
+        // As near to straight aside as a way is followed.
+        const LEAST: f64 = 0.02;
+        let own = |at: DVec3| DVec3::new(at.dot(self.right), at.dot(self.down), at.dot(self.ahead));
+        let (from, to) = (own(from), own(to));
+        if from.z < LEAST && to.z < LEAST {
+            return None;
+        }
+        let ahead = |at: DVec3, other: DVec3| {
+            if at.z >= LEAST {
+                return at;
+            }
+            at + (other - at) * ((LEAST - at.z) / (other.z - at.z))
+        };
+        let flat = |at: DVec3| at.truncate() * (self.focal / at.z);
+        let (a, b) = (flat(ahead(from, to)), flat(ahead(to, from)));
+        let step = (b - a) * (f64::from(short) / (b - a).length().max(1e-9)).min(0.25);
+        let (a, b) = (a + step, b - step);
+        // The part inside the square about the view.
+        let most = f64::from(self.reach + beside);
+        let (mut first, mut last) = (0.0_f64, 1.0_f64);
+        for (at, by) in [(a.x, b.x - a.x), (a.y, b.y - a.y)] {
+            if by.abs() < 1e-9 {
+                if at.abs() > most {
+                    return None;
+                }
+                continue;
+            }
+            let (one, other) = ((-most - at) / by, (most - at) / by);
+            first = first.max(one.min(other));
+            last = last.min(one.max(other));
+        }
+        let on = |share: f64| {
+            let at = a + (b - a) * share;
+            self.middle + Vec2::new(at.x as f32, at.y as f32)
+        };
+        (first < last).then(|| [on(first), on(last)])
+    }
+
     /// The direction a point of the screen shows.
     pub fn direction(&self, at: Pos2) -> DVec3 {
         let off = at - self.middle;
@@ -245,6 +287,53 @@ mod tests {
         let along = SkyView::new(look.along(50.0, 3_600.0), RECT).for_sky(later);
         let (was, still) = (now.find(at(180.0, 40.0)), along.find(at(180.0, 40.0)));
         assert!((was.unwrap() - still.unwrap()).length() < 0.05);
+    }
+
+    #[test]
+    fn a_way_shows_though_both_its_ends_are_far_off() {
+        let look = |field: f64| Look {
+            bearing: 180.0,
+            up: 40.0,
+            field,
+        };
+        // Drawn near, half way between two stars ten degrees apart.
+        let (from, to) = (at(174.0, 38.0), at(186.0, 42.0));
+        let middle = ((from + to) / 2.0).normalize();
+        let (bearing, up) = angles(middle);
+        let near = SkyView::new(
+            Look {
+                bearing,
+                up,
+                field: 1.0,
+            },
+            RECT,
+        );
+        assert!(near.see(from, 60.0).is_none() && near.see(to, 60.0).is_none());
+        let [a, b] = near.way(from, to, 60.0, 5.0).unwrap();
+        // It goes through the middle of the view, from edge to edge.
+        assert!(((a + b.to_vec2()).to_vec2() / 2.0 - RECT.center().to_vec2()).length() < 1.0);
+        assert!((a - b).length() > 1_300.0 && (a - b).length() < 2_200.0);
+        // Seen whole it goes from star to star, a little short of them.
+        let wide = SkyView::new(look(60.0), RECT);
+        let [a, b] = wide.way(from, to, 60.0, 5.0).unwrap();
+        for (end, star) in [(a, from), (b, to)] {
+            let off = (end - wide.find(star).unwrap()).length();
+            assert!((off - 5.0).abs() < 0.01, "{off}");
+        }
+        // One that passes beside the view, and one behind, do not show.
+        assert!(
+            near.way(at(174.0, 45.0), at(186.0, 49.0), 60.0, 0.0)
+                .is_none()
+        );
+        assert!(
+            wide.way(at(0.0, 10.0), at(10.0, -20.0), 60.0, 0.0)
+                .is_none()
+        );
+        // One that begins behind the watcher shows where it comes into view.
+        assert!(
+            wide.way(at(180.0, 40.0), at(300.0, 10.0), 0.0, 0.0)
+                .is_some()
+        );
     }
 
     #[test]
