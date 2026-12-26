@@ -16,8 +16,8 @@ mod updates;
 pub use geojson::dedupe_city_labels;
 pub use load::{BoundaryLoader, load_boundaries_async};
 pub use osm_tiles::{
-    AdminAreas, AdminLookup, MUNICIPAL_MIN_ZOOM as OSM_MUNICIPAL_MIN_ZOOM, OsmBorderLines,
-    OsmTileView,
+    AdminAreas, AdminLookup, AdminTiles, MUNICIPAL_MIN_ZOOM as OSM_MUNICIPAL_MIN_ZOOM,
+    OsmBorderLines, OsmTileView,
 };
 pub use updates::{BoundarySnapshot, BoundaryUpdates};
 pub type Line = Arc<Vec<(f64, f64)>>;

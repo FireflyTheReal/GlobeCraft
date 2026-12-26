@@ -253,19 +253,15 @@ impl Scene<'_> {
         // They stop short of the stars, where stars show.
         let stars = ((self.sky.faintest - 3.0) / 2.5).clamp(0.0, 1.0) as f32;
         for (figure, [from, to]) in &self.sky.lines {
-            let (Some(from), Some(to)) = (self.then.see(*from, 60.0), self.then.see(*to, 60.0))
-            else {
+            let Some(ends) = self.then.way(*from, *to, 20.0, 5.0 * stars) else {
                 continue;
             };
-            let along = to - from;
-            let short = (5.0 * stars).min(along.length() / 4.0);
-            let step = along.normalized() * short;
             let stroke = if self.is_picked(&InSky::Figure(*figure)) {
                 bold
             } else {
                 faint
             };
-            self.painter.line_segment([from + step, to - step], stroke);
+            self.painter.line_segment(ends, stroke);
         }
     }
 
@@ -538,7 +534,8 @@ impl Scene<'_> {
             };
             let radius = 1.0 + 0.32 * (one.seen.over_faintest as f32).max(0.0);
             let share = if shows { 1.0 } else { 0.35 };
-            if let Some(was) = self.view.see(vector(one.was), 400.0) {
+            let trail = (self.view).way(vector(one.was), vector(one.seen.at), 60.0, 0.0);
+            if let Some([was, at]) = trail {
                 const STEPS: u8 = 8;
                 for step in 0..STEPS {
                     let on = |step: u8| was + (at - was) * (f32::from(step) / f32::from(STEPS));
@@ -561,13 +558,11 @@ impl Scene<'_> {
             let [(from, from_shows), (to, to_shows)] = ends else {
                 continue;
             };
-            let from = self.view.see(vector(*from), 400.0);
-            let to = self.view.see(vector(*to), 400.0);
-            if let (Some(from), Some(to)) = (from, to) {
+            if let Some(way) = self.view.way(vector(*from), vector(*to), 20.0, 0.0) {
                 let bright = *from_shows && *to_shows;
                 let (wide, share) = if bright { (2.0, 0.85) } else { (1.5, 0.3) };
                 let stroke = Stroke::new(wide, PICKED.gamma_multiply(share));
-                self.painter.line_segment([from, to], stroke);
+                self.painter.line_segment(way, stroke);
             }
         }
     }
@@ -604,16 +599,22 @@ impl Scene<'_> {
         };
         let cells = (LAND_STEPS + 1, 2);
         self.painter.add(net(self.view, cells, fine, None));
-        let mut rim = Vec::new();
-        for step in 0..=LAND_STEPS {
-            let at = Direction {
+        let mut rim: Vec<Pos2> = Vec::new();
+        let edge_at = |step: usize| {
+            vector(Direction {
                 bearing: bearing(step),
                 up: height(step),
+            })
+        };
+        for step in 0..LAND_STEPS {
+            let way = (self.view).way(edge_at(step), edge_at(step + 1), 200.0, 0.0);
+            let Some([from, to]) = way else {
+                continue;
             };
-            match self.view.see(vector(at), 200.0) {
-                Some(at) => rim.push(at),
-                None => self.rim(std::mem::take(&mut rim)),
+            if rim.last().is_none_or(|last| last.distance(from) > 0.1) {
+                self.rim(std::mem::replace(&mut rim, vec![from]));
             }
+            rim.push(to);
         }
         self.rim(rim);
     }

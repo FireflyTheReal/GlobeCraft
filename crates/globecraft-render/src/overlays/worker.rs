@@ -33,9 +33,19 @@ pub struct OverlayGround {
     /// again (imagery tiles do not).
     pub generation: u64,
 }
+/// Which name a prepared label writes.
+#[derive(Clone, Debug)]
+pub enum PreparedName {
+    /// By its place in the boundaries' labels.
+    Listed(usize),
+    /// One held in view, away from its own place.
+    Held(Box<globecraft_data::boundaries::MapLabel>),
+}
+
+#[derive(Clone, Debug)]
 pub struct PreparedLabel {
     pub position: Pos2,
-    pub source_index: usize,
+    pub name: PreparedName,
 }
 pub struct OverlayGeometry {
     pub view: OverlayView,
@@ -45,6 +55,16 @@ pub struct OverlayGeometry {
     pub grid_labels: Vec<super::grid::GridLabel>,
 }
 impl OverlayGeometry {
+    /// The name a prepared label writes.
+    pub fn name<'n>(
+        &'n self,
+        label: &'n PreparedLabel,
+    ) -> &'n globecraft_data::boundaries::MapLabel {
+        match &label.name {
+            PreparedName::Listed(index) => &self.data.labels[*index],
+            PreparedName::Held(label) => label,
+        }
+    }
     pub fn matches(&self, view: OverlayView, data: &Arc<BoundaryData>) -> bool {
         self.view == view && Arc::ptr_eq(&self.data, data)
     }
@@ -122,7 +142,10 @@ impl OverlayPreparer {
             .into_iter()
             .map(|label| PreparedLabel {
                 position: label.position,
-                source_index: label.source_index,
+                name: match label.source_index {
+                    Some(index) => PreparedName::Listed(index),
+                    None => PreparedName::Held(Box::new(label.label.into_owned())),
+                },
             })
             .collect();
         let grid_labels = request.view.grid_step_deg.map_or_else(Vec::new, |step| {
@@ -329,7 +352,7 @@ mod tests {
         );
         let labels = project_labels(&projection, &data);
         assert_eq!(geometry.labels[0].position, labels[0].position);
-        assert_eq!(geometry.labels[0].source_index, labels[0].source_index);
+        assert_eq!(geometry.name(&geometry.labels[0]).en, labels[0].label.en);
 
         let mut preparer = OverlayPreparer::default();
         let first = preparer.prepare(OverlayInput {

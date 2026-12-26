@@ -6,9 +6,11 @@ use globecraft_data::boundaries::{
     STATE_BIG_VISIBLE_MAX_ALTITUDE_KM,
 };
 use globecraft_data::settings::map_style::{DashStyle, LineType, MapStyle};
+use std::borrow::Cow;
 use std::collections::HashMap;
 pub mod clusters;
 pub mod grid;
+mod held;
 mod labels;
 mod occlusion;
 pub use occlusion::{DepthMap, TerrainVisibility, project_unhidden, take_counts};
@@ -21,7 +23,7 @@ pub use labels::{LabelIndex, LabelSpace, LabelSpaceKey, PlacedLabels};
 pub use spatial::{BoundaryIndex, VisibleBoundaries};
 pub use worker::{
     OverlayGeometry, OverlayGround, OverlayInput, OverlayPreparer, OverlayView, OverlayWorker,
-    PreparedLabel,
+    PreparedLabel, PreparedName,
 };
 const SIMPLIFY_BORDER_ALTITUDE_KM: f64 = 1500.0;
 const MIN_BORDER_SEGMENT_POINTS: f32 = 1.4;
@@ -519,11 +521,16 @@ fn night_runs(line: &[(f64, f64)], sun: glam::DVec3) -> Vec<std::ops::RangeInclu
     }
     runs
 }
+/// A name that may be shown: its kind's order, its rank, where, what, and its place in
+/// the boundaries' labels.
+type Candidate<'a> = (u8, u8, Pos2, Cow<'a, MapLabel>, Option<usize>);
 
 pub struct ProjectedLabel<'a> {
     pub position: Pos2,
-    pub label: &'a MapLabel,
-    pub source_index: usize,
+    pub label: Cow<'a, MapLabel>,
+    /// Its place in the boundaries' labels; `None` for one held in view away from its
+    /// place (`held`).
+    pub source_index: Option<usize>,
 }
 /// Whether a country's name may render: the country must span at least
 /// `COUNTRY_LABEL_MIN_EXTENT_PX` on screen, so dots never carry names.
@@ -578,7 +585,21 @@ pub fn project_labels<'a>(
     let (basis, rect) = (view.basis, view.rect);
     let visibility = TerrainVisibility::new(basis, view.ground)
         .map(|visibility| visibility.with_depth(view.depth, rect));
-    let mut cands: Vec<(u8, u8, Pos2, &MapLabel, usize)> = Vec::new();
+    let prio = |kind: LabelKind| match kind {
+        LabelKind::Country => 0,
+        LabelKind::State => 1,
+        LabelKind::City => 2,
+    };
+    let held = held::names(view, boundaries);
+    let is_held = |label: &MapLabel| {
+        held.iter().any(|one| {
+            let near = |a: f64, b: f64| (a - b).abs() < 2.0 * SAME_NAME_DEG;
+            let place = near(one.label.lat, label.lat) && near(one.label.lon, label.lon);
+            one.label.kind == label.kind && one.label.en == label.en && place
+        })
+    };
+    let reach = held::reach(rect);
+    let mut cands: Vec<Candidate<'a>> = Vec::new();
     for (source_index, label) in boundaries.labels.iter().enumerate() {
         // States are gated entirely here because their threshold is the app's
         // user-tunable setting; `visible_at` only knows the shipped default.
@@ -604,20 +625,28 @@ pub fn project_labels<'a>(
         }
         // On screen first: the line-of-sight test is the expensive part.
         if let Some(pos) = basis.project(view.surface(label.lat, label.lon), rect)
-            && rect.contains(pos)
+            && reach.contains(pos)
+            && !is_held(label)
             && visibility
                 .as_ref()
                 .is_none_or(|visibility| visibility.visible(label.lat, label.lon))
         {
-            let prio = match label.kind {
-                LabelKind::Country => 0,
-                LabelKind::State => 1,
-                LabelKind::City => 2,
-            };
-            cands.push((prio, label.rank, pos, label, source_index));
+            let label_of = Cow::Borrowed(label);
+            cands.push((
+                prio(label.kind),
+                label.rank,
+                pos,
+                label_of,
+                Some(source_index),
+            ));
         }
     }
-    cands.sort_by_key(|c| (c.0, c.1));
+    cands.extend(held.into_iter().map(|one| {
+        let kind = prio(one.label.kind);
+        (kind, 0, one.position, Cow::Owned(one.label), None)
+    }));
+    // The held ones before the others of their kind: they tell where one is.
+    cands.sort_by_key(|c| (c.0, c.4.is_some(), c.1));
     // A tile's place name is skipped where a label already shown carries the same name
     // nearby (the city from Natural Earth), or an earlier copy of the place (an island
     // tagged as both a point and an outline).
@@ -773,7 +802,8 @@ mod tests {
             ground: None,
             depth: None,
         };
-        let names: Vec<(&str, u8)> = project_labels(&view, &data)
+        let labels = project_labels(&view, &data);
+        let names: Vec<(&str, u8)> = labels
             .iter()
             .map(|projected| (projected.label.en.as_str(), projected.label.rank))
             .collect();
