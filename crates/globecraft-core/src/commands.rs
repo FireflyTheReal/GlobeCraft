@@ -916,7 +916,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "planet",
         Space,
         View,
-        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","mercury","venus","mars","vesta","ceres","jupiter","io","europa","ganymede","callisto","saturn","mimas","enceladus","tethys","dione","rhea","titan","iapetus","custom"]}},"required":["body"]}"#
+        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","mercury","venus","mars","vesta","ceres","jupiter","io","europa","ganymede","callisto","saturn","mimas","enceladus","tethys","dione","rhea","titan","iapetus","uranus","miranda","ariel","umbriel","titania","oberon","neptune","triton","pluto","charon","custom"]}},"required":["body"]}"#
     ),
     command!(
         "world.find",

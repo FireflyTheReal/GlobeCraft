@@ -169,7 +169,10 @@ impl App {
                         && layer
                             .and_then(MapLayer::parent)
                             .is_none_or(|parent| self.layer(parent)),
-                    checked: layer.is_some_and(|l| self.layer(l)),
+                    checked: match layer {
+                        Some(MapLayer::PlaceLabels) if !earth => self.settings.layers.world_names,
+                        layer => layer.is_some_and(|l| self.layer(l)),
+                    },
                 }
             }
             "data.show" => on(params
@@ -227,6 +230,11 @@ impl App {
             "space.show" => CommandState {
                 enabled: self.space.open,
                 checked: str_param(params, "what").is_some_and(|what| self.space.is_shown(what)),
+            },
+            "space.find" => CommandState {
+                enabled: true,
+                checked: self.space.open
+                    && str_param(params, "name").is_some_and(|name| self.space.is_picked(name)),
             },
             "space.select" | "space.look" => CommandState {
                 enabled: self.space.open,

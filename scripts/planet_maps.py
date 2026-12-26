@@ -2,8 +2,8 @@
 
 Run: python3 scripts/planet_maps.py FOLDER
 
-FOLDER holds what the README names: moon.tif, moon-heights.tif, mars.jpg, jupiter.jpg and
-saturn.jpg. Needs numpy and OpenCV."""
+FOLDER holds what the README names: moon.tif, moon-heights.tif, mars.jpg,
+jupiter_map_css_plus_juno_bj.png and 8k_saturn.jpg. Needs numpy and OpenCV."""
 import os, sys
 import cv2
 import numpy as np
@@ -38,10 +38,9 @@ told = lambda slope: np.clip(128 + 127 * np.sign(slope) * np.sqrt(np.minimum(abs
 slopes = np.dstack([np.full_like(east, 128), told(north), told(east)]).astype(np.uint8)
 write("moon-slopes.webp", slopes, 60)
 
-write("jupiter.webp", smaller(read("jupiter.jpg"), 2048), 80)
-# The mosaic of violet and red pictures, nearer to what the eye sees.
-mars = read("mars.jpg").astype(np.float32) * np.array([0.72, 0.98, 1.22])
-write("mars.webp", np.clip(mars, 0, 255).astype(np.uint8), 82)
-# Saturn's bands are the same all round.
-bands = cv2.GaussianBlur(read("saturn.jpg").astype(np.float32).mean(1, keepdims=True), (1, 9), 0)
-write("saturn.webp", cv2.resize(bands.astype(np.uint8), (8, 512), interpolation=cv2.INTER_AREA), 95)
+# Björn Jónsson's map, turned so that the Great Red Spot is where `close_up` expects it.
+jupiter = smaller(read("jupiter_map_css_plus_juno_bj.png"), 2048)
+write("jupiter.webp", np.roll(jupiter, -992, axis=1), 82)
+# Tianwen-1's true colours: a cut of the whole (scripts/world_maps.py tells from where).
+write("mars.webp", smaller(read("mars.jpg"), 2048), 80)
+write("saturn.webp", smaller(read("8k_saturn.jpg"), 2048), 84)

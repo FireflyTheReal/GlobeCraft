@@ -2,8 +2,8 @@
 //! Each group shows at most one large button and two columns of small ones; its other
 //! tools are in the group's menu (`tools::EXTRAS`). A set of choices is one button.
 use super::widgets::{
-    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_item_with, small,
-    small_menu, small_with,
+    Choice, Look, big, big_with, big_with_menu, choice_big, col, group, menu_big, menu_item_with,
+    small, small_menu, small_with,
 };
 use crate::app::App;
 use eframe::egui::{self, Ui};
@@ -454,6 +454,17 @@ impl App {
             lang.text("space-title"),
             |ui, app| {
                 big(ui, app, "world.solarSystem", json!({}));
+                let small: Vec<(String, String)> = app.small_worlds();
+                let choices: Vec<Choice> = (small.iter())
+                    .map(|(id, name)| Choice {
+                        id: "space.find",
+                        params: json!({"name": id}),
+                        icon: "asteroid",
+                        label: name,
+                    })
+                    .collect();
+                let look = ("asteroid", lang.text("ribbon-small-worlds"));
+                menu_big(ui, app, look, lang.text("space-true-shapes"), &choices);
                 for pair in [
                     [("orbits", "orbit"), ("names", "label")],
                     [("asteroids", "asteroid"), ("comets", "comet")],

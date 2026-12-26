@@ -39,12 +39,21 @@ fn known(body: Body) -> (f64, f64) {
         Body::Rhea => (0.264, 108.5),
         Body::Titan => (1.35, 382.7),
         Body::Iapetus => (0.223, 1_917.0),
+        Body::Uranus => (8.87, 17.24),
+        Body::Miranda => (0.079, 33.9),
+        Body::Ariel => (0.269, 60.5),
+        Body::Umbriel => (0.2, 99.5),
+        Body::Titania => (0.367, 208.9),
+        Body::Oberon => (0.346, 323.1),
+        Body::Neptune => (11.15, 16.11),
+        Body::Triton => (0.779, 141.0),
+        Body::Pluto | Body::Charon => (if body == Body::Pluto { 0.62 } else { 0.288 }, 153.3),
         Body::Earth | Body::Custom => (EARTH_GRAVITY, 24.0),
     }
 }
 
 /// The worlds in their groups, by the texts of their headings.
-const GROUPS: [(&str, &[Body]); 4] = [
+const GROUPS: [(&str, &[Body]); 6] = [
     (
         "world-group-near",
         &[
@@ -78,6 +87,21 @@ const GROUPS: [(&str, &[Body]); 4] = [
             Body::Titan,
             Body::Iapetus,
         ],
+    ),
+    (
+        "world-group-uranus",
+        &[
+            Body::Uranus,
+            Body::Miranda,
+            Body::Ariel,
+            Body::Umbriel,
+            Body::Titania,
+            Body::Oberon,
+        ],
+    ),
+    (
+        "world-group-far",
+        &[Body::Neptune, Body::Triton, Body::Pluto, Body::Charon],
     ),
 ];
 
@@ -404,6 +428,8 @@ fn world_article(lang: Lang, body: Body) -> String {
     match body {
         Body::Ceres => lang.text("world-article-ceres").to_owned(),
         Body::Vesta => lang.text("world-article-vesta").to_owned(),
+        Body::Pluto => lang.text("world-article-pluto").to_owned(),
+        Body::Charon => lang.text("world-article-charon").to_owned(),
         _ => {
             let key = match super::moon_index(body) {
                 Some(index) => format!("night-moon-article-{index}"),

@@ -37,19 +37,31 @@ const TERRAIN_FADE_FROM_KM: f64 = 100.0;
 /// height below this altitude and is off above it: the cheapest relief.
 const SHARP_RELIEF_MAX_ALTITUDE_KM: f64 = 150.0;
 
+/// How many times farther the relief of the world shown reaches than the Earth's: as its
+/// mountains stand higher against its size, they are seen from farther off.
+fn reaches() -> f64 {
+    /// From higher up the whole world is seen, and its relief costs without showing.
+    const MOST: f64 = 12.0;
+    let world = globecraft_core::body::shown();
+    let highest = world.relief_m().map_or(0.0, |(_, ceiling)| ceiling);
+    (highest / world.scale() / MAX_TERRAIN_M).clamp(1.0, MOST)
+}
+
 /// The highest camera altitude relief is drawn at, with or without smoothing.
 pub fn relief_max_altitude_km(smooth: bool) -> f64 {
-    if smooth {
-        TERRAIN_MAX_ALTITUDE_KM
-    } else {
-        SHARP_RELIEF_MAX_ALTITUDE_KM
-    }
+    reaches()
+        * if smooth {
+            TERRAIN_MAX_ALTITUDE_KM
+        } else {
+            SHARP_RELIEF_MAX_ALTITUDE_KM
+        }
 }
 
 /// The share of its height relief stands at for a camera `altitude_km` high: 1 up to
 /// `TERRAIN_FADE_FROM_KM`, easing to 0 at `TERRAIN_MAX_ALTITUDE_KM`; without
 /// smoothing, 1 below `SHARP_RELIEF_MAX_ALTITUDE_KM` and 0 above.
 pub fn relief_fade(altitude_km: f64, smooth: bool) -> f32 {
+    let altitude_km = altitude_km / reaches();
     if !smooth {
         return if altitude_km <= SHARP_RELIEF_MAX_ALTITUDE_KM {
             1.0
@@ -141,11 +153,6 @@ pub struct TerrainCfg {
     ceiling_m: f64,
 }
 
-/// The lowest and the highest ground of the other worlds, in metres at the Earth's size
-/// (`globecraft_core::body`): the Moon's 9.1 km deep and Mars's 21.2 km high.
-const WORLDS_FLOOR_M: f64 = -34_000.0;
-const WORLDS_CEILING_M: f64 = 40_200.0;
-
 /// The deepest the ground lies with the Seafloor shown (the Challenger Deep, 10,935 m).
 pub const SEAFLOOR_DEPTH_M: f64 = 11_000.0;
 
@@ -170,7 +177,9 @@ impl TerrainCfg {
     pub fn new(exaggeration: f32, fade: f32) -> Self {
         let (floor_m, ceiling_m) = match globecraft_core::body::shown() {
             globecraft_core::body::Body::Earth => (0.0, MAX_TERRAIN_M),
-            _ => (WORLDS_FLOOR_M, WORLDS_CEILING_M),
+            world => world.relief_m().map_or((0.0, 0.0), |(floor, ceiling)| {
+                (floor / world.scale(), ceiling / world.scale())
+            }),
         };
         Self {
             exaggeration: f64::from(exaggeration.clamp(MIN_EXAGGERATION, MAX_EXAGGERATION))

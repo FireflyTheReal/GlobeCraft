@@ -238,6 +238,8 @@ fn remove_retired_in(root: &Path) -> u64 {
         })
         .unwrap_or(0);
     let removed = std::fs::remove_dir_all(&geo).is_ok();
+    // The other worlds' tiles from before their maps were better (26 Dec 2026).
+    let _ = std::fs::remove_dir_all(root.join("worlds"));
     // Only removed when empty.
     let _ = std::fs::remove_dir(root.join("overture"));
     if removed { freed } else { 0 }

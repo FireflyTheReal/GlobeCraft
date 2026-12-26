@@ -54,7 +54,7 @@ ahead; "visible only" means the source's policy forbids it.
 | Satellite (Esri World Imagery) | `server.arcgisonline.com` | up to 6 at once | prefetch | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
 | Open satellite (Sentinel-2 cloudless 2016) | `tiles.maps.eox.at` | up to 6 at once | prefetch | same as above |
 | Historical imagery (Esri Wayback) | `wayback.maptiles.arcgis.com` | up to 6 at once | prefetch | same as above |
-| Other worlds (NASA Solar System Treks; Mars also Esri's planetary services) | `trek.nasa.gov`, `astro.arcgis.com` | up to 6 at once | prefetch; only while another world is shown | same as above |
+| Other worlds (NASA Solar System Treks; Mars also Esri's planetary services; archives of our own in the map-data release) | `trek.nasa.gov`, `astro.arcgis.com`, `github.com`, `release-assets.githubusercontent.com` | up to 6 at once | prefetch; only while another world is shown | same as above |
 | Streets (OpenStreetMap) | `tile.openstreetmap.org` | up to 2 at once | visible only | same as above |
 | Terrain/Topography (OpenTopoMap) | `tile.opentopomap.org` | up to 2 at once | visible only | same as above |
 | Mapterhorn DEM | `tiles.mapterhorn.com` | up to 6 at once | prefetch | same as above |

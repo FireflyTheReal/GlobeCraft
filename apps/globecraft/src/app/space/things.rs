@@ -1,11 +1,12 @@
 //! What there is in the solar system: the Sun, the planets, their moons, asteroids and
 //! comets, and where each of them stands at a moment.
 use glam::{DMat3, DVec3};
-use globecraft_core::body::{Body, WorldSky};
+use globecraft_core::body::{self, Body, WorldSky};
 use globecraft_core::celestial::{CelestialFrame, SkyBodyKind};
 use globecraft_core::language::Lang;
 use globecraft_core::orbits::{Conic, day_of_unix, ecliptic_from_celestial, unix_of_day};
 use globecraft_core::planets::{self, MOONS};
+use globecraft_data::shapes;
 use globecraft_data::small_bodies::{self, SmallBody};
 use globecraft_render::space_view::KM_PER_AU;
 use std::collections::HashMap;
@@ -29,8 +30,85 @@ pub(super) enum Thing {
     Moon,
     /// Another planet's, by its place in `MOONS`.
     MoonOf(usize),
+    /// A moon of a small body, by its place in `COMPANIONS`.
+    Companion(usize),
     /// An asteroid, a dwarf planet or a comet, by its designation.
     Small(String),
+}
+
+pub(super) const PLUTO: &str = "134340";
+const DIDYMOS: &str = "65803";
+
+/// A moon of a dwarf planet or an asteroid, always over the same side of it.
+pub(super) struct Companion {
+    id: &'static str,
+    host: &'static str,
+    /// The texts of its name and of its article's title.
+    texts: [&'static str; 2],
+    radius_km: f64,
+    period_days: f64,
+}
+
+pub(super) const CHARON: usize = 0;
+pub(super) const COMPANIONS: [Companion; 2] = [
+    Companion {
+        id: "charon",
+        host: PLUTO,
+        texts: ["world-charon", "world-article-charon"],
+        radius_km: 606.0,
+        period_days: 6.387,
+    },
+    // As DART left it.
+    Companion {
+        id: "dimorphos",
+        host: DIDYMOS,
+        texts: ["space-dimorphos", "space-article-dimorphos"],
+        radius_km: 0.075,
+        period_days: 0.473_7,
+    },
+];
+
+/// The colours of the bodies whose shapes are known, as spacecraft saw them, dark ones not
+/// quite as dark as they are.
+fn shape_colour(id: &str) -> Option<[u8; 3]> {
+    Some(match id.trim_start_matches("small:") {
+        "phobos" => [156, 144, 132],
+        "deimos" => [178, 162, 142],
+        "433" => [204, 174, 136],
+        "25143" => [190, 176, 156],
+        "101955" => [128, 131, 136],
+        "486958" => [190, 122, 88],
+        "67P" | "9P" | "103P" => [132, 124, 116],
+        "21" => [176, 170, 162],
+        "16" => [184, 176, 166],
+        "2867" => [206, 196, 180],
+        DIDYMOS | "dimorphos" => [178, 172, 164],
+        _ => return None,
+    })
+}
+
+/// How the bodies stand and turn whose shapes are known: the right ascension and the
+/// declination of the pole, where the prime meridian was at J2000 and how far it turns a
+/// day, degrees (IAU; Shepard 2021 for Psyche; for the last five the pole or the start is
+/// about right or a guess, which looks the same).
+fn spin(designation: &str) -> Option<[f64; 4]> {
+    Some(match designation {
+        "433" => [11.35, 17.22, 326.07, 1_639.388_647],
+        "25143" => [90.53, -66.30, 0.0, 712.143],
+        "101955" => [85.65, -60.17, 140.688, 2_011.164_5],
+        "67P" => [69.54, 64.11, 114.69, 696.543_885],
+        "21" => [52.0, 12.0, 94.0, 1_057.751_5],
+        "2867" => [91.0, -62.0, 321.76, 1_428.099_17],
+        "9P" => [255.0, 64.5, 0.0, 212.06],
+        "486958" => [317.5, -24.9, 0.0, 542.7],
+        "16" => [36.34, 5.96, 0.0, 2_059.16],
+        DIDYMOS => [69.6, -72.7, 0.0, 3_823.0],
+        "dimorphos" => [69.6, -72.7, 0.0, 759.97],
+        "99942" => [88.6, -71.5, 0.0, 282.4],
+        "52246" => [270.0, 66.56, 0.0, 34.4],
+        "103P" => [270.0, 66.56, 0.0, 480.0],
+        _ => return None,
+    })
 }
 
 fn sky_kind(planet: usize) -> Option<SkyBodyKind> {
@@ -63,7 +141,23 @@ impl Thing {
             Self::Planet(planet) => PLANETS[*planet].into(),
             Self::Moon => "moon".into(),
             Self::MoonOf(moon) => MOONS[*moon].name.to_lowercase(),
+            Self::Companion(index) => COMPANIONS[*index].id.into(),
             Self::Small(designation) => format!("small:{designation}"),
+        }
+    }
+
+    /// What a moon goes round, and how long it takes, days.
+    pub(super) fn goes_round(&self) -> Option<(Self, f64)> {
+        match self {
+            Self::Moon => Some((Self::Planet(EARTH), 27.32)),
+            Self::MoonOf(moon) => {
+                Some((Self::Planet(planet_of(*moon)), MOONS[*moon].period_days()))
+            }
+            Self::Companion(index) => {
+                let moon = &COMPANIONS[*index];
+                Some((Self::Small(moon.host.into()), moon.period_days))
+            }
+            _ => None,
         }
     }
 
@@ -80,9 +174,12 @@ impl Thing {
         match id {
             "sun" => Some(Self::Sun),
             "moon" => Some(Self::Moon),
-            _ => planet
-                .map(Self::Planet)
-                .or_else(|| moon().map(Self::MoonOf)),
+            _ => (planet.map(Self::Planet))
+                .or_else(|| moon().map(Self::MoonOf))
+                .or_else(|| {
+                    let mut all = COMPANIONS.iter();
+                    all.position(|moon| moon.id == id).map(Self::Companion)
+                }),
         }
     }
 
@@ -90,6 +187,7 @@ impl Thing {
         match body {
             Body::Ceres => Self::Small("1".into()),
             Body::Vesta => Self::Small("4".into()),
+            Body::Pluto => Self::Small(PLUTO.into()),
             _ => Self::from_id(body.code()).unwrap_or(Self::Planet(EARTH)),
         }
     }
@@ -100,6 +198,7 @@ impl Thing {
             Self::Small(designation) => match designation.as_str() {
                 "1" => Body::Ceres,
                 "4" => Body::Vesta,
+                PLUTO => Body::Pluto,
                 _ => return None,
             },
             _ => Body::from_code(&self.id())?,
@@ -118,6 +217,7 @@ impl Thing {
             }
             Self::Planet(EARTH) => "top-earth".to_owned(),
             Self::MoonOf(moon) => format!("night-moon-name-{moon}"),
+            Self::Companion(index) => COMPANIONS[*index].texts[0].to_owned(),
             _ => format!("night-body-{}", self.id()),
         };
         lang.text(&key).to_owned()
@@ -131,6 +231,7 @@ impl Thing {
             }
             Self::Planet(EARTH) => "space-article-earth".to_owned(),
             Self::MoonOf(moon) => format!("night-moon-article-{moon}"),
+            Self::Companion(index) => COMPANIONS[*index].texts[1].to_owned(),
             _ => format!("night-article-{}", self.id()),
         };
         Some(lang.text(&key).to_owned())
@@ -139,6 +240,9 @@ impl Thing {
     /// Half as wide as it is, km.
     pub(super) fn radius_km(&self, extra: &Extra) -> f64 {
         const UNKNOWN_KM: f64 = 1.0;
+        if let Some(shape) = self.shape() {
+            return shape.reach_km;
+        }
         match self {
             Self::Sun => SUN_RADIUS_KM,
             Self::Planet(EARTH) => globecraft_core::EARTH_RADIUS_KM,
@@ -147,10 +251,26 @@ impl Thing {
             }
             Self::Moon => globecraft_core::celestial::MOON_RADIUS_KM,
             Self::MoonOf(moon) => MOONS[*moon].radius_km,
+            Self::Companion(index) => COMPANIONS[*index].radius_km,
             Self::Small(designation) => (extra.small(designation))
                 .and_then(SmallBody::size_km)
                 .map_or(UNKNOWN_KM, |(km, _)| km / 2.0),
         }
+    }
+
+    /// Its true shape, if it is no ball and was measured.
+    pub(super) fn shape(&self) -> Option<&'static shapes::Shape> {
+        match self {
+            Self::Small(designation) => shapes::of(designation),
+            Self::MoonOf(_) | Self::Companion(_) => shapes::of(&self.id()),
+            _ => None,
+        }
+    }
+
+    /// Those whose true shapes are known, the better known first.
+    pub(super) fn with_shapes() -> impl Iterator<Item = Self> {
+        (shapes::NAMES.iter())
+            .map(|name| Self::from_id(name).unwrap_or_else(|| Self::Small((*name).to_owned())))
     }
 
     /// How much shorter it is from pole to pole than across its equator, as a share.
@@ -166,6 +286,9 @@ impl Thing {
 
     /// The colour of its dot, and of its globe without a map.
     pub(super) fn colour(&self) -> [u8; 3] {
+        if let Some(colour) = self.shape().and_then(|_| shape_colour(&self.id())) {
+            return colour;
+        }
         match self {
             Self::Sun => [255, 236, 190],
             Self::Planet(planet) => [
@@ -178,7 +301,7 @@ impl Thing {
                 [164, 222, 228],
                 [96, 142, 242],
             ][*planet],
-            Self::Moon | Self::MoonOf(_) => [190, 188, 184],
+            Self::Moon | Self::MoonOf(_) | Self::Companion(_) => [190, 188, 184],
             Self::Small(_) => [196, 172, 134],
         }
     }
@@ -199,13 +322,25 @@ impl Thing {
                 Some(kind) => planets::body_from_celestial(kind, frame.days()),
                 None => DMat3::IDENTITY,
             },
-            _ => (self.world())
-                .and_then(|world| WorldSky::over(world, unix))
-                .map_or(DMat3::IDENTITY, |sky| {
-                    sky.celestial_from_fixed().transpose()
-                }),
+            _ => self.turned(unix, frame.days()),
         };
         fixed_from_celestial * celestial_from_ecliptic
+    }
+
+    /// From the celestial axes to its own, for what is no planet.
+    fn turned(&self, unix: f64, days: f64) -> DMat3 {
+        if let Some(sky) = (self.world()).and_then(|world| WorldSky::over(world, unix)) {
+            return sky.celestial_from_fixed().transpose();
+        }
+        let spin = match self {
+            Self::MoonOf(moon) => return body::facing_its_planet(&MOONS[*moon], days),
+            Self::Small(designation) => spin(designation),
+            Self::Companion(_) => spin(&self.id()),
+            _ => None,
+        };
+        spin.map_or(DMat3::IDENTITY, |[ascension, declination, start, a_day]| {
+            body::turned_by(ascension, declination, start + a_day * days)
+        })
     }
 }
 
@@ -303,6 +438,17 @@ impl Heavens {
             Thing::Planet(planet) => self.planets[*planet],
             Thing::Moon => self.moon,
             Thing::MoonOf(moon) => self.moons[*moon],
+            Thing::Companion(index) => {
+                const DIMORPHOS_KM: f64 = 1.19;
+                let host = Thing::Small(COMPANIONS[*index].host.into());
+                let beside = if *index == CHARON {
+                    body::charon_from_pluto_km(self.day)
+                } else {
+                    // Its prime meridian looks at its host.
+                    thing.turned(unix_of_day(self.day), self.day).row(0) * -DIMORPHOS_KM
+                };
+                self.place(&host, extra) + ecliptic_from_celestial() * beside / KM_PER_AU
+            }
             Thing::Small(designation) => (extra.small(designation))
                 .map_or(DVec3::ZERO, |body| body.orbit.position_au(self.day)),
         }
@@ -347,7 +493,8 @@ pub(super) fn search(typed: &str, lang: Lang, extra: &Extra) -> Vec<Thing> {
     let worlds = std::iter::once(Thing::Sun)
         .chain((0..PLANETS.len()).map(Thing::Planet))
         .chain([Thing::Moon])
-        .chain((0..MOONS.len()).map(Thing::MoonOf));
+        .chain((0..MOONS.len()).map(Thing::MoonOf))
+        .chain((0..COMPANIONS.len()).map(Thing::Companion));
     let mut found: Vec<Thing> = worlds
         .filter(|thing| {
             let names = [thing.name(lang, extra), thing.name(Lang::En, extra)];
@@ -373,6 +520,41 @@ mod tests {
 
     /// 26 December 2026, 0:00 UTC.
     const UNIX: f64 = 1_798_243_200.0;
+
+    #[test]
+    fn what_has_a_shape_is_known_and_turns() {
+        let extra = Extra::default();
+        for thing in Thing::with_shapes() {
+            let name = thing.name(Lang::En, &extra);
+            assert_ne!(
+                thing.id(),
+                format!("small:{name}"),
+                "not among the small bodies"
+            );
+            assert!(thing.radius_km(&extra) > 0.05);
+            let turned = |unix| thing.fixed_from_ecliptic(unix).x_axis;
+            let hour = turned(1.8e9).distance(turned(1.8e9 + 3_600.0));
+            assert!(hour > 1e-3, "{name} {hour}");
+        }
+        // Phobos and Dimorphos keep to their hosts.
+        let heavens = Heavens::at(1.8e9).unwrap();
+        for (id, km) in [
+            ("phobos", 9_375.0),
+            ("charon", 19_596.0),
+            ("dimorphos", 1.19),
+        ] {
+            let thing = Thing::from_id(id).unwrap();
+            let (host, _) = thing.goes_round().unwrap();
+            let far = heavens
+                .place(&thing, &extra)
+                .distance(heavens.place(&host, &extra));
+            assert!(
+                (far * KM_PER_AU / km - 1.0).abs() < 0.03,
+                "{id} {}",
+                far * KM_PER_AU
+            );
+        }
+    }
 
     #[test]
     fn the_planets_stand_where_jpl_has_them() {
@@ -427,7 +609,10 @@ mod tests {
         assert_eq!(search("Erde", Lang::De, &extra)[0], Thing::Planet(EARTH));
         assert_eq!(search("apophis", Lang::En, &extra)[0].id(), "small:99942");
         assert_eq!(Thing::of_world(Body::Vesta).world(), Some(Body::Vesta));
-        assert_eq!(Thing::Planet(6).world(), None);
+        for body in [Body::Uranus, Body::Pluto, Body::Charon, Body::Triton] {
+            assert_eq!(Thing::of_world(body).world(), Some(body));
+        }
+        assert_eq!(Thing::Small("433".into()).world(), None);
         assert!((Thing::Small("4".into()).radius_km(&extra) - 261.0).abs() < 2.0);
     }
 

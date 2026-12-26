@@ -1,8 +1,9 @@
 # Other worlds
 
-The Moon, Mars, Mercury, Venus, Ceres, Vesta, Jupiter, Saturn and 11 of their moons as
-globes one can fly over, with the camera, the ruler and the timeline of the Earth's
-(desktop plan, steps 2 and 6).
+29 worlds as globes one can fly over, with the camera, the ruler and the timeline of the
+Earth's: the Moon, the planets, Pluto and Charon, Ceres and Vesta, and the large moons of
+Jupiter, Saturn, Uranus and Neptune (desktop plan, steps 2 and 6). Worlds that are no balls
+(Phobos, Bennu, comet 67P) have their true shapes in the [solar system](SOLAR_SYSTEM.md).
 
 ## Going there
 
@@ -11,16 +12,33 @@ globes one can fly over, with the camera, the ruler and the timeline of the Eart
 - Each world is found again as it was left: its camera and what was measured on it.
 - View links carry the world (`&world=mars`).
 
-## What it shows
+## The maps
 
-| What | From |
-| --- | --- |
-| Imagery: the Moon 100 m, Mars 5 m (coloured by Viking), Mercury 166 m, Ceres, Vesta and the moons 100 m to 4 km a pixel | NASA Solar System Treks, Esri's planetary services |
-| Relief: the Moon 330 m, Mars 160 m between heights | NASA LOLA, MOLA and HRSC |
-| 15,543 names in the size of what they name | IAU, USGS |
-| 44 landing sites, from Luna 9 to Blue Ghost and Athena | the missions' publications |
-| Saturn's rings | `core::rings`, from Cassini's UVIS |
-| The Sun, and the Earth in the Moon's sky | `core::body::WorldSky` |
+| World | Imagery, metres a pixel | Heights, metres between two |
+| --- | --- | --- |
+| Moon | 100 (LRO), then 10 (Chang'e 2) | 330 (LOLA) |
+| Mars | 330 in true colour (Tianwen-1), then 5 (CTX) | 160 (MOLA, HRSC) |
+| Venus | 4,600, then 75 (Magellan's radar, both looks) | 4,600 |
+| Mercury | 940 in colour, then 230 (MESSENGER) | 940 |
+| Ceres | 45 (Dawn) | 180 |
+| Vesta | 25 (Dawn) | 100 |
+| Jupiter | 27 km (Cassini, the poles from Juno) | |
+| Io, Europa, Ganymede, Callisto | 700, 600, 500, 900 (Galileo, Voyager, Juno) | |
+| Mimas, Enceladus, Tethys, Dione, Rhea, Iapetus | 100 to 600, in colour (Cassini) | Enceladus 1,500 |
+| Titan | 500 (Cassini, near infrared) | |
+| Triton | 520 (Voyager 2) | |
+| Pluto, Charon | 230 (New Horizons) | 460, 230 |
+| Uranus' moons | 1 to 3 km (Voyager 2) | |
+| Saturn, Uranus, Neptune | a picture that comes with the app | |
+
+What no spacecraft has seen (the north of Uranus' moons and of Triton, the south of Pluto
+and Charon) is one plain, darker tone, and flat. The colours of Saturn's moons, Io, Mercury
+and Pluto reach into violet or infrared light and are drawn paler than their maps have
+them; those of Venus are a scale for how strongly the ground sends the radar back.
+
+Also there: 15,735 names in the size of what they name (IAU, USGS), 44 landing sites from
+Luna 9 to Blue Ghost and Athena, Saturn's rings (`core::rings`), the Sun, and the Earth in
+the Moon's sky (`core::body::WorldSky`).
 
 A name clicked is told in the World tab: what it is, how large, after whom it is named,
 how high the Sun stands there and the beginning of its Wikipedia article. The tab also
@@ -31,7 +49,7 @@ finds places by name, as the search box does while another world is shown.
 **Day and night** (World tab) lights the world as the Sun does at the timeline's time.
 It is off at first: without cities and air a night side is black.
 
-Without a network the Moon and Mars show the coarse maps that come with the app.
+Without a network every world shows the coarse picture that comes with the app.
 
 ## How it works
 
@@ -42,12 +60,24 @@ from maps in latitude and longitude, once, and keeps them in the tile cache; the
 key's release is the world. Layers that belong to the Earth stay off
 (`app::worlds::shows`).
 
-The Moon's heights are an archive of our own in the `map-data` release
-(`scripts/moon_heights.py`); while it is not there the Moon is smooth.
-`GLOBECRAFT_MOON_HEIGHTS` names another address to try one. Names and landing sites come
-from `scripts/world_names.py`.
+`tiles/worlds/maps.rs` is the table of the maps. Where a finer map is laid over a coarse
+one it tells only what is finer: how bright the ground is on the whole, and its colour,
+stay the coarse map's, so that the edges between pictures do not show. Where it has gaps
+the next one is asked.
+
+Relief is drawn from as far away as the mountains are high against their world: from
+200 km over the Earth, and from up to twelve times as far (in the Earth's measure) over
+Vesta.
+
+What nobody serves as tiles comes from archives of our own in the `map-data` release:
+`scripts/moon_heights.py` and `scripts/world_maps.py` make them, the workflows "Moon
+heights" and "World maps" publish them. While one is not there, the next best map is
+drawn. `GLOBECRAFT_WORLD_MAPS` names a folder to take them from instead. The pictures that
+come with the app are from `scripts/world_pictures.py` and `scripts/planet_maps.py`, names
+and landing sites from `scripts/world_names.py`.
 
 ## Not there
 
-Uranus, Neptune, Pluto and their moons have no globes; Jupiter and Saturn show the clouds
-of one day. Placemarks, tours and offline regions are the Earth's.
+Heights of the moons but for ours, Enceladus and Charon; Saturn's small moons. Jupiter,
+Saturn, Uranus and Neptune show the clouds of one time. Placemarks, tours and offline
+regions are the Earth's.

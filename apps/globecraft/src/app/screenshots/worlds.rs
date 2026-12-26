@@ -54,7 +54,7 @@ fn other_worlds_screenshots() {
         ThemePreference::Light,
         &[
             ("mercury", &[]),
-            ("venus", &[]),
+            ("venus", &["Maat Mons", "Mead"]),
             ("ceres", &["Occator"]),
             ("vesta", &[]),
             ("jupiter", &[]),
@@ -76,6 +76,30 @@ fn other_worlds_screenshots() {
 
 #[test]
 #[ignore = "manual: needs the network and writes pictures"]
+fn farthest_worlds_screenshots() {
+    let Some(dir) = folder() else {
+        return;
+    };
+    pictures(
+        &dir,
+        ThemePreference::Dark,
+        &[
+            ("uranus", &[]),
+            ("miranda", &["Inverness Corona"]),
+            ("ariel", &[]),
+            ("umbriel", &[]),
+            ("titania", &[]),
+            ("oberon", &[]),
+            ("neptune", &[]),
+            ("triton", &[]),
+            ("pluto", &["Sputnik Planitia", "Wright Mons"]),
+            ("charon", &["Dorothy"]),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
 fn relief_and_rings_screenshots() {
     let Some(dir) = folder() else {
         return;
@@ -87,6 +111,26 @@ fn relief_and_rings_screenshots() {
         (
             "moon",
             json!({"lat": -43.0, "lon": -11.2, "altitude_km": 70, "tilt_deg": 72, "heading_deg": 20}),
+        ),
+        (
+            "vesta",
+            json!({"lat": -60.0, "lon": -60.0, "altitude_km": 1_500, "tilt_deg": 55, "heading_deg": 180}),
+        ),
+        (
+            "pluto",
+            json!({"lat": -2.0, "lon": 176.0, "altitude_km": 500, "tilt_deg": 68, "heading_deg": 200}),
+        ),
+        (
+            "ceres",
+            json!({"lat": -14.0, "lon": -43.5, "altitude_km": 200, "tilt_deg": 72, "heading_deg": 0}),
+        ),
+        (
+            "mercury",
+            json!({"lat": 27.0, "lon": 160.0, "altitude_km": 400, "tilt_deg": 65, "heading_deg": 0}),
+        ),
+        (
+            "venus",
+            json!({"lat": -2.5, "lon": -165.5, "altitude_km": 150, "tilt_deg": 72, "heading_deg": 0}),
         ),
         (
             "mars",
@@ -143,5 +187,18 @@ fn the_ground_has_its_height_on_the_moon() {
             app.relief_exaggeration(),
         );
         save(&mut h, &dir, &format!("tycho-{index}"));
+    }
+}
+
+#[test]
+fn nothing_of_the_earths_map_shows_on_another_world() {
+    let mut h = harness(ThemePreference::Dark);
+    run(&mut h, "world.body", json!({"body": "neptune"}));
+    let app = h.state_mut();
+    for layer in globecraft_core::layers::MapLayer::ALL {
+        assert!(
+            !app.layer(layer) || crate::app::worlds::shows(layer),
+            "{layer:?}"
+        );
     }
 }

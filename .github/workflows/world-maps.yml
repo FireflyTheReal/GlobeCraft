@@ -1,0 +1,66 @@
+name: World maps
+
+# Makes the maps and heights of other worlds nobody serves as tiles (scripts/world_maps.py)
+# and publishes them into the one `map-data` pre-release as `globecraft-<name>.pmtiles`.
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: 'Which, as a JSON list'
+        type: string
+        default: '["heights-mercury","heights-venus","heights-ceres","heights-vesta","heights-enceladus","heights-pluto","heights-charon","map-pluto","map-charon","map-triton","map-titan","map-jupiter","map-mars"]'
+      publish:
+        description: 'Publish the files into the map-data release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: map-data-world-maps
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        name: ${{ fromJSON(inputs.names) }}
+    env:
+      FILE: globecraft-${{ matrix.name }}.pmtiles
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the tools
+        run: pip install numpy==2.5.3 rasterio==1.5.2 opencv-python-headless==5.0.0.93 pmtiles==3.4.1
+      - name: Make the file
+        run: python3 scripts/world_maps.py '${{ matrix.name }}' --keep "$RUNNER_TEMP"
+      - name: Check it
+        run: |
+          sha256sum "$FILE"
+          python3 - <<'PY'
+          import os, zlib
+          from pmtiles.reader import MmapSource, Reader
+          with open(os.environ["FILE"], "rb") as file:
+              reader = Reader(MmapSource(file))
+              head = reader.header()
+              finest = head["max_zoom"]
+              # Two tiles across and one down at the map's level 0, the archive's 1.
+              tiles = sum(2 * 4 ** level for level in range(finest))
+              assert head["addressed_tiles_count"] == tiles, (head["addressed_tiles_count"], tiles)
+              rows, columns = 2 ** (finest - 1), 2 ** finest
+              for x, y in [(0, 0), (columns - 1, rows - 1), (columns // 2, rows // 2)]:
+                  tile = reader.get(finest, x, y)
+                  if tile[:4] == b"GCH1":
+                      assert len(zlib.decompress(tile[4:], -15)) == 512 * 512 * 4
+                  else:
+                      assert tile[:4] == b"RIFF" and tile[8:12] == b"WEBP", (x, y)
+          PY
+      - name: Publish into the map data release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload map-data --repo "$GITHUB_REPOSITORY" --clobber "$FILE"

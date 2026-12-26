@@ -20,7 +20,7 @@ use globecraft_render::space_view::{KM_PER_AU, SpaceView};
 use painter::{Scene, Shows, SpacePainter};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use things::{EARTH, Extra, Heavens, SATURN, Thing, planet_of, search};
+use things::{EARTH, Extra, Heavens, SATURN, Thing, search};
 
 const TURN_DEG_PER_POINT: f64 = 0.28;
 const ZOOM_PER_POINT: f64 = 0.0032;
@@ -127,14 +127,15 @@ impl Space {
     /// The nearest the eye may come to something, au.
     fn nearest(&self, thing: &Thing) -> f64 {
         let radius = thing.radius_km(&self.extra) / KM_PER_AU;
-        (radius * 1.6).max(2e-8)
+        let least = if thing.shape().is_some() { 0.0 } else { 2e-8 };
+        (radius * 1.6).max(least)
     }
 
     /// From how far something is seen well, au.
     fn fits(&self, thing: &Thing) -> f64 {
         match thing {
             // Its dot would tell nothing: some of the way round it does.
-            Thing::Small(_) if thing.world().is_none() => 0.6,
+            Thing::Small(_) if thing.world().is_none() && thing.shape().is_none() => 0.6,
             _ => thing.radius_km(&self.extra) / KM_PER_AU * FROM_RADII,
         }
     }
@@ -149,6 +150,11 @@ impl Space {
             to_distance: distance.clamp(nearest, FARTHEST_AU),
             turns: None,
         });
+    }
+
+    /// Whether what is picked has this name in commands.
+    pub(super) fn is_picked(&self, id: &str) -> bool {
+        self.picked.as_ref().is_some_and(|thing| thing.id() == id)
     }
 
     /// Whether something is drawn beside the planets (`space.show`'s words).
@@ -168,8 +174,8 @@ impl Space {
         const OVER_DEG: f64 = 14.0;
         let distance = self.fits(&thing);
         let place = (self.heavens.as_ref()).map(|(_, heavens)| heavens.place(&thing, &self.extra));
-        let globe =
-            thing != Thing::Sun && (thing.world().is_some() || !matches!(thing, Thing::Small(_)));
+        let shown_near = thing.world().is_some() || thing.shape().is_some();
+        let globe = thing != Thing::Sun && (shown_near || !matches!(thing, Thing::Small(_)));
         let unix = self.heavens.as_ref().map_or(0.0, |(unix, _)| *unix);
         let north = thing.fixed_from_ecliptic(unix).transpose().z_axis;
         let saturn = thing == Thing::Planet(SATURN);
@@ -334,6 +340,13 @@ impl Space {
 }
 
 impl App {
+    /// The bodies whose true shapes are known: their names in commands and in words.
+    pub(super) fn small_worlds(&self) -> Vec<(String, String)> {
+        Thing::with_shapes()
+            .map(|thing| (thing.id(), thing.name(self.lang, &self.space.extra)))
+            .collect()
+    }
+
     /// Opens the solar system from the world shown, as it is seen now, and draws back.
     fn open_space(&mut self) {
         self.flat_earth.open = false;
@@ -353,10 +366,10 @@ impl App {
         space.distance = thing.radius_km(&space.extra) / KM_PER_AU * radii.max(2.0);
         let away = match &thing {
             Thing::Planet(EARTH) | Thing::Moon => EARTH_AND_MOON_AU,
-            Thing::MoonOf(moon) => {
-                // Its planet comes into view.
-                let planet = Thing::Planet(planet_of(*moon));
-                planet.radius_km(&space.extra) / KM_PER_AU * 14.0
+            Thing::MoonOf(_) | Thing::Companion(_) => {
+                // What it goes round comes into view.
+                let host = thing.goes_round().map(|(host, _)| host).unwrap_or_default();
+                host.radius_km(&space.extra) / KM_PER_AU * 14.0
             }
             Thing::Planet(_) => space.distance * 9.0,
             _ => space.distance * 4.0,
@@ -408,10 +421,13 @@ impl App {
                 if !self.space.open {
                     self.open_space();
                 }
+                let known = Thing::from_id(&p.name).filter(|thing| match thing {
+                    Thing::Small(designation) => self.space.extra.small(designation).is_some(),
+                    _ => true,
+                });
                 let found = search(&p.name, self.lang, &self.space.extra);
-                let thing = found
-                    .into_iter()
-                    .next()
+                let thing = known
+                    .or_else(|| found.into_iter().next())
                     .or_else(|| self.pass_named(&p.name))
                     .ok_or_else(|| format!("nothing in the solar system is called {}", p.name))?;
                 self.space.picked = Some(thing.clone());

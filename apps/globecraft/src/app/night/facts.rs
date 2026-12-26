@@ -22,6 +22,7 @@ const RINGS_REACH: f64 = 2.27;
 /// How far each moon of `MOONS` gets from its planet at most, minutes of arc.
 const MOON_REACH_ARCMIN: [f64; MOONS.len()] = [
     2.3, 3.7, 6.0, 10.5, 0.5, 0.6, 0.75, 1.0, 1.4, 3.3, 9.6, 0.17, 0.25, 0.34, 0.56, 0.75, 0.28,
+    0.58, 1.45,
 ];
 const LEAST_ARCMIN: f32 = 0.2;
 const OUR_MOON_ARCMIN: f32 = 31.0;

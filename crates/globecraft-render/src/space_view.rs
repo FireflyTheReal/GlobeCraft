@@ -298,7 +298,7 @@ pub fn sun_tilt(earth: DVec3) -> f64 {
     earth.normalize().dot(sun_pole()).asin()
 }
 
-/// The maps of the worlds as they come with the app (`scripts/space_maps.py`,
+/// The maps of the worlds as they come with the app (`scripts/world_pictures.py`,
 /// `scripts/planet_maps.py`), by the code of the world.
 pub fn world_picture(code: &str) -> Option<&'static [u8]> {
     macro_rules! globe {
@@ -326,6 +326,16 @@ pub fn world_picture(code: &str) -> Option<&'static [u8]> {
         "rhea" => globe!("rhea"),
         "titan" => globe!("titan"),
         "iapetus" => globe!("iapetus"),
+        "uranus" => globe!("uranus"),
+        "miranda" => globe!("miranda"),
+        "ariel" => globe!("ariel"),
+        "umbriel" => globe!("umbriel"),
+        "titania" => globe!("titania"),
+        "oberon" => globe!("oberon"),
+        "neptune" => globe!("neptune"),
+        "triton" => globe!("triton"),
+        "pluto" => globe!("pluto"),
+        "charon" => globe!("charon"),
         _ => return None,
     })
 }

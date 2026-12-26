@@ -28,6 +28,8 @@ MOONS = {
     703: ("Titania", "Uranus", 8.705872, 788.4, 1.02),
     704: ("Oberon", "Uranus", 13.463239, 761.4, 1.23),
     801: ("Triton", "Neptune", -5.876854, 1353.4, -1.24),
+    401: ("Phobos", "Mars", 0.318910, 11.1, 11.8),
+    402: ("Deimos", "Mars", 1.262441, 6.2, 12.89),
 }
 AGENT = "GlobeCraft data build (https://github.com/FireflyTheReal/GlobeCraft)"
 FOLDER = sys.argv[1]
