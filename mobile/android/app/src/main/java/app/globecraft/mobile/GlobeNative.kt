@@ -64,6 +64,13 @@ object GlobeNative {
     external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double): IntArray?
     /** The stars only the glass shows, [radius] degrees about a direction; read by [FaintStars]. It needs no globe either. */
     external fun faintStars(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, bearing: Float, up: Float, radius: Double): IntArray?
+    /**
+     * The disc of a [body] (as in `sky_bodies`) from a place at a moment, some [side]
+     * pixels wide, and its moons; read by [Disc]. It needs no globe either.
+     */
+    external fun closeUp(lat: Double, lon: Double, unix: Double, body: Int, side: Int): IntArray?
+    /** Lets go of the maps the discs were drawn from. */
+    external fun forgetMaps()
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }

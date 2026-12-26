@@ -24,6 +24,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     private var state: NightState? = null
     /** The place was chosen on the map, not the phone's own. */
     private var chosen: String? = null
+    private var view: android.view.TextureView? = null
+    private val camera = BackCamera(app, onFocal = { state?.lens = it }, onFailure = { showCamera(false) })
     private var here = false
     private var ground = 0.0
     private var city: Double? = null
@@ -68,6 +70,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         }
         state.clock = ::skyTime
         state.pictures = SkyPictures(app.assets) { state.came++ }
+        state.discs = Discs({ state.lat to state.lon }) { state.came++ }
+        state.moonNames = app.resources.getStringArray(R.array.moon_names).toList()
         stand(lat, lon)
         app.ui.rest()
         app.ui.night = state
@@ -82,6 +86,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         app.setPlaying(false)
         halt()
         state?.pictures?.end()
+        state?.discs?.end()
+        view = null
         state = null
         app.ui.night = null
         darkenBars(false)
@@ -97,6 +103,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val state = state ?: return
         if (chosen == null && mayLocate) sensors.startLocation()
         if (state.following) followPhone(true)
+        if (state.camera) view?.let(camera::open)
         main.removeCallbacks(watch)
         main.post(watch)
         main.removeCallbacks(fly)
@@ -106,12 +113,14 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     fun halt() {
         main.removeCallbacks(watch)
         main.removeCallbacks(fly)
+        camera.close()
         sensors.stopOrientation()
     }
 
     fun held(held: Held) {
         val state = state ?: return
         sensors.closer = state.zoom
+        sensors.beside = state.camera
         state.held = held
     }
 
@@ -210,7 +219,12 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             main.post {
                 working = false
                 val now = this.state ?: return@post
-                if (sky != null) { now.sky = sky; now.turn() }
+                if (sky != null) {
+                    now.turn()
+                    val before = now.whereabouts()
+                    now.sky = sky
+                    now.keep(before)
+                }
                 deepen()
                 now.picked?.let { if (awaited == null) now.card = card(it, now.card) }
                 if (again) turnSky()
@@ -232,10 +246,10 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val at = skyTime()
         val known = state.faint?.asked
         if (known != null && known.gain == gain && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
-            val apart = Math.toDegrees(kotlin.math.acos((east * known.about.east + north * known.about.north + up * known.about.high).coerceIn(-1f, 1f)).toDouble())
+            val apart = Math.toDegrees(kotlin.math.acos((east * known.about.east + north * known.about.north + up * known.about.high).coerceIn(-1.0, 1.0)))
             if (apart + needed < known.radius) return
         }
-        val about = Stands(Math.toDegrees(kotlin.math.atan2(east, north).toDouble()).toFloat().mod(360f), Math.toDegrees(kotlin.math.asin(up.coerceIn(-1f, 1f)).toDouble()).toFloat())
+        val about = Stands(Math.toDegrees(kotlin.math.atan2(east, north)).toFloat().mod(360f), Math.toDegrees(kotlin.math.asin(up.coerceIn(-1.0, 1.0))).toFloat())
         val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon)
         val high = ground
         deepening = true
@@ -255,12 +269,45 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     override fun followPhone(on: Boolean) {
         val state = state ?: return
         if (!on) {
+            // The camera only sees what the phone points at.
+            showCamera(false)
             state.take()
             return sensors.stopOrientation()
         }
         // Without a sensor the finger looks around.
-        state.following = sensors.startOrientation(without = state.heading)
+        state.following = sensors.startOrientation(without = state.heading.toFloat())
     }
+
+    override fun showCamera(on: Boolean) {
+        val state = state ?: return
+        if (on == state.camera) return
+        if (on && !may(Manifest.permission.CAMERA)) return app.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_NIGHT_CAMERA)
+        if (on) {
+            if (!state.following) followPhone(true)
+            // Without a sensor nobody knows what it sees.
+            if (!state.following) return
+        }
+        state.aside = 0f
+        state.raised = 0f
+        state.zoom = 1f
+        state.camera = on
+        if (!on) {
+            camera.close()
+            view = null
+            state.lens = 0f
+        }
+    }
+
+    override fun cameraReady(view: android.view.TextureView) {
+        this.view = view
+        camera.dark = (state?.sky?.sun ?: 0f) < NIGHT_SUN_DEG
+        camera.open(view)
+    }
+
+    override fun zoomCamera(zoom: Float) { camera.zoom = zoom }
+
+    /** Asked for the camera: on if it may be. */
+    fun cameraAnswered() { if (may(Manifest.permission.CAMERA)) showCamera(true) }
 
     override fun showFigures(on: Boolean) {
         state?.figures = on
@@ -315,8 +362,9 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             InSky.Kind.STAR -> app.globe.call("star", "index" to what.index)
             InSky.Kind.FIGURE -> app.globe.call("constellation", "index" to what.index)
             InSky.Kind.OBJECT -> app.globe.call("object", "index" to what.index)
-            InSky.Kind.BODY, InSky.Kind.CRAFT -> null
+            InSky.Kind.BODY, InSky.Kind.CRAFT, InSky.Kind.MOON -> null
         }?.let { JSONObject(it).words("article") }
+        if (what.kind == InSky.Kind.MOON) awaited = app.resources.getStringArray(R.array.moon_articles)[what.index]
         if (what.kind == InSky.Kind.BODY) awaited = app.resources.getStringArray(R.array.sky_articles)[what.index]
         if (what.kind == InSky.Kind.CRAFT) craftArticle(what.index)?.let { awaited = it }
         main.removeCallbacks(watch)
@@ -346,7 +394,9 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         // Reckoned anew once the time has moved some way, or passed it.
         val known = crossing?.takeIf { abs(it.at - at) < CROSSING_KEPT_S && (it.next == 0.0 || at < it.next) }
         val answer = JSONObject(app.globe.call(
-            "sky_place", "kind" to what.kind.name.lowercase(Locale.ROOT), "index" to what.index,
+            // A moon rises and sets with its planet.
+            "sky_place", "kind" to (if (what.kind == InSky.Kind.MOON) "body" else what.kind.name.lowercase(Locale.ROOT)),
+            "index" to (if (what.kind == InSky.Kind.MOON) planetOf(what.index) else what.index),
             "lat" to state.lat, "lon" to state.lon, "unix" to at, "crossing" to (known == null),
         ) ?: return 0f to 0f)
         if (known == null) crossing = Crossing(at, answer.number("next") ?: 0.0, answer.optBoolean("rising"))
@@ -368,9 +418,21 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             if (up < 0) app.getString(R.string.sky_below) else app.getString(R.string.sky_stands, up.roundToInt(), way(bearing, points)),
             crossing?.takeIf { it.next > 0 }?.let { app.getString(if (it.rising) R.string.sky_rises else R.string.sky_sets, clock(it.next)) },
         ).joinToString(" · ")
-        fun told(title: String, sub: String?, vararg lines: String?) = SkyCard(title, sub?.let(::begun), lines.filterNotNull().map(::begun), before?.article, before?.url)
+        fun told(title: String, sub: String?, vararg lines: String?) = SkyCard(title, sub?.let(::begun), lines.filterNotNull().map(::begun), before?.article, before?.url, nearer(what))
         return when (what.kind) {
             InSky.Kind.CRAFT -> null
+            InSky.Kind.MOON -> {
+                val planet = state.bodyNames[planetOf(what.index)]
+                val moon = state.discs?.of(planetOf(what.index), 1f, skyTime())?.moons?.find { it.index == what.index }
+                val stood = when {
+                    moon == null -> null
+                    moon.inFront -> app.getString(R.string.moon_in_front, planet)
+                    moon.behind -> app.getString(R.string.moon_behind, planet)
+                    moon.inShadow -> app.getString(R.string.moon_in_shadow, planet)
+                    else -> null
+                }
+                told(state.moonNames[what.index], app.getString(R.string.moon_of, planet), moon?.let { app.getString(R.string.star_magnitude, "%.1f".format(it.magnitude)) }, stood, stands)
+            }
             InSky.Kind.OBJECT -> objectCard(state, sky, what.index, stands, before)
             InSky.Kind.FIGURE -> {
                 val one = JSONObject(app.globe.call("constellation", "index" to what.index) ?: return null)
@@ -386,7 +448,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
                 else app.getString(R.string.sky_far_km, "%,d".format((body.km / 100).roundToInt() * 100))
                 val lit = if (what.index == MOON) app.getString(R.string.moon_lit, (body.lit * 100).roundToInt()) else null
                 val faint = app.getString(R.string.sky_hidden).takeIf { up > 0 && body.over <= 0 }
-                told(state.bodyNames[what.index], listOfNotNull(lit, far).joinToString(" · "), faint, stands)
+                val size = app.getString(R.string.object_wide, angle(2 * halfArcmin(body.kind, body.km)))
+                told(state.bodyNames[what.index], listOfNotNull(lit, far).joinToString(" · "), size, faint, stands)
             }
             InSky.Kind.STAR -> {
                 val star = JSONObject(app.globe.call("star", "index" to what.index) ?: return null)
@@ -411,6 +474,14 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         }
     }
 
+    /** The way nearer to what is picked, or back; none for what has no size. */
+    private fun nearer(what: InSky): Act? {
+        val state = state ?: return null
+        val fits = state.zoomFor(what)?.takeIf { it >= 1.5f } ?: return null
+        val near = state.zoom > fits * 0.6f
+        return Act(app.getString(if (near) R.string.zoom_out else R.string.zoom_in), if (near) Icons.BACK else Icons.NEAR) { state.zoomTo = if (near) 1f else fits }
+    }
+
     /** What is known of a galaxy, nebula or cluster, whether it shows here now and through what, and its picture. */
     private fun objectCard(state: NightState, sky: SkyNow, index: Int, stands: String, before: SkyCard?): SkyCard? {
         val one = state.objects.getOrNull(index) ?: return null
@@ -433,15 +504,10 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val far = told.number("light_years")?.let {
             if (it >= 1e6) app.getString(R.string.object_far_millions, short((it / 1e6).toFloat())) else app.getString(R.string.star_far, figures(it))
         }
-        val fits = state.zoomFor(one)
-        val near = state.zoom > fits * 0.6f
-        val act = if (fits < 1.5f) null else Act(app.getString(if (near) R.string.zoom_out else R.string.zoom_in), if (near) Icons.BACK else Icons.NEAR) {
-            state.zoomTo = if (near) 1f else fits
-        }
         return SkyCard(
             one.name, listOfNotNull(kinds[KINDS.indexOf(one.kind).coerceAtLeast(0)], one.designation.takeIf { it != one.name }).joinToString(" · "),
             listOfNotNull(far, size + if (moons >= 1.5f) " · " + app.getString(R.string.object_moons, short(moons)) else "", shows, stands).map(::begun),
-            before?.article, before?.url, act,
+            before?.article, before?.url, nearer(InSky(InSky.Kind.OBJECT, index)),
             told.words("credit")?.let { it to (told.words("credit_url") ?: "") },
         )
     }
@@ -509,8 +575,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         app.setOffset(from - System.currentTimeMillis() / 1000.0, false)
         passAsked = from
         if (!state.following) {
-            state.heading = pass.highestAt
-            state.up = pass.highest.toFloat().coerceAtMost(60f)
+            state.heading = pass.highestAt.toDouble()
+            state.up = pass.highest.coerceAtMost(60.0)
         }
         main.removeCallbacks(fly)
         main.post(fly)
@@ -550,6 +616,9 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
     companion object {
         const val REQUEST_NIGHT = 4
         private const val ASKED = "night_asked"
+        const val REQUEST_NIGHT_CAMERA = 5
+        /** The Sun this low, only a long look shows stars. */
+        private const val NIGHT_SUN_DEG = -8f
         private const val FIGURES = "night_figures"
         private const val RED = "night_red"
         /** The sky is another this far on. */

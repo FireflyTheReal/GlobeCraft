@@ -1266,6 +1266,7 @@ pub mod screen_raster;
 pub mod sight;
 pub mod weather;
 
+pub mod close_up;
 pub mod night_sky;
 pub mod panorama;
 pub mod still;

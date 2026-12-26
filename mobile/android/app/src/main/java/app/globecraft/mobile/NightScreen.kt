@@ -1,5 +1,6 @@
 package app.globecraft.mobile
 
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.VectorConverter
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -84,6 +86,10 @@ interface NightHost {
     /** Looks for the faint stars where one looks now, if those known do not reach there. */
     fun deepen()
     fun followPhone(on: Boolean)
+    /** The camera's picture behind the stars, or our own sky. */
+    fun showCamera(on: Boolean)
+    fun cameraReady(view: TextureView)
+    fun zoomCamera(zoom: Float)
     fun showFigures(on: Boolean)
     /** The sky as in a class of the Bortle scale, null as it is here. */
     fun showBortle(bortle: Int?)
@@ -96,9 +102,6 @@ interface NightHost {
 
 /** The view is this wide from top to bottom, degrees, and may be drawn this far apart. */
 private const val NIGHT_VIEW_DEG = 74.0
-private const val LEAST_ZOOM = 0.7f
-/** So near the Ring Nebula fills a good part of the screen. */
-const val MOST_SKY_ZOOM = 600f
 
 @Composable
 fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: NightHost) = BoxWithConstraints(Modifier.fillMaxSize().redLight(state.red).background(Ink)) {
@@ -121,7 +124,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
-    val window = Window(state.focal, state.high, LEAST_ZOOM..MOST_SKY_ZOOM, { state.zoom }) { state.zoom = it }
+    val window = Window(state.focal, state.high, state.zooms, { state.zoom }) { state.zoom = it }
     // Turns to what is picked, and draws it nearer or further, to stand in what the title and the card leave free.
     val glideTo = { turn: Boolean, zoom: Float ->
         glide[0]?.cancel()
@@ -131,12 +134,15 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
             animate(0f, 1f, animationSpec = tween(if (will == was) TURN_TO_MS else TURN_TO_MS + ZOOM_TO_MS)) { part, _ ->
                 // Even steps of time are even steps of size.
                 state.zoom = exp(was + (will - was) * part)
-                val (bearing, up) = state.target.takeIf { turn } ?: return@animate
+                if (!turn) return@animate
+                // The sky turns on meanwhile.
+                state.turn()
+                val (bearing, up) = state.targetNow() ?: return@animate
                 val free = if (lying) state.high else state.high * (1 - CARD_SHARE)
-                val lift = Math.toDegrees(atan((state.high - free - painter.title.bottom) / 2 / (state.focal * state.zoom)).toDouble()).toFloat()
+                val lift = Math.toDegrees(atan((state.high - free - painter.title.bottom) / 2.0 / (state.focal * state.zoom)))
                 // The shorter way round.
-                val round = (bearing - from + 540).mod(360f) - 180
-                state.heading = (from + round * part).mod(360f)
+                val round = (bearing - from + 540).mod(360.0) - 180
+                state.heading = (from + round * part).mod(360.0)
                 state.up = low + (up - lift - low) * part
             }
             // The card tells the way back.
@@ -146,7 +152,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
     val find = { what: InSky ->
         state.finding = false
         state.query = ""
-        val nearer = if (what.kind == InSky.Kind.OBJECT) state.zoomFor(state.objects[what.index]) else state.zoom
+        val nearer = if (what.kind == InSky.Kind.OBJECT || what.kind == InSky.Kind.MOON) state.zoomFor(what) ?: state.zoom else state.zoom
         if (night.findInSky(what)) glideTo(true, nearer)
     }
     LaunchedEffect(state.zoomTo) {
@@ -154,10 +160,11 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
         state.zoomTo = null
         glideTo(to > state.zoom && !state.following && (state.target?.second ?: -1f) > 0, to)
     }
+    if (state.camera) AndroidView({ TextureView(it).also(night::cameraReady) }, Modifier.fillMaxSize()) { night.zoomCamera(state.zoom) }
     Canvas(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { state.high = it.height.toFloat(); state.reach = hypot(it.width.toFloat(), it.height.toFloat()) / 2; state.focal = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
+            .onSizeChanged { state.high = it.height.toFloat(); state.reach = hypot(it.width.toFloat(), it.height.toFloat()) / 2; state.plain = (it.height / 2 / tan(Math.toRadians(NIGHT_VIEW_DEG / 2))).toFloat() }
             .pointerInput(Unit) {
                 lookGestures(state, begun = { glide[0]?.cancel() }) { speed ->
                     // Let go in motion it glides on.
@@ -170,7 +177,19 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
                     }
                 }
             }
-            .pointerInput(painter) { detectTapGestures { at -> night.pickInSky(painter.at(at)) } },
+            .pointerInput(painter) {
+                detectTapGestures { at ->
+                    val hit = painter.at(at)
+                    // Beside a panel a touch shuts it; what is touched again is let go.
+                    val open = state.choosing || state.sizing || state.finding || ui.tray != Tray.NONE
+                    state.choosing = false
+                    state.sizing = false
+                    state.finding = false
+                    state.query = ""
+                    ui.tray = Tray.NONE
+                    if (hit != null || !open) night.pickInSky(hit.takeIf { it != state.picked })
+                }
+            },
     ) { painter.draw(this, state) }
     // Bright skies and names run under the title.
     Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.6f), Color.Transparent))))
@@ -187,6 +206,7 @@ fun NightScreen(state: NightState, ui: ChromeState, host: ChromeHost, night: Nig
         }
         Column(Modifier.align(Alignment.TopEnd).onGloballyPositioned { val place = it.boundsInRoot(); painter.buttons.set(place.left, place.top, place.right, place.bottom) }.padding(end = 8.dp, top = 8.dp)) {
             QuickButton(Quick("look", stringResource(R.string.look_around), QuickIcon(Icons.LOOK), state.following, mode = true) { night.followPhone(!state.following) }) {}
+            QuickButton(Quick("camera", stringResource(if (state.camera) R.string.camera_off else R.string.camera_on), QuickIcon(Icons.CAMERA), state.camera, mode = true) { night.showCamera(!state.camera) }) {}
             QuickButton(Quick("figures", stringResource(R.string.constellations), QuickIcon(Icons.DIPPER), state.figures, mode = true) { night.showFigures(!state.figures) }) {}
             QuickButton(Quick("find", stringResource(R.string.search), QuickIcon(Icons.SEARCH), state.finding, mode = true) { state.finding = !state.finding; state.query = "" }) {}
             TrueSizeButton(window, state.sizing) { state.sizing = it; state.choosing = false; state.finding = false }
@@ -288,6 +308,7 @@ private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit)
             what.kind == InSky.Kind.FIGURE -> stringResource(R.string.constellation)
             what.kind == InSky.Kind.OBJECT -> state.objects[what.index].designation.takeIf { it != name }
             what.kind == InSky.Kind.CRAFT -> stringResource(if (what.index in state.stations) R.string.space_station else R.string.satellite)
+            what.kind == InSky.Kind.MOON -> stringResource(R.string.moon_of, state.bodyNames[planetOf(what.index)])
             what.index > MOON -> stringResource(R.string.planet)
             else -> null
         }) { find(what) }
@@ -318,7 +339,7 @@ private suspend fun PointerInputScope.lookGestures(state: NightState, begun: () 
         moved += pan
         if (!dragging && (moved.getDistance() > slop || pressed > 1)) dragging = true
         if (!dragging) continue
-        if (pressed > 1) state.zoom = (state.zoom * zoom).coerceIn(LEAST_ZOOM, MOST_SKY_ZOOM)
+        if (pressed > 1) state.zoom = (state.zoom * zoom).coerceIn(state.zooms)
         // Two fingers draw it nearer without taking the view from the phone.
         if (pressed == 1 || !state.following) state.drag(pan.x, pan.y)
         if (pressed != fingers) tracker.resetTracking()

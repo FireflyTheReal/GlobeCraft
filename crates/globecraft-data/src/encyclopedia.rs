@@ -72,12 +72,26 @@ fn without_first_brackets(text: &str) -> String {
 /// Brackets that open within so many characters are taken for those.
 const FIRST_WORDS: usize = 60;
 
+/// Without the names of templates a wiki's own upkeep left at the beginning
+/// ("Vorlage:Infobox Mond/Wartung/A_Fallen").
+fn without_templates(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    while let Some((line, after)) = rest.split_once('\n') {
+        let is_template = line.contains(':') && line.contains('/') && !line.contains(". ");
+        if !is_template || !(line.starts_with("Vorlage:") || line.starts_with("Template:")) {
+            break;
+        }
+        rest = after.trim_start();
+    }
+    rest
+}
+
 fn read(answer: &serde_json::Value) -> Option<Beginning> {
     let page = answer.pointer("/query/pages/0")?;
     let text = page.get("extract")?.as_str()?.trim();
     let url = page.get("fullurl")?.as_str()?;
     (!text.is_empty() && url.starts_with("https://")).then(|| Beginning {
-        text: without_first_brackets(text),
+        text: without_first_brackets(without_templates(text)),
         url: url.to_owned(),
     })
 }
@@ -86,6 +100,16 @@ fn read(answer: &serde_json::Value) -> Option<Beginning> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_wikis_upkeep_is_no_text() {
+        let told = "Vorlage:Infobox Mond/Wartung/A_Fallen\nTitan ist ein Mond.\nEr ist groß.";
+        assert_eq!(without_templates(told), "Titan ist ein Mond.\nEr ist groß.");
+        assert_eq!(
+            without_templates("Vorlage ist ein Wort."),
+            "Vorlage ist ein Wort."
+        );
+    }
 
     #[test]
     fn the_first_brackets_go_and_later_ones_stay() {

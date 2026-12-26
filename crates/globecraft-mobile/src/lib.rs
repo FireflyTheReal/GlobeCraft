@@ -72,7 +72,7 @@ mod vectors;
 mod view;
 pub mod wind;
 
-pub use night::{faint_stars, night_sky};
+pub use night::{close_up, faint_stars, night_sky};
 pub use overlays::OverlayFrame;
 
 /// How long after the last gesture frames stay at motion resolution.

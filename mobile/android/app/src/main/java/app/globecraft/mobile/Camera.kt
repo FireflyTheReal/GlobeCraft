@@ -23,6 +23,9 @@ import kotlin.math.min
 /** The preview's size at most (a full HD picture fills any phone's screen). */
 private const val MOST_WIDE = 1920
 private const val MOST_HIGH = 1080
+/** At night the camera looks so long at a time, and so sensitively. */
+private const val NIGHT_LOOK_NS = 125_000_000L
+private const val NIGHT_ISO = 3_200
 
 /** The largest of [sizes] a preview needs, 16:9 if there is one, longest side first. */
 fun previewSize(sizes: List<Size>): Size? {
@@ -74,6 +77,8 @@ class BackCamera(private val context: Context, private val onFocal: (Float) -> U
     private var focal = 0f
     /** Opened and closed again before the camera answered. */
     private var wanted = false
+    /** It is night: only a long look shows anything. Told before it opens. */
+    var dark = false
     var zoom = 1f
         set(value) { if (value != field) { field = value; fit() } }
 
@@ -147,6 +152,7 @@ class BackCamera(private val context: Context, private val onFocal: (Float) -> U
                 set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 // It would move the picture away from where the phone points.
                 set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+                if (dark) lookLong(this, camera.id)
             }
             camera.createCaptureSession(SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR, listOf(OutputConfiguration(surface)), context.mainExecutor,
@@ -160,6 +166,21 @@ class BackCamera(private val context: Context, private val onFocal: (Float) -> U
         } catch (_: Exception) {
             onFailure()
         }
+    }
+
+    /** Looks an eighth of a second at a time, as sensitive as it gets, far away: bright stars show. Where the lens cannot be told so, as it likes. */
+    private fun lookLong(request: CaptureRequest.Builder, id: String) {
+        val about = manager.getCameraCharacteristics(id)
+        val may = about[CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES] ?: return
+        if (CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in may) return
+        val times = about[CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE] ?: return
+        val senses = about[CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE] ?: return
+        request.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+        request.set(CaptureRequest.SENSOR_EXPOSURE_TIME, times.clamp(NIGHT_LOOK_NS))
+        request.set(CaptureRequest.SENSOR_FRAME_DURATION, NIGHT_LOOK_NS)
+        request.set(CaptureRequest.SENSOR_SENSITIVITY, senses.clamp(NIGHT_ISO))
+        request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+        request.set(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
     }
 
     private fun fit() {

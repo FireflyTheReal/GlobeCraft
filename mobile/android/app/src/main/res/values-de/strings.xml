@@ -275,4 +275,47 @@
         <item>Supernovaüberrest</item>
         <item>Dunkelnebel</item>
     </string-array>
+    <string name="moon_of">Mond von %s</string>
+    <string name="moon_in_front">jetzt vor %s</string>
+    <string name="moon_behind">jetzt hinter %s</string>
+    <string name="moon_in_shadow">jetzt im Schatten von %s</string>
+    <!-- The planets' larger moons, in the order of planets.rs. -->
+    <string-array name="moon_names">
+        <item>Io</item>
+        <item>Europa</item>
+        <item>Ganymed</item>
+        <item>Kallisto</item>
+        <item>Mimas</item>
+        <item>Enceladus</item>
+        <item>Tethys</item>
+        <item>Dione</item>
+        <item>Rhea</item>
+        <item>Titan</item>
+        <item>Iapetus</item>
+        <item>Miranda</item>
+        <item>Ariel</item>
+        <item>Umbriel</item>
+        <item>Titania</item>
+        <item>Oberon</item>
+        <item>Triton</item>
+    </string-array>
+    <string-array name="moon_articles">
+        <item>Io (Mond)</item>
+        <item>Europa (Mond)</item>
+        <item>Ganymed (Mond)</item>
+        <item>Kallisto (Mond)</item>
+        <item>Mimas (Mond)</item>
+        <item>Enceladus (Mond)</item>
+        <item>Tethys (Mond)</item>
+        <item>Dione (Mond)</item>
+        <item>Rhea (Mond)</item>
+        <item>Titan (Mond)</item>
+        <item>Iapetus (Mond)</item>
+        <item>Miranda (Mond)</item>
+        <item>Ariel (Mond)</item>
+        <item>Umbriel</item>
+        <item>Titania (Mond)</item>
+        <item>Oberon (Mond)</item>
+        <item>Triton (Mond)</item>
+    </string-array>
 </resources>

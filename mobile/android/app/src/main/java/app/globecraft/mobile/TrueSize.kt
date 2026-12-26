@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +50,9 @@ object EyeDistance {
     private const val KEY = "eye_cm"
     private var read = false
     private var kept by mutableFloatStateOf(AT_FIRST)
+    /** The picture goes to a size by itself, or went to this one: the distance stays as it was chosen. */
+    var gliding = false
+    var leftAt = 0f
 
     fun of(context: Context): Float {
         if (!read) {
@@ -127,12 +133,20 @@ fun TrueSizeButton(window: Window, open: Boolean, change: (Boolean) -> Unit) {
     }) {}
 }
 
-private suspend fun Window.glide(to: Float) = animate(zoom(), to, animationSpec = tween(ZOOM_MS)) { value, _ -> set(value) }
+private suspend fun Window.glide(to: Float) = try {
+    EyeDistance.gliding = true
+    EyeDistance.leftAt = to
+    animate(ln(zoom()), ln(to), animationSpec = tween(ZOOM_MS)) { value, _ -> set(exp(value)) }
+} finally {
+    EyeDistance.gliding = false
+}
 
 /**
- * Distance, field of view and size belong together (Julien, 25 Dec 2026: "There should be
- * more than 1:1 by changing fov and distance"): another distance keeps the size and
- * changes the field of view; another field of view changes the size.
+ * Distance and field of view are one (Julien, 25 and 26 Dec 2026: "There should be more
+ * than 1:1 by changing fov and distance", "not yet strictly connecting distance and fov
+ * sliders"): whichever is moved, by a slider or two fingers, takes the other along, so
+ * that the picture stays as large as what is behind it. Beyond the distances a phone is
+ * held at, it tells how much larger or smaller it looks.
  */
 @Composable
 fun TrueSizePanel(window: Window) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
@@ -142,6 +156,12 @@ fun TrueSizePanel(window: Window) = Column(Modifier.padding(start = 20.dp, end =
     val cm = EyeDistance.of(context)
     val larger = window.larger(cm, inch)
     val same = abs(larger - 1) <= SAME
+    val latest by rememberUpdatedState(window)
+    LaunchedEffect(Unit) {
+        snapshotFlow { latest.zoom() }.collect {
+            if (!EyeDistance.gliding && abs(it / EyeDistance.leftAt.coerceAtLeast(0.01f) - 1) > 1e-3f) EyeDistance.set(context, trueSizeCm(latest.focal * it, inch))
+        }
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         for ((words, on, to) in listOf(
             Triple(stringResource(R.string.size_true), same, window.zoomFor(1f, cm, inch)),
@@ -150,17 +170,15 @@ fun TrueSizePanel(window: Window) = Column(Modifier.padding(start = 20.dp, end =
             Words(words, 18.sp, if (on) Amber else Light, if (on) FontWeight.SemiBold else FontWeight.Normal)
         }
     }
-    Told(stringResource(R.string.eye_distance), stringResource(R.string.size_cm, cm.roundToInt()))
     val distance = stringResource(R.string.eye_distance)
+    Told(distance, stringResource(R.string.size_cm, cm.roundToInt()))
     ThinSlider(cm, EyeDistance.WITHIN, modifier = Modifier.semantics { contentDescription = distance }) {
-        val kept = window.larger(EyeDistance.of(context), inch)
-        // In steps of a centimetre.
-        EyeDistance.set(context, it.roundToInt().toFloat())
-        window.set(window.zoomFor(kept, EyeDistance.of(context), inch))
+        EyeDistance.set(context, it)
+        window.set(window.zoomFor(1f, it, inch))
     }
     val sizes = if (same) "1:1" else stringResource(R.string.size_times, figure(larger))
-    Told(stringResource(R.string.field_of_view), "${figure(window.field(window.zoom()))}° · $sizes")
     val field = stringResource(R.string.field_of_view)
+    Told(field, "${figure(window.field(window.zoom()))}° · $sizes")
     // Even steps of the knob are even steps of size; to the right it sees more.
     val (near, wide) = ln(window.within.endInclusive) to ln(window.within.start)
     ThinSlider((near - ln(window.zoom())) / (near - wide), modifier = Modifier.semantics { contentDescription = field }) {

@@ -530,6 +530,33 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
     unsafe { int_array(env, &crate::faint_stars(&watcher, about, radius)) }
 }
 
+/// A body's disc drawn near (`night::close_up`), or null. It needs no globe either.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_closeUp(
+    env: *mut JNIEnv,
+    _class: jclass,
+    lat: jdouble,
+    lon: jdouble,
+    unix: jdouble,
+    body: jint,
+    side: jint,
+) -> jintArray {
+    let (Ok(body), Ok(side)) = (usize::try_from(body), usize::try_from(side)) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: `env` is the calling thread's environment.
+    unsafe { int_array(env, &crate::close_up(lat, lon, unix, body, side)) }
+}
+
+/// Lets go of the maps the discs were drawn from: some 40 MB.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_forgetMaps(
+    _env: *mut JNIEnv,
+    _class: jclass,
+) {
+    globecraft_render::close_up::forget_maps();
+}
+
 /// `values` as a Java array, or null.
 ///
 /// # Safety

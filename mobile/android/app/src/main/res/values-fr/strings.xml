@@ -275,4 +275,47 @@
         <item>Rémanent de supernova</item>
         <item>Nébuleuse obscure</item>
     </string-array>
+    <string name="moon_of">Lune de %s</string>
+    <string name="moon_in_front">en ce moment devant %s</string>
+    <string name="moon_behind">en ce moment derrière %s</string>
+    <string name="moon_in_shadow">en ce moment dans l’ombre de %s</string>
+    <!-- The planets' larger moons, in the order of planets.rs. -->
+    <string-array name="moon_names">
+        <item>Io</item>
+        <item>Europe</item>
+        <item>Ganymède</item>
+        <item>Callisto</item>
+        <item>Mimas</item>
+        <item>Encelade</item>
+        <item>Téthys</item>
+        <item>Dioné</item>
+        <item>Rhéa</item>
+        <item>Titan</item>
+        <item>Japet</item>
+        <item>Miranda</item>
+        <item>Ariel</item>
+        <item>Umbriel</item>
+        <item>Titania</item>
+        <item>Obéron</item>
+        <item>Triton</item>
+    </string-array>
+    <string-array name="moon_articles">
+        <item>Io (lune)</item>
+        <item>Europe (lune)</item>
+        <item>Ganymède (lune)</item>
+        <item>Callisto (lune)</item>
+        <item>Mimas (lune)</item>
+        <item>Encelade (lune)</item>
+        <item>Téthys (lune)</item>
+        <item>Dioné (lune)</item>
+        <item>Rhéa (lune)</item>
+        <item>Titan (lune)</item>
+        <item>Japet (lune)</item>
+        <item>Miranda (lune)</item>
+        <item>Ariel (lune)</item>
+        <item>Umbriel (lune)</item>
+        <item>Titania (lune)</item>
+        <item>Obéron (lune)</item>
+        <item>Triton (lune)</item>
+    </string-array>
 </resources>

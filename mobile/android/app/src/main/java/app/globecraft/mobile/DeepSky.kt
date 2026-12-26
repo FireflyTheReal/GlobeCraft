@@ -17,7 +17,6 @@ import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.log10
@@ -35,30 +34,30 @@ import kotlin.math.sin
 
 /** Where something stands, in degrees and as a direction: east, north and up. */
 open class Stands(val bearing: Float, val up: Float) {
-    val north: Float
-    val east: Float
-    val high: Float
+    val north: Double
+    val east: Double
+    val high: Double
 
     init {
         val (round, height) = Math.toRadians(bearing.toDouble()) to Math.toRadians(up.toDouble())
-        east = (cos(height) * sin(round)).toFloat()
-        north = (cos(height) * cos(round)).toFloat()
-        high = sin(height).toFloat()
+        east = cos(height) * sin(round)
+        north = cos(height) * cos(round)
+        high = sin(height)
     }
 }
 
-/** How something is seen [seconds] later at the latitude [lat], the sky having turned with it. */
-fun Stands.later(lat: Double, seconds: Double): Stands {
+/** Where something seen at [bearing] and [up] is seen [seconds] later at the latitude [lat], the sky having turned with it. */
+fun later(bearing: Double, up: Double, lat: Double, seconds: Double): Pair<Double, Double> {
     val turned = -Math.toRadians(seconds * TURNS_DEG_S % 360)
     val (sine, cosine) = sin(turned) to cos(turned)
     val (poleNorth, poleHigh) = Math.toRadians(lat).let { cos(it) to sin(it) }
-    val (round, height) = Math.toRadians(bearing.toDouble()) to Math.toRadians(up.toDouble())
+    val (round, height) = Math.toRadians(bearing) to Math.toRadians(up)
     val (east, north, high) = Triple(cos(height) * sin(round), cos(height) * cos(round), sin(height))
     val along = (north * poleNorth + high * poleHigh) * (1 - cosine)
     val nowEast = east * cosine + (poleNorth * high - poleHigh * north) * sine
     val nowNorth = north * cosine + poleHigh * east * sine + poleNorth * along
     val nowHigh = high * cosine - poleNorth * east * sine + poleHigh * along
-    return Stands(Math.toDegrees(atan2(nowEast, nowNorth)).mod(360.0).toFloat(), Math.toDegrees(asin(nowHigh.coerceIn(-1.0, 1.0))).toFloat())
+    return Math.toDegrees(atan2(nowEast, nowNorth)).mod(360.0) to Math.toDegrees(asin(nowHigh.coerceIn(-1.0, 1.0)))
 }
 
 /** Degrees the sky turns in a second. */
@@ -67,7 +66,7 @@ const val TURNS_DEG_S = 360 / 86_164.0905
 /** Where the sky's directions land on the screen [seconds] after they were reckoned, at the latitude [lat]. */
 class SkyAim(aim: Aim, lat: Double, seconds: Double) {
     /** The screen's right, its down and the way into it, turned back with the sky. */
-    private val axes = FloatArray(9)
+    private val axes = DoubleArray(9)
     private val focal = aim.focal
     var x = 0f
         private set
@@ -79,25 +78,24 @@ class SkyAim(aim: Aim, lat: Double, seconds: Double) {
         val (sine, cosine) = sin(turned) to cos(turned)
         // About the pole, as high in the north as the latitude.
         val (poleNorth, poleHigh) = Math.toRadians(lat).let { cos(it) to sin(it) }
+        val from = aim.axes
         for (n in 0 until 3) {
-            val (east, north, high) = List(3) { aim.axes[3 * n + it].toDouble() }
+            val (east, north, high) = List(3) { from[3 * n + it] }
             val along = (north * poleNorth + high * poleHigh) * (1 - cosine)
-            axes[3 * n] = (east * cosine + (poleNorth * high - poleHigh * north) * sine).toFloat()
-            axes[3 * n + 1] = (north * cosine + poleHigh * east * sine + poleNorth * along).toFloat()
-            axes[3 * n + 2] = (high * cosine - poleNorth * east * sine + poleHigh * along).toFloat()
+            axes[3 * n] = east * cosine + (poleNorth * high - poleHigh * north) * sine
+            axes[3 * n + 1] = north * cosine + poleHigh * east * sine + poleNorth * along
+            axes[3 * n + 2] = high * cosine - poleNorth * east * sine + poleHigh * along
         }
     }
 
     /** False behind. */
-    fun find(east: Float, north: Float, high: Float): Boolean {
-        val deep = axes[6] * east + axes[7] * north + axes[8] * high
-        if (deep < 0.15f) return false
-        x = (axes[0] * east + axes[1] * north + axes[2] * high) / deep * focal
-        y = (axes[3] * east + axes[4] * north + axes[5] * high) / deep * focal
+    fun find(it: Stands): Boolean {
+        val deep = axes[6] * it.east + axes[7] * it.north + axes[8] * it.high
+        if (deep < 0.15) return false
+        x = ((axes[0] * it.east + axes[1] * it.north + axes[2] * it.high) / deep * focal).toFloat()
+        y = ((axes[3] * it.east + axes[4] * it.north + axes[5] * it.high) / deep * focal).toFloat()
         return true
     }
-
-    fun find(it: Stands) = find(it.east, it.north, it.high)
 
     /** How many px a degree takes in the middle. */
     val perDegree get() = (PI / 180).toFloat() * focal
@@ -261,10 +259,10 @@ class ObjectPainter(private val density: Float) {
         fun named(zoom: Float) = 3.6f + 2.1f * ln(zoom.coerceAtLeast(1f))
 
         /** Which way north is on the screen: degrees right of its top. */
-        fun northOn(aim: SkyAim, seen: SeenObject): Float {
-            if (!aim.find(seen.at)) return 0f
+        fun northOn(aim: SkyAim, at: Stands, north: Stands): Float {
+            if (!aim.find(at)) return 0f
             val (x, y) = aim.x to aim.y
-            if (!aim.find(seen.north)) return 0f
+            if (!aim.find(north)) return 0f
             return Math.toDegrees(atan2(aim.x - x, y - aim.y).toDouble()).toFloat()
         }
     }
@@ -274,7 +272,7 @@ class ObjectPainter(private val density: Float) {
 fun angle(arcmin: Float): String = when {
     arcmin >= 60 -> "${short(arcmin / 60)}°"
     arcmin >= 1 -> "${short(arcmin)}'"
-    else -> "${(ceil(arcmin * 6) * 10).toInt()}\""
+    else -> "${short(arcmin * 60)}\""
 }
 
 /** 12, 3.4, 3. */

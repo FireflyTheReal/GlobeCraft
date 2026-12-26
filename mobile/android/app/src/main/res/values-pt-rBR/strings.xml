@@ -275,4 +275,47 @@
         <item>Remanescente de supernova</item>
         <item>Nebulosa escura</item>
     </string-array>
+    <string name="moon_of">Lua de %s</string>
+    <string name="moon_in_front">agora na frente de %s</string>
+    <string name="moon_behind">agora atrás de %s</string>
+    <string name="moon_in_shadow">agora na sombra de %s</string>
+    <!-- The planets' larger moons, in the order of planets.rs. -->
+    <string-array name="moon_names">
+        <item>Io</item>
+        <item>Europa</item>
+        <item>Ganimedes</item>
+        <item>Calisto</item>
+        <item>Mimas</item>
+        <item>Encélado</item>
+        <item>Tétis</item>
+        <item>Dione</item>
+        <item>Reia</item>
+        <item>Titã</item>
+        <item>Jápeto</item>
+        <item>Miranda</item>
+        <item>Ariel</item>
+        <item>Umbriel</item>
+        <item>Titânia</item>
+        <item>Oberon</item>
+        <item>Tritão</item>
+    </string-array>
+    <string-array name="moon_articles">
+        <item>Io (satélite)</item>
+        <item>Europa (satélite)</item>
+        <item>Ganímedes (satélite)</item>
+        <item>Calisto (satélite)</item>
+        <item>Mimas (satélite)</item>
+        <item>Encélado (satélite)</item>
+        <item>Tétis (satélite)</item>
+        <item>Dione (satélite)</item>
+        <item>Reia (satélite)</item>
+        <item>Titã (satélite)</item>
+        <item>Jápeto (satélite)</item>
+        <item>Miranda (satélite)</item>
+        <item>Ariel (satélite natural)</item>
+        <item>Umbriel</item>
+        <item>Titânia (satélite)</item>
+        <item>Oberon (satélite)</item>
+        <item>Tritão (satélite)</item>
+    </string-array>
 </resources>

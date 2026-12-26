@@ -129,20 +129,26 @@ class MountainsState {
  * level and [roll] sideways (degrees; the right side down positive), [focal] px a radian
  * in its middle.
  */
-class Aim(val heading: Float, up: Float, roll: Float, val focal: Float) {
-    private val turn = Math.toRadians(heading.toDouble()).toFloat()
-    private val upSin = sin(Math.toRadians(up.toDouble())).toFloat()
-    private val upCos = cos(Math.toRadians(up.toDouble())).toFloat()
+class Aim(heading: Double, private val up: Double, private val roll: Float, val focal: Float) {
+    constructor(heading: Float, up: Float, roll: Float, focal: Float) : this(heading.toDouble(), up.toDouble(), roll, focal)
+
+    val heading = heading.toFloat()
+    private val round = Math.toRadians(heading)
+    private val turn = round.toFloat()
+    private val upSin = sin(Math.toRadians(up)).toFloat()
+    private val upCos = cos(Math.toRadians(up)).toFloat()
     private val rollSin = sin(Math.toRadians(roll.toDouble())).toFloat()
     private val rollCos = cos(Math.toRadians(roll.toDouble())).toFloat()
     /** The screen's right, its down and the way into it, each as east, north and up. */
-    val axes: FloatArray
+    val axes: DoubleArray
         get() {
-            val (sine, cosine) = sin(turn) to cos(turn)
-            val right = floatArrayOf(cosine, -sine, 0f)
-            val down = floatArrayOf(sine * upSin, cosine * upSin, -upCos)
-            val into = floatArrayOf(sine * upCos, cosine * upCos, upSin)
-            return FloatArray(9) {
+            val (sine, cosine) = sin(round) to cos(round)
+            val (upSin, upCos) = Math.toRadians(up).let { sin(it) to cos(it) }
+            val (rollSin, rollCos) = Math.toRadians(roll.toDouble()).let { sin(it) to cos(it) }
+            val right = doubleArrayOf(cosine, -sine, 0.0)
+            val down = doubleArrayOf(sine * upSin, cosine * upSin, -upCos)
+            val into = doubleArrayOf(sine * upCos, cosine * upCos, upSin)
+            return DoubleArray(9) {
                 val n = it % 3
                 when (it / 3) {
                     0 -> right[n] * rollCos + down[n] * rollSin
@@ -250,7 +256,13 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
                     state.raised = (state.raised + pan.y / degree).coerceIn(-20f, 20f)
                 }
             }
-            .pointerInput(Unit) { detectTapGestures { at -> state.picked = summits.at(at) } },
+            .pointerInput(Unit) {
+                detectTapGestures { at ->
+                    // A touch beside it all shuts the panel, too.
+                    sizing = false
+                    state.picked = summits.at(at).takeIf { it != state.picked }
+                }
+            },
     ) { drawMountains(state, summits) }
     // Bright skies and names run under the title.
     Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.75f), Color.Transparent))))

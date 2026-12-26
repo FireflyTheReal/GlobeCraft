@@ -19,6 +19,7 @@ mod localization;
 pub mod math;
 pub mod orbit;
 pub mod placemark;
+pub mod planets;
 pub mod polar;
 pub mod profile;
 pub mod ruler;

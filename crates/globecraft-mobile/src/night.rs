@@ -7,6 +7,7 @@ use globecraft_data::deep_sky::OBJECTS;
 use globecraft_data::encyclopedia::{self, Beginning};
 use globecraft_data::light_pollution;
 use globecraft_data::night_sky::{CONSTELLATIONS, Constellation, Kind, STARS, constellation};
+use globecraft_render::close_up::{MoonStands, close_up as disc_of};
 use globecraft_render::night_sky::{
     Direction, NightSky, PICTURE_COLUMNS, Wanted, Watcher, faint_stars_about, next_crossing,
     night_sky as sky_over, star_colour, whereabouts,
@@ -27,7 +28,7 @@ const SAME_PLACE_DEG: f64 = 0.02;
 /// - for each star its index, bearing, height, magnitudes over the faintest, colour;
 /// - for each body its kind (0 the Sun, 1 the Moon, then the planets outwards), bearing,
 ///   height, magnitude, magnitudes over the faintest, lit share, where its light comes
-///   from, its distance in km;
+///   from, its distance in km, and the bearing and height of a place a little north of it;
 /// - for each line its constellation, and the bearing and height of both ends;
 /// - for each constellation the bearing and height of its name;
 /// - for each galaxy, nebula and cluster its index, bearing, height, those of a place a
@@ -81,6 +82,7 @@ pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
         ] {
             flat.number(value);
         }
+        flat.direction(body.north);
     }
     for (constellation, ends) in lines {
         flat.0.push(*constellation as i32);
@@ -111,6 +113,46 @@ pub fn faint_stars(watcher: &Watcher, about: Direction, radius_deg: f64) -> Vec<
         let colour = star_colour(Some(star.colour_index)) * 255.0;
         flat.colour(colour.to_array().map(|channel| channel as u8));
     }
+    flat.0
+}
+
+/// The disc of a body (0 the Sun, 1 the Moon, then the planets outwards) drawn near, from
+/// a place on Earth, `side` pixels wide: how far it reaches from its middle, seconds of
+/// arc; its pixels a side; how many moons; for each its index in `planets::MOONS`, how far
+/// east and north of the middle it stands, its radius (seconds of arc), its magnitude and
+/// how it stands (0 beside, 1 in front, 2 behind, 3 in the shadow); then its pixels,
+/// covering as much as they hide.
+pub fn close_up(lat: f64, lon: f64, unix: f64, body: usize, side: usize) -> Vec<i32> {
+    let kind = BODIES.get(body).copied();
+    let Some(seen) = kind.and_then(|kind| disc_of(lat, lon, unix, kind, side)) else {
+        return Vec::new();
+    };
+    let mut flat = Flat(Vec::with_capacity(3 + 6 * 8 + seen.light.len()));
+    flat.number(seen.half_arcsec as f32);
+    flat.0.push(seen.side as i32);
+    flat.0.push(seen.moons.len() as i32);
+    for moon in &seen.moons {
+        flat.0.push(moon.index as i32);
+        let far = [moon.east_arcsec, moon.north_arcsec, moon.radius_arcsec];
+        far.into_iter().for_each(|value| flat.number(value as f32));
+        flat.number(moon.magnitude as f32);
+        flat.0.push(match moon.stands {
+            MoonStands::Beside => 0,
+            MoonStands::InFront => 1,
+            MoonStands::Behind => 2,
+            MoonStands::InShadow => 3,
+        });
+    }
+    let pixels = seen.light.iter().zip(&seen.covers);
+    flat.0.extend(pixels.map(|(light, covers)| {
+        // A host multiplies a colour by how much it covers.
+        let whole = |channel: u8| {
+            let shown = u16::from(channel) * 255 / u16::from(*covers).max(1);
+            shown.min(255) as u8
+        };
+        let [red, green, blue] = light.map(whole);
+        i32::from_be_bytes([*covers, red, green, blue])
+    }));
     flat.0
 }
 
@@ -365,13 +407,13 @@ mod tests {
         assert!(stars > 100 && lines > 100, "{counts:?}");
         assert_eq!((bodies, names), (9, CONSTELLATIONS.len()));
         let long =
-            10 + 5 * stars + 8 * bodies + 5 * lines + 2 * names + 7 * objects + columns * rows;
+            10 + 5 * stars + 10 * bodies + 5 * lines + 2 * names + 7 * objects + columns * rows;
         assert_eq!(flat.len(), long);
         // The brightest first: Sirius has risen.
         assert_eq!(STARS[flat[10] as usize].name, "Sirius");
         // Each body's number leads back to it, and what is told alone is the same.
         for body in 0..bodies {
-            let at = 10 + 5 * stars + 8 * body;
+            let at = 10 + 5 * stars + 10 * body;
             let kind = flat[at] as usize;
             let alone = sky_place(("body", kind), (50.927, 11.589), 1_796_936_400.0, true);
             let up = alone.unwrap()["up"].as_f64().unwrap();

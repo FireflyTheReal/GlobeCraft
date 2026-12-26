@@ -279,4 +279,47 @@
         <item>Supernova remnant</item>
         <item>Dark nebula</item>
     </string-array>
+    <string name="moon_of">Moon of %s</string>
+    <string name="moon_in_front">in front of %s now</string>
+    <string name="moon_behind">behind %s now</string>
+    <string name="moon_in_shadow">in the shadow of %s now</string>
+    <!-- The planets' larger moons, in the order of planets.rs. -->
+    <string-array name="moon_names">
+        <item>Io</item>
+        <item>Europa</item>
+        <item>Ganymede</item>
+        <item>Callisto</item>
+        <item>Mimas</item>
+        <item>Enceladus</item>
+        <item>Tethys</item>
+        <item>Dione</item>
+        <item>Rhea</item>
+        <item>Titan</item>
+        <item>Iapetus</item>
+        <item>Miranda</item>
+        <item>Ariel</item>
+        <item>Umbriel</item>
+        <item>Titania</item>
+        <item>Oberon</item>
+        <item>Triton</item>
+    </string-array>
+    <string-array name="moon_articles">
+        <item>Io (moon)</item>
+        <item>Europa (moon)</item>
+        <item>Ganymede (moon)</item>
+        <item>Callisto (moon)</item>
+        <item>Mimas</item>
+        <item>Enceladus</item>
+        <item>Tethys (moon)</item>
+        <item>Dione (moon)</item>
+        <item>Rhea (moon)</item>
+        <item>Titan (moon)</item>
+        <item>Iapetus (moon)</item>
+        <item>Miranda (moon)</item>
+        <item>Ariel (moon)</item>
+        <item>Umbriel</item>
+        <item>Titania (moon)</item>
+        <item>Oberon (moon)</item>
+        <item>Triton (moon)</item>
+    </string-array>
 </resources>

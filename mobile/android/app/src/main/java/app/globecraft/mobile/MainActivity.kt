@@ -610,6 +610,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode == MountainsMode.REQUEST_MOUNTAINS) mountains.answered()
         if (requestCode == NightMode.REQUEST_NIGHT) night.answered()
+        if (requestCode == NightMode.REQUEST_NIGHT_CAMERA) night.cameraAnswered()
         if (requestCode != REQUEST_LOCATION) return
         if (results.any { it == PackageManager.PERMISSION_GRANTED }) locate()
         else toast(getString(R.string.location_denied))

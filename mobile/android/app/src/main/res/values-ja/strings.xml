@@ -275,4 +275,47 @@
         <item>超新星残骸</item>
         <item>暗黒星雲</item>
     </string-array>
+    <string name="moon_of">%sの衛星</string>
+    <string name="moon_in_front">今は%sの手前</string>
+    <string name="moon_behind">今は%sの向こう側</string>
+    <string name="moon_in_shadow">今は%sの影の中</string>
+    <!-- The planets' larger moons, in the order of planets.rs. -->
+    <string-array name="moon_names">
+        <item>イオ</item>
+        <item>エウロパ</item>
+        <item>ガニメデ</item>
+        <item>カリスト</item>
+        <item>ミマス</item>
+        <item>エンケラドゥス</item>
+        <item>テティス</item>
+        <item>ディオネ</item>
+        <item>レア</item>
+        <item>タイタン</item>
+        <item>イアペトゥス</item>
+        <item>ミランダ</item>
+        <item>アリエル</item>
+        <item>ウンブリエル</item>
+        <item>チタニア</item>
+        <item>オベロン</item>
+        <item>トリトン</item>
+    </string-array>
+    <string-array name="moon_articles">
+        <item>イオ (衛星)</item>
+        <item>エウロパ (衛星)</item>
+        <item>ガニメデ (衛星)</item>
+        <item>カリスト (衛星)</item>
+        <item>ミマス (衛星)</item>
+        <item>エンケラドゥス (衛星)</item>
+        <item>テティス (衛星)</item>
+        <item>ディオネ (衛星)</item>
+        <item>レア (衛星)</item>
+        <item>タイタン (衛星)</item>
+        <item>イアペトゥス (衛星)</item>
+        <item>ミランダ (衛星)</item>
+        <item>アリエル (衛星)</item>
+        <item>ウンブリエル</item>
+        <item>チタニア (衛星)</item>
+        <item>オベロン (衛星)</item>
+        <item>トリトン (衛星)</item>
+    </string-array>
 </resources>

@@ -79,6 +79,8 @@ pub struct Body {
     /// `None`: the Sun.
     pub kind: Option<SkyBodyKind>,
     pub at: Direction,
+    /// As [`SeenObject::north`].
+    pub north: Direction,
     pub magnitude: f32,
     pub distance_km: f64,
     /// As [`SeenStar::over_faintest`].
@@ -557,9 +559,14 @@ fn moment(watcher: &Watcher) -> Result<Moment, CelestialTimeError> {
     let stands_km = geometry.position(watcher.lat, watcher.lon) * EARTH_RADIUS_KM;
     let sun_km = frame.earth_fixed(frame.sun_km().unwrap_or(DVec3::X * 1.496e8)) - stands_km;
     let sun = level.seen(sun_km.normalize());
+    let beside = |to: DVec3| {
+        let north = north_of(frame.direction(to.normalize()), NORTH_STEP_DEG);
+        level.seen(frame.earth_fixed(north))
+    };
     let mut bodies = vec![Body {
         kind: None,
         at: sun,
+        north: beside(sun_km),
         magnitude: -26.7,
         distance_km: sun_km.length(),
         over_faintest: f32::MAX,
@@ -577,6 +584,7 @@ fn moment(watcher: &Watcher) -> Result<Moment, CelestialTimeError> {
         bodies.push(Body {
             kind: Some(body.kind),
             at,
+            north: beside(to),
             magnitude: body.magnitude as f32,
             distance_km: to.length(),
             over_faintest: 0.0,
