@@ -5,7 +5,7 @@ use super::names::{BODIES, InSky, body_index};
 use crate::app::articles::Job;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 use glam::DVec3;
-use globecraft_data::deep_sky::OBJECTS;
+use globecraft_data::deep_sky::{IMAGES, OBJECTS};
 use globecraft_data::night_sky::STARS;
 use globecraft_data::runtime::ServiceRuntime;
 use globecraft_data::satellites::Satellite;
@@ -390,8 +390,8 @@ impl Reckoner {
             }
             let done = self.picture_job.begin(tools.ctx);
             tools.runtime.handle().spawn_blocking(move || {
-                let picture = OBJECTS[index].picture();
-                let read = picture.and_then(|one| image::load_from_memory(one.image).ok());
+                let bytes = IMAGES.get(OBJECTS[index].key);
+                let read = bytes.and_then(|bytes| image::load_from_memory(bytes).ok());
                 done((index, read.map(|image| light_alone(&image.to_rgb8()))));
             });
         }

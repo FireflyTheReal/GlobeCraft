@@ -175,37 +175,38 @@ pub struct Picture {
     pub credit: &'static str,
     /// Its page in the archive it is from (CC BY 4.0).
     pub page: &'static str,
-    /// The picture itself, on black (WebP).
-    pub image: &'static [u8],
 }
 
-static SKY_PICTURES: &[u8] = include_bytes!("../assets/stars/sky-pictures.bin");
+const PICTURE_TABLE: &str = include_str!("../assets/stars/sky-pictures.tsv");
 
 /// The pictures by their objects' keys (`build_sky_pictures.py`).
 pub static PICTURES: LazyLock<HashMap<&'static str, Picture>> = LazyLock::new(|| {
-    let table = include_str!("../assets/stars/sky-pictures.tsv");
-    let (lengths, mut images) = SKY_PICTURES.split_at(table.lines().count() * 4);
-    let mut pictures = HashMap::new();
-    for (line, length) in table.lines().zip(lengths.as_chunks::<4>().0) {
-        let length = u32::from_le_bytes(*length) as usize;
-        let Some((image, rest)) = images.split_at_checked(length) else {
-            break;
-        };
-        images = rest;
+    let read = |line: &'static str| {
         let fields: Vec<&'static str> = line.split('\t').collect();
         let [key, _, side, credit, page] = fields[..] else {
-            continue;
+            return None;
         };
-        let side = side.parse().unwrap_or_default();
-        let picture = Picture {
-            side,
-            credit,
-            page,
-            image,
+        let side = side.parse().ok()?;
+        Some((key, Picture { side, credit, page }))
+    };
+    PICTURE_TABLE.lines().filter_map(read).collect()
+});
+
+/// The pictures themselves, on black (WebP), by the same keys. On their own, so that the
+/// phone, which has them as files, does not carry them twice.
+pub static IMAGES: LazyLock<HashMap<&'static str, &'static [u8]>> = LazyLock::new(|| {
+    let all: &'static [u8] = include_bytes!("../assets/stars/sky-pictures.bin");
+    let (lengths, mut rest) = all.split_at(PICTURE_TABLE.lines().count() * 4);
+    let mut images = HashMap::new();
+    for (line, length) in PICTURE_TABLE.lines().zip(lengths.as_chunks::<4>().0) {
+        let length = u32::from_le_bytes(*length) as usize;
+        let Some((image, after)) = rest.split_at_checked(length) else {
+            break;
         };
-        pictures.insert(key, picture);
+        rest = after;
+        images.insert(line.split('\t').next().unwrap_or_default(), image);
     }
-    pictures
+    images
 });
 
 /// A star too faint for the eye.
@@ -370,10 +371,8 @@ mod tests {
             assert!(OBJECTS.iter().any(|one| one.key == *key), "{key}");
             assert!((0.3..601.0).contains(&picture.side), "{key}");
             assert!(picture.page.starts_with("https://") && !picture.credit.is_empty());
-            assert_eq!(
-                (&picture.image[..4], &picture.image[8..12]),
-                (&b"RIFF"[..], &b"WEBP"[..])
-            );
+            let image = IMAGES[key];
+            assert_eq!((&image[..4], &image[8..12]), (&b"RIFF"[..], &b"WEBP"[..]));
         }
     }
 }

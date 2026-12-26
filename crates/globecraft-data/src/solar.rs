@@ -178,7 +178,8 @@ pub async fn weather() -> Result<Weather, crate::Error> {
         let request = client.get(address);
         async move { crate::http::parse_json(crate::http::body(request, MAX_ANSWER_BYTES).await?).await }
     };
-    let (regions, flare, storms) = futures_util::join!(ask(REGIONS), ask(FLARE), ask(STORMS));
+    let (regions, flare, storms) =
+        futures_util::future::join3(ask(REGIONS), ask(FLARE), ask(STORMS)).await;
     if regions.is_err() && storms.is_err() {
         return Err(storms.err().unwrap_or(crate::Error::Offline));
     }
