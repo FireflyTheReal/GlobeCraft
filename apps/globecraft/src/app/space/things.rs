@@ -74,6 +74,8 @@ fn shape_colour(id: &str) -> Option<[u8; 3]> {
     Some(match id.trim_start_matches("small:") {
         "phobos" => [156, 144, 132],
         "deimos" => [178, 162, 142],
+        "hyperion" => [198, 172, 146],
+        "phoebe" => [146, 142, 136],
         "433" => [204, 174, 136],
         "25143" => [190, 176, 156],
         "101955" => [128, 131, 136],
@@ -93,6 +95,9 @@ fn shape_colour(id: &str) -> Option<[u8; 3]> {
 /// about right or a guess, which looks the same).
 fn spin(designation: &str) -> Option<[f64; 4]> {
     Some(match designation {
+        "phoebe" => [356.90, 77.80, 178.58, 931.639],
+        // It tumbles, and nobody can tell how it stands: about once in 13 days.
+        "hyperion" => [40.6, 83.5, 0.0, 27.7],
         "433" => [11.35, 17.22, 326.07, 1_639.388_647],
         "25143" => [90.53, -66.30, 0.0, 712.143],
         "101955" => [85.65, -60.17, 140.688, 2_011.164_5],
@@ -333,7 +338,10 @@ impl Thing {
             return sky.celestial_from_fixed().transpose();
         }
         let spin = match self {
-            Self::MoonOf(moon) => return body::facing_its_planet(&MOONS[*moon], days),
+            Self::MoonOf(moon) => match spin(&self.id()) {
+                Some(spin) => Some(spin),
+                None => return body::facing_its_planet(&MOONS[*moon], days),
+            },
             Self::Small(designation) => spin(designation),
             Self::Companion(_) => spin(&self.id()),
             _ => None,

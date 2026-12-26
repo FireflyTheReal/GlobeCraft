@@ -9,9 +9,11 @@ static PACKED: &[u8] = include_bytes!("shapes.bin");
 
 /// Those there are, by the names of moons and the designations of small bodies, the
 /// better known ones first.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 18] = [
     "phobos",
     "deimos",
+    "hyperion",
+    "phoebe",
     "433",
     "101955",
     "67P",
@@ -123,11 +125,14 @@ mod tests {
         for name in NAMES {
             let shape = of(name).unwrap_or_else(|| panic!("{name}"));
             assert!(shape.triangles.len() > 3_000 && shape.points.len() > 1_600);
-            assert!(shape.radius_km < shape.reach_km && shape.reach_km < 160.0);
+            assert!(shape.radius_km < shape.reach_km && shape.reach_km < 180.0);
         }
         assert_eq!(SHAPES.len(), NAMES.len());
         let bennu = of("101955").unwrap();
         assert!((bennu.radius_km - 0.2445).abs() < 0.002);
+        // What JPL gives: 133 and 106.6 km.
+        assert!((of("hyperion").unwrap().radius_km - 133.0).abs() < 8.0);
+        assert!((of("phoebe").unwrap().radius_km - 106.6).abs() < 1.1);
         // Eros is twice as long as it is wide.
         let eros = of("433").unwrap();
         let widest = |axis: usize| {

@@ -186,7 +186,7 @@ impl Moon {
 /// The planets' larger moons, each planet's from the inside out; new ones come last, for
 /// their texts are named by their places.
 #[allow(clippy::excessive_precision, clippy::unreadable_literal)]
-pub const MOONS: [Moon; 19] = [
+pub const MOONS: [Moon; 21] = [
     Moon {
         name: "Io",
         planet: SkyBodyKind::Jupiter,
@@ -596,6 +596,56 @@ pub const MOONS: [Moon; 19] = [
             ],
         },
     },
+    // Titan drives it to and fro: 1.1 degrees off on average from 2005 to 2045, at most 2.
+    Moon {
+        name: "Hyperion",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 135.0,
+        brightness: 4.63,
+        orbit: Orbit {
+            wide_km: 1481462.6,
+            longitude: -1.153435428,
+            motion: 0.29530883909203726,
+            periapsis: -2.114139339,
+            eccentricity: 0.1024540893,
+            periapsis_moves: -0.0008923285172,
+            tilt: 0.008168599623,
+            node: -1.468382987,
+            node_moves: -0.0001310908246,
+            pole: (0.6252081783, 1.462997109),
+            sways: &[
+                (0.158703594, 0.009809538552, 1.791066021),
+                (0.04841993462, 0.2952839724, 1.487177526),
+                (0.005341646575, 0.0009058774948, -0.3924705225),
+                (0.005557282858, 0.2863924204, 2.2668405),
+            ],
+        },
+    },
+    // Far out, where the Sun pulls at it: 0.6 degrees off, at most 0.9. It goes backwards.
+    Moon {
+        name: "Phoebe",
+        planet: SkyBodyKind::Saturn,
+        radius_km: 106.5,
+        brightness: 6.89,
+        orbit: Orbit {
+            wide_km: 12947368.7,
+            longitude: -0.6302362425,
+            motion: 0.011417621547498032,
+            periapsis: -1.556158704,
+            eccentricity: 0.1633996397,
+            periapsis_moves: 1.312267326e-05,
+            tilt: 0.1609252536,
+            node: 1.768651045,
+            node_moves: -1.20269533e-05,
+            pole: (1.475205975, -1.190248798),
+            sways: &[
+                (0.02545962307, 0.01259794168, 2.905487009),
+                (0.00762882177, 0.0005809648584, 2.436727941),
+                (0.003019108248, 0.01316087591, 2.40442635),
+                (0.00294833056, 0.02399839836, 0.7526896392),
+            ],
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -676,11 +726,16 @@ mod tests {
             ("Titania", 381_052.8, -28_205.2, -208_957.7),
             ("Oberon", 373_751.9, 39_308.6, -446_212.7),
             ("Triton", -287_482.7, -194_382.8, -73_657.9),
+            ("Hyperion", 1_358_605.8, 587_173.5, -157_434.2),
+            ("Phoebe", -429_320.2, 13_548_252.6, 6_141_380.1),
         ] {
             let moon = MOONS.iter().find(|moon| moon.name == name).unwrap();
             let true_place = DVec3::new(x, y, z);
             let off = (moon.position_km(1_826.5) - true_place).length() / true_place.length();
-            assert!(off < 0.004, "{name}: {off}");
+            // The orbits of these two change more than an ellipse that turns can follow.
+            let pulled = ["Hyperion", "Phoebe"].contains(&name);
+            let most = if pulled { 0.035 } else { 0.004 };
+            assert!(off < most, "{name}: {off}");
         }
     }
 }

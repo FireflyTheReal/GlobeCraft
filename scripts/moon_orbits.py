@@ -1,8 +1,8 @@
 """Fits the orbits of `crates/globecraft-core/src/planets.rs` to JPL Horizons.
 
-Run: python3 scripts/moon_orbits.py FOLDER
+Run: python3 scripts/moon_orbits.py FOLDER [NUMBER ...]
 
-FOLDER keeps the places Horizons told (planet-centred, ICRF, 2005 to 2045), fetched when
+NUMBER are the moons to fit (as below), all of them without any. FOLDER keeps the places Horizons told (planet-centred, ICRF, 2005 to 2045), fetched when
 missing. Prints how far off each orbit is and the lines of the table. Needs numpy, scipy."""
 import json, math, os, sys, time, urllib.parse, urllib.request
 import numpy as np
@@ -30,6 +30,8 @@ MOONS = {
     801: ("Triton", "Neptune", -5.876854, 1353.4, -1.24),
     401: ("Phobos", "Mars", 0.318910, 11.1, 11.8),
     402: ("Deimos", "Mars", 1.262441, 6.2, 12.89),
+    607: ("Hyperion", "Saturn", 21.2766, 135.0, 4.63),
+    609: ("Phoebe", "Saturn", -550.31, 106.5, 6.89),
 }
 AGENT = "GlobeCraft data build (https://github.com/FireflyTheReal/GlobeCraft)"
 FOLDER = sys.argv[1]
@@ -84,7 +86,8 @@ def told(value):
     return repr(float("%.10g" % value))
 
 
-for m, (name, planet, p, radius, brightness) in MOONS.items():
+ONLY = [int(number) for number in sys.argv[2:]] or MOONS
+for m, (name, planet, p, radius, brightness) in ((m, MOONS[m]) for m in ONLY):
     t,r=places(m); n=2*np.pi/abs(p)
     _,_,V=np.linalg.svd(r,full_matrices=False); z=V[2]
     # the sense: moves by +n
