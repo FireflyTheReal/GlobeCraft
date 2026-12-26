@@ -386,6 +386,7 @@ impl Globe {
             "craft_names" => self.craft_names(),
             "craft_pass" => {
                 let watcher = globecraft_render::night_sky::Watcher {
+                    through_ground: false,
                     lat: number(&args, "lat")?,
                     lon: number(&args, "lon")?,
                     height_m: number(&args, "height_m")?,

@@ -48,6 +48,7 @@ impl Globe {
     pub fn sky_craft(&mut self, watcher: &Watcher) -> Vec<f32> {
         self.extras.satellites.update(&self.runtime, true, || {});
         let before = Watcher {
+            through_ground: false,
             unix: watcher.unix - TRAIL_SECONDS,
             ..*watcher
         };
@@ -194,6 +195,7 @@ mod tests {
         globe.extras.satellites.show_recorded(&recorded);
         let from = now;
         let watcher = |unix: f64| Watcher {
+            through_ground: false,
             lat: 52.52,
             lon: 13.405,
             height_m: 40.0,

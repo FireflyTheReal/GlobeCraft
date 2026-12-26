@@ -298,6 +298,8 @@
         <item>Titania</item>
         <item>Oberón</item>
         <item>Tritón</item>
+        <item>Fobos</item>
+        <item>Deimos</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Ío (satélite)</item>
@@ -317,5 +319,7 @@
         <item>Titania (satélite)</item>
         <item>Oberón (satélite)</item>
         <item>Tritón (satélite)</item>
+        <item>Fobos (satélite)</item>
+        <item>Deimos (satélite)</item>
     </string-array>
 </resources>

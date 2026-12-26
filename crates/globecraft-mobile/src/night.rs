@@ -391,6 +391,7 @@ mod tests {
     fn the_sky_is_told_as_long_as_its_counts_say() {
         // Jena on 10 December 2026, 21:00 UTC.
         let flat = night_sky(&Watcher {
+            through_ground: false,
             lat: 50.927,
             lon: 11.589,
             height_m: 150.0,

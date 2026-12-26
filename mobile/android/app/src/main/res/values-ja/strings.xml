@@ -298,6 +298,8 @@
         <item>チタニア</item>
         <item>オベロン</item>
         <item>トリトン</item>
+        <item>フォボス</item>
+        <item>ダイモス</item>
     </string-array>
     <string-array name="moon_articles">
         <item>イオ (衛星)</item>
@@ -317,5 +319,7 @@
         <item>チタニア (衛星)</item>
         <item>オベロン (衛星)</item>
         <item>トリトン (衛星)</item>
+        <item>フォボス (衛星)</item>
+        <item>ダイモス (衛星)</item>
     </string-array>
 </resources>
