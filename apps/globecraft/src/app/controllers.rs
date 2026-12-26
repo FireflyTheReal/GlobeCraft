@@ -337,14 +337,8 @@ impl App {
         if motion.is_active() && !self.windows.settings {
             self.motion.fly = None;
             let dt = super::frame_timing::navigation_delta_secs(ctx);
-            motion.apply(
-                &mut self.cam,
-                dt,
-                height_points,
-                self.explorer
-                    .on_earth()
-                    .then_some(self.settings.earth_model),
-            );
+            let model = (self.explorer.on_globe()).then(|| self.active_earth_model());
+            motion.apply(&mut self.cam, dt, height_points, model);
             return true;
         }
         false

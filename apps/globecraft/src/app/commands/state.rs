@@ -1,7 +1,7 @@
 //! Whether each command can run now and whether it is on, for buttons and menus.
 use super::CommandState;
 use crate::app::App;
-use globecraft_core::{body::Body, layers::MapLayer};
+use globecraft_core::layers::MapLayer;
 use globecraft_data::settings::{UnitPreference, appearance::ThemePreference, workspace::PaneTab};
 use serde_json::Value;
 
@@ -160,12 +160,20 @@ impl App {
             "layer.show" => {
                 let layer = str_param(params, "layer").and_then(MapLayer::from_code);
                 CommandState {
-                    enabled: earth
+                    enabled: (earth
+                        || self.world().is_some()
+                            && layer.is_some_and(|layer| {
+                                crate::app::worlds::shows(layer) || layer == MapLayer::PlaceLabels
+                            }))
                         && layer.is_none_or(Self::offers)
                         && layer
                             .and_then(MapLayer::parent)
                             .is_none_or(|parent| self.layer(parent)),
-                    checked: layer.is_some_and(|l| self.layer(l)),
+                    // Another world's names go by the switch of the Earth's.
+                    checked: layer.is_some_and(|l| {
+                        let names = self.world().is_some() && l == MapLayer::PlaceLabels;
+                        self.layer(l) || names && self.settings.layer_visible(l)
+                    }),
                 }
             }
             "data.show" => on(params
@@ -214,12 +222,14 @@ impl App {
                 on(str_param(params, "model")
                     .is_some_and(|m| m == self.settings.earth_model.code()))
             }
-            "world.body" => on(match str_param(params, "body") {
-                Some("earth") => self.explorer.on_earth(),
-                Some("moon") => self.explorer.active == Body::Moon,
-                Some("custom") => self.explorer.active == Body::Custom,
-                _ => false,
-            }),
+            "world.body" => {
+                on(str_param(params, "body")
+                    .is_some_and(|body| body == self.explorer.active.code()))
+            }
+            "world.select" => CommandState {
+                enabled: self.world().is_some(),
+                checked: false,
+            },
             "world.sky" => CommandState {
                 enabled: earth,
                 checked: self.night.open,

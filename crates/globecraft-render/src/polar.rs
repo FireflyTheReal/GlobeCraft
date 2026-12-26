@@ -43,6 +43,9 @@ static BAKED: LazyLock<[Tile; 2]> = LazyLock::new(|| {
 /// built-in picture (level 3 is 1 km a pixel).
 const FIRST_STREAMED_LEVEL: i32 = 3;
 
+/// The finest level of the other worlds' poles: about their maps' own.
+const WORLD_LEVELS: i32 = 4;
+
 /// Rays per side of the coarse grid that finds whether a view shows a cap.
 const VIEW_PROBES: usize = 24;
 
@@ -268,6 +271,9 @@ pub(crate) fn sample(
     shown: (Provider, u16),
 ) -> Option<Vec4> {
     let pole = Pole::of(surface.lat);
+    if shown.0 == Provider::Worlds {
+        return world(loc, surface, pole, shown.1);
+    }
     let shift = match day {
         Some(_) => Vec4::ZERO,
         None => release_shift(loc, shown, pole),
@@ -298,6 +304,23 @@ pub(crate) fn sample(
         return None;
     }
     baked(pole, x, y, surface.metres_per_pixel).map(|colour| matched(pole, colour, shift))
+}
+
+/// The polar imagery of another world: made from its own maps, in their colours.
+fn world(
+    loc: &mut Local<impl Fn(TileKey) -> Lookup>,
+    surface: &Surface,
+    pole: Pole,
+    release: u16,
+) -> Option<Vec4> {
+    let provider = provider(pole);
+    let (x, y) = pole.project(surface.lat, surface.lon);
+    let finest = WORLD_LEVELS.min(i32::from(provider.max_zoom()));
+    let level = level_for(surface.metres_per_pixel, finest);
+    (0..=level).rev().find_map(|level| {
+        let (key, u, v) = tile_at(provider, level, grid_position(x, y), release);
+        loc.tile_color(key, surface.dist, u, v, 1.0)
+    })
 }
 
 /// The built-in picture at a projected point, area-averaged when the screen's pixels

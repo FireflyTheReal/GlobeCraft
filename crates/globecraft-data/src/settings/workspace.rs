@@ -44,10 +44,12 @@ pub enum PaneTab {
     Tour,
     /// The night sky: what is picked there, the search, how dark it is.
     Sky,
+    /// The world shown, if not the Earth: what is known of it and of its places.
+    World,
 }
 
 impl PaneTab {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Assistant,
         Self::Measure,
         Self::Legend,
@@ -63,6 +65,7 @@ impl PaneTab {
         Self::Airport,
         Self::Tour,
         Self::Sky,
+        Self::World,
     ];
     pub fn code(self) -> &'static str {
         match self {
@@ -81,6 +84,7 @@ impl PaneTab {
             Self::Airport => "airport",
             Self::Tour => "tour",
             Self::Sky => "sky",
+            Self::World => "world",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {
@@ -98,6 +102,7 @@ impl PaneTab {
                 | Self::Webcam
                 | Self::Airport
                 | Self::Sky
+                | Self::World
         )
     }
 }

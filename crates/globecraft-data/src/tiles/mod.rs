@@ -47,6 +47,9 @@ impl Provider {
     pub const PolarSouthDay: Provider = Provider(10);
     /// The open Sentinel-2 mosaic of 2016, the imagery of offline regions (`packs`).
     pub const Sentinel2: Provider = Provider(28);
+    /// The imagery of the other worlds, the tile key's release its world's index
+    /// (`worlds`).
+    pub const Worlds: Provider = Provider(29);
 }
 
 impl Provider {
@@ -120,6 +123,7 @@ impl Provider {
             Access::Xyz { .. }
             | Access::Bbox { .. }
             | Access::Sheets { .. }
+            | Access::Worlds
             | Access::Plain { .. } => source.tile_url(z, x, y, rel).unwrap_or_default(),
         }
     }
@@ -480,6 +484,7 @@ pub use cache::{
 };
 pub use elevation::Elevation;
 mod warmup;
+pub mod worlds;
 pub use warmup::TileWarmup;
 
 #[cfg(test)]

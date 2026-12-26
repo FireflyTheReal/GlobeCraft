@@ -54,8 +54,10 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
 - The night sky over any place at any time: 9,000 stars (and those a telescope shows),
   1,581 galaxies, nebulae and clusters, the Moon, the planets and their moons up close,
   passes of the ISS, the land's outline and the place's light pollution
-- Real sunlight, atmosphere, night lights, stars, the Milky Way, the Moon and your
-  own planet images
+- The Moon, Mars, Venus, Mercury, Ceres, Vesta, Jupiter, Saturn and 11 of their moons as
+  full globes: imagery down to 5 m, relief on the Moon and Mars, 15,500 names and every
+  landing site
+- Real sunlight, atmosphere, night lights, stars, the Milky Way and your own planet images
 - National terrain and 3D building models, webcams, weather and offline regions
 - Screenshots without the interface (up to 8× the screen), game controllers
 - English, Brazilian Portuguese, German, Spanish, French and Japanese

@@ -16,12 +16,13 @@ impl App {
         Ok(match command {
             CameraCommand::FlyTo(p) => {
                 let (lat, lon) = position(p.lat, p.lon)?;
-                let alt = p.altitude_km.unwrap_or(self.cam.alt).clamp(
+                let scale = self.world_scale();
+                let alt = p.altitude_km.map_or(self.cam.alt, |km| km / scale).clamp(
                     globecraft_core::MIN_CAMERA_ALTITUDE_KM,
                     globecraft_core::MAX_CAMERA_ALTITUDE_KM,
                 );
                 self.fly_to_with_orientation(lat, lon, alt, p.heading_deg, p.tilt_deg);
-                json!({"flying_to": {"lat": lat, "lon": lon, "altitude_km": alt}})
+                json!({"flying_to": {"lat": lat, "lon": lon, "altitude_km": alt * scale}})
             }
             CameraCommand::Set(p) => {
                 self.motion.fly = None;
@@ -35,7 +36,7 @@ impl App {
                 );
                 self.cam.lon = lon;
                 if let Some(alt) = p.altitude_km {
-                    self.cam.alt = alt.clamp(
+                    self.cam.alt = (alt / self.world_scale()).clamp(
                         globecraft_core::MIN_CAMERA_ALTITUDE_KM,
                         globecraft_core::MAX_CAMERA_ALTITUDE_KM,
                     );
@@ -149,7 +150,7 @@ impl App {
     }
 
     pub(super) fn camera_json(&self) -> Value {
-        json!({"lat": self.cam.lat, "lon": self.cam.lon, "altitude_km": self.cam.alt,
+        json!({"lat": self.cam.lat, "lon": self.cam.lon, "altitude_km": self.cam.alt * self.world_scale(),
             "heading_deg": self.cam.heading, "tilt_deg": self.cam.tilt,
             "max_tilt_deg": self.cam.max_tilt(), "look_up_deg": self.cam.look_up})
     }

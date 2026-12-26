@@ -543,6 +543,17 @@ params! {
         pub body: String,
     }
 
+    /// `world.find`
+    pub struct FindOnWorld {
+        pub name: String,
+        pub body: Option<String>,
+    }
+
+    /// `world.select`
+    pub struct SelectOnWorld {
+        pub name: Option<String>,
+    }
+
     /// `world.sky`
     pub struct OpenSky {
         pub on: Option<bool>,

@@ -4,13 +4,13 @@ use super::*;
 /// 10 December 2026, 21:00 UTC: Orion, Jupiter and Saturn stand over Jena.
 const EVENING: f64 = 1_796_936_400.0;
 
-fn run(h: &mut Harness<'static, App>, id: &str, params: Value) -> Value {
+pub(super) fn run(h: &mut Harness<'static, App>, id: &str, params: Value) -> Value {
     let done = h.state_mut().run(id, params);
     done.unwrap_or_else(|error| panic!("{id}: {error}"))
 }
 
 /// Steps while the sky, its pictures and its land come in.
-fn wait(h: &mut Harness<'static, App>, seconds: f32) {
+pub(super) fn wait(h: &mut Harness<'static, App>, seconds: f32) {
     for _ in 0..(seconds / 0.1) as usize {
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(100));

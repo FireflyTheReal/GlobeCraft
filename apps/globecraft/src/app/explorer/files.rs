@@ -5,7 +5,7 @@ use super::Explorer;
 use eframe::egui::{self, ColorImage, TextureHandle};
 use globecraft_core::{body::Body, language::Lang};
 use globecraft_data::{
-    files::{FileJobs, FileKind, ImageSource, ImageTarget, LoadedImage, PlanetSave},
+    files::{FileJobs, ImageSource, ImageTarget, LoadedImage, PlanetSave},
     planet::LoadedPlanet,
 };
 use std::{path::PathBuf, sync::Arc};
@@ -33,10 +33,6 @@ impl Explorer {
             ImageTarget::Planet => (&self.image_path, &self.image_bytes),
             ImageTarget::Sky => (&self.sky_path, &self.sky_bytes),
             ImageTarget::FlatEarth => unreachable!("illustration requests are owned by the app"),
-            ImageTarget::Moon => {
-                self.choose(Body::Moon, jobs);
-                return;
-            }
         };
         let input = if path.is_empty() {
             source(path, encoded)
@@ -88,7 +84,6 @@ impl Explorer {
         let label = match target {
             ImageTarget::Planet => "custom-planet",
             ImageTarget::Sky => "custom-sky",
-            ImageTarget::Moon => "Moon",
             ImageTarget::FlatEarth => {
                 unreachable!("illustration results are dispatched by the app")
             }
@@ -107,11 +102,6 @@ impl Explorer {
             }
             ImageTarget::FlatEarth => {
                 unreachable!("illustration results are dispatched by the app")
-            }
-            ImageTarget::Moon => {
-                self.moon = Some(texture);
-                self.moon_loading = false;
-                return;
             }
         }
         self.finished();
@@ -144,13 +134,9 @@ impl Explorer {
         self.finished();
     }
 
-    pub(in crate::app) fn file_failed(&mut self, kind: FileKind, error: globecraft_data::Error) {
-        if kind == FileKind::Image(ImageTarget::Moon) {
-            self.moon_loading = false;
-        } else {
-            self.pending = false;
-            self.activate_on_completion = false;
-        }
+    pub(in crate::app) fn file_failed(&mut self, error: globecraft_data::Error) {
+        self.pending = false;
+        self.activate_on_completion = false;
         self.message = format!("Explorer file operation failed: {error}");
     }
 }

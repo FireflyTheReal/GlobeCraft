@@ -49,6 +49,9 @@ const REGIONAL_TERRAIN_CREDIT_ZOOM: u8 = 13;
 /// The Seafloor's source (Open Waters Seascape, CC BY 4.0).
 const SEAFLOOR_CREDIT: &str = "© Open Waters";
 
+/// Whose names the places of the other worlds have.
+const WORLD_NAMES_CREDIT: &str = "Names: IAU/USGS Gazetteer of Planetary Nomenclature";
+
 impl App {
     /// The regional terrain models in use under the view centre: none from high up, where
     /// their tiles are not asked for.
@@ -96,6 +99,10 @@ impl App {
 
     /// Every source drawn now, each credited once, the base map first.
     pub(super) fn map_credits(&self, lg: Lang, basis: &Basis, rect: Rect) -> Vec<String> {
+        if let Some(world) = self.world() {
+            let maps = globecraft_data::tiles::worlds::credit(world).unwrap_or_default();
+            return vec![maps.to_owned(), WORLD_NAMES_CREDIT.to_owned()];
+        }
         let mut credits: Vec<String> = Vec::new();
         let mut base = self.settings.layers.basemap.attribution(lg).to_string();
         if self.settings.layers.basemap == Provider::Wayback

@@ -5,9 +5,11 @@
 //! stands in for the coarse elevation tiles, so the relief shows without a network
 //! (Julien, 12 Dec 2026). It is also the source meant for the relief past Web
 //! Mercator's 85.05° and for the LiDAR view from afar (not drawn yet).
+use globecraft_core::body::Body;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 /// NOAA's ERDDAP at PIFSC, every fifth row and column (checked 2026-12-13).
 pub(crate) const URL: &str = "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_60s.nc?z%5B0:5:10799%5D%5B0:5:21599%5D";
@@ -29,9 +31,15 @@ pub(super) const MAX_ZOOM: u8 = 6;
 static GRID: RwLock<Option<Arc<Grid>>> = RwLock::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
 
+/// The other worlds' grids, and those asked for.
+static WORLD_GRIDS: LazyLock<RwLock<HashMap<Body, Arc<Grid>>>> = LazyLock::new(Default::default);
+static WORLDS_ASKED: LazyLock<Mutex<HashSet<Body>>> = LazyLock::new(Default::default);
+
 /// Heights in metres, `ROWS` × `COLS`, rows from the south.
 pub struct Grid {
     heights: Vec<i16>,
+    /// The world's size against the Earth's: heights are told divided by it.
+    scale: f32,
 }
 
 impl Grid {
@@ -48,7 +56,7 @@ impl Grid {
         let at = |r: usize, c: usize| f32::from(self.heights[r * COLS + c]);
         let south = at(r0, c0) + (at(r0, c1) - at(r0, c0)) * fc;
         let north = at(r1, c0) + (at(r1, c1) - at(r1, c0)) * fc;
-        south + (north - south) * fr
+        (south + (north - south) * fr) / self.scale
     }
 
     /// An elevation tile's heights (`side` × `side`, rows from the north), sampled at
@@ -122,8 +130,12 @@ pub const BASE_END_LATITUDE_DEG: f64 = 84.999;
 /// The grid is blended in over this much latitude before `BASE_END_LATITUDE_DEG`.
 const BASE_BLEND_DEG: f64 = 0.01;
 
-/// The grid, once it is on disk (read at the first call).
+/// The grid of the world shown, once it is on disk (read at the first call).
 pub fn grid() -> Option<Arc<Grid>> {
+    let world = globecraft_core::body::shown();
+    if world != Body::Earth {
+        return WORLD_GRIDS.read().ok()?.get(&world).cloned();
+    }
     if let Some(grid) = GRID.read().ok().and_then(|g| g.clone()) {
         return Some(grid);
     }
@@ -144,6 +156,14 @@ const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(600);
 /// Starts reading the grid from disk, or downloading it while it is missing, in the
 /// background: the tile asking does not wait for it.
 pub(super) fn ensure() {
+    let world = globecraft_core::body::shown();
+    if world != Body::Earth {
+        let first = (WORLDS_ASKED.lock()).is_ok_and(|mut asked| asked.insert(world));
+        if first && super::worlds::has_heights(world) && !cfg!(test) {
+            tokio::spawn(load_world(world));
+        }
+        return;
+    }
     if STARTED.swap(true, Ordering::Relaxed) || cfg!(test) {
         return;
     }
@@ -157,6 +177,43 @@ pub fn ensure_on(runtime: &tokio::runtime::Handle) {
         return;
     }
     runtime.spawn(load());
+}
+
+/// Reads another world's grid from disk, or makes it from its map.
+async fn load_world(world: Body) {
+    let name = format!("world-heights-{}.i16", world.code());
+    let path = crate::paths::cache_dir().join(name);
+    let heights = match tokio::fs::read(&path).await {
+        Ok(bytes) if bytes.len() == ROWS * COLS * 2 => decode_file(&bytes),
+        _ => {
+            let place = |row: usize, column: usize| {
+                let at = |index: usize| FIRST_CENTRE_INSET_DEG + index as f64 * CELL_DEG;
+                (at(row) - 90.0, at(column))
+            };
+            match super::worlds::coarse_heights(world, (ROWS, COLS), place).await {
+                Ok(heights) => {
+                    let bytes: Vec<u8> = heights.iter().flat_map(|h| h.to_le_bytes()).collect();
+                    let write = move || crate::paths::write_atomic(&path, &bytes, false);
+                    if let Ok(Err(error)) = tokio::task::spawn_blocking(write).await {
+                        crate::log_line!("Heights of {}: not kept: {error}", world.code());
+                    }
+                    heights
+                }
+                Err(error) => {
+                    crate::log_line!("Heights of {}: {error}", world.code());
+                    tokio::time::sleep(RETRY_AFTER).await;
+                    if let Ok(mut asked) = WORLDS_ASKED.lock() {
+                        asked.remove(&world);
+                    }
+                    return;
+                }
+            }
+        }
+    };
+    if let Ok(mut grids) = WORLD_GRIDS.write() {
+        let scale = world.scale() as f32;
+        grids.insert(world, Arc::new(Grid { heights, scale }));
+    }
 }
 
 async fn load() {
@@ -188,7 +245,10 @@ async fn load() {
         },
     };
     if let Ok(mut grid) = GRID.write() {
-        *grid = Some(Arc::new(Grid { heights }));
+        *grid = Some(Arc::new(Grid {
+            heights,
+            scale: 1.0,
+        }));
     }
 }
 
@@ -402,7 +462,10 @@ mod tests {
         for c in 0..COLS {
             heights[(ROWS - 1) * COLS + c] = 3_000;
         }
-        let grid = Grid { heights };
+        let grid = Grid {
+            heights,
+            scale: 1.0,
+        };
         let cell = CELL_DEG;
         // The cell's centre (just east of Greenwich), and halfway to its western
         // neighbour, the last column, across 0°.
@@ -429,6 +492,7 @@ mod tests {
         // Sea floor is lifted to sea level unless asked for.
         let deep = Grid {
             heights: vec![-4_000i16; ROWS * COLS],
+            scale: 1.0,
         };
         assert_eq!(deep.tile((0, 0, 0), 2, false), vec![0.0; 4]);
         assert_eq!(deep.tile((0, 0, 0), 2, true), vec![-4_000.0; 4]);
@@ -440,6 +504,7 @@ mod tests {
         // the rows before stay as they were.
         let grid = Grid {
             heights: vec![3_000i16; ROWS * COLS],
+            scale: 1.0,
         };
         let (zoom, side) = (8u8, 512usize);
         let (x, y) = (199u32, 255u32);

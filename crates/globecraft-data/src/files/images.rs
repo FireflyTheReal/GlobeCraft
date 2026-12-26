@@ -20,7 +20,6 @@ impl ImageSource {
 pub enum ImageTarget {
     Planet,
     Sky,
-    Moon,
     FlatEarth,
 }
 

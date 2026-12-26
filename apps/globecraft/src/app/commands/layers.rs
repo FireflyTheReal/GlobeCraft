@@ -128,6 +128,10 @@ impl App {
                     return Err("this build of GlobeCraft has no live feeds".into());
                 }
                 let visible = p.visible.unwrap_or(!self.layer(layer));
+                if self.world().is_some() && layer == MapLayer::Sunlight {
+                    self.worlds.sunlit = visible;
+                    return Ok(json!({"layer": layer.code(), "visible": visible}));
+                }
                 self.settings.set_layer_visible(layer, visible);
                 // Buildings on the measured surface would stand on its roofs.
                 if visible && layer == MapLayer::Buildings && self.settings.layers.terrain_surface {
@@ -220,20 +224,16 @@ impl App {
                 json!({"model": model.code()})
             }
             WorldCommand::Body(p) => {
-                let body = match p.body.as_str() {
-                    "earth" => Body::Earth,
-                    "moon" => Body::Moon,
-                    "custom" => Body::Custom,
-                    _ => return Err("body must be earth, moon or custom".into()),
-                };
-                self.flat_earth.open = false;
-                self.night.close();
-                self.explorer.choose(body, &self.files.jobs);
+                let body = Body::from_code(&p.body).ok_or("no such world")?;
+                self.go_to_world(body);
                 if body == Body::Custom {
                     self.settings.workspace.open_right(PaneTab::Explorer);
                 }
                 self.touch_by_user();
                 json!({"body": p.body})
+            }
+            find_or_select @ (WorldCommand::Find(_) | WorldCommand::Select(_)) => {
+                return self.run_place_of_world(find_or_select);
             }
             WorldCommand::Explorer => {
                 self.settings.workspace.toggle_right(PaneTab::Explorer);

@@ -65,6 +65,8 @@ impl DiskCache {
                     .id
                     .to_string(),
             );
+        } else if let Some(world) = super::worlds::of_key(key) {
+            base = base.join(world.code());
         } else if release > 0
             && let Some(edition) = provider.source().editions.get(usize::from(release))
         {

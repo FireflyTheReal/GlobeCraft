@@ -300,7 +300,7 @@ impl App {
                     // elevation tile is requested under the cursor (about 40 km wide at
                     // level 10, so moving the pointer loads few). Padded so the readouts
                     // after it hold still.
-                    if self.explorer.on_earth() {
+                    if self.explorer.on_globe() {
                         let metres = self.pointer.cursor.and_then(|(lat, lon)| {
                             if self.terrain_active() {
                                 self.tiles.cache.loaded_elevation_m(
@@ -316,7 +316,10 @@ impl App {
                         });
                         let value = metres.map_or_else(
                             || "—".to_owned(),
-                            |metres| self.distance_units().elevation(f64::from(metres)),
+                            |metres| {
+                                let metres = f64::from(metres) * self.world_scale();
+                                self.distance_units().elevation(metres)
+                            },
                         );
                         let elevation = ui
                             .add(
@@ -373,7 +376,9 @@ impl App {
                         "statusbar-camera-altitude",
                         &[(
                             "distance",
-                            self.distance_units().altitude(self.eye_height_km()).into(),
+                            (self.distance_units())
+                                .altitude(self.eye_height_km() * self.world_scale())
+                                .into(),
                         )],
                     );
                     let altitude_response = ui
@@ -394,7 +399,7 @@ impl App {
                     self.units_menu(&altitude_response);
                     if altitude_response.clicked() {
                         self.windows.altitude_editor = Some(super::altitude::AltitudeEditor::new(
-                            self.eye_height_km(),
+                            self.eye_height_km() * self.world_scale(),
                             self.distance_units(),
                             altitude_response.rect.left_top(),
                         ));

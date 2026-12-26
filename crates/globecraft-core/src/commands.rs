@@ -906,7 +906,23 @@ pub const COMMANDS: &[CommandSpec] = &[
         "planet",
         View,
         View,
-        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","custom"]}},"required":["body"]}"#
+        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","mercury","venus","mars","vesta","ceres","jupiter","io","europa","ganymede","callisto","saturn","mimas","enceladus","tethys","dione","rhea","titan","iapetus","custom"]}},"required":["body"]}"#
+    ),
+    command!(
+        "world.find",
+        "world-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A crater, sea, mountain, valley or landing site of another world: Tycho, Mare Imbrium, Olympus Mons, Apollo 11, Curiosity"},"body":{"type":"string","description":"The world to look on (moon, mars, …); left out, the one shown, then every other"}},"required":["name"]}"#
+    ),
+    command!(
+        "world.select",
+        "world-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A place of the world shown, without flying there. Leave out to let go of what is picked"}}}"#
     ),
     command!(
         "ui.explorer",

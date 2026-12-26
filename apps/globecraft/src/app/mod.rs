@@ -24,6 +24,7 @@ use std::{
 mod air_quality;
 mod airport_board;
 mod antarctica;
+mod articles;
 #[cfg(feature = "assistant")]
 mod assistant;
 mod borders;
@@ -110,6 +111,7 @@ mod wayback;
 mod webcams;
 mod wind;
 mod windows;
+mod worlds;
 pub(crate) use update_restart::RestartRequest;
 
 const OVERVIEW_WARMUP_ALTITUDE_KM: f64 = 14_000.0;
@@ -163,6 +165,9 @@ pub(crate) struct App {
     flat_earth: flat_earth::FlatEarth,
     /// Looking up at the night sky.
     night: night::SkyMode,
+    /// The Moon, Mars and the other worlds: what is picked there, where one was.
+    worlds: worlds::Worlds,
+    articles: articles::Articles,
     /// Borders and place names: their data, loading and overlay geometry.
     borders: borders::BordersState,
     /// The language in use; the choice behind it is in `locale`.
@@ -254,7 +259,11 @@ impl App {
     /// its parent's too. A layer this build does not offer is never shown, whatever a
     /// settings file or a view link says.
     pub(crate) fn layer(&self, layer: MapLayer) -> bool {
+        if self.explorer.world().is_some() && layer == MapLayer::Sunlight {
+            return self.worlds.sunlit;
+        }
         Self::offers(layer)
+            && (self.explorer.world().is_none() || worlds::shows(layer))
             && self.settings.layer_visible(layer)
             && layer
                 .parent()
@@ -333,6 +342,8 @@ impl App {
             explorer: explorer::Explorer::default(),
             flat_earth: flat_earth::FlatEarth::default(),
             night: Default::default(),
+            worlds: Default::default(),
+            articles: Default::default(),
             borders: borders::BordersState::new(
                 boundary_loader,
                 BoundaryUpdates::new(boundaries_rx, repaint()).expect("start boundary preparation"),

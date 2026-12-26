@@ -15,7 +15,7 @@ impl App {
         rect: Rect,
         aspect: f64,
     ) -> bool {
-        if !self.measure.on || !self.explorer.on_earth() {
+        if !self.measure.on || !self.explorer.on_globe() {
             self.measure.paths.end_move();
             self.measure.drag = None;
             return false;

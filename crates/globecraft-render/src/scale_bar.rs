@@ -29,17 +29,18 @@ fn scale_bar_for_view(
     rect: emath::Rect,
     altitude_km: f64,
     units: DistanceUnits,
+    scale: f64,
 ) -> Option<ScaleBar> {
     if basis.model == globecraft_core::earth_model::EarthModel::PerfectSphere
         && basis.tilt_deg == 0.0
     {
-        return scale_bar_with_units(altitude_km, rect.height(), units);
+        return scale_bar_with_units(altitude_km * scale, rect.height(), units);
     }
     if altitude_km >= MAX_ALTITUDE_KM {
         return None;
     }
     let ground = visible_scale_ground(basis, rect)?;
-    let maximum_m = basis.model.distance_km(ground.start, ground.end) * METERS_PER_KM;
+    let maximum_m = basis.model.distance_km(ground.start, ground.end) * scale * METERS_PER_KM;
     if !maximum_m.is_finite() || maximum_m <= 0.0 {
         return None;
     }
@@ -60,7 +61,7 @@ fn scale_bar_for_view(
     for _ in 0..WIDTH_REFINEMENT_STEPS {
         let middle = (low + high) * 0.5;
         let end = basis.pick(rect, anchor + emath::vec2(middle, 0.0))?;
-        if basis.model.distance_km(ground.start, end) * METERS_PER_KM < distance_m {
+        if basis.model.distance_km(ground.start, end) * scale * METERS_PER_KM < distance_m {
             low = middle;
         } else {
             high = middle;
@@ -114,31 +115,36 @@ struct ScaleView {
     rect: emath::Rect,
     altitude_km: f64,
     units: DistanceUnits,
+    scale: f64,
 }
 #[derive(Default)]
 pub struct ScaleBarCache {
     latest: Option<(ScaleView, Option<ScaleBar>)>,
 }
 impl ScaleBarCache {
+    /// The bar of a view; a kilometre of the globe drawn is `scale` long on the world shown
+    /// (`globecraft_core::body::Body::scale`).
     pub fn for_view(
         &mut self,
         basis: &globecraft_core::camera::Basis,
         rect: emath::Rect,
         altitude_km: f64,
         units: DistanceUnits,
+        scale: f64,
     ) -> Option<ScaleBar> {
         let view = ScaleView {
             basis: *basis,
             rect,
             altitude_km,
             units,
+            scale,
         };
         if let Some((old, result)) = &self.latest
             && *old == view
         {
             return *result;
         }
-        let result = scale_bar_for_view(basis, rect, altitude_km, units);
+        let result = scale_bar_for_view(basis, rect, altitude_km, units, scale);
         self.latest = Some((view, result));
         result
     }
@@ -190,7 +196,7 @@ mod tests {
                     look_up: 0.0,
                 }
                 .basis_for_model(4.0 / 3.0, EarthModel::Wgs84);
-                let bar = cache.for_view(&basis, rect, altitude, units).unwrap();
+                let bar = cache.for_view(&basis, rect, altitude, units, 1.0).unwrap();
                 let anchor = emath::pos2(
                     SCALE_LEFT_INSET_POINTS,
                     rect.bottom() - SCALE_BOTTOM_INSET_POINTS,
@@ -207,7 +213,7 @@ mod tests {
                 );
                 assert_eq!(
                     cache
-                        .for_view(&basis, rect, altitude, units)
+                        .for_view(&basis, rect, altitude, units, 1.0)
                         .unwrap()
                         .width_points,
                     bar.width_points
@@ -240,7 +246,7 @@ mod tests {
             .basis_for_model(4.0 / 3.0, EarthModel::PerfectSphere);
             let mut cache = ScaleBarCache::default();
             let bar = cache
-                .for_view(&basis, rect, altitude, DistanceUnits::Metric)
+                .for_view(&basis, rect, altitude, DistanceUnits::Metric, 1.0)
                 .unwrap();
             let anchor = emath::pos2(
                 rect.left() + SCALE_LEFT_INSET_POINTS,
@@ -282,7 +288,7 @@ mod tests {
         }
         .basis_for_model(4.0 / 3.0, EarthModel::PerfectSphere);
         let bar = ScaleBarCache::default()
-            .for_view(&basis, rect, 900.0, DistanceUnits::Metric)
+            .for_view(&basis, rect, 900.0, DistanceUnits::Metric, 1.0)
             .unwrap();
         let old = scale_bar_with_units(900.0, rect.height(), DistanceUnits::Metric).unwrap();
         assert_eq!(bar.distance_m, old.distance_m);

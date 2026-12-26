@@ -8,6 +8,14 @@ pub struct CelestialFrame {
     celestial_from_earth_fixed: DMat3,
     /// Its moment in Terrestrial Time (a two-part Julian date), for the ephemerides.
     tt: (f64, f64),
+    /// Seen from another world: the Sun's direction and the Earth's place there.
+    elsewhere: Option<Elsewhere>,
+}
+/// What stands in another world's sky, on its own axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elsewhere {
+    pub sun: DVec3,
+    pub earth_km: Option<DVec3>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct CelestialTimeError(pub i32);
@@ -41,7 +49,23 @@ impl CelestialFrame {
         Self {
             celestial_from_earth_fixed: DMat3::from_cols_array_2d(&rows),
             tt: (tt1, tt2),
+            elsewhere: None,
         }
+    }
+    /// The same moment on another world: directions are those of its own axes.
+    pub fn on_world(self, sky: &crate::body::WorldSky) -> Self {
+        Self {
+            celestial_from_earth_fixed: sky.celestial_from_fixed(),
+            elsewhere: Some(Elsewhere {
+                sun: sky.sun,
+                earth_km: sky.earth_km,
+            }),
+            ..self
+        }
+    }
+    /// What stands in the sky of another world; `None` on the Earth.
+    pub fn elsewhere(self) -> Option<Elsewhere> {
+        self.elsewhere
     }
     /// Days in Terrestrial Time since J2000, for how the planets turn ([`crate::planets`]).
     pub fn days(self) -> f64 {

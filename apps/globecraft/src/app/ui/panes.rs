@@ -42,6 +42,7 @@ fn tab_title(tab: PaneTab) -> &'static str {
         PaneTab::Airport => "pane-airport-title",
         PaneTab::Tour => "pane-tour-title",
         PaneTab::Sky => "night-title",
+        PaneTab::World => "cmd-world-body",
     }
 }
 
@@ -62,6 +63,7 @@ fn tab_icon(tab: PaneTab) -> &'static str {
         PaneTab::Airport => "airport",
         PaneTab::Tour => "tour",
         PaneTab::Sky => "stars",
+        PaneTab::World => "planet",
     }
 }
 
@@ -369,6 +371,7 @@ impl App {
             }),
             PaneTab::Tour => scrolled(body, "tour-scroll", self, |app, ui| app.tour_pane(ui)),
             PaneTab::Sky => scrolled(body, "sky-scroll", self, |app, ui| app.sky_pane(ui)),
+            PaneTab::World => scrolled(body, "world-scroll", self, |app, ui| app.world_pane(ui)),
         }
     }
 

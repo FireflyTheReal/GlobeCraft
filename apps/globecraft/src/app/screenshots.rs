@@ -28,6 +28,7 @@ mod sight;
 mod tools;
 mod tour;
 mod user_data;
+mod worlds;
 
 const SIZE: egui::Vec2 = egui::vec2(1480.0, 900.0);
 

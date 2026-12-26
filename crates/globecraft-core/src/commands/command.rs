@@ -142,6 +142,8 @@ pub enum LayerCommand {
 pub enum WorldCommand {
     EarthModel(SetEarthModel),
     Body(SetBody),
+    Find(FindOnWorld),
+    Select(SelectOnWorld),
     Explorer,
 }
 
@@ -454,6 +456,8 @@ command_table! {
     "layer.stateAltitude" => Layers(LayerCommand::StateAltitude(StateAltitude)),
     "world.earthModel" => Worlds(WorldCommand::EarthModel(SetEarthModel)),
     "world.body" => Worlds(WorldCommand::Body(SetBody)),
+    "world.find" => Worlds(WorldCommand::Find(FindOnWorld)),
+    "world.select" => Worlds(WorldCommand::Select(SelectOnWorld)),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
     "world.sky" => Sky(SkyCommand::Open(OpenSky)),
     "sky.find" => Sky(SkyCommand::Find(FindInSky)),

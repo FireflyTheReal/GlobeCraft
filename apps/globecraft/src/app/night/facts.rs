@@ -80,7 +80,7 @@ fn marks(lang: Lang) -> (&'static str, &'static str) {
 }
 
 /// A whole number with its thousands apart.
-pub(super) fn whole(value: f64, lang: Lang) -> String {
+pub(in crate::app) fn whole(value: f64, lang: Lang) -> String {
     let digits = format!("{:.0}", value.abs());
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
@@ -96,7 +96,7 @@ pub(super) fn whole(value: f64, lang: Lang) -> String {
     }
 }
 
-fn decimal(value: f64, places: usize, lang: Lang) -> String {
+pub(in crate::app) fn decimal(value: f64, places: usize, lang: Lang) -> String {
     format!("{value:.places$}")
         .replace('-', "−")
         .replace('.', marks(lang).1)

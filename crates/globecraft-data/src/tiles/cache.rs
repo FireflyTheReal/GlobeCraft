@@ -423,7 +423,8 @@ impl TileCache {
         for level in (0..=zoom).rev() {
             let shift = zoom - level;
             let (tx, ty) = (x >> shift, y >> shift);
-            let key = make_key(super::Provider::TerrainDem, level, tx, ty, 0);
+            let release = super::worlds::elevation_release();
+            let key = make_key(super::Provider::TerrainDem, level, tx, ty, release);
             if let Some(tile) = self.ready.get(&key) {
                 return tile.elevation().is_some().then_some((level, tx, ty, tile));
             }
@@ -481,7 +482,14 @@ impl TileCache {
         for level in (0..=zoom.min(super::Provider::TerrainDem.max_zoom())).rev() {
             let n = f64::from(1u32 << level);
             let (tx, ty) = ((u * n).floor().min(n - 1.0), (v * n).floor().min(n - 1.0));
-            let key = make_key(super::Provider::TerrainDem, level, tx as u32, ty as u32, 0);
+            let release = super::worlds::elevation_release();
+            let key = make_key(
+                super::Provider::TerrainDem,
+                level,
+                tx as u32,
+                ty as u32,
+                release,
+            );
             if let Some(tile) = self.ready.get(&key) {
                 let elevation = tile.elevation()?;
                 let size = elevation.size() as f64;
@@ -1125,6 +1133,9 @@ async fn fetch_tile(
     ahead: bool,
     revalidate: Option<Validity>,
 ) -> (Result<FetchedTile, TileFailure>, bool) {
+    if super::worlds::of_key(k).is_some() {
+        return (fetch_world_tile(k, disk).await, false);
+    }
     let fetched = fetch_source_tile(k, disk, fixture_source, ahead, revalidate).await;
     let (provider, zoom, x, y, _) = unkey(k);
     if provider != super::Provider::TerrainDem || fixture_source.is_some() {
@@ -1144,6 +1155,47 @@ async fn fetch_tile(
         return (fetched, false);
     }
     with_regional_terrain(fetched, &layers, (zoom, x, y), disk, ahead, None).await
+}
+
+/// A tile of another world: from disk, or made from its maps (`worlds`).
+async fn fetch_world_tile(k: TileKey, disk: &DiskCache) -> Result<FetchedTile, TileFailure> {
+    let provider = unkey(k).0;
+    if provider == super::Provider::TerrainDem {
+        // The poles' heights: on disk or asked for once.
+        super::global_heights::ensure();
+    }
+    let path = disk.path(k)?;
+    if let Some((bytes, _)) = disk.read(&path).await {
+        let read = crate::cpu::run(crate::cpu::Service::Tiles, move || {
+            Ok(super::worlds::read_back(k, &bytes))
+        });
+        if let Some(tile) = read.await? {
+            return Ok(FetchedTile {
+                tile,
+                persistence: None,
+                stale: None,
+            });
+        }
+        let _ = disk.invalidate(&path).await;
+    }
+    match super::worlds::make(k).await {
+        Ok(made) => {
+            let validity = Validity {
+                fetched_secs: now_secs(),
+                ..Validity::default()
+            };
+            Ok(FetchedTile {
+                tile: made.tile,
+                persistence: (!made.bytes.is_empty()).then_some((path, made.bytes, validity)),
+                stale: None,
+            })
+        }
+        Err(super::worlds::Missing::Never) => Err(TileFailure::Unavailable),
+        Err(super::worlds::Missing::Now(error)) => {
+            report_first_failure(provider, "a world's maps", &error.to_string());
+            Err(TileFailure::Error)
+        }
+    }
 }
 
 /// A coarse elevation tile that could not be had (offline, or the server failing) made

@@ -52,7 +52,11 @@ the app shows the matching attribution on screen while a source is in use.
 | [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720/) — NASA's Scientific Visualization Studio, LRO; Mars: USGS Astrogeology; Jupiter: NASA/JPL/Space Science Institute; Saturn: [Solar System Scope](https://www.solarsystemscope.com/textures/) | The discs of the Moon and the planets drawn near (bundled, reduced) | Public domain; Jupiter free with the credit; Saturn CC BY 4.0; see [assets/planets](crates/globecraft-render/assets/planets/README.md) |
 | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) | The orbits of the planets' moons are fitted to it | Public domain |
 | [d3-celestial](https://github.com/ofrohn/d3-celestial) — © 2015 Olaf Frohn | The constellations' figures and names (bundled) | BSD-3-Clause; [licence](crates/globecraft-data/assets/stars/d3-celestial-LICENSE.txt) |
-| NASA/GSFC/Arizona State University, LRO Camera (LROC) | Moon colour map (bundled, 2k) | NASA media guidelines |
+| [NASA Solar System Treks](https://trek.nasa.gov/) — NASA/JPL-Caltech; the maps by NASA, USGS Astrogeology, ASU (LROC), JHUAPL and Carnegie (MESSENGER), DLR, SSI, UCLA/MPS/IDA (Dawn), LPI and the University of Arizona | The imagery of the Moon, Mars, Mercury, Venus, Ceres, Vesta and the moons of Jupiter and Saturn | Public domain or free with the credit, which the globe shows |
+| Mars: [CTX mosaic](https://murray-lab.caltech.edu/CTX/) — NASA/JPL/MSSS/The Murray Lab; heights NASA MOLA, ESA/DLR/FU Berlin HRSC, USGS; served by Esri | Mars's imagery of 5 m and its relief | Free with the credit; Esri's terms of use for the service |
+| [LRO LOLA](https://astrogeology.usgs.gov/search/map/moon_lro_lola_dem_118m) — NASA/GSFC, USGS Astrogeology | The Moon's relief (`scripts/moon_heights.py`) | Public domain |
+| [Gazetteer of Planetary Nomenclature](https://planetarynames.wr.usgs.gov/) — IAU, USGS Astrogeology | 15,543 names of places on 17 worlds (bundled) | Public domain |
+| [Wikidata](https://www.wikidata.org/) | Which Wikipedia articles tell of them (bundled) | CC0 |
 
 ## Borders and place names
 

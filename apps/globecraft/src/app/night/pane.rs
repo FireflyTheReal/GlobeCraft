@@ -4,7 +4,7 @@ use super::draw::{outline, words};
 use super::facts::{Card, Told, whole};
 use super::names::{BODIES, InSky, SUN, search};
 use super::sky_painter::{CRAFT, OBJECT, PICKED};
-use super::{FIRST_LOOK, SkyMode, reckon};
+use super::{FIRST_LOOK, SkyMode};
 use crate::app::App;
 use crate::app::ui::icons;
 use crate::app::ui::theme::{Tokens, semibold};
@@ -277,25 +277,7 @@ impl App {
             }
         });
         if let Some(title) = &card.article {
-            let ctx = ui.ctx().clone();
-            let tools = reckon::Tools {
-                ctx: &ctx,
-                runtime: &self.runtime,
-                tiles: &self.tiles.cache,
-                satellites: &[],
-            };
-            match self.night.reckoner.article(&tools, lang, title) {
-                Some(Some(article)) => {
-                    ui.add_space(4.0);
-                    ui.label(&article.text);
-                    // The words are Wikipedia's: its name leads to the article.
-                    ui.hyperlink_to("Wikipedia, CC BY-SA 4.0", &article.url);
-                }
-                Some(None) => {}
-                None => {
-                    ui.spinner();
-                }
-            }
+            self.article_view(ui, title);
         }
         if let Some((credit, page)) = card.credit {
             let words = lang.format("night-picture-credit", &[("credit", credit.into())]);

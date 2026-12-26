@@ -383,6 +383,9 @@ impl App {
         if self.night.open {
             return self.sky_legend(ui);
         }
+        if self.world().is_some() {
+            return self.world_legend(ui);
+        }
         let kinds = self.legend_kinds();
         let lang = self.lang;
         let units = self.distance_units();

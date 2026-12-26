@@ -84,6 +84,11 @@ impl App {
 
     /// Instant local matches (countries, states, cities already loaded) + remote results.
     pub(super) fn rebuild_suggestions(&mut self) {
+        if let Some(world) = self.world() {
+            self.search.suggestions = self.world_suggestions(world);
+            self.search.selected = None;
+            return;
+        }
         self.search.suggestions = self
             .search
             .local
@@ -141,6 +146,7 @@ impl App {
         }
         let q = self.search.query.trim().to_string();
         if self.search.suggestions_open
+            && self.world().is_none()
             && q.chars().count() >= 2
             && q != self.search.sent
             && self.search.suggestions_rx.is_none()
@@ -169,7 +175,12 @@ impl App {
             self.search.suggestions_open = false;
             self.search.selected = None;
             self.search.results.clear();
-            self.fly_to(s.lat, s.lon, s.alt);
+            if let Some(world) = self.world() {
+                let place = serde_json::json!({"name": s.label, "body": world.code()});
+                self.run_reporting("world.find", place);
+            } else {
+                self.fly_to(s.lat, s.lon, s.alt);
+            }
             self.status = self.lang.format(
                 "search-navigation-status",
                 &[("destination", s.label.into())],
@@ -238,6 +249,15 @@ impl App {
                 return;
             }
             Ok(None) => {}
+        }
+        if let Some(world) = self.world() {
+            // The places of the world shown; the geocoders know the Earth alone.
+            self.search.suggestions_open = false;
+            let place = serde_json::json!({"name": q, "body": world.code()});
+            if self.run("world.find", place).is_err() {
+                self.status = self.lang.text("search-empty-status").into();
+            }
+            return;
         }
         if let Some(airport) = self
             .live

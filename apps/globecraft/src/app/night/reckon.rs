@@ -2,11 +2,10 @@
 //! the stars only a glass shows, discs, pictures, the land's outline, satellites, and what
 //! an encyclopedia tells.
 use super::names::{BODIES, InSky, body_index};
+use crate::app::articles::Job;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 use glam::DVec3;
-use globecraft_core::language::Lang;
 use globecraft_data::deep_sky::OBJECTS;
-use globecraft_data::encyclopedia::{self, Beginning};
 use globecraft_data::night_sky::STARS;
 use globecraft_data::runtime::ServiceRuntime;
 use globecraft_data::satellites::Satellite;
@@ -19,7 +18,7 @@ use globecraft_render::night_sky::{
 use globecraft_render::sky_craft::{Craft, CraftPass, craft_over, next_pass};
 use globecraft_render::sky_view::{Look, SkyView, angles, vector};
 use std::collections::HashMap;
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The sky's picture: half a degree a row.
@@ -43,47 +42,6 @@ const LAND_AGAIN: Duration = Duration::from_millis(700);
 const EYE_OVER_GROUND_M: f64 = 2.0;
 /// The land's edge against the sky: a height every quarter degree from north.
 pub(super) const LAND_STEPS: usize = 1_440;
-
-/// One piece of work at a time, away from the interface.
-struct Job<T>(Option<mpsc::Receiver<T>>);
-
-impl<T> Default for Job<T> {
-    fn default() -> Self {
-        Self(None)
-    }
-}
-
-impl<T: Send + 'static> Job<T> {
-    fn idle(&self) -> bool {
-        self.0.is_none()
-    }
-
-    /// Where the work puts its answer, which wakes the interface.
-    fn begin(&mut self, ctx: &egui::Context) -> impl FnOnce(T) + Send + use<T> {
-        let (answer, waits) = mpsc::channel();
-        self.0 = Some(waits);
-        let ctx = ctx.clone();
-        move |value| {
-            // Shut meanwhile, nobody waits for it.
-            let _ = answer.send(value);
-            ctx.request_repaint();
-        }
-    }
-
-    fn take(&mut self) -> Option<T> {
-        match self.0.as_ref()?.try_recv() {
-            Ok(value) => {
-                self.0 = None;
-                Some(value)
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.0 = None;
-                None
-            }
-        }
-    }
-}
 
 /// A star as it is drawn: where it stood, how many magnitudes it is over the faintest
 /// seen, its colour, and its place in the table (none for those only a glass shows).
@@ -267,8 +225,6 @@ pub(super) struct Reckoner {
     craft_at: f64,
     pass: Option<Pass>,
     pass_job: Job<Pass>,
-    article: Option<(String, Option<Beginning>)>,
-    article_job: Job<(String, Option<Beginning>)>,
 }
 
 impl Reckoner {
@@ -511,32 +467,6 @@ impl Reckoner {
                 None
             }
         }
-    }
-
-    /// The beginning of an article: `None` while it is read, `Some(None)` without one.
-    pub(super) fn article(
-        &mut self,
-        tools: &Tools<'_>,
-        lang: Lang,
-        title: &str,
-    ) -> Option<Option<&Beginning>> {
-        if let Some(read) = self.article_job.take() {
-            self.article = Some(read);
-        }
-        let key = format!("{}:{title}", lang.code());
-        let known = self.article.as_ref().is_some_and(|(of, _)| *of == key);
-        if !known && self.article_job.idle() {
-            let done = self.article_job.begin(tools.ctx);
-            let (title, key) = (title.to_owned(), key);
-            tools.runtime.spawn(async move {
-                let read = encyclopedia::beginning(lang, &title).await;
-                if let Err(error) = &read {
-                    globecraft_data::log_line!("article {title}: {error}");
-                }
-                done((key, read.ok().flatten()));
-            });
-        }
-        known.then(|| self.article.as_ref().and_then(|(_, read)| read.as_ref()))
     }
 }
 

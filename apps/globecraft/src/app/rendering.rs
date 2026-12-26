@@ -4,7 +4,7 @@ use eframe::egui;
 use globecraft_core::layers::MapLayer;
 use globecraft_core::{
     camera::{Basis, Cam},
-    math::{ll_to_v3, now_unix, subsolar},
+    math::{ll_to_v3, now_unix},
 };
 use globecraft_render::RenderCfg;
 use globecraft_render::worker::{RenderRequest, RenderWorker};
@@ -370,14 +370,14 @@ impl App {
         // The frame's moment, as its key holds it.
         let time = self.frame_time();
         let sun = if self.layer(MapLayer::Sunlight) {
-            let (la, lo) = subsolar(time);
+            let (la, lo) = self.subsolar(time);
             Some(ll_to_v3(la, lo))
         } else {
             None
         };
         let (prov, rel) = self.imagery_source();
         let sky = if let Some(image) = self.sky.image.clone().filter(|_| self.sky_ready()) {
-            let (latitude, longitude) = subsolar(time);
+            let (latitude, longitude) = self.subsolar(time);
             match globecraft_render::celestial::SkyBackdrop::new(
                 image,
                 time,
@@ -386,7 +386,10 @@ impl App {
                 // Switched on, the Milky Way shows at any hour (user, 2026-10-27).
                 true,
             ) {
-                Ok(sky) => Some(sky),
+                Ok(sky) => Some(match self.world_sky(time) {
+                    Some(over) => sky.on_world(&over),
+                    None => sky,
+                }),
                 Err(error) => {
                     self.status = error.to_string();
                     None
@@ -409,7 +412,11 @@ impl App {
             stars: self
                 .layer(MapLayer::Stars)
                 .then(|| globecraft_core::celestial::CelestialFrame::at_unix(time).ok())
-                .flatten(),
+                .flatten()
+                .map(|frame| match self.world_sky(time) {
+                    Some(over) => frame.on_world(&over),
+                    None => frame,
+                }),
             // The sky layer draws space at full resolution behind the frame.
             sky_behind: true,
             clouds: self.frame_clouds(),

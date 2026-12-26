@@ -31,6 +31,8 @@ pub(crate) struct Caps {
 /// The caps made from the height map once it is on disk (the map never changes in
 /// a session): `None` until then.
 static CAPS: OnceLock<Caps> = OnceLock::new();
+/// Those of the other worlds, by their index.
+static OTHER_WORLDS: [OnceLock<Caps>; 32] = [const { OnceLock::new() }; 32];
 
 /// Puts made-up caps in place of the height map's for the whole process (the
 /// `terrain_views` probe's polar views; never in tests that run with others).
@@ -40,6 +42,15 @@ pub(crate) fn install(caps: Caps) {
 }
 
 pub(crate) fn shared() -> Option<&'static Caps> {
+    let world = globecraft_core::body::shown();
+    if world != globecraft_core::body::Body::Earth {
+        let caps = &OTHER_WORLDS[usize::from(world.index()) % OTHER_WORLDS.len()];
+        if let Some(caps) = caps.get() {
+            return Some(caps);
+        }
+        let grid = globecraft_data::tiles::global_heights::grid()?;
+        return Some(caps.get_or_init(|| Caps::from_fn(|lat, lon| grid.height_m(lat, lon))));
+    }
     if let Some(caps) = CAPS.get() {
         return Some(caps);
     }

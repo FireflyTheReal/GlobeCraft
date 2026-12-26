@@ -7,7 +7,7 @@ use super::widgets::{
 };
 use crate::app::App;
 use eframe::egui::{self, Ui};
-use globecraft_core::{layers::MapLayer, units::RulerUnit};
+use globecraft_core::{body::Body, layers::MapLayer, units::RulerUnit};
 use serde_json::{Value, json};
 
 const BASEMAPS: [(&str, &str, &str); 6] = [
@@ -24,12 +24,6 @@ const HAZARDS: [(&str, &str, &str); 3] = [
     ("earthquakes", "earthquake", "ribbon-source-earthquakes"),
     ("active_fires", "fire", "ribbon-source-fires"),
     ("gdacs_alerts", "alert", "ribbon-source-gdacs"),
-];
-
-const WORLDS: [(&str, &str, &str); 3] = [
-    ("earth", "earth", "top-earth"),
-    ("moon", "moon", "top-moon"),
-    ("custom", "planet", "top-custom-planet"),
 ];
 
 impl App {
@@ -375,13 +369,16 @@ impl App {
                 "view.worlds",
                 lang.text("ribbon-group-worlds"),
                 |ui, app| {
-                    let choices: Vec<Choice> = WORLDS
-                        .iter()
-                        .map(|&(body, icon, key)| Choice {
+                    let worlds = Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]);
+                    let worlds: Vec<(Body, String)> = worlds
+                        .map(|body| (body, crate::app::worlds::world_name(lang, body)))
+                        .collect();
+                    let choices: Vec<Choice> = (worlds.iter())
+                        .map(|(body, name)| Choice {
                             id: "world.body",
-                            params: json!({"body": body}),
-                            icon,
-                            label: lang.text(key),
+                            params: json!({"body": body.code()}),
+                            icon: crate::app::worlds::icon(*body),
+                            label: name,
                         })
                         .collect();
                     choice_big(ui, app, lang.text("cmd-world-body-help"), &choices);

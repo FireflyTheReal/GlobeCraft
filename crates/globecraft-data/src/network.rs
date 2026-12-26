@@ -178,6 +178,16 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(600),
     },
     Service {
+        id: "planetary-maps",
+        name: "Esri planetary services (Mars)",
+        name_key: None,
+        category: Category::MapData,
+        // Mars's fine imagery and its heights (`tiles/worlds.rs`), while Mars is shown.
+        hosts: &["astro.arcgis.com"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
         id: "overture-buildings",
         name: "Overture Maps buildings",
         name_key: None,
