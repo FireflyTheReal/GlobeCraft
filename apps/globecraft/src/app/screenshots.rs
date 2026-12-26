@@ -20,13 +20,16 @@ mod interface;
 mod live;
 mod map_layers;
 mod network_links;
+mod night;
 mod performance;
 mod poster;
 mod scripted;
 mod sight;
+mod space;
 mod tools;
 mod tour;
 mod user_data;
+mod worlds;
 
 const SIZE: egui::Vec2 = egui::vec2(1480.0, 900.0);
 

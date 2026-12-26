@@ -17,6 +17,9 @@ pub enum Command {
     Files(FileCommand),
     Layers(LayerCommand),
     Worlds(WorldCommand),
+    Sky(SkyCommand),
+    Space(SpaceCommand),
+    Sun(SunCommand),
     Data(DataCommand),
     Offline(OfflineCommand),
     Time(TimeCommand),
@@ -141,6 +144,8 @@ pub enum LayerCommand {
 pub enum WorldCommand {
     EarthModel(SetEarthModel),
     Body(SetBody),
+    Find(FindOnWorld),
+    Select(SelectOnWorld),
     Explorer,
 }
 
@@ -193,6 +198,35 @@ pub enum TimeCommand {
 pub enum FlightCommand {
     Select(SelectFlight),
     Clear,
+}
+
+/// The night sky: `world.sky`, `sky.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SkyCommand {
+    Open(OpenSky),
+    Find(FindInSky),
+    Select(SelectInSky),
+    Look(LookInSky),
+    LightPollution(SkyLight),
+    Constellations(Switch),
+}
+
+/// The solar system: `world.solarSystem`, `space.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpaceCommand {
+    Open(Switch),
+    Find(FindInSpace),
+    Select(SelectInSpace),
+    Look(LookInSpace),
+    Show(ShowInSpace),
+}
+
+/// The Sun and eclipses: `world.sun`, `sun.*`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SunCommand {
+    Open(Switch),
+    Picture(SunPicture),
+    Eclipse(ShowEclipse),
 }
 
 /// The selected satellite: `satellite.*`.
@@ -442,7 +476,23 @@ command_table! {
     "layer.stateAltitude" => Layers(LayerCommand::StateAltitude(StateAltitude)),
     "world.earthModel" => Worlds(WorldCommand::EarthModel(SetEarthModel)),
     "world.body" => Worlds(WorldCommand::Body(SetBody)),
+    "world.find" => Worlds(WorldCommand::Find(FindOnWorld)),
+    "world.select" => Worlds(WorldCommand::Select(SelectOnWorld)),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
+    "world.solarSystem" => Space(SpaceCommand::Open(Switch)),
+    "space.find" => Space(SpaceCommand::Find(FindInSpace)),
+    "space.select" => Space(SpaceCommand::Select(SelectInSpace)),
+    "space.look" => Space(SpaceCommand::Look(LookInSpace)),
+    "space.show" => Space(SpaceCommand::Show(ShowInSpace)),
+    "world.sun" => Sun(SunCommand::Open(Switch)),
+    "sun.picture" => Sun(SunCommand::Picture(SunPicture)),
+    "sun.eclipse" => Sun(SunCommand::Eclipse(ShowEclipse)),
+    "world.sky" => Sky(SkyCommand::Open(OpenSky)),
+    "sky.find" => Sky(SkyCommand::Find(FindInSky)),
+    "sky.select" => Sky(SkyCommand::Select(SelectInSky)),
+    "sky.look" => Sky(SkyCommand::Look(LookInSky)),
+    "sky.lightPollution" => Sky(SkyCommand::LightPollution(SkyLight)),
+    "sky.constellations" => Sky(SkyCommand::Constellations(Switch)),
     "ui.pane.layers" => Interface(InterfaceCommand::LayersPane),
     "ui.pane.places" => Interface(InterfaceCommand::PlacesPane),
     "ui.pane.assistant" => Interface(InterfaceCommand::AssistantPane(AskAssistant)),

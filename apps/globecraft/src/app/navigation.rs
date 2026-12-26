@@ -231,16 +231,29 @@ impl App {
         self.settings.layers.terrain_exaggeration.clamp(
             globecraft_render::MIN_EXAGGERATION,
             globecraft_render::MAX_EXAGGERATION,
-        ) * globecraft_render::relief_fade(self.cam.alt, self.settings.smooth_relief)
+        ) * globecraft_render::relief_fade(self.relief_altitude_km(), self.settings.smooth_relief)
+    }
+
+    /// The altitude that decides how much of the relief shows. The mountains of the small
+    /// worlds are high for their size: they stand out from farther away.
+    fn relief_altitude_km(&self) -> f64 {
+        const FARTHER: f64 = 2.0;
+        match self.world() {
+            Some(world) => self.cam.alt * world.scale() / FARTHER,
+            None => self.cam.alt,
+        }
     }
 
     /// Whether relief is drawn for the current view.
     pub(super) fn terrain_active(&self) -> bool {
         self.layer(MapLayer::Terrain)
-            && self.cam.alt
+            && self.relief_altitude_km()
                 <= globecraft_render::relief_max_altitude_km(self.settings.smooth_relief)
-            && self.explorer.on_earth()
+            && (self.explorer.on_earth()
+                || (self.world()).is_some_and(globecraft_data::tiles::worlds::has_heights))
             && !self.flat_earth.open
+            && !self.night.open
+            && !self.space.open
     }
 
     /// Moves the looked-at point onto the terrain under the view centre, and keeps a

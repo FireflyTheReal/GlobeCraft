@@ -3,10 +3,7 @@ mod files;
 use super::App;
 use eframe::egui::{self, TextureHandle};
 use globecraft_core::body::Body;
-use globecraft_data::{
-    files::{FileJobs, ImageSource, ImageTarget},
-    links::photo_search,
-};
+use globecraft_data::{files::ImageTarget, links::photo_search};
 use std::{process::Command, sync::Arc};
 
 #[derive(Default)]
@@ -18,10 +15,8 @@ pub(super) struct Explorer {
     sky_bytes: Option<Arc<Vec<u8>>>,
     pending: bool,
     activate_on_completion: bool,
-    moon_loading: bool,
     pub viewer: Option<TextureHandle>,
     pub active: Body,
-    moon: Option<TextureHandle>,
     pub sky: Option<TextureHandle>,
     pub(super) message: String,
     tour_text: String,
@@ -29,32 +24,28 @@ pub(super) struct Explorer {
 }
 
 impl Explorer {
-    /// Whether the globe shows the Earth (not the Moon or a custom planet).
+    /// Whether the globe shows the Earth (not another world or a custom planet).
     pub(super) fn on_earth(&self) -> bool {
         self.active == Body::Earth
     }
-    pub fn choose(&mut self, body: Body, jobs: &FileJobs) {
+    /// The world shown, if it is not the Earth or a picture of one's own.
+    pub(super) fn world(&self) -> Option<Body> {
+        (!matches!(self.active, Body::Earth | Body::Custom)).then_some(self.active)
+    }
+    /// Whether the globe is drawn by the renderer: the Earth or another world, not a
+    /// picture of one's own.
+    pub(super) fn on_globe(&self) -> bool {
+        self.active != Body::Custom
+    }
+    pub fn choose(&mut self, body: Body) {
         self.active = body;
         self.activate_on_completion = false;
-        if body == Body::Moon && self.moon.is_none() && !self.moon_loading {
-            match jobs.load_image(
-                ImageTarget::Moon,
-                ImageSource::Embedded(include_bytes!("../../assets/lroc_color_2k.jpg")),
-            ) {
-                Ok(()) => self.moon_loading = true,
-                Err(error) => self.message = format!("Moon image request failed: {error}"),
-            }
-        }
     }
     pub(super) fn has_custom_document(&self) -> bool {
         self.viewer.is_some()
     }
     pub fn active_texture(&self) -> Option<&TextureHandle> {
-        match self.active {
-            Body::Moon => self.moon.as_ref(),
-            Body::Custom => self.viewer.as_ref(),
-            Body::Earth => None,
-        }
+        self.viewer.as_ref().filter(|_| self.active == Body::Custom)
     }
 }
 #[cfg(target_os = "windows")]
@@ -188,20 +179,16 @@ impl App {
     fn explorer_bodies(&mut self, ui: &mut egui::Ui) {
         let lg = self.lang;
         ui.heading(lg.text("explorer-bodies"));
-        ui.horizontal(|ui| {
-            for (body, icon, label) in [
-                (Body::Earth, "earth", "explorer-earth"),
-                (Body::Moon, "moon", "explorer-moon"),
-                (Body::Custom, "planet", "explorer-custom-planet"),
-            ] {
-                if super::ui::icons::button(ui, icon, lg.text(label)).clicked() {
-                    self.flat_earth.open = false;
-                    self.explorer.choose(body, &self.files.jobs);
-                }
-            }
-        });
-        ui.small(lg.text("explorer-moon-fixed"));
-        if self.explorer.pending || self.explorer.moon_loading {
+        let mut run = Vec::new();
+        self.world_choice(ui, &mut run);
+        for (id, params) in run {
+            self.run_reporting(id, params);
+        }
+        ui.separator();
+        if super::ui::icons::button(ui, "planet", lg.text("explorer-custom-planet")).clicked() {
+            self.run_reporting("world.body", serde_json::json!({"body": "custom"}));
+        }
+        if self.explorer.pending {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(lg.text("explorer-file-working"));

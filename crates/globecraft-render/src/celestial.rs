@@ -30,6 +30,14 @@ impl SkyBackdrop {
             visibility: visibility(camera, sun, cinematic),
         })
     }
+    /// The same sky from another world.
+    #[must_use]
+    pub fn on_world(self, sky: &globecraft_core::body::WorldSky) -> Self {
+        Self {
+            frame: self.frame.on_world(sky),
+            ..self
+        }
+    }
     /// The picture, how bright it shows (0 to 1) and the direction, fixed to the
     /// Earth, a point of it (0 to 1 across and down) shows: for drawing the sky
     /// elsewhere (the app's full-resolution sky layer).

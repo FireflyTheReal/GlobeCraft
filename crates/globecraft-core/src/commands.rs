@@ -906,7 +906,23 @@ pub const COMMANDS: &[CommandSpec] = &[
         "planet",
         View,
         View,
-        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","custom"]}},"required":["body"]}"#
+        r#"{"type":"object","properties":{"body":{"type":"string","enum":["earth","moon","mercury","venus","mars","vesta","ceres","jupiter","io","europa","ganymede","callisto","saturn","mimas","enceladus","tethys","dione","rhea","titan","iapetus","custom"]}},"required":["body"]}"#
+    ),
+    command!(
+        "world.find",
+        "world-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A crater, sea, mountain, valley or landing site of another world: Tycho, Mare Imbrium, Olympus Mons, Apollo 11, Curiosity"},"body":{"type":"string","description":"The world to look on (moon, mars, …); left out, the one shown, then every other"}},"required":["name"]}"#
+    ),
+    command!(
+        "world.select",
+        "world-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A place of the world shown, without flying there. Leave out to let go of what is picked"}}}"#
     ),
     command!(
         "ui.explorer",
@@ -915,6 +931,121 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         Interface,
         NO_PARAMS
+    ),
+    // The solar system.
+    command!(
+        "world.solarSystem",
+        "world-solar-system",
+        "orbit",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the solar system in the globe's place; false: back to the globe. Omit to toggle"}}}"#
+    ),
+    command!(
+        "space.find",
+        "space-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"The Sun, a planet, a moon, an asteroid or a comet: Jupiter, Titan, Pluto, Apophis, Halley. Opens the solar system if it is not open"}},"required":["name"]}"#
+    ),
+    command!(
+        "space.select",
+        "space-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The id space.find gives: sun, jupiter, titan, small:99942 (an asteroid's or comet's designation). Leave out to let go of what is picked"}}}"#
+    ),
+    command!(
+        "space.look",
+        "space-look",
+        "compass",
+        View,
+        View,
+        r#"{"type":"object","properties":{"center":{"type":"string","description":"The id of what the view turns round"},"along":{"type":"number","description":"Degrees round the ecliptic the eye stands at"},"over":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the ecliptic: 89 looks down on the orbits"},"distance_au":{"type":"number","minimum":0,"description":"From how far, astronomical units: 5 shows the inner planets round the Sun, 80 all"}}}"#
+    ),
+    command!(
+        "space.show",
+        "space-show",
+        "contents",
+        View,
+        View,
+        r#"{"type":"object","properties":{"what":{"type":"string","enum":["orbits","names","asteroids","comets"]},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["what"]}"#
+    ),
+    // The Sun and eclipses.
+    command!(
+        "world.sun",
+        "world-sun",
+        "sun",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: the Sun's tab with its newest picture, sunspots, the aurora forecast and the eclipses to come. Omit to toggle"}}}"#
+    ),
+    command!(
+        "sun.picture",
+        "sun-picture",
+        "sun",
+        View,
+        View,
+        r#"{"type":"object","properties":{"light":{"type":"string","enum":["surface","magnetic","loops","corona","lower_air","flares"]}},"required":["light"]}"#
+    ),
+    command!(
+        "sun.eclipse",
+        "sun-eclipse",
+        "dark",
+        View,
+        View,
+        r#"{"type":"object","properties":{"date":{"type":"string","description":"next, or the day of the eclipse, or a day to look from (ISO 8601). Shows its path on the globe at its greatest. Leave out to take the eclipse off"},"of":{"type":"string","enum":["sun","moon"],"description":"Leave out for either"}}}"#
+    ),
+    // The night sky.
+    command!(
+        "world.sky",
+        "world-sky",
+        "stars",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: look up at the night sky; false: back to the globe. Omit to toggle"},"lat":{"type":"number","minimum":-90,"maximum":90,"description":"Where one stands; left out with lon, the middle of the view"},"lon":{"type":"number","minimum":-180,"maximum":180}}}"#
+    ),
+    command!(
+        "sky.find",
+        "sky-find",
+        "search",
+        View,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"A star, planet, moon, constellation, galaxy, nebula, cluster or bright satellite: Vega, Jupiter, Europa, Orion, M31, NGC 7000, ISS. Opens the night sky if it is not open"}},"required":["name"]}"#
+    ),
+    command!(
+        "sky.select",
+        "sky-select",
+        "identify",
+        View,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The id sky.find gives, e.g. star:91262, body:jupiter, object:NGC0224. Leave out to let go of what is picked"}}}"#
+    ),
+    command!(
+        "sky.look",
+        "sky-look",
+        "compass",
+        View,
+        View,
+        r#"{"type":"object","properties":{"bearing":{"type":"number","minimum":0,"maximum":360,"description":"The direction in degrees: 0 north, 90 east"},"up":{"type":"number","minimum":-89,"maximum":89,"description":"Degrees over the horizon"},"field":{"type":"number","minimum":0.02,"maximum":110,"description":"From the top of the view to its bottom in degrees: 60 at first, 1 shows the Moon large, 0.05 a planet's disc"}}}"#
+    ),
+    command!(
+        "sky.lightPollution",
+        "sky-light-pollution",
+        "dark",
+        View,
+        View,
+        r#"{"type":"object","properties":{"bortle":{"type":"integer","minimum":0,"maximum":9,"description":"The class of the Bortle scale the sky is shown as: 1 perfectly dark, 9 inside a great city; 0 as it is at the place"}},"required":["bortle"]}"#
+    ),
+    command!(
+        "sky.constellations",
+        "sky-constellations",
+        "poi",
+        View,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"true: figures and names drawn; false: only the sky. Omit to toggle"}}}"#
     ),
     // Panes and interface.
     command!(

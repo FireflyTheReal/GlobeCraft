@@ -53,6 +53,8 @@ pub mod search;
 pub mod secret_store;
 pub mod settings;
 pub mod sky;
+pub mod small_bodies;
+pub mod solar;
 pub mod street_photos;
 pub mod summits;
 pub mod surface_weather;
@@ -73,6 +75,7 @@ pub mod view_query;
 pub mod wayback;
 pub mod webcams;
 pub mod wind;
+pub mod world_names;
 pub use error::Error;
 pub use paths::{
     gpu_start_marker, isolate_unless_named, migrate_cache, migrate_config, migrate_legacy_data,

@@ -20,6 +20,8 @@ pub struct ViewLink {
     pub altitude_km: Option<f64>,
     pub heading_deg: Option<f64>,
     pub tilt_deg: Option<f64>,
+    /// The world, if it is not the Earth (`moon`, `mars`…), checked by the app.
+    pub world: Option<String>,
     /// A basemap code (`satellite`, `streets`…), checked by the app.
     pub basemap: Option<String>,
     /// Layer codes to show; every other layer of the map's content is hidden. None
@@ -54,6 +56,9 @@ impl ViewLink {
         number("alt", self.altitude_km, 3);
         number("heading", self.heading_deg, 1);
         number("tilt", self.tilt_deg, 1);
+        if let Some(world) = &self.world {
+            link.push_str(&format!("&world={}", encode(world)));
+        }
         if let Some(basemap) = &self.basemap {
             link.push_str(&format!("&basemap={}", encode(basemap)));
         }
@@ -96,6 +101,7 @@ impl ViewLink {
                 "alt" => link.altitude_km = Some(number()?),
                 "heading" => link.heading_deg = Some(number()?),
                 "tilt" => link.tilt_deg = Some(number()?),
+                "world" if !value.is_empty() => link.world = Some(value),
                 "basemap" => link.basemap = Some(value),
                 "layers" => {
                     link.layers = Some(
@@ -175,6 +181,7 @@ mod tests {
             altitude_km: Some(12.5),
             heading_deg: Some(30.0),
             tilt_deg: Some(45.26),
+            world: Some("mars".into()),
             basemap: Some("satellite".into()),
             layers: Some(vec!["country_borders".into(), "time_zones".into()]),
             data: vec!["https://example.org/tiles/{z}/{x}/{y}.png?key=a b&c".into()],
@@ -187,6 +194,7 @@ mod tests {
         let back = ViewLink::parse(&link).unwrap();
         assert_eq!(back.data, view.data);
         assert_eq!(back.layers, view.layers);
+        assert_eq!(back.world, view.world);
         assert_eq!(back.altitude_km, Some(12.5));
         assert!((back.lat - 48.1372).abs() < 1e-9);
     }

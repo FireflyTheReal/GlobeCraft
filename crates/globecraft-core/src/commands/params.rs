@@ -543,6 +543,81 @@ params! {
         pub body: String,
     }
 
+    /// `world.find`
+    pub struct FindOnWorld {
+        pub name: String,
+        pub body: Option<String>,
+    }
+
+    /// `world.select`
+    pub struct SelectOnWorld {
+        pub name: Option<String>,
+    }
+
+    /// `space.find`
+    pub struct FindInSpace {
+        pub name: String,
+    }
+
+    /// `space.select`
+    pub struct SelectInSpace {
+        pub id: Option<String>,
+    }
+
+    /// `space.look`
+    pub struct LookInSpace {
+        pub center: Option<String>,
+        pub along: Option<f64>,
+        pub over: Option<f64>,
+        pub distance_au: Option<f64>,
+    }
+
+    /// `space.show`
+    pub struct ShowInSpace {
+        pub what: String,
+        pub on: Option<bool>,
+    }
+
+    /// `sun.picture`
+    pub struct SunPicture {
+        pub light: String,
+    }
+
+    /// `sun.eclipse`
+    pub struct ShowEclipse {
+        pub date: Option<String>,
+        pub of: Option<String>,
+    }
+
+    /// `world.sky`
+    pub struct OpenSky {
+        pub on: Option<bool>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+    }
+
+    /// `sky.find`
+    pub struct FindInSky {
+        pub name: String,
+    }
+
+    /// `sky.select`
+    pub struct SelectInSky {
+        pub id: Option<String>,
+    }
+
+    /// `sky.look`
+    pub struct LookInSky {
+        pub bearing: Option<f64>,
+        pub up: Option<f64>,
+        pub field: Option<f64>,
+    }
+
+    /// `sky.lightPollution`
+    pub struct SkyLight {
+        pub bortle: u64,
+    }
+
     /// `ui.pane.assistant`
     pub struct AskAssistant {
         pub ask: Option<String>,

@@ -2,7 +2,6 @@
 use super::position;
 use crate::app::App;
 use globecraft_core::{
-    body::Body,
     commands::InfoCommand,
     earth_model::EarthModel,
     language::Lang,
@@ -40,7 +39,8 @@ impl App {
 
     pub(in crate::app) fn ruler_json(&self) -> Value {
         let model = self.active_earth_model();
-        let total_km = self.measure.paths.distance_km(model);
+        let scale = self.world_scale();
+        let total_km = self.measure.paths.distance_km(model) * scale;
         let paths: Vec<Vec<[f64; 2]>> = self
             .measure
             .paths
@@ -55,7 +55,7 @@ impl App {
         json!({
             "enabled": self.measure.on,
             "closed_shapes": self.measure.paths.closed(),
-            "area_km2": self.measure.paths.area_km2(model),
+            "area_km2": self.measure.paths.area_km2(model).map(|km2| km2 * scale * scale),
             "points": self.measure.paths.point_count(),
             "paths_lat_lon": paths,
             "total_km": total_km,
@@ -71,11 +71,7 @@ impl App {
 
     /// What is on screen, for `info.view` and the assistant's context.
     pub(in crate::app) fn view_json(&self) -> Value {
-        let body = match self.explorer.active {
-            Body::Earth => "earth",
-            Body::Moon => "moon",
-            Body::Custom => "custom",
-        };
+        let body = self.explorer.active.code();
         let layers: Vec<&str> = self
             .settings
             .visible_layers()
@@ -152,7 +148,7 @@ pub(in crate::app) fn context_text(app: &App) -> String {
          (0° = straight down)",
         app.cam.lat,
         app.cam.lon,
-        app.cam.alt,
+        app.cam.alt * app.world_scale(),
         app.cam.heading,
         app.cam.view_tilt()
     )];

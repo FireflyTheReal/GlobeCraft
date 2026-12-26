@@ -60,11 +60,7 @@ impl App {
     /// Wayback release (0 for other sources) and the swipe compare's, if any.
     fn warmup_releases(&self) -> (Provider, Vec<u16>) {
         let provider = self.effective_provider();
-        let mut releases = vec![if provider == Provider::Wayback {
-            self.wayback.index as u16
-        } else {
-            0
-        }];
+        let mut releases = vec![self.imagery_source().1];
         if let Some(compare) = self.active_compare() {
             releases.push(compare.index as u16);
         }
@@ -217,7 +213,7 @@ impl App {
             height: h,
             aspect: render_aspect,
             provider: self.effective_provider(),
-            release_index: self.wayback.index,
+            release_index: usize::from(self.imagery_source().1).max(self.wayback.index),
             compare: self.active_compare().map(|compare| compare.index),
             lidar: self.lidar_relief().map(|lidar| lidar.grey),
             grid: self.layer(MapLayer::Grid),
@@ -296,6 +292,14 @@ impl App {
                 .map(str::to_owned)
         {
             self.run_reporting("satellite.select", serde_json::json!({"norad": norad}));
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
+            && let Some(world) = self.world()
+        {
+            if let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p)) {
+                self.click_world(world, at);
+            }
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on
@@ -559,14 +563,9 @@ impl App {
             }
             right.image(texture.id(), rect, whole, Color32::WHITE);
         }
-        if !self.explorer.on_earth() {
+        if !self.explorer.on_globe() {
             painter.rect_filled(rect, 0.0, Color32::BLACK);
-            if let Some(sky) = self
-                .explorer
-                .sky
-                .as_ref()
-                .filter(|_| self.explorer.active == globecraft_core::body::Body::Custom)
-            {
+            if let Some(sky) = &self.explorer.sky {
                 painter.image(sky.id(), rect, whole, Color32::WHITE);
             }
             if let Some(body) = self.explorer.active_texture() {
@@ -587,7 +586,9 @@ impl App {
             .renderer
             .displayed_view()
             .unwrap_or((self.cam, basis));
-        if self.explorer.on_earth() {
+        if let Some(world) = self.world() {
+            self.paint_world_layers(&painter, rect, display_basis, display_cam, world);
+        } else if self.explorer.on_earth() {
             self.paint_map_layers(&painter, rect, display_basis, display_cam);
         }
 
@@ -654,7 +655,7 @@ impl App {
         let shift = ui.input(|i| i.modifiers.shift);
         // Ctrl (⌘ on a Mac) + drag looks around from the eye (`camera.lookAround`).
         let look = (self.motion.look_mode || ui.input(|i| i.modifiers.command))
-            && self.explorer.on_earth();
+            && self.explorer.on_globe();
         let mut interacting = self.controller_input(ui, rect.height());
         if swallow {
             // The held press stays put.
@@ -673,7 +674,7 @@ impl App {
             self.motion.fly = None;
             self.motion.glide = None;
             self.motion.last_drag = Some(super::motion::DragKind::Pan);
-            if self.explorer.on_earth() {
+            if self.explorer.on_globe() {
                 self.pan(d.x as f64, d.y as f64, rect.height());
             } else {
                 self.cam.orbit_body(d.x as f64, d.y as f64, rect.height());
@@ -695,7 +696,7 @@ impl App {
                     (state.travelled.length() >= TURN_DRAG_DECIDED_POINTS).then(|| {
                         // What it did while undecided is done now.
                         drag = state.travelled;
-                        let tilts = self.explorer.on_earth()
+                        let tilts = self.explorer.on_globe()
                             && state.travelled.y.abs() > state.travelled.x.abs();
                         state.tilts = Some(tilts);
                         tilts
@@ -729,7 +730,7 @@ impl App {
         if resp.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta);
             // Shift+scroll tilts (the system may turn it into a sideways scroll).
-            let tilt_scroll = shift && self.explorer.on_earth();
+            let tilt_scroll = shift && self.explorer.on_globe();
             let sc = if tilt_scroll { 0.0 } else { scroll.y as f64 };
             if tilt_scroll {
                 let amount = if scroll.y != 0.0 { scroll.y } else { scroll.x } as f64;
@@ -754,7 +755,7 @@ impl App {
                     * self.settings.navigation.zoom_sensitivity
                     * direction)
                     .exp();
-                if self.explorer.on_earth() {
+                if self.explorer.on_globe() {
                     self.zoom_at(factor, cur, rect, aspect);
                 } else {
                     self.zoom(factor);
@@ -774,7 +775,7 @@ impl App {
             }
             if (zd - 1.0).abs() > PINCH_ZOOM_DEADBAND {
                 self.motion.fly = None;
-                if self.explorer.on_earth() {
+                if self.explorer.on_globe() {
                     self.zoom_at(1.0 / zd, cur, rect, aspect);
                 } else {
                     self.zoom(1.0 / zd);
@@ -788,7 +789,7 @@ impl App {
             let sp = PAN_SPEED_POINTS_PER_SECOND * dt;
             let (mut dx, mut dy) = (0.0, 0.0);
             // Shift+Up/Down tilt instead of moving.
-            let tilt_keys = ui.input(|i| i.modifiers.shift) && self.explorer.on_earth();
+            let tilt_keys = ui.input(|i| i.modifiers.shift) && self.explorer.on_globe();
             if tilt_keys {
                 let tilt = ui.input(|i| {
                     f64::from(u8::from(i.key_down(Key::ArrowUp)))
@@ -820,7 +821,7 @@ impl App {
             });
             if dx != 0.0 || dy != 0.0 {
                 self.motion.fly = None;
-                if self.explorer.on_earth() {
+                if self.explorer.on_globe() {
                     self.pan(dx, dy, rect.height());
                 } else {
                     self.cam.orbit_body(dx, dy, rect.height());
@@ -878,6 +879,7 @@ impl App {
         if idle
             && self.frame.renderer.is_idle()
             && self.settings.layers.basemap == Provider::Satellite
+            && self.explorer.on_earth()
             && self.cam.alt >= OVERVIEW_WARMUP_ALTITUDE_KM
             && self.tiles.warmup.pump(&self.tiles.cache)
         {
@@ -1000,6 +1002,7 @@ impl App {
         } else {
             None
         };
+        self.paint_eclipse(painter, &display_basis, rect);
         self.paint_time_zones(&faded(MapLayer::TimeZones), &display_basis, rect);
         self.paint_antarctic_claims(painter, &display_basis, rect);
         self.paint_point_cloud_coverage(painter, &display_basis, rect);
@@ -1127,6 +1130,22 @@ impl App {
         self.draw_tile_diagnostics(painter, &display_basis, rect);
     }
 
+    /// The grid's numbers, the names and the measured lines on another world's globe.
+    fn paint_world_layers(
+        &mut self,
+        painter: &egui::Painter,
+        rect: Rect,
+        display_basis: Basis,
+        display_cam: Cam,
+        world: globecraft_core::body::Body,
+    ) {
+        let frame = self.overlay_frame(painter, &display_basis, rect, display_cam.alt);
+        self.prepare_overlays(painter, frame, &LabelSpace::default());
+        self.paint_world(painter, &display_basis, rect, world);
+        self.draw_overlays(painter, &display_basis, rect);
+        self.draw_tile_diagnostics(painter, &display_basis, rect);
+    }
+
     /// While another time is shown, which of the visible layers do not have it and are
     /// dimmed for it, above the scale bar.
     fn paint_present_only_note(&self, painter: &egui::Painter, rect: Rect) {
@@ -1173,6 +1192,7 @@ impl App {
             rect,
             display_cam.alt,
             self.distance_units(),
+            self.world_scale(),
         ) {
             let len = scale_bar.width_points;
             let y = area.bottom() - scale_bar.bottom_inset_points;
@@ -1218,8 +1238,10 @@ impl App {
                 }
                 ui.separator();
                 let at = serde_json::json!({"lat": la, "lon": lo});
+                let up = serde_json::json!({"on": true, "lat": la, "lon": lo});
                 let fly = serde_json::json!({"lat": la, "lon": lo,
-                    "altitude_km": (self.cam.alt * POINT_FLY_ALTITUDE_RATIO).max(MIN_POINT_FLY_ALTITUDE_KM)});
+                    "altitude_km": (self.cam.alt * self.world_scale() * POINT_FLY_ALTITUDE_RATIO)
+                        .max(MIN_POINT_FLY_ALTITUDE_KM)});
                 for (icon, key, id, params) in [
                     ("places", "globe-placemark-action", "places.add", at.clone()),
                     ("fly", "globe-fly-to-action", "camera.flyTo", fly),
@@ -1231,6 +1253,7 @@ impl App {
                     ),
                     ("copy", "globe-copy-coordinates-action", "copy", at.clone()),
                     ("identify", "globe-whats-here-action", "ui.here", at),
+                    ("stars", "night-from-here", "world.sky", up),
                 ] {
                     if super::ui::icons::button(ui, icon, lg.text(key)).clicked() {
                         chosen = Some((id, params));
@@ -1387,7 +1410,7 @@ impl App {
         }
         let pressed =
             ui.input(|i| i.pointer.any_pressed() || i.smooth_scroll_delta != egui::Vec2::ZERO);
-        if pressed || self.motion.fly.is_some() || !self.explorer.on_earth() {
+        if pressed || self.motion.fly.is_some() || !self.explorer.on_globe() {
             self.motion.glide = None;
         }
         let Some(glide) = self.motion.glide else {

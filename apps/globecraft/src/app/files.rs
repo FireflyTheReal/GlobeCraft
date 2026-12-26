@@ -368,7 +368,7 @@ impl App {
                             continue;
                         }
                         FileKind::Image(_) | FileKind::OpenPlanet | FileKind::SavePlanet => {
-                            self.explorer.file_failed(kind, error);
+                            self.explorer.file_failed(error);
                             continue;
                         }
                     };

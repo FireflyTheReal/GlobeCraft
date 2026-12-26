@@ -29,7 +29,8 @@ impl App {
         ViewLink {
             lat: self.cam.lat,
             lon: self.cam.lon,
-            altitude_km: Some(self.cam.alt),
+            altitude_km: Some(self.cam.alt * self.world_scale()),
+            world: self.world().map(|world| world.code().to_owned()),
             heading_deg: Some(self.cam.heading),
             tilt_deg: Some(self.cam.tilt),
             basemap: Some(self.settings.layers.basemap.code().to_owned()),
@@ -63,6 +64,8 @@ impl App {
     /// added (unless already there).
     pub(super) fn open_view_link(&mut self, text: &str) -> Result<Value, String> {
         let link = ViewLink::parse(text)?;
+        let world = link.world.as_deref().unwrap_or("earth");
+        self.run("world.body", json!({"body": world}))?;
         let mut camera = json!({"lat": link.lat, "lon": link.lon});
         for (key, value) in [
             ("altitude_km", link.altitude_km),

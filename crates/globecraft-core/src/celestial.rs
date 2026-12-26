@@ -8,6 +8,14 @@ pub struct CelestialFrame {
     celestial_from_earth_fixed: DMat3,
     /// Its moment in Terrestrial Time (a two-part Julian date), for the ephemerides.
     tt: (f64, f64),
+    /// Seen from another world: the Sun's direction and the Earth's place there.
+    elsewhere: Option<Elsewhere>,
+}
+/// What stands in another world's sky, on its own axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elsewhere {
+    pub sun: DVec3,
+    pub earth_km: Option<DVec3>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct CelestialTimeError(pub i32);
@@ -41,7 +49,23 @@ impl CelestialFrame {
         Self {
             celestial_from_earth_fixed: DMat3::from_cols_array_2d(&rows),
             tt: (tt1, tt2),
+            elsewhere: None,
         }
+    }
+    /// The same moment on another world: directions are those of its own axes.
+    pub fn on_world(self, sky: &crate::body::WorldSky) -> Self {
+        Self {
+            celestial_from_earth_fixed: sky.celestial_from_fixed(),
+            elsewhere: Some(Elsewhere {
+                sun: sky.sun,
+                earth_km: sky.earth_km,
+            }),
+            ..self
+        }
+    }
+    /// What stands in the sky of another world; `None` on the Earth.
+    pub fn elsewhere(self) -> Option<Elsewhere> {
+        self.elsewhere
     }
     /// Days in Terrestrial Time since J2000, for how the planets turn ([`crate::planets`]).
     pub fn days(self) -> f64 {
@@ -110,6 +134,12 @@ impl CelestialFrame {
         Some(-DVec3::from_array(heliocentric[0]) * KM_PER_AU)
     }
 
+    /// The Moon's place from the Earth's centre, celestial (J2000) frame, km.
+    pub fn moon_km(self) -> DVec3 {
+        let (tt1, tt2) = self.tt;
+        DVec3::from_array(sofars::eph::moon98(tt1, tt2)[0]) * KM_PER_AU
+    }
+
     /// The Moon and the planets, from the Earth's centre: the
     /// Moon from SOFA's `moon98` (to some 10″), the planets from `plan94` (to under
     /// 1′). TT stands in for TDB (they differ by under 2 ms).
@@ -118,7 +148,7 @@ impl CelestialFrame {
             return Vec::new();
         };
         let (tt1, tt2) = self.tt;
-        let moon = DVec3::from_array(sofars::eph::moon98(tt1, tt2)[0]) * KM_PER_AU;
+        let moon = self.moon_km();
         let mut bodies = vec![SkyBody {
             kind: SkyBodyKind::Moon,
             position_km: moon,

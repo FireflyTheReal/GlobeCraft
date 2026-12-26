@@ -46,6 +46,8 @@ pub enum Access {
     /// relief shows in the sun's light and shadows without imagery (Julien,
     /// 2026-12-02).
     Plain { colour: [u8; 3] },
+    /// Made from the maps of another world (`worlds.rs`).
+    Worlds,
 }
 
 /// Whether tiles may be loaded ahead of need.
@@ -272,6 +274,7 @@ impl TileSource {
             | Access::Bbox { template }
             | Access::Sheets { template, .. } => crate::network::host_of_url(template),
             Access::Wayback => Some(crate::network::WAYBACK_TILE_HOST),
+            Access::Worlds => Some("trek.nasa.gov"),
             Access::Plain { .. } => None,
         }
     }
@@ -316,7 +319,7 @@ impl TileSource {
             }
             Access::Bbox { template } => Some(fill_box(template, (z, x, y), self.tile_px)),
             // Several sheets per tile: no one address.
-            Access::Wayback | Access::Sheets { .. } | Access::Plain { .. } => None,
+            Access::Wayback | Access::Sheets { .. } | Access::Worlds | Access::Plain { .. } => None,
         }
     }
 

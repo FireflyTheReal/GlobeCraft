@@ -10,9 +10,10 @@ fetched when missing. PICTURES is `mobile/android/app/src/main/assets/sky`.
 
 The archives (ESO, ESA/Hubble, NOIRLab) publish under CC BY 4.0 and tell where on the
 sky a picture lies: each is turned north up, centred on its object, its background taken
-off and its edge faded, to lie on the drawn sky. Left out: pictures from the Digitized Sky
+off and its edge faded, to lie on the drawn sky. `sky-pictures.bin` holds them all, in the
+table's order: how long each is (u32, little-endian), then the pictures (WebP). Left out: pictures from the Digitized Sky
 Survey (their rights are not clear) and those in light the eye does not see."""
-import gzip, json, math, os, re, subprocess, sys, time, urllib.request
+import gzip, json, math, os, re, struct, subprocess, sys, time, urllib.request
 import cv2
 import numpy as np
 
@@ -149,6 +150,9 @@ def main(folder, to):
         lines.append("\t".join([key, name, f"{side:.4g}", plain(entry["Credit"]), entry["ReferenceURL"]]))
     with open(path, "w") as out:
         out.write("\n".join(lines) + "\n")
+    images = [open(os.path.join(to, line.split("\t")[0] + ".webp"), "rb").read() for line in lines]
+    with open(os.path.join(HERE, "sky-pictures.bin"), "wb") as out:
+        out.write(b"".join(struct.pack("<I", len(image)) for image in images) + b"".join(images))
     print(len(lines), "pictures")
 
 

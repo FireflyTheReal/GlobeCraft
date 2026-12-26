@@ -4,7 +4,7 @@ use super::icons;
 use super::theme::{Tokens, regular};
 use crate::app::App;
 use eframe::egui::{self, Align2, CornerRadius, Rect, Sense, pos2, vec2};
-use globecraft_core::{commands, language::fold_name, layers::MapLayer};
+use globecraft_core::{body::Body, commands, language::fold_name, layers::MapLayer};
 use serde_json::{Value, json};
 
 const MAX_HITS: usize = 40;
@@ -102,19 +102,15 @@ fn hits(app: &App, query: &str) -> Vec<Hit> {
             });
         }
     }
-    for (body, key, icon) in [
-        ("earth", "top-earth", "earth"),
-        ("moon", "top-moon", "moon"),
-        ("custom", "top-custom-planet", "planet"),
-    ] {
-        let label = lang.text(key);
-        if matches(&[label, body]) {
+    for body in Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]) {
+        let label = crate::app::worlds::world_name(lang, body);
+        if matches(&[&label, body.code()]) {
             out.push(Hit {
                 id: "world.body",
-                params: json!({"body": body}),
-                label: label.to_string(),
+                params: json!({"body": body.code()}),
+                label,
                 detail: lang.text("cmd-world-body").to_string(),
-                icon,
+                icon: crate::app::worlds::icon(body),
             });
         }
     }

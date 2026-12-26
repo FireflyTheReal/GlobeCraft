@@ -177,6 +177,8 @@ pub struct Picture {
     pub page: &'static str,
 }
 
+const PICTURE_TABLE: &str = include_str!("../assets/stars/sky-pictures.tsv");
+
 /// The pictures by their objects' keys (`build_sky_pictures.py`).
 pub static PICTURES: LazyLock<HashMap<&'static str, Picture>> = LazyLock::new(|| {
     let read = |line: &'static str| {
@@ -187,8 +189,24 @@ pub static PICTURES: LazyLock<HashMap<&'static str, Picture>> = LazyLock::new(||
         let side = side.parse().ok()?;
         Some((key, Picture { side, credit, page }))
     };
-    let table = include_str!("../assets/stars/sky-pictures.tsv");
-    table.lines().filter_map(read).collect()
+    PICTURE_TABLE.lines().filter_map(read).collect()
+});
+
+/// The pictures themselves, on black (WebP), by the same keys. On their own, so that the
+/// phone, which has them as files, does not carry them twice.
+pub static IMAGES: LazyLock<HashMap<&'static str, &'static [u8]>> = LazyLock::new(|| {
+    let all: &'static [u8] = include_bytes!("../assets/stars/sky-pictures.bin");
+    let (lengths, mut rest) = all.split_at(PICTURE_TABLE.lines().count() * 4);
+    let mut images = HashMap::new();
+    for (line, length) in PICTURE_TABLE.lines().zip(lengths.as_chunks::<4>().0) {
+        let length = u32::from_le_bytes(*length) as usize;
+        let Some((image, after)) = rest.split_at_checked(length) else {
+            break;
+        };
+        rest = after;
+        images.insert(line.split('\t').next().unwrap_or_default(), image);
+    }
+    images
 });
 
 /// A star too faint for the eye.
@@ -353,6 +371,8 @@ mod tests {
             assert!(OBJECTS.iter().any(|one| one.key == *key), "{key}");
             assert!((0.3..601.0).contains(&picture.side), "{key}");
             assert!(picture.page.starts_with("https://") && !picture.credit.is_empty());
+            let image = IMAGES[key];
+            assert_eq!((&image[..4], &image[8..12]), (&b"RIFF"[..], &b"WEBP"[..]));
         }
     }
 }

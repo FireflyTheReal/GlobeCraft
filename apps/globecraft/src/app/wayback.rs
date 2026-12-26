@@ -152,6 +152,9 @@ impl App {
     }
 
     pub(super) fn effective_provider(&self) -> Provider {
+        if self.world().is_some() {
+            return Provider::Worlds;
+        }
         if self.settings.layers.basemap == Provider::Wayback && self.wayback.releases.is_empty() {
             Provider::Satellite // until the list of dates is loaded
         } else {
@@ -161,7 +164,9 @@ impl App {
     /// The basemap drawn and its release (the Wayback date shown, else 0).
     pub(super) fn imagery_source(&self) -> (Provider, u16) {
         let provider = self.effective_provider();
-        let release = if provider == Provider::Wayback {
+        let release = if let Some(world) = self.world() {
+            world.index()
+        } else if provider == Provider::Wayback {
             self.wayback.index as u16
         } else {
             0

@@ -611,6 +611,22 @@
       "prefetch": "allowed",
       "max_parallel": 4,
       "notes": "Open Waters Seascape: Terrarium WebP depths from 23 bathymetry sources (EMODnet 2024, GEBCO, lake surveys), 512 pixels, zoom 0 to 18 (TileJSON tiles.openwaters.io/seascape/raster.json, checked 2026-12-08). Datums not normalised; not for navigation. Laid in only where Mapterhorn stands at the sea's surface, while the Seafloor is shown (layer.seafloor)."
+    },
+    {
+      "id": 29,
+      "code": "worlds",
+      "name": "Other worlds (NASA Solar System Treks)",
+      "kind": "imagery",
+      "basemap": false,
+      "access": {
+        "type": "worlds"
+      },
+      "max_zoom": 14,
+      "cache_dir": "worlds",
+      "attribution": "NASA Solar System Treks",
+      "prefetch": "allowed",
+      "max_parallel": 6,
+      "notes": "Made from the public maps of each world (tiles/worlds.rs): WMTS tiles in latitude and longitude of trek.nasa.gov, Mars's 5 m CTX mosaic and its heights from Esri's planetary services (astro.arcgis.com, their terms as for World Imagery: no offline regions). Checked 2026-12-26."
     }
   ]
 }

@@ -309,6 +309,8 @@ impl App {
             && self.windows.altitude_editor.is_none()
             && self.measure.point_editor.is_none()
             && !self.flat_earth.open
+            && !self.night.open
+            && !self.space.open
             && !self.updates.restart.is_saving()
             && !egui::Popup::is_any_open(ctx);
         let (motion, actions) = self
@@ -336,14 +338,8 @@ impl App {
         if motion.is_active() && !self.windows.settings {
             self.motion.fly = None;
             let dt = super::frame_timing::navigation_delta_secs(ctx);
-            motion.apply(
-                &mut self.cam,
-                dt,
-                height_points,
-                self.explorer
-                    .on_earth()
-                    .then_some(self.settings.earth_model),
-            );
+            let model = (self.explorer.on_globe()).then(|| self.active_earth_model());
+            motion.apply(&mut self.cam, dt, height_points, model);
             return true;
         }
         false

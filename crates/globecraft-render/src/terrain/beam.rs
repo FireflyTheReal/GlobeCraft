@@ -12,8 +12,8 @@
 //! distance), so the relief it clears is the relief they would have marched through.
 use super::{Anchor, Local, Lookup, TileKey};
 use super::{
-    BLOCK_EXIT_TEXELS, DemTile, MAX_MARCH_STEPS, MAX_NUDGE, MAX_TERRAIN_M, TerrainCfg, ZoomTrack,
-    dem_tile, height_above, shell_span,
+    BLOCK_EXIT_TEXELS, DemTile, MAX_MARCH_STEPS, MAX_NUDGE, TerrainCfg, ZoomTrack, dem_tile,
+    height_above, shell_span,
 };
 use glam::DVec3;
 use globecraft_core::{EARTH_RADIUS_M, earth_model::SurfaceGeometry};
@@ -72,7 +72,7 @@ pub(in crate::terrain) fn clear_distance(
 ) -> f64 {
     let Cone { axis, spread } = cone;
     let to_world = terrain.exaggeration / EARTH_RADIUS_M;
-    let ceiling = MAX_TERRAIN_M * to_world;
+    let ceiling = terrain.ceiling_m * to_world;
     // Start where the axis is so high that no ray of the cone can be below the highest
     // summit yet: above the ceiling by more than the footprint there.
     let Some((enter, leave)) = shell_span(geometry, origin, axis, ceiling) else {

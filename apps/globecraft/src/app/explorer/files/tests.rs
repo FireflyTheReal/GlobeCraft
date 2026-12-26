@@ -75,15 +75,13 @@ fn saving_a_loaded_planet_uses_its_assets_instead_of_stale_paths_and_snapshots_i
 
 #[test]
 fn switching_bodies_during_a_load_is_preserved_and_a_planet_without_sky_clears_the_old_sky() {
-    let runtime = globecraft_data::runtime::ServiceRuntime::new().unwrap();
-    let (jobs, _) = FileJobs::new(runtime.handle(), || {});
     let ctx = egui::Context::default();
     let mut explorer = Explorer::default();
     explorer.planet_loaded(planet(true), &ctx, Lang::En);
     assert!(explorer.sky.is_some());
     explorer.pending = true;
     explorer.activate_on_completion = true;
-    explorer.choose(Body::Earth, &jobs);
+    explorer.choose(Body::Earth);
     explorer.planet_loaded(planet(false), &ctx, Lang::PtBr);
     assert!(explorer.active == Body::Earth);
     assert!(explorer.sky.is_none() && explorer.sky_bytes.is_none());
@@ -98,35 +96,9 @@ fn failed_image_load_releases_busy_state_without_discarding_existing_assets() {
     let previous_texture = explorer.viewer.as_ref().unwrap().id();
     explorer.pending = true;
     explorer.activate_on_completion = true;
-    explorer.file_failed(
-        FileKind::Image(ImageTarget::Planet),
-        std::io::Error::other("fixture failure").into(),
-    );
+    explorer.file_failed(std::io::Error::other("fixture failure").into());
     assert!(!explorer.pending && !explorer.activate_on_completion);
     assert_eq!(explorer.viewer.as_ref().unwrap().id(), previous_texture);
     assert!(explorer.image_bytes.is_some() && explorer.sky_bytes.is_some());
     assert!(explorer.message.contains("fixture failure"));
-}
-
-#[test]
-fn moon_is_decoded_by_the_file_service_and_does_not_override_a_later_body_selection() {
-    let runtime = globecraft_data::runtime::ServiceRuntime::new().unwrap();
-    let (jobs, results) = FileJobs::new(runtime.handle(), || {});
-    let ctx = egui::Context::default();
-    let mut explorer = Explorer::default();
-    explorer.choose(Body::Moon, &jobs);
-    assert!(explorer.moon_loading && explorer.moon.is_none());
-    explorer.choose(Body::Earth, &jobs);
-    let FileOutcome::ImageLoaded { target, image } = results
-        .recv_timeout(Duration::from_secs(10))
-        .unwrap()
-        .result
-        .unwrap()
-    else {
-        panic!("decoded moon");
-    };
-    assert_eq!(target, ImageTarget::Moon);
-    explorer.image_loaded(target, image, &ctx, Lang::En);
-    assert!(explorer.active == Body::Earth);
-    assert!(!explorer.moon_loading && explorer.moon.is_some());
 }

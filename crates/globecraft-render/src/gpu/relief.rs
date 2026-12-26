@@ -600,7 +600,7 @@ impl ReliefMarch {
             // w: the floor rays go down to (world units): the sea's surface, or the
             // Seafloor's depth.
             q: v4(geometry.inverse_axes_squared(), relief.floor_m() * to_world),
-            axes: v4(geometry.axes(), terrain::MAX_TERRAIN_M * to_world),
+            axes: v4(geometry.axes(), relief.ceiling_m() * to_world),
             march: [
                 to_world as f32,
                 crate::pixel_angle(request.height, request.basis.half_tan(), &request.cfg) as f32,

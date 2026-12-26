@@ -126,7 +126,7 @@ impl App {
             sun: self.layer(MapLayer::Sunlight).then(|| {
                 let interval = globecraft_render::view::SCENE_TIME_UPDATE_INTERVAL_SECS;
                 let time = (self.scene_unix() / interval).floor() * interval;
-                globecraft_core::math::subsolar(time)
+                self.subsolar(time)
             }),
             coastlines: self.layer(MapLayer::Coastlines),
         }
@@ -260,8 +260,11 @@ impl App {
             globecraft_render::overlays::ground_position(basis, ground, lat, lon)
         };
         // Paths and polygons kept as places, under the ruler.
-        self.draw_place_paths(painter, basis, rect, ground);
-        self.draw_overlay_handles(painter, basis, rect, ground);
+        let earth = self.explorer.on_earth();
+        if earth {
+            self.draw_place_paths(painter, basis, rect, ground);
+            self.draw_overlay_handles(painter, basis, rect, ground);
+        }
         // ruler
         let stroke = Stroke::new(2.5_f32, Color32::from_rgb(255, 80, 80));
         for leg in globecraft_render::overlays::ruler::project_ruler(
@@ -275,7 +278,7 @@ impl App {
             }
             if let Some(mid) = leg.label_position {
                 let txt = self.settings.ruler_unit.format_with_angle(
-                    leg.distance_km,
+                    leg.distance_km * self.world_scale(),
                     leg.angle_degrees,
                     self.distance_units(),
                     self.lang,
@@ -313,7 +316,8 @@ impl App {
         // placemarks; one with a time (KML TimeStamp or TimeSpan) on the timeline
         // then only.
         let wall = globecraft_core::math::now_unix();
-        for pm in self.places.items.markers(true) {
+        // The user's places are on the Earth.
+        for pm in (self.places.items.markers(true)).filter(|_| earth) {
             if pm
                 .time
                 .is_some_and(|when| !self.time.shows_place(when, wall))

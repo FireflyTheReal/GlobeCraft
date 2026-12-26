@@ -5,7 +5,7 @@
 use super::{Lit, StarDot, light, project};
 use emath::Vec2;
 use glam::Vec3;
-use globecraft_core::celestial::{CelestialFrame, MOON_RADIUS_KM, SkyBodyKind};
+use globecraft_core::celestial::{CelestialFrame, Elsewhere, MOON_RADIUS_KM, SkyBodyKind};
 use globecraft_core::{EARTH_RADIUS_KM, camera::Basis};
 
 /// The Moon at least this wide (screen points), so it shows from anywhere.
@@ -13,6 +13,8 @@ const MIN_MOON_POINTS: f32 = 3.0;
 /// The Moon's lit side, a little short of white (its albedo is that of old asphalt;
 /// against black space it still looks bright).
 const MOON_LIGHT: Vec3 = Vec3::new(0.95, 0.93, 0.88);
+/// The Earth's: its seas and clouds.
+const EARTH_LIGHT: Vec3 = Vec3::new(0.66, 0.80, 1.0);
 /// The planets drawn this wide (points), as the brightest stars are.
 const PLANET_POINTS: f32 = 2.0;
 /// How far towards the sun the Moon's lit side is found (a share of its distance).
@@ -44,6 +46,9 @@ pub(super) fn seen(
     showing: impl Fn(glam::DVec3) -> f32,
 ) -> Vec<StarDot> {
     let view_from_world = basis.rotation_from_view().transpose();
+    if let Some(elsewhere) = frame.elsewhere() {
+        return earth_from(elsewhere, basis, width, height, base, showing);
+    }
     let eye_km = basis.c * EARTH_RADIUS_KM;
     let sun_km = frame.sun_km().map(|sun| frame.earth_fixed(sun));
     let in_picture = |at: emath::Pos2, reach: f32| {
@@ -99,6 +104,54 @@ pub(super) fn seen(
             })
         })
         .collect()
+}
+
+/// The Earth in another world's sky: from the Moon four times as wide as the Moon is from
+/// here, from the planets a bright dot.
+fn earth_from(
+    elsewhere: Elsewhere,
+    basis: &Basis,
+    width: f64,
+    height: f64,
+    base: f32,
+    showing: impl Fn(glam::DVec3) -> f32,
+) -> Vec<StarDot> {
+    let view_from_world = basis.rotation_from_view().transpose();
+    let Some(place) = elsewhere.earth_km else {
+        return Vec::new();
+    };
+    let to = place - basis.c * globecraft_core::body::shown().radius_km();
+    let direction = to.normalize();
+    let across = 2.0 * EARTH_RADIUS_KM / to.length();
+    let true_size = (across * height / (2.0 * basis.half_tan())) as f32;
+    let share = showing(direction);
+    let Some(centre) = project(basis, view_from_world * direction, width, height) else {
+        return Vec::new();
+    };
+    if true_size < MIN_MOON_POINTS * base {
+        let light = (EARTH_LIGHT * share).to_array();
+        return vec![StarDot {
+            centre,
+            size: PLANET_POINTS * base,
+            light,
+            lit: None,
+        }];
+    }
+    // Which way its lit side lies: a step towards the Sun beside it.
+    let beside = (direction + elsewhere.sun * SUN_STEP_SHARE).normalize();
+    let lit = project(basis, view_from_world * beside, width, height).and_then(|there| {
+        let towards = Vec2::new(there.x - centre.x, there.y - centre.y).normalized();
+        towards.is_finite().then(|| Lit {
+            towards,
+            cos_phase: elsewhere.sun.dot(-direction) as f32,
+        })
+    });
+    vec![StarDot {
+        centre,
+        size: true_size,
+        light: EARTH_LIGHT.to_array(),
+        lit,
+    }]
 }
 
 #[cfg(test)]

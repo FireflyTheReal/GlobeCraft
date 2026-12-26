@@ -159,6 +159,11 @@ struct Orbit {
 }
 
 impl Moon {
+    /// How long it goes round its planet, days.
+    pub fn period_days(&self) -> f64 {
+        std::f64::consts::TAU / self.orbit.motion.abs()
+    }
+
     /// Its place from its planet's middle on the celestial (J2000) axes, km, `days` (TT)
     /// after J2000.
     pub fn position_km(&self, days: f64) -> DVec3 {

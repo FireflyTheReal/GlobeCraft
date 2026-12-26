@@ -24,7 +24,8 @@ impl App {
         }
         ui.add_space(4.0);
         let model = self.active_earth_model();
-        let total = self.measure.paths.distance_km(model);
+        let scale = self.world_scale();
+        let total = self.measure.paths.distance_km(model) * scale;
         let distance = self.settings.ruler_unit.format_with_angle(
             total,
             self.measure.paths.angular_distance_degrees(model),
@@ -60,7 +61,10 @@ impl App {
                     ui.label(
                         egui::RichText::new(lg.format(
                             "measure-area-label",
-                            &[("area", self.distance_units().area(km2).into())],
+                            &[(
+                                "area",
+                                self.distance_units().area(km2 * scale * scale).into(),
+                            )],
                         ))
                         .font(semibold(15.0))
                         .color(t.text),

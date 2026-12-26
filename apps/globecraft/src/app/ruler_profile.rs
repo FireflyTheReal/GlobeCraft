@@ -66,19 +66,26 @@ impl Profile {
 
 impl App {
     /// The ruler's profile, requesting the elevation tiles it still needs. `None`
-    /// off the Earth or with fewer than two points on a path.
+    /// off a globe or with fewer than two points on a path.
     pub(super) fn ruler_profile(&self) -> Option<Profile> {
-        if !self.explorer.on_earth() {
+        if !self.explorer.on_globe() {
             return None;
         }
         let model = self.active_earth_model();
         let paths = self.measure.paths.measured_paths();
-        let points = profile::sample(paths.iter().map(Vec::as_slice), model, SAMPLES);
+        let mut points = profile::sample(paths.iter().map(Vec::as_slice), model, SAMPLES);
+        let scale = self.world_scale();
+        for point in &mut points {
+            point.distance_km *= scale;
+        }
         let total = points.last()?.distance_km;
-        let zoom = profile_zoom(total);
+        let zoom = profile_zoom(total / scale);
         let heights = points
             .iter()
-            .map(|point| self.tiles.cache.elevation_m(point.lat, point.lon, zoom))
+            .map(|point| {
+                let height = self.tiles.cache.elevation_m(point.lat, point.lon, zoom)?;
+                Some(height * scale as f32)
+            })
             .collect();
         Some(Profile { points, heights })
     }

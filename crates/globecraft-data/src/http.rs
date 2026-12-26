@@ -58,6 +58,8 @@ pub(crate) enum Policy {
     RegionalTerrain,
     /// The global height map (`tiles::global_heights`): one download of about 37 MB.
     GlobalHeights,
+    /// Asteroids and comets (JPL) and the Sun as it is now (SDO, NOAA SWPC).
+    Space,
 }
 /// A regional terrain tile's whole request, at most.
 const REGIONAL_TERRAIN_TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -107,7 +109,9 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
     }
     let mut builder = reqwest::Client::builder();
     let agent = match policy {
-        Policy::Tile | Policy::RegionalTerrain | Policy::GlobalHeights => TILE_USER_AGENT,
+        Policy::Tile | Policy::RegionalTerrain | Policy::GlobalHeights | Policy::Space => {
+            TILE_USER_AGENT
+        }
         Policy::Search | Policy::Encyclopedia => SEARCH_USER_AGENT,
         Policy::Boundary => BOUNDARY_USER_AGENT,
         Policy::Wayback => WAYBACK_USER_AGENT,
@@ -186,6 +190,11 @@ pub(crate) fn client(policy: Policy) -> Result<reqwest::Client, crate::Error> {
         }
         // A place search that never answers must end: without a limit its
         // "searching" status stayed for good.
+        Policy::Space => {
+            builder = builder
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(60))
+        }
         Policy::Search | Policy::Encyclopedia => {
             builder = builder
                 .connect_timeout(SEARCH_CONNECT_TIMEOUT)

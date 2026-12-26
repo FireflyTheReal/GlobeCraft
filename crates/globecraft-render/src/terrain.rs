@@ -137,7 +137,14 @@ pub struct TerrainCfg {
     /// The lowest the ground may lie, metres (before exaggeration): 0, the sea's
     /// surface, or `SEAFLOOR_DEPTH_M` below it while the Seafloor is shown.
     floor_m: f64,
+    /// The highest it may stand, metres.
+    ceiling_m: f64,
 }
+
+/// The lowest and the highest ground of the other worlds, in metres at the Earth's size
+/// (`globecraft_core::body`): the Moon's 9.1 km deep and Mars's 21.2 km high.
+const WORLDS_FLOOR_M: f64 = -34_000.0;
+const WORLDS_CEILING_M: f64 = 40_200.0;
 
 /// The deepest the ground lies with the Seafloor shown (the Challenger Deep, 10,935 m).
 pub const SEAFLOOR_DEPTH_M: f64 = 11_000.0;
@@ -161,19 +168,24 @@ impl TerrainCfg {
         self.fade <= 0.0
     }
     pub fn new(exaggeration: f32, fade: f32) -> Self {
+        let (floor_m, ceiling_m) = match globecraft_core::body::shown() {
+            globecraft_core::body::Body::Earth => (0.0, MAX_TERRAIN_M),
+            _ => (WORLDS_FLOOR_M, WORLDS_CEILING_M),
+        };
         Self {
             exaggeration: f64::from(exaggeration.clamp(MIN_EXAGGERATION, MAX_EXAGGERATION))
                 * f64::from(fade.clamp(0.0, 1.0)),
             fade: fade.clamp(0.0, 1.0),
             smooth: true,
-            floor_m: 0.0,
+            floor_m,
+            ceiling_m,
         }
     }
     /// This relief with the ground below the sea's surface as deep as it lies (the
     /// Seafloor): rays go on under sea level to the sea's floor.
     pub fn with_seafloor(self) -> Self {
         Self {
-            floor_m: -SEAFLOOR_DEPTH_M,
+            floor_m: self.floor_m.min(-SEAFLOOR_DEPTH_M),
             ..self
         }
     }
@@ -181,6 +193,11 @@ impl TerrainCfg {
     #[cfg(feature = "gpu")]
     pub(crate) fn floor_m(self) -> f64 {
         self.floor_m
+    }
+    /// How high the highest ground may stand, metres.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn ceiling_m(self) -> f64 {
+        self.ceiling_m
     }
     /// Whether the ground may lie below the sea's surface (`with_seafloor`).
     pub fn below_sea(self) -> bool {
@@ -566,7 +583,14 @@ fn dem_tile_at(
     let n = (1u64 << level) as f64;
     let tx = (u * n).floor().min(n - 1.0);
     let ty = (v * n).floor().min(n - 1.0);
-    let key = make_key(Provider::TerrainDem, level as u8, tx as u32, ty as u32, 0);
+    let release = globecraft_data::tiles::worlds::elevation_release();
+    let key = make_key(
+        Provider::TerrainDem,
+        level as u8,
+        tx as u32,
+        ty as u32,
+        release,
+    );
     if let Some(&index) = loc.dem_index.get(&key) {
         return Some(loc.dem_placed[index]);
     }
@@ -1053,8 +1077,8 @@ fn march_near(
 ) -> March {
     let direction = ray.direction;
     let to_world = terrain.exaggeration / EARTH_RADIUS_M;
-    let Some((enter, leave)) = shell_span(geometry, origin, direction, MAX_TERRAIN_M * to_world)
-    else {
+    let ceiling = terrain.ceiling_m * to_world;
+    let Some((enter, leave)) = shell_span(geometry, origin, direction, ceiling) else {
         return if hits_surface {
             March::Floor
         } else {

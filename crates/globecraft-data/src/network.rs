@@ -178,6 +178,37 @@ pub static SERVICES: &[Service] = &[
         limit: RequestLimit::Every(600),
     },
     Service {
+        id: "small-bodies",
+        name: "NASA/JPL Small-Body Database",
+        name_key: None,
+        category: Category::Live,
+        // The comets near the Sun and the asteroids passing the Earth, while the solar
+        // system is shown.
+        hosts: &["ssd-api.jpl.nasa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::Every(6 * 3_600),
+    },
+    Service {
+        id: "sun-pictures",
+        name: "NASA Solar Dynamics Observatory",
+        name_key: None,
+        category: Category::Live,
+        // The newest picture in the light chosen, while the Sun is shown.
+        hosts: &["sdo.gsfc.nasa.gov"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::Every(15 * 60),
+    },
+    Service {
+        id: "planetary-maps",
+        name: "Esri planetary services (Mars)",
+        name_key: None,
+        category: Category::MapData,
+        // Mars's fine imagery and its heights (`tiles/worlds.rs`), while Mars is shown.
+        hosts: &["astro.arcgis.com"],
+        user_agent: Some(TILE_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
         id: "overture-buildings",
         name: "Overture Maps buildings",
         name_key: None,
@@ -212,6 +243,23 @@ pub static SERVICES: &[Service] = &[
         name_key: None,
         category: Category::Search,
         hosts: &["nominatim.openstreetmap.org"],
+        user_agent: Some(SEARCH_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "wikipedia",
+        name: "Wikipedia",
+        name_key: None,
+        category: Category::Search,
+        // One host for each language of the interface.
+        hosts: &[
+            "de.wikipedia.org",
+            "en.wikipedia.org",
+            "es.wikipedia.org",
+            "fr.wikipedia.org",
+            "ja.wikipedia.org",
+            "pt.wikipedia.org",
+        ],
         user_agent: Some(SEARCH_USER_AGENT),
         limit: RequestLimit::OnDemand,
     },

@@ -27,7 +27,7 @@ Made by `build_stars.py` on 2026-12-25.
   (light-years; Wikidata, CC0), common name, the titles of its Wikipedia articles (Wikidata,
   CC0), key.
 - `sky-pictures.tsv` (`build_sky_pictures.py`): the pictures of 176 of them, which the phone
-  has in `mobile/android/app/src/main/assets/sky` by their keys: name in its archive, how
+  has in `mobile/android/app/src/main/assets/sky` by their keys and the desktop in one file, `sky-pictures.bin`: name in its archive, how
   wide it is cut (arcminutes), credit, page. From the archives of ESO, ESA/Hubble and
   NOIRLab, all **CC BY 4.0**; turned north up, cut, their background taken off and their
   edges faded. None is from the Digitized Sky Survey.

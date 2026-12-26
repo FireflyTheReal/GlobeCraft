@@ -68,6 +68,36 @@ impl Pole {
             Self::South => (-x, -y),
         }
     }
+
+    /// [`Self::project`] backwards: latitude and longitude of a point of its grid.
+    pub fn unproject(self, x: f64, y: f64) -> (f64, f64) {
+        let (x, y, central) = match self {
+            Self::North => (x, y, self.central_meridian_deg()),
+            Self::South => (-x, -y, -self.central_meridian_deg()),
+        };
+        // The distance from the pole falls steadily with the latitude: from the sphere's
+        // answer a few steps lead to it.
+        let far = x.hypot(y);
+        let from_pole = |lat: f64| {
+            let (x, y) = self.project(if self == Self::North { lat } else { -lat }, 0.0);
+            x.hypot(y)
+        };
+        let mut lat = 90.0 - far / 97_000.0;
+        for _ in 0..12 {
+            const STEP_DEG: f64 = 1e-4;
+            let slope = (from_pole(lat - STEP_DEG) - from_pole(lat)) / STEP_DEG;
+            let next = (lat + (from_pole(lat) - far) / slope).min(90.0 - 1e-9);
+            if (next - lat).abs() < 1e-10 {
+                break;
+            }
+            lat = next;
+        }
+        let lon = (x.atan2(-y).to_degrees() + central + 540.0).rem_euclid(360.0) - 180.0;
+        match self {
+            Self::North => (lat, lon),
+            Self::South => (-lat, -lon),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -96,6 +126,18 @@ mod tests {
             assert!(
                 (px - x).abs() < 0.01 && (py - y).abs() < 0.01,
                 "{pole:?} {lat},{lon}: ({px:.4}, {py:.4}) instead of ({x}, {y})"
+            );
+        }
+        for (pole, lat, lon, (x, y)) in cases {
+            let (back_lat, back_lon) = pole.unproject(x, y);
+            assert!(
+                (back_lat - lat).abs() < 1e-5,
+                "{pole:?} {lat},{lon}: {back_lat}"
+            );
+            let round = (back_lon - lon + 540.0).rem_euclid(360.0) - 180.0;
+            assert!(
+                lat.abs() == 90.0 || round.abs() < 1e-5,
+                "{pole:?} {lat},{lon}: {back_lon}"
             );
         }
         assert_eq!(Pole::of(85.1), Pole::North);

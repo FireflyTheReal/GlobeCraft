@@ -50,11 +50,7 @@ impl App {
             format!(
                 "Language {}, world {}, basemap {}",
                 self.lang.code(),
-                match self.explorer.active {
-                    globecraft_core::body::Body::Earth => "Earth",
-                    globecraft_core::body::Body::Moon => "Moon",
-                    globecraft_core::body::Body::Custom => "custom planet",
-                },
+                self.explorer.active.code(),
                 settings.layers.basemap.code()
             ),
             format!(
