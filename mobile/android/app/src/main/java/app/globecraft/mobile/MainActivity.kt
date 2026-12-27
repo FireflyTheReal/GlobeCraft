@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         }
         globe = Globe(handle)
         keepErrors()
+        welcomeOnce()
         restoreLayers()
         sensors = Sensors(this)
         mountains = MountainsMode(this, sensors)
@@ -216,8 +217,9 @@ class MainActivity : ComponentActivity(), ChromeHost {
         wake()
     }
 
-    internal fun goTo(lat: Double, lon: Double, km: Double) {
-        leaveWorld()
+    /** Flies to a place of a [world], [km] there over it. */
+    internal fun goTo(lat: Double, lon: Double, km: Double, world: String = EARTH) {
+        enterWorld(world)
         globe.call("fly_to", "lat" to lat, "lon" to lon, "alt" to km)
         following = null
         wake()
@@ -282,6 +284,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
         val world = view.words("world")
         if (world != ui.away?.id) {
             ui.away = world?.let { Away(it, view.optDouble("scale", 1.0)) }
+            // Landed from the solar system: what was picked there is left.
+            if (ui.card?.let(::ofSpace) == true) ui.card = null
             readCamera()
             layersChanged()
         }
@@ -327,7 +331,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
             val r = results.getJSONObject(n)
             Found(
                 r.getString("name"), r.getDouble("lat"), r.getDouble("lon"), r.getDouble("alt"),
-                if (r.has("place")) r.getInt("place") else null,
+                if (r.has("place")) r.getInt("place") else null, r.words("thing"),
             )
         }
     }
@@ -335,6 +339,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     /** A place found: flown to, and picked. */
     override fun show(found: Found) {
         found.there?.let { return pickThere(it, fly = true) }
+        found.thing?.let { return goToThing(it) }
         letGo()
         goTo(found.lat, found.lon, found.alt)
         val about = found.name.substringAfter(',', "").trim().ifEmpty { null }
@@ -351,7 +356,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     override fun tools() = ui.away?.let { toolsThere(it) } ?: listOf(
         Act(getString(R.string.measure), Icons.RULER) { startMeasure() },
-        Act(getString(R.string.offline_download), Icons.DOWN) { savedAreas()?.let { open(it) } ?: chooseArea() },
+        offlineTool(),
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
         Act(getString(R.string.mountains), Icons.MOUNTAINS) { mountains.begin() },
@@ -363,10 +368,15 @@ class MainActivity : ComponentActivity(), ChromeHost {
         Act(getString(R.string.settings), Icons.SETTINGS) { showSettings() },
     )
 
+    private fun offlineTool() = Act(getString(R.string.offline_download), Icons.DOWN) { savedAreas()?.let { open(it) } ?: chooseArea() }
+
     private fun shareView() = Act(getString(R.string.share_view), Icons.SHARE) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } }
 
     private fun toolsThere(away: Away) = listOfNotNull(
         Act(getString(R.string.other_worlds), Icons.WORLD) { openWorlds() },
+        if (away.small) null else Act(getString(R.string.measure), Icons.RULER) { startMeasure() },
+        if (away.small) null else offlineTool(),
+        Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         if (away.small) null else Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
         shareView(),
         Act(getString(R.string.share_picture), Icons.CAMERA) { sharePicture() },
@@ -449,6 +459,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
             card == null -> {}
             card.id == "viewshed" -> globe.call("clear_viewshed")
             card.id.startsWith(PLACE_CARD) -> globe.call("world_place")
+            ofSpace(card) -> globe.call("space_go")
             card.id.startsWith("ship:") -> globe.call("select_ship", "mmsi" to "")
             card.id.startsWith("plane:") -> globe.call("select_plane", "hex" to "")
             card.id.startsWith("sat:") -> globe.call("select_satellite", "norad" to "")
@@ -731,6 +742,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         super.onResume()
         if (handle == 0L) return
         globe.call("motion_quality", "share" to prefs().getFloat("motion", 0.5f).toDouble())
+        moveLess()
         sensors.startNetwork()
         if (located) sensors.startLocation()
         if (mountains.open) mountains.go() else if (night.open) night.go() else if (lookAround) senseLook()
@@ -742,6 +754,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         super.onPause()
         if (handle == 0L) return
         globeView?.pause()
+        globe.call("worlds_gpu", "rest" to true)
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
         if (ui.playing) setPlaying(false)

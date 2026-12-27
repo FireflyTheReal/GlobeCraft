@@ -72,6 +72,11 @@ private fun MainActivity.settings(): Page {
         getString(R.string.follow_smooth), "0 %", "100 %", Smoothness.of(this), steps = 19, say = ::percent,
     ) { value -> Smoothness.set(this, value) }
     lines += Line.Toggle(getString(R.string.look_around), looksAround()) { setLookAround(it); again() }
+    lines += Line.Toggle(getString(R.string.less_motion), prefs().getBoolean(LESS_MOTION, false)) {
+        prefs().edit().putBoolean(LESS_MOTION, it).apply()
+        moveLess()
+        again()
+    }
     lines += Line.Heading(getString(R.string.globe_section))
     lines += Line.Slide(
         getString(R.string.exaggeration), "0.5×", "5×",
@@ -84,6 +89,8 @@ private fun MainActivity.settings(): Page {
         lines += Line.Toggle(getString(label), options.optBoolean(code)) { setTerrain(code, it); again() }
     }
     lines += Line.Go(Act(getString(R.string.terrain_models)) { open(terrainModels()) }, further = true)
+    lines += Line.Toggle(getString(R.string.worlds_gpu), worldsOnGpu()) { setWorldsGpu(it); again() }
+    lines += Line.Note(getString(R.string.worlds_gpu_help))
     lines += Line.Go(Act(getString(R.string.keys)) { open(keys()) }, further = true)
     lines += Line.Heading(getString(R.string.app_icon))
     lines += Line.Choice(
@@ -94,8 +101,17 @@ private fun MainActivity.settings(): Page {
     lines += Line.Go(Act(getString(R.string.share_picture), Icons.SHARE) { sharePicture() })
     lines += Line.Go(Act(getString(R.string.share_log), Icons.FILE) { shareLog() })
     lines += Line.Toggle(getString(R.string.statistics), showsStatistics()) { showStatistics(it); again() }
+    lines += Line.Go(Act(getString(R.string.welcome_again)) { ui.rest(); ui.welcome = true })
     lines += Line.Go(Act(getString(R.string.credits)) { open(credits(::showSettings)) }, further = true)
     return Page(SETTINGS_PAGE, getString(R.string.settings), lines)
+}
+
+private const val LESS_MOTION = "less_motion"
+
+/** The globe jumps instead of flying and gliding if that is set here, or animations are off for the whole phone. */
+internal fun MainActivity.moveLess() {
+    val still = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    globe.call(LESS_MOTION, "on" to (still || prefs().getBoolean(LESS_MOTION, false)))
 }
 
 private fun MainActivity.terrainModels(): Page {
@@ -154,9 +170,9 @@ internal fun MainActivity.myPlaces(): Page {
             val name = place.optString("name")
             listOf(Line.Go(Act(name, Icons.MARK) {
                 ui.rest()
-                goTo(place.getDouble("lat"), place.getDouble("lon"), PLACE_KM)
-                pickPlace(name, null, place.getDouble("lat"), place.getDouble("lon"), kept = n)
-            }))
+                goTo(place.getDouble("lat"), place.getDouble("lon"), place.getDouble("alt"), place.getString("world"))
+                pickPlace(name, place.words("there"), place.getDouble("lat"), place.getDouble("lon"), kept = n)
+            }, value = place.words("there")))
         }
     }
     return Page("places", getString(R.string.my_places), lines)
@@ -196,14 +212,13 @@ internal fun MainActivity.showPlaces(places: JSONArray, tours: JSONArray?) {
     for (n in 0 until places.length()) {
         val place = places.getJSONObject(n)
         lines += Line.Go(Act(place.optString("name"), Icons.PIN) {
-            goTo(place.getDouble("lat"), place.getDouble("lon"), PLACE_KM)
+            goTo(place.getDouble("lat"), place.getDouble("lon"), place.getDouble("alt"), place.getString("world"))
             // Its own dot marks it, and the list stays open: no pin that nothing takes away.
             globe.call("clear_pin")
         })
     }
-    leaveWorld()
     places.optJSONObject(0)?.let { first ->
-        globe.call("fly_to", "lat" to first.getDouble("lat"), "lon" to first.getDouble("lon"), "alt" to 50.0)
+        goTo(first.getDouble("lat"), first.getDouble("lon"), maxOf(first.getDouble("alt"), 50.0), first.getString("world"))
         globe.call("clear_pin")
     }
     open(Page("file", getString(R.string.places), lines))
@@ -260,8 +275,6 @@ internal fun MainActivity.showBoard(board: JSONObject) {
     open(Page("board", board.optString("code"), lines))
 }
 
-/** Places are flown to at this height, km. */
-internal const val PLACE_KM = 3.0
 internal const val METRES_PER_FOOT = 0.3048
 /** The manifest's launcher icons, the default first. */
 internal val LAUNCHER_ICONS = listOf("IconGlobe", "IconFlower", "IconMac")

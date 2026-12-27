@@ -23,7 +23,6 @@ pub(crate) enum Seen {
         picked: Option<usize>,
         /// Where the Sun is, on its own axes; none: all of it is light.
         sun: Option<DVec3>,
-        pin: Option<(f64, f64)>,
     },
     Shape {
         name: &'static str,
@@ -66,7 +65,6 @@ impl Painter<'_> {
                 landings,
                 picked,
                 sun,
-                pin,
             } => {
                 if *body == Body::Saturn {
                     self.rings(*sun);
@@ -74,9 +72,8 @@ impl Painter<'_> {
                 if let Some(place) = picked.and_then(|at| world_names::places(*body).get(at)) {
                     self.ring(place, body.scale());
                 }
-                if let Some((lat, lon)) = *pin {
-                    self.pin(lat, lon);
-                }
+                self.lines();
+                self.places();
                 self.places_there(*body, (*names, *landings), *picked);
             }
             Seen::Shape { name, sun } => self.shape(name, *sun),

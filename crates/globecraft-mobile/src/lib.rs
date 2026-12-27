@@ -12,12 +12,14 @@
 
 use emath::{Rect, pos2, vec2};
 use globecraft_core::{
+    body::Body,
     camera::{Basis, Cam},
     earth_model::EarthModel,
     flight::Flight,
     language::{Lang, LanguagePreference},
     math::{ll_to_v3, wrap_lon},
     placemark::Placemark,
+    tour::Scene,
 };
 use globecraft_data::{
     runtime::ServiceRuntime,
@@ -68,10 +70,13 @@ mod planes;
 pub mod scene;
 mod ships;
 mod sky;
+mod small_sky;
+mod space;
 mod vectors;
 mod view;
 pub mod wind;
 mod worlds;
+mod worlds_gpu;
 
 pub use night::{close_up, faint_stars, night_sky};
 pub use overlays::OverlayFrame;
@@ -360,17 +365,24 @@ pub struct Globe {
     pin: Option<(f64, f64)>,
     /// The Moon, Mars and the others instead of the Earth.
     worlds: worlds::Worlds,
+    /// The solar system from outside.
+    space: space::Space,
+    worlds_gpu: worlds_gpu::WorldsGpu,
+    /// Less motion: the view jumps instead of flying, and does not glide on.
+    jumps: bool,
+    /// The asteroids and comets of the night sky.
+    small_sky: small_sky::SmallSky,
     /// Places opened from KML files (this session only).
-    places: Vec<Placemark>,
+    places: Vec<(Body, Placemark)>,
     /// The user's own places, kept in `my-places.kml` in the app's folder.
-    my_places: Vec<Placemark>,
+    my_places: Vec<(Body, Placemark)>,
     app_dir: std::path::PathBuf,
     search_out: jobs::Slot<String>,
     /// An airport's board of flights, answered as a message.
     board_out: jobs::Slot<String>,
     kml_out: jobs::Slot<Result<jobs::KmlContent, String>>,
     /// Paths and polygons, and tours, from KML files.
-    kml_paths: Vec<globecraft_core::placemark::PlacePath>,
+    kml_paths: Vec<(Body, globecraft_core::placemark::PlacePath)>,
     /// Pictures on the ground from opened KML files, and their sample.
     ground_overlays: Option<GroundOverlays>,
     tours: Vec<globecraft_core::tour::Tour>,
@@ -400,14 +412,6 @@ pub struct Globe {
 
 /// How often the run log is brought to the disk while another world is shown.
 const LOG_KEPT_EVERY: Duration = Duration::from_secs(1);
-
-/// Whether the phone's GPU may draw this map: not the other worlds. A Pixel 10 Pro
-/// (PowerVR DXT-48-1536, driver 26.1) froze as a whole on the way from the Earth to Mars
-/// and Venus (2026-12-27); a program that hangs on the GPU takes the screen with it, and
-/// no test off that phone shows it.
-fn gpu_may_draw(map: Provider) -> bool {
-    map != Provider::Worlds
-}
 
 impl Globe {
     /// Starts the network runtime, the tile cache and the renderer. `app_dir` is the
@@ -463,13 +467,15 @@ impl Globe {
             .with_start_marker(globecraft_data::gpu_start_marker());
         let mut without_gpu = FrameRenderer::new(BackendPreference::Cpu);
         let mut log_kept = Instant::now();
+        let worlds_gpu = worlds_gpu::WorldsGpu::new(&app_dir);
+        let gpu_of_worlds = worlds_gpu.clone();
         let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
-                let drawing = if gpu_may_draw(request.cfg.provider) {
+                let of_world = request.cfg.provider == Provider::Worlds;
+                let drawing = if gpu_of_worlds.may_draw(of_world) {
                     &mut backend
                 } else {
-                    // Should the phone freeze again, its log is on the disk.
                     if log_kept.elapsed() > LOG_KEPT_EVERY {
                         log_kept = Instant::now();
                         let log = std::fs::File::open(globecraft_data::run_log::path());
@@ -679,6 +685,10 @@ impl Globe {
             looking: None,
             mountains: None,
             night: night::Night::default(),
+            space: space::Space::default(),
+            worlds_gpu,
+            jumps: false,
+            small_sky: small_sky::SmallSky::default(),
             roll_deg: 0.0,
             grid: false,
             atmosphere: true,
@@ -755,6 +765,9 @@ impl Globe {
 
     /// A one-finger drag by (`dx`, `dy`) points: the ground follows the finger.
     pub fn pan(&mut self, dx: f32, dy: f32) {
+        if self.in_space() {
+            return self.space_pan(dx, dy);
+        }
         let height = self.rect().height();
         let level = self.levelled(vec2(dx, dy));
         self.cam.pan_for_model(
@@ -770,6 +783,9 @@ impl Globe {
     pub fn pinch(&mut self, scale: f32, x: f32, y: f32) {
         if !(scale.is_finite() && scale > 0.0) {
             return;
+        }
+        if self.in_space() {
+            return self.space_pinch(scale);
         }
         let (rect, aspect) = (self.rect(), self.aspect());
         let at = rect.center() + self.levelled(pos2(x, y) - rect.center());
@@ -804,7 +820,7 @@ impl Globe {
             at: (x, y),
             ..Momentum::default()
         };
-        self.momentum = (!momentum.stopped()).then_some(momentum);
+        self.momentum = (!momentum.stopped() && !self.jumps).then_some(momentum);
         // How each let-go went, for the phone's log (a pinch's glide did not show on
         // Julien's phone and nothing said why: 11 Dec).
         globecraft_data::log_line!(
@@ -836,7 +852,7 @@ impl Globe {
             tilt: clamp(tilt),
             ..self.momentum.unwrap_or_default()
         };
-        self.momentum = (!momentum.stopped()).then_some(momentum);
+        self.momentum = (!momentum.stopped() && !self.jumps).then_some(momentum);
         self.changed = true;
     }
 
@@ -904,6 +920,9 @@ impl Globe {
 
     /// Turns north up and the view straight down again.
     pub fn north_up(&mut self) {
+        if self.in_space() {
+            return self.level_space();
+        }
         // Looking around: down onto the spot stood over.
         let (lat, lon, alt) =
             self.take_stand()
@@ -911,8 +930,7 @@ impl Globe {
         let flight = Flight::new_for_model(self.cam, lat, lon, alt, EarthModel::default())
             .with_orientation(Some(0.0), Some(0.0))
             .with_duration(NORTH_UP_SECS);
-        self.flight = Some(flight);
-        self.changed = true;
+        self.set_out(flight);
     }
 
     /// Flies to (`lat`, `lon`) at `alt_km` and drops a pin there.
@@ -928,8 +946,19 @@ impl Globe {
             EarthModel::default(),
         )
         .with_duration(FLIGHT_SECS);
-        self.flight = Some(flight);
+        self.set_out(flight);
         self.pin = Some((lat, lon));
+    }
+
+    /// Flies, or with less motion is there at once.
+    fn set_out(&mut self, flight: Flight) {
+        if self.jumps {
+            self.cam = flight.destination();
+            self.flight = None;
+            self.last_gesture = Some(Instant::now());
+        } else {
+            self.flight = Some(flight);
+        }
         self.changed = true;
     }
 
@@ -1531,6 +1560,39 @@ impl Globe {
         self.tour = None;
     }
 
+    /// The tour played goes on by `dt` seconds, to another world or into the solar system
+    /// if it leads there.
+    fn play_on(&mut self, now: Instant, dt: f64) {
+        let Some(mut player) = self.tour.take() else {
+            return;
+        };
+        let now_unix = Self::now_unix();
+        let scene = match self.in_space() {
+            true => Scene::Space(self.space.cam()),
+            false => Scene::World(self.world_shown()),
+        };
+        let view = (self.cam, scene);
+        let Some(shown) = player.advance(dt, view, now_unix + self.time_offset_secs) else {
+            return;
+        };
+        match shown.scene {
+            Scene::World(world) => {
+                if world != self.world_shown() || self.in_space() {
+                    self.go_to_world(world.code());
+                }
+                self.cam = shown.cam;
+            }
+            Scene::Space(cam) => {
+                self.go_to_world(space::SPACE);
+                self.space.show_view(&cam, shown.leaving);
+            }
+        }
+        self.time_offset_secs = shown.time - now_unix;
+        self.last_gesture = Some(now);
+        self.changed = true;
+        self.tour = Some(player);
+    }
+
     /// Rides with `id` (`plane:<hex>`, `sat:<norad>` or `ship:<mmsi>`) until a finger moves the
     /// globe; false if it is not known.
     pub fn follow(&mut self, id: &str) -> bool {
@@ -1702,11 +1764,7 @@ impl Globe {
         }
         match kml {
             Some(Ok(content)) => {
-                let list: Vec<_> = content
-                    .markers
-                    .iter()
-                    .map(|p| serde_json::json!({ "name": p.name, "lat": p.lat, "lon": p.lon }))
-                    .collect();
+                let list = self.placed_json(&content.markers);
                 self.places.extend(content.markers);
                 self.kml_paths.extend(content.paths);
                 self.tours.extend(content.tours);
@@ -1742,18 +1800,7 @@ impl Globe {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick).as_secs_f64();
         self.last_tick = now;
-        if let Some(player) = &mut self.tour {
-            let now_unix = Self::now_unix();
-            match player.advance(dt, self.cam, now_unix + self.time_offset_secs) {
-                Some((cam, time)) => {
-                    self.cam = cam;
-                    self.time_offset_secs = time - now_unix;
-                    self.last_gesture = Some(now);
-                    self.changed = true;
-                }
-                None => self.tour = None,
-            }
-        }
+        self.play_on(now, dt);
         if let Some(follow) = &self.following {
             match self.follow_position(follow) {
                 Some((lat, lon)) => {
@@ -1835,6 +1882,9 @@ impl Globe {
         if self.shape().is_some() {
             return self.tick_shape();
         }
+        if self.in_space() {
+            return self.tick_space(dt);
+        }
         let settled = self.motion_frame && !self.moving(now);
         if self.changed || settled || self.tiles_arrived.swap(false, Ordering::AcqRel) {
             if self.scene_is_old() {
@@ -1888,6 +1938,7 @@ impl Globe {
             || self.motion_frame
             || self.flight.is_some()
             || self.levelling()
+            || self.space_reads()
             || self.momentum.is_some()
             || self.tour.is_some()
             || self.following.is_some()

@@ -185,7 +185,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             val state = state ?: return
             val told = GlobeNative.skyCraft(app.globe.handle, state.lat, state.lon, ground, skyTime(), glowMcd)
             state.craft = told?.let(Craft::all) ?: emptyList()
-            if (state.craft.isNotEmpty() && state.craftNames.isEmpty()) nameCraft(state)
+            if (state.craft.any { it.pickedAs !in state.craftNames }) nameCraft(state)
             val picked = state.picked?.takeIf { it.kind == InSky.Kind.CRAFT }
             if (picked != null) {
                 state.target = craftNow(picked.index)?.let { it.bearing to it.up }
@@ -198,10 +198,30 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
 
     private fun craftNow(norad: Int) = state?.craft?.find { it.norad == norad }
 
+    /** The asteroids and comets that show: nothing new while the last ones hold. */
+    private fun lookForSmall(state: NightState, at: Double) {
+        val told = app.globe.call(
+            "sky_small", "lat" to state.lat, "lon" to state.lon, "height_m" to ground, "unix" to at,
+            "city_mcd" to glowMcd, "gain" to state.gain.toDouble(), "through" to state.through,
+        )?.let { org.json.JSONArray(it) } ?: return
+        state.small = SmallNow((0 until told.length()).map { n ->
+            told.getJSONObject(n).run {
+                val tail = getJSONArray("tail")
+                SeenSmall(
+                    getInt("n"), getString("name"), getBoolean("comet"),
+                    Stands(getDouble("bearing").toFloat(), getDouble("up").toFloat()), Stands(tail.getDouble(0).toFloat(), tail.getDouble(1).toFloat()),
+                    getDouble("over").toFloat(), getDouble("magnitude").toFloat(),
+                )
+            }
+        }, at)
+    }
+
     private fun nameCraft(state: NightState) {
         val names = app.globe.call("craft_names")?.let { org.json.JSONArray(it) } ?: return
         val all = (0 until names.length()).map { names.getJSONArray(it) }
-        state.stations = all.filter { it.getString(2) == "station" }.map { it.getInt(0) }.toSet()
+        fun of(kind: String) = all.filter { it.getString(2) == kind }.map { it.getInt(0) }.toSet()
+        state.stations = of("station")
+        state.trains = of("train")
         state.craftNames = all.associate { it.getInt(0) to it.getString(1) }
     }
 
@@ -216,6 +236,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (high, glow) = ground to glowMcd
         val gain = state.gain
         val through = state.through
+        lookForSmall(state, at)
         worker.execute {
             val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
             main.post {
@@ -370,6 +391,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             InSky.Kind.STAR -> app.globe.call("star", "index" to what.index)
             InSky.Kind.FIGURE -> app.globe.call("constellation", "index" to what.index)
             InSky.Kind.OBJECT -> app.globe.call("object", "index" to what.index)
+            InSky.Kind.SMALL -> app.globe.call("sky_small_card", "index" to what.index, "unix" to skyTime())
             InSky.Kind.BODY, InSky.Kind.CRAFT, InSky.Kind.MOON -> null
         }?.let { JSONObject(it).words("article") }
         if (what.kind == InSky.Kind.MOON) awaited = app.resources.getStringArray(R.array.moon_articles)[what.index]
@@ -442,6 +464,15 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
                 told(state.moonNames[what.index], app.getString(R.string.moon_of, planet), moon?.let { app.getString(R.string.star_magnitude, "%.1f".format(it.magnitude)) }, stood, stands)
             }
             InSky.Kind.OBJECT -> objectCard(state, sky, what.index, stands, before)
+            InSky.Kind.SMALL -> {
+                val one = JSONObject(app.globe.call("sky_small_card", "index" to what.index, "unix" to skyTime()) ?: return null)
+                val seen = state.small.seen.find { it.number == what.index }
+                told(
+                    one.getString("title"), one.words("sub"),
+                    seen?.let { app.getString(R.string.star_magnitude, "%.1f".format(it.magnitude)) } ?: app.getString(R.string.sky_hidden).takeIf { up > 0 },
+                    *one.optJSONArray("lines").lines().toTypedArray(), stands,
+                )
+            }
             InSky.Kind.FIGURE -> {
                 val one = JSONObject(app.globe.call("constellation", "index" to what.index) ?: return null)
                 val latin = one.getString("latin").takeIf { it != one.getString("name") }
@@ -557,7 +588,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             if (now >= from) null else Act(app.getString(R.string.craft_show), Icons.ORBIT) { showPass(it, from) }
         }
         return SkyCard(
-            state.craftNames[norad] ?: "$norad", app.getString(if (norad in state.stations) R.string.space_station else R.string.satellite),
+            state.craftNames[norad] ?: "$norad", app.getString(if (norad in state.stations) R.string.space_station else if (norad in state.trains) R.string.starlink_train else R.string.satellite),
             listOfNotNull(here, next).map(::begun), before?.article, before?.url, show,
         )
     }

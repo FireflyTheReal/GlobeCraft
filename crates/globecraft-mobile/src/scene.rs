@@ -204,6 +204,8 @@ pub(crate) enum Hit {
     Place(usize),
     /// A place of another world.
     There(usize),
+    /// A globe, an asteroid or a comet of the solar system.
+    Thing(usize),
     Pin,
     Me,
 }

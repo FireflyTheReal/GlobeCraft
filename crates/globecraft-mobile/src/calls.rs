@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 30] = [
+const ONLY_ASK: [&str; 32] = [
     "article",
     "camera",
     "city_light",
@@ -44,12 +44,27 @@ const ONLY_ASK: [&str; 30] = [
     "refresh",
     "sky_names",
     "sky_place",
+    "sky_small",
+    "sky_small_card",
     "star",
     "stop_fling",
     "view",
     "world_card",
     "worlds",
 ];
+
+/// Who looks at the sky, from where and when.
+fn watcher(args: &Value) -> Option<globecraft_render::night_sky::Watcher> {
+    Some(globecraft_render::night_sky::Watcher {
+        through_ground: flag(args, "through", false),
+        lat: number(args, "lat")?,
+        lon: number(args, "lon")?,
+        height_m: number(args, "height_m")?,
+        unix: number(args, "unix")?,
+        city_mcd: number(args, "city_mcd")?,
+        gain: number(args, "gain").unwrap_or_default(),
+    })
+}
 
 impl Layers {
     fn to_json(self) -> Value {
@@ -192,6 +207,26 @@ impl Globe {
             "time_offset" => {
                 self.set_time_offset(number(&args, "secs").unwrap_or(0.0));
                 return None;
+            }
+            "less_motion" => {
+                self.jumps = flag(&args, "on", true);
+                if self.jumps {
+                    self.momentum = None;
+                }
+                return None;
+            }
+            // Whether the graphics chip draws the other worlds (`worlds_gpu`): `on` switches
+            // it, `rest` tells that the app is put away.
+            "worlds_gpu" => {
+                if let Some(on) = args.get("on").and_then(Value::as_bool) {
+                    self.worlds_gpu.switch(on);
+                    self.presentation += 1;
+                    self.changed = true;
+                }
+                if flag(&args, "rest", false) {
+                    self.worlds_gpu.rest();
+                }
+                json!({ "on": self.worlds_gpu.is_on(), "hung": self.worlds_gpu.hung })
             }
             "metered" => {
                 self.set_metered(flag(&args, "on", true));
@@ -387,24 +422,17 @@ impl Globe {
             }
             "sky_names" => self.sky_names(),
             "craft_names" => self.craft_names(),
-            "craft_pass" => {
-                let watcher = globecraft_render::night_sky::Watcher {
-                    through_ground: false,
-                    lat: number(&args, "lat")?,
-                    lon: number(&args, "lon")?,
-                    height_m: number(&args, "height_m")?,
-                    unix: number(&args, "unix")?,
-                    city_mcd: number(&args, "city_mcd")?,
-                    gain: 0.0,
-                };
-                self.craft_pass(text(&args, "norad"), &watcher)?
-            }
-            "sky_place" => crate::night::sky_place(
+            "craft_pass" => self.craft_pass(text(&args, "norad"), &watcher(&args)?)?,
+            "sky_place" => self.sky_place(
                 (text(&args, "kind"), number(&args, "index")? as usize),
                 (number(&args, "lat")?, number(&args, "lon")?),
                 number(&args, "unix")?,
                 args["crossing"].as_bool().unwrap_or_default(),
             )?,
+            "sky_small" => self.sky_small(&watcher(&args)?)?,
+            "sky_small_card" => {
+                self.sky_small_card(number(&args, "index")? as usize, number(&args, "unix")?)?
+            }
             "star" => self.star(number(&args, "index")? as usize)?,
             "constellation" => self.constellation(number(&args, "index")? as usize)?,
             "object" => self.object(number(&args, "index")? as usize)?,
@@ -421,6 +449,9 @@ impl Globe {
             "worlds" => self.worlds_json(),
             "world" => json!({ "ok": self.go_to_world(text(&args, "id")) }),
             "world_layers" => self.world_layers(&args),
+            "space_layers" => self.space_layers(&args),
+            "space_places" => self.space_places(),
+            "space_go" => self.space_go(text(&args, "id"), flag(&args, "fly", true))?,
             "world_card" => self.world_facts()?,
             "world_sunset" => json!({ "secs": self.go_to_sunset()? }),
             "world_place" => {

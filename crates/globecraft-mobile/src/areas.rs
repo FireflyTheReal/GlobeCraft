@@ -3,6 +3,7 @@
 //! on the screen. They stay until the user removes them.
 use crate::Globe;
 use emath::Rect;
+use globecraft_core::body::Body;
 use globecraft_data::tiles::packs::{PackInfo, PackState, RADIUS_KM, Region, packs, plan};
 
 const KM_PER_DEGREE: f64 = globecraft_core::METERS_PER_DEGREE / 1_000.0;
@@ -10,7 +11,7 @@ const BYTES_PER_MB: f64 = 1e6;
 
 /// The square or box round `points` (latitude, longitude), with buildings or without;
 /// None without points or wider than an area may be.
-fn region_round(points: &[(f64, f64)], buildings: bool) -> Option<Region> {
+fn region_round(points: &[(f64, f64)], buildings: bool, world: Body) -> Option<Region> {
     let &(_, first) = points.first()?;
     // Longitudes from the first point on, so a box over the date line stays one.
     let from_first = |lon: f64| globecraft_core::math::wrap_lon(lon - first);
@@ -22,15 +23,17 @@ fn region_round(points: &[(f64, f64)], buildings: bool) -> Option<Region> {
     let (south, north) = span(&mut points.iter().map(|point| point.0));
     let (west, east) = span(&mut points.iter().map(|point| from_first(point.1)));
     let lat = 0.5 * (south + north);
-    let up = 0.5 * (north - south) * KM_PER_DEGREE;
-    let across = 0.5 * (east - west) * KM_PER_DEGREE * lat.to_radians().cos();
+    let degree_km = KM_PER_DEGREE * world.scale();
+    let up = 0.5 * (north - south) * degree_km;
+    let across = 0.5 * (east - west) * degree_km * lat.to_radians().cos();
     let (least, most) = (*RADIUS_KM.start(), *RADIUS_KM.end());
     (up <= most && across <= most).then(|| Region {
         lat,
         lon: globecraft_core::math::wrap_lon(first + 0.5 * (west + east)),
         radius_km: up.max(least),
         across_km: Some(across.max(least)),
-        buildings,
+        buildings: buildings && world == Body::Earth,
+        world,
         // The national models take up to 2 GB: too much for a phone.
         models: false,
     })
@@ -43,6 +46,9 @@ fn percent(pack: &PackInfo) -> usize {
 impl Globe {
     /// The area that `part` of the frame shown covers (points; all of it when none).
     fn area_shown(&self, part: Option<Rect>, buildings: bool) -> Option<Region> {
+        if self.shape().is_some() || self.in_space() {
+            return None;
+        }
         let shown = self.shown.as_ref()?;
         let rect = part.map_or(shown.rect, |part| part.intersect(shown.rect));
         let placer = self.placer()?;
@@ -54,7 +60,7 @@ impl Globe {
             rect.center(),
         ];
         let points: Vec<_> = corners.iter().filter_map(|&at| placer.pick(at)).collect();
-        region_round(&points, buildings)
+        region_round(&points, buildings, self.world_shown())
     }
 
     /// What saving `part` of the frame would take: `{"mb","buildings"}`: about how
@@ -63,7 +69,7 @@ impl Globe {
     pub fn area_plan(&self, part: Option<Rect>, buildings: bool) -> Option<serde_json::Value> {
         let region = self.area_shown(part, buildings)?;
         let with = Region {
-            buildings: true,
+            buildings: region.world == Body::Earth,
             ..region
         };
         let planned = plan(&region);
@@ -89,7 +95,9 @@ impl Globe {
             self.areas_waiting.insert(id);
         }
         // Shown as it is kept: the open imagery, not the basemap chosen before.
-        self.set_basemap(globecraft_data::tiles::Provider::Sentinel2.code());
+        if region.world == Body::Earth {
+            self.set_basemap(globecraft_data::tiles::Provider::Sentinel2.code());
+        }
         Some(id)
     }
 
@@ -152,6 +160,7 @@ impl Globe {
                 };
                 serde_json::json!({
                     "id": pack.id, "name": pack.name, "lat": pack.region.lat,
+                    "world": pack.region.world.code(),
                     "lon": pack.region.lon, "km": 2.0 * pack.region.radius_km,
                     "mb": (pack.bytes as f64 / BYTES_PER_MB).round(),
                     "percent": percent(pack), "state": state,
@@ -185,7 +194,7 @@ mod tests {
     #[test]
     fn the_frame_becomes_a_box_round_its_middle() {
         let munich = [(48.3, 11.4), (48.3, 11.8), (48.0, 11.4), (48.0, 11.8)];
-        let region = region_round(&munich, true).unwrap();
+        let region = region_round(&munich, true, Body::Earth).unwrap();
         assert!((region.lat - 48.15).abs() < 1e-9 && (region.lon - 11.6).abs() < 1e-9);
         assert!((region.radius_km - 16.7).abs() < 0.1, "{region:?}");
         assert!((region.across_km.unwrap() - 14.8).abs() < 0.1, "{region:?}");
@@ -193,15 +202,19 @@ mod tests {
         assert!((west - 11.4).abs() < 0.001 && (east - 11.8).abs() < 0.001);
         assert!((south - 48.0).abs() < 0.001 && (north - 48.3).abs() < 0.001);
         assert!(plan(&region).has_buildings());
+        // The same box on Mars is about half as wide, and has no houses.
+        let there = region_round(&munich, true, Body::Mars).unwrap();
+        let smaller = there.radius_km / region.radius_km;
+        assert!((smaller - Body::Mars.scale()).abs() < 1e-6 && !there.buildings);
     }
 
     #[test]
     fn an_area_over_the_date_line_stays_small_and_a_continent_is_refused() {
         let fiji = [(-16.0, 177.0), (-18.5, -179.0)];
-        let region = region_round(&fiji, false).unwrap();
+        let region = region_round(&fiji, false, Body::Earth).unwrap();
         assert!((region.lon - 179.0).abs() < 1e-9, "{region:?}");
         assert!(region.across_km.unwrap() < 250.0);
-        assert!(region_round(&[(-40.0, -80.0), (60.0, 80.0)], false).is_none());
-        assert!(region_round(&[], false).is_none());
+        assert!(region_round(&[(-40.0, -80.0), (60.0, 80.0)], false, Body::Earth).is_none());
+        assert!(region_round(&[], false, Body::Earth).is_none());
     }
 }

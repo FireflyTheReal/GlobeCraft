@@ -34,8 +34,9 @@ internal fun MainActivity.showArea(id: Long, fly: Boolean) {
     val area = areas().firstOrNull { it.optLong("id") == id } ?: return
     letGo()
     if (fly) {
-        setLayer("basemap", "sentinel2")
-        goTo(area.getDouble("lat"), area.getDouble("lon"), (area.optDouble("km") * AREA_FROM).coerceAtLeast(1.0))
+        val world = area.getString("world")
+        goTo(area.getDouble("lat"), area.getDouble("lon"), (area.optDouble("km") * AREA_FROM).coerceAtLeast(1.0), world)
+        if (world == EARTH) setLayer("basemap", "sentinel2")
         globe.call("clear_pin")
     }
     ui.page = null

@@ -3,6 +3,7 @@
 //! the Earth's size (`globecraft_core::body`); and small worlds in their true shapes,
 //! which the same camera goes round. Heights are told to the host in km there.
 use crate::scene::world::Seen;
+use crate::space::SPACE;
 use crate::{Frame, Globe, Layers, Shown, scene};
 use globecraft_core::body::{Body, WorldSky};
 use globecraft_core::camera::Cam;
@@ -55,12 +56,17 @@ pub(crate) enum Away {
     Globe(Body),
     /// A small world, by its name in `shapes::NAMES`.
     Shape(&'static str),
+    /// The solar system from outside.
+    Space,
 }
 
 const SHAPE: &str = "shape:";
 
 impl Away {
     fn parse(id: &str) -> Option<Self> {
+        if id == SPACE {
+            return Some(Self::Space);
+        }
         if let Some(name) = id.strip_prefix(SHAPE) {
             return (shapes::NAMES.iter())
                 .find(|one| **one == name)
@@ -75,6 +81,7 @@ impl Away {
         match self {
             Self::Globe(body) => body.code().to_owned(),
             Self::Shape(name) => format!("{SHAPE}{name}"),
+            Self::Space => SPACE.to_owned(),
         }
     }
 
@@ -82,6 +89,7 @@ impl Away {
     fn scale(self) -> f64 {
         match self {
             Self::Globe(body) => body.scale(),
+            Self::Space => 1.0,
             Self::Shape(name) => {
                 shapes::of(name).map_or(1.0, |shape| shape.reach_km / EARTH_RADIUS_KM)
             }
@@ -92,6 +100,7 @@ impl Away {
         match self {
             Self::Globe(body) => world_facts::name(lang, body),
             Self::Shape(name) => shape_name(lang, name),
+            Self::Space => lang.text("space-title").to_owned(),
         }
     }
 }
@@ -136,6 +145,15 @@ impl Default for Worlds {
             picked: None,
         }
     }
+}
+
+/// As near as a place of a world is flown to, by how fine its maps are: km there; 0 on
+/// the Earth.
+pub(crate) fn near_km(world: Body) -> f64 {
+    let Some(pixel_km) = maps::pixel_km(world).filter(|_| world != Body::Earth) else {
+        return 0.0;
+    };
+    (pixel_km * LEAST_PIXELS / (2.0 * fov::half_tan())).max(LEAST_ALTITUDE_KM)
 }
 
 fn moon_index(name: &str) -> Option<usize> {
@@ -295,7 +313,7 @@ impl Globe {
 
     /// So high that a world fits the narrower side of the view, Saturn with its rings; as
     /// far as the camera goes.
-    fn first_altitude_km(&self, to: Option<Away>) -> f64 {
+    pub(crate) fn first_altitude_km(&self, to: Option<Away>) -> f64 {
         let half_tan = fov::half_tan() * self.aspect().min(1.0);
         let across = match to {
             Some(Away::Globe(Body::Saturn)) => RINGS_ACROSS,
@@ -331,13 +349,17 @@ impl Globe {
         self.clear_viewshed();
         self.select_satellite("");
         self.worlds.picked = None;
-        self.worlds.left.insert(name(from), self.cam);
+        if from != Some(Away::Space) {
+            self.worlds.left.insert(name(from), self.cam);
+        }
         if from.is_none() {
             self.worlds.earth = self.layers;
         }
         let (lat, lon) = match to {
             Some(Away::Globe(body)) => world_facts::first_look(body),
             Some(Away::Shape(_)) => SHAPE_FIRST,
+            // Its eye is its own.
+            Some(Away::Space) => (self.cam.lat, self.cam.lon),
             None => (self.cam.lat, self.cam.lon),
         };
         let first = Cam {
@@ -348,7 +370,11 @@ impl Globe {
             tilt: 0.0,
             look_up: 0.0,
         };
-        self.cam = self.worlds.left.remove(&name(to)).unwrap_or(first);
+        if to == Some(Away::Space) {
+            self.enter_space(from);
+        } else {
+            self.cam = self.worlds.left.remove(&name(to)).unwrap_or(first);
+        }
         self.worlds.away = to;
         let body = self.world().unwrap_or(Body::Earth);
         globecraft_core::body::show(body);
@@ -430,7 +456,9 @@ impl Globe {
     pub(crate) fn worlds_json(&self) -> Value {
         let lang = self.lang;
         let one = |id: String, name: String| json!({ "id": id, "name": name });
-        let mut groups: Vec<Value> = GROUPS
+        let whole = one(SPACE.to_owned(), lang.text("space-title").to_owned());
+        let mut groups = vec![json!({ "title": lang.text("space-title"), "worlds": [whole] })];
+        let of_worlds: Vec<Value> = GROUPS
             .iter()
             .map(|(title, bodies)| {
                 let worlds: Vec<_> = bodies
@@ -440,6 +468,7 @@ impl Globe {
                 json!({ "title": lang.text(title), "worlds": worlds })
             })
             .collect();
+        groups.extend(of_worlds);
         let shapes: Vec<_> = shapes::NAMES
             .iter()
             .map(|name| one(format!("{SHAPE}{name}"), shape_name(lang, name)))
@@ -451,7 +480,10 @@ impl Globe {
 
     /// The name of the world shown, none for the Earth.
     pub(crate) fn world_name(&self) -> Option<String> {
-        self.worlds.away.map(|away| away.name(self.lang))
+        self.worlds.away.map(|away| match away {
+            Away::Space => self.space_name(),
+            _ => away.name(self.lang),
+        })
     }
 
     /// What is known of the world shown: `{"title","sub","lines","article"}`.
@@ -474,6 +506,7 @@ impl Globe {
                     shape_article(lang, name),
                 )
             }
+            Away::Space => return None,
         };
         let sub = lines.remove(0);
         Some(json!({
@@ -514,10 +547,8 @@ impl Globe {
         } else {
             f64::from(place.across_km) / FILLS / (2.0 * half_tan)
         };
-        let pixel_km = maps::pixel_km(world).unwrap_or_default();
-        let least = (pixel_km * LEAST_PIXELS / (2.0 * half_tan)).max(LEAST_ALTITUDE_KM);
         let altitude = altitude
-            .max(least)
+            .max(near_km(world))
             .min(FIRST_ALTITUDE_KM * self.scale_there());
         Some(json!({
             "k": "world", "index": index, "title": place.name, "sub": kind, "lines": lines,
@@ -607,6 +638,7 @@ impl Globe {
                 [maps::credit(body).unwrap_or_default(), world_names::CREDIT].join("\n")
             }
             Away::Shape(name) => shape_credit(name).to_owned(),
+            Away::Space => Self::space_credit(),
         })
     }
 
@@ -622,7 +654,6 @@ impl Globe {
                 sun: (self.worlds.look.sunlight)
                     .then(|| WorldSky::over(body, unix).map(|sky| sky.sun))
                     .flatten(),
-                pin: self.pin,
             },
             Away::Shape(name) => Seen::Shape {
                 name,
@@ -630,6 +661,8 @@ impl Globe {
                     .then(|| towards_sun(name, unix))
                     .flatten(),
             },
+            // It draws its own (`draw_space`).
+            Away::Space => return None,
         })
     }
 

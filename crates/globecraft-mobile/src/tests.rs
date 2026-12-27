@@ -339,7 +339,44 @@ fn my_places_are_kept() {
     }
     let places = places::read_my_places(&dir);
     assert_eq!(places.len(), 1);
-    assert_eq!(places[0].name, "Home");
+    assert_eq!(places[0].1.name, "Home");
+}
+
+/// A place kept on Mars is kept there, shows there alone, and what is measured there is
+/// as long as it is on Mars.
+#[test]
+fn places_and_measuring_belong_to_the_world_shown() {
+    let dir = std::env::temp_dir().join(format!("globecraft-mobile-mars-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut g = Globe::new(dir.clone(), 0, "en").unwrap();
+    let json = |text: Option<String>| -> serde_json::Value {
+        serde_json::from_str(&text.unwrap()).unwrap()
+    };
+    let pole_to_pole = |g: &mut Globe| {
+        g.measure_from(0.0, 0.0);
+        g.ruler.add_point((0.0, 90.0), false);
+        json(g.call("measure", ""))["km"].as_f64().unwrap()
+    };
+    let here = pole_to_pole(&mut g);
+    assert!(g.go_to_world("mars"));
+    let there = pole_to_pole(&mut g);
+    assert!((there - 5_324.0).abs() < 15.0 && here > 10_000.0, "{there}");
+    let list = json(g.call("save_place", r#"{"name":"Gale","lat":-4.6,"lon":137.4}"#));
+    assert_eq!(
+        (&list[0]["world"], &list[0]["there"]),
+        (&"mars".into(), &"Mars".into())
+    );
+    assert_eq!(g.gather().places.len(), 1);
+    assert!(g.go_to_world("earth"));
+    assert!(g.gather().places.is_empty());
+    let file = dir.join("my-places.kml");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&file).is_ok_and(|kml| kml.contains("Gale")) {
+        assert!(Instant::now() < deadline, "not written");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let places = places::read_my_places(&dir);
+    assert_eq!(places[0].0, globecraft_core::body::Body::Mars);
 }
 
 /// Measuring: taps add points, the distance and area follow, the ruler is drawn.

@@ -303,7 +303,8 @@ private fun MeasureCard(ui: ChromeState, host: ChromeHost) = Column {
     if (open) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             ToggleLine(stringResource(R.string.measure_area), measured.closed, host::closeLine)
-            ToggleLine(stringResource(R.string.line_of_sight), measured.sight, host::setSight)
+            // It reckons with the Earth's air.
+            if (ui.away == null) ToggleLine(stringResource(R.string.line_of_sight), measured.sight, host::setSight)
         }
         Rule()
     }
@@ -319,7 +320,7 @@ private fun AreaCard(ui: ChromeState, host: ChromeHost) = Column {
     }
     if (ui.areaHasRoom) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp)) {
         ToggleLine(stringResource(R.string.buildings), ui.areaBuildings, host::setAreaBuildings)
-    } else Words(stringResource(R.string.area_too_wide), 15.sp, Color(0xFFC3D0D4), lines = 2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
+    } else if (ui.away == null) Words(stringResource(R.string.area_too_wide), 15.sp, Color(0xFFC3D0D4), lines = 2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp))
     Rule()
 }
 

@@ -67,8 +67,8 @@ class Layer(val id: String, val name: String, val help: String?, val on: Boolean
 
 class LayerGroup(val key: String, val name: String, val layers: List<Layer>)
 
-/** A place a search found; [there]: its number among another world's places. */
-class Found(val name: String, val lat: Double, val lon: Double, val alt: Double, val there: Int? = null)
+/** A place a search found; [there]: its number among another world's places; [thing]: its id in the solar system. */
+class Found(val name: String, val lat: Double, val lon: Double, val alt: Double, val there: Int? = null, val thing: String? = null)
 
 /** Something of the app that search finds by name; [state] when it is a switch, [kind] when no tool either. */
 class Command(val label: String, val state: (() -> Boolean)? = null, val kind: String? = null, val run: (Boolean) -> Unit)
@@ -174,6 +174,8 @@ class ChromeState {
     /** The night sky, while it is open over everything. */
     var night by mutableStateOf<NightState?>(null)
     var place by mutableStateOf("")
+    /** The welcome of the first start is open over everything. */
+    var welcome by mutableStateOf(false)
     /** The Earth is seen whole. */
     var whole by mutableStateOf(false)
     /** Another world instead of the Earth. */
@@ -262,7 +264,9 @@ fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, 
                 val buttons = MAP_BUTTON * (2 + ui.quick.count { it != null })
                 val scale = if (lying) SCALE_LYING else (maxHeight - barTop - buttons - 88.dp).coerceIn(SCALE_LEAST, SCALE_MOST)
                 Column(horizontalAlignment = Alignment.End) {
-                    HeightBar(ui, host, scale, Modifier.padding(top = barTop).keptClear(ui, "height"))
+                    // Among the planets there is no ground to be over.
+                    if (ui.away?.space != true) HeightBar(ui, host, scale, Modifier.padding(top = barTop).keptClear(ui, "height"))
+                    else Box(Modifier.padding(top = barTop))
                     if (ui.tray == Tray.NONE || ui.tray == Tray.TIME) SideButtons(ui, host, lying)
                 }
             }
@@ -286,6 +290,8 @@ fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, 
         BackHandler(enabled = ui.tray != Tray.NONE) { ui.tray = Tray.NONE }
         BackHandler(enabled = ui.page != null) { ui.leavePage() }
         BackHandler(enabled = ui.pane != Pane.CLOSED) { ui.pane = if (ui.pane == Pane.FULL) Pane.SMALL else Pane.CLOSED }
+        if (ui.welcome) Welcome { ui.welcome = false }
+        BackHandler(enabled = ui.welcome) { ui.welcome = false }
     }
 }
 

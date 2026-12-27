@@ -301,7 +301,7 @@ private const val MOST_FOUND = 8
 @Composable
 private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit) = Column {
     val typed = state.query.trim()
-    val found = remember(typed, state.craftNames) {
+    val found = remember(typed, state.craftNames, state.small) {
         if (typed.isEmpty()) state.outstanding()
         else state.all.filter { (what, name) -> matches(name, typed) || state.others(what).any { matches(it, typed) } ||
             // "nebel" finds the Orionnebel, too.
@@ -313,7 +313,8 @@ private fun Finder(state: NightState, modifier: Modifier, find: (InSky) -> Unit)
             what.kind == InSky.Kind.STAR -> stringResource(R.string.star)
             what.kind == InSky.Kind.FIGURE -> stringResource(R.string.constellation)
             what.kind == InSky.Kind.OBJECT -> state.objects[what.index].designation.takeIf { it != name }
-            what.kind == InSky.Kind.CRAFT -> stringResource(if (what.index in state.stations) R.string.space_station else R.string.satellite)
+            what.kind == InSky.Kind.CRAFT -> stringResource(if (what.index in state.stations) R.string.space_station else if (what.index in state.trains) R.string.starlink_train else R.string.satellite)
+            what.kind == InSky.Kind.SMALL -> stringResource(if (state.small.seen.any { it.comet && it.number == what.index }) R.string.comet else R.string.asteroid)
             what.kind == InSky.Kind.MOON -> stringResource(R.string.moon_of, state.bodyNames[planetOf(what.index)])
             what.index > MOON -> stringResource(R.string.planet)
             else -> null

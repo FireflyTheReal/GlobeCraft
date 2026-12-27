@@ -4,7 +4,9 @@ use crate::flights::{AirPath, At};
 use crate::layers::Extras;
 use crate::scene::{self, Named, Picked, Scene};
 use crate::{Globe, Shown};
+use globecraft_core::body::Body;
 use globecraft_core::math::wrap_lon;
+use globecraft_core::placemark::Placemark;
 use globecraft_render::aircraft::reckoned;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -115,6 +117,11 @@ impl Globe {
                 lang: Some(self.lang),
                 relief: self.layers.relief.then_some(self.exaggeration),
                 world: Some(world),
+                paths: self.own_paths(),
+                pin: self.pin,
+                places: self.placed(),
+                ruler: self.ruler.points().copied().collect(),
+                profile_mark: self.profile_mark,
                 ..Scene::default()
             },
             None => self.scene_on_earth(),
@@ -124,26 +131,33 @@ impl Globe {
         scene
     }
 
+    /// The places of files and of one's own on the world shown.
+    fn placed(&self) -> Vec<Named> {
+        let world = self.world_shown();
+        let on_it = |places: &[(Body, Placemark)], mine: bool| {
+            let there = places
+                .iter()
+                .enumerate()
+                .filter(|(_, (on, _))| *on == world);
+            let named = there.map(|(index, (_, place))| Named {
+                name: place.name.clone(),
+                about: place.desc.clone(),
+                lat: place.lat,
+                lon: place.lon,
+                mine: mine.then_some(index),
+            });
+            named.collect::<Vec<_>>()
+        };
+        let mut places = on_it(&self.places, false);
+        places.extend(on_it(&self.my_places, true));
+        places
+    }
+
     fn scene_on_earth(&mut self) -> Scene {
         let (unix, now) = (self.scene_unix(), Self::now_unix());
         let picked_plane = self.picked_plane();
         let mut air = self.flight_paths(picked_plane.as_ref().map(|plane| &plane.at));
         air.extend(self.picked_satellite.orbit(&self.extras, unix));
-        let named = |mine: bool, places: &[globecraft_core::placemark::Placemark]| {
-            places
-                .iter()
-                .enumerate()
-                .map(|(index, place)| Named {
-                    name: place.name.clone(),
-                    about: place.desc.clone(),
-                    lat: place.lat,
-                    lon: place.lon,
-                    mine: mine.then_some(index),
-                })
-                .collect::<Vec<_>>()
-        };
-        let mut places = named(false, &self.places);
-        places.extend(named(true, &self.my_places));
         Scene {
             view: Some(self.rect()),
             scale: self.scale,
@@ -167,7 +181,7 @@ impl Globe {
             station: self.station.shown(),
             me: self.location,
             pin: self.pin,
-            places,
+            places: self.placed(),
             ruler: self.ruler.points().copied().collect(),
             profile_mark: self.profile_mark,
             world: None,
@@ -183,6 +197,9 @@ impl Globe {
     /// Draws the scene as it is now over the frame shown: something changed, or moved on
     /// by itself, and the globe under it did not.
     pub fn refresh(&mut self) {
+        if self.in_space() {
+            return self.draw_space();
+        }
         let scene = self.gather();
         if let Some(Shown { basis, alt_km, .. }) = &self.shown {
             let geometry = self.geometry.as_deref();

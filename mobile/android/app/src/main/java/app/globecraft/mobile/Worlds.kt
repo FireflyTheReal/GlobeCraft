@@ -16,12 +16,15 @@ import kotlin.math.roundToInt
  * the list of them, their cards and places, and what of the controls they have.
  */
 
-/** What is shown instead of the Earth; a small world, in its true shape, has no places and layers. */
+/** What is shown instead of the Earth; a small world, in its true shape, and the solar system have no places and layers of the ground. */
 class Away(val id: String, /** How long a km of what is drawn is there, km. */ val scale: Double) {
-    val small get() = id.startsWith("shape:")
+    val small get() = id.startsWith("shape:") || space
+    /** The solar system from outside. */
+    val space get() = id == SPACE
 }
 
-private const val EARTH = "earth"
+internal const val EARTH = "earth"
+internal const val SPACE = "space"
 /** The card of a world, and of one of its places by its number. */
 private const val WORLD_CARD = "world"
 internal const val PLACE_CARD = "there:"
@@ -31,20 +34,24 @@ private const val ARTICLE_ASK_MS = 300L
 private const val ARTICLE_TRIES = 40
 
 internal fun MainActivity.goToWorld(id: String) {
-    if (id != (ui.away?.id ?: EARTH)) {
-        letGo()
-        if (ui.measured != null) endMeasure()
-        if (ui.area != null) setArea(null)
-        if (ui.playing) setPlaying(false)
-        setLookAround(false)
-        following = null
-        globe.call("stop_fling")
-        globe.call("world", "id" to id)
-        tellNote()
-    }
+    enterWorld(id)
     ui.rest()
     if (ui.away != null) showWorld()
     wake()
+}
+
+/** Shows another world, or the Earth, where one left it, without its card. */
+internal fun MainActivity.enterWorld(id: String) {
+    if (id == (ui.away?.id ?: EARTH)) return
+    letGo()
+    if (ui.measured != null) endMeasure()
+    if (ui.area != null) setArea(null)
+    if (ui.playing) setPlaying(false)
+    setLookAround(false)
+    following = null
+    globe.call("stop_fling")
+    globe.call("world", "id" to id)
+    tellNote()
 }
 
 internal fun MainActivity.leaveWorld() { if (ui.away != null) goToWorld(EARTH) }
@@ -63,7 +70,8 @@ private fun MainActivity.worldList(): List<WorldGroup> {
 
 internal fun MainActivity.worldsPage(): Page {
     val now = ui.away?.id ?: EARTH
-    return Page(WORLDS_PAGE, getString(R.string.other_worlds), worldList().flatMap { group ->
+    val near = if (now == SPACE) listOf(Line.Heading(getString(R.string.go_to)), Line.Several(spacePlaces(), -1)) else emptyList()
+    return Page(WORLDS_PAGE, getString(R.string.other_worlds), near + worldList().flatMap { group ->
         listOf(
             Line.Heading(group.title),
             Line.Several(group.worlds.map { (id, name) -> Act(name) { goToWorld(id) } }, group.worlds.indexOfFirst { it.first == now }),
@@ -86,11 +94,33 @@ private fun MainActivity.setWorldLayer(key: String, on: Boolean) {
     layersChanged()
 }
 
+private const val ON_GPU = "worlds_gpu"
+
+/** Whether the graphics chip draws the other worlds: only once switched on, and off again if the phone hung over it. */
+internal fun MainActivity.restoreWorldsGpu() {
+    val wanted = prefs().getBoolean(ON_GPU, false)
+    val hung = JSONObject(globe.call("worlds_gpu", "on" to wanted) ?: "{}").optBoolean("hung")
+    if (wanted && hung) {
+        setWorldsGpu(false)
+        toast(getString(R.string.worlds_gpu_hung))
+    }
+}
+
+internal fun MainActivity.worldsOnGpu() = prefs().getBoolean(ON_GPU, false)
+
+internal fun MainActivity.setWorldsGpu(on: Boolean) {
+    prefs().edit().putBoolean(ON_GPU, on).apply()
+    globe.call(ON_GPU, "on" to on)
+    wake()
+}
+
 internal fun MainActivity.restoreWorldLayers() {
+    prefs().getString("space_layers", null)?.let { GlobeNative.call(globe.handle, "space_layers", it) }
     prefs().getString("world_layers", null)?.let { GlobeNative.call(globe.handle, "world_layers", it) }
 }
 
 internal fun MainActivity.worldLayers(away: Away): List<LayerGroup> {
+    if (away.space) return listOf(spaceLayers())
     val now = worldLayersNow()
     fun layer(id: String, key: String, name: Int, help: Int? = null) =
         Layer(id, getString(name), help?.let(::getString), now.optBoolean(key)) { setWorldLayer(key, it) }
@@ -106,6 +136,7 @@ internal fun MainActivity.worldLayers(away: Away): List<LayerGroup> {
 
 /** The quick buttons that mean something there. */
 internal fun MainActivity.quickThere(away: Away): List<Quick> {
+    if (away.space) return quickChoices().filter { it.id == "worlds" }
     val now = worldLayersNow()
     fun flip(quick: Quick, key: String): Quick {
         val on = now.optBoolean(key)
@@ -114,7 +145,7 @@ internal fun MainActivity.quickThere(away: Away): List<Quick> {
     return quickChoices().mapNotNull { quick ->
         when (quick.id) {
             "worlds" -> quick
-            "look" -> quick.takeUnless { away.small }
+            "look", "measure" -> quick.takeUnless { away.small }
             "light" -> flip(quick, "sunlight")
             "relief" -> if (now.optBoolean("has_relief")) flip(quick, "relief") else null
             "names" -> if (now.optBoolean("has_names")) flip(quick, "names") else null
@@ -126,7 +157,7 @@ internal fun MainActivity.quickThere(away: Away): List<Quick> {
 
 // --- Cards ----------------------------------------------------------------------------
 
-/** What is known of the world shown. */
+/** What is known of the world shown; of the solar system, of what the view turns round. */
 private fun MainActivity.showWorld() {
     val world = globe.call("world_card")?.let { JSONObject(it) } ?: return
     val card = Card(WORLD_CARD, world.optString("title"), world.words("sub"), world.optJSONArray("lines").lines(),
@@ -166,9 +197,64 @@ internal fun MainActivity.holdThere(spot: JSONObject) {
     val metres = if (spot.isNull("elevation_m")) null else "%,d m".format(spot.getDouble("elevation_m").roundToInt())
     letGo()
     globe.call("set_pin", "lat" to lat, "lon" to lon)
-    pick(Card("place", getString(R.string.place), metres ?: ui.place, listOf(String.format(Locale.ROOT, "%.4f, %.4f", lat, lon)), main = null))
+    pickPlace(getString(R.string.place), metres ?: ui.place, lat, lon)
     refreshMarkers()
 }
+
+// --- The solar system from outside ------------------------------------------------------
+
+private const val THING_CARD = "space:"
+
+private fun MainActivity.spaceLayers(): LayerGroup {
+    val now = JSONObject(globe.call("space_layers") ?: "{}")
+    fun layer(id: String, key: String, name: Int) = Layer(id, getString(name), null, now.optBoolean(key)) {
+        globe.call("space_layers", key to it)?.let { kept -> prefs().edit().putString("space_layers", kept).apply() }
+        layersChanged()
+    }
+    return LayerGroup("globe", ui.place, listOf(
+        layer("orbits", "orbits", R.string.orbits), layer("labels", "names", R.string.names),
+        layer("asteroids", "asteroids", R.string.asteroids), layer("comets", "comets", R.string.comets),
+    ))
+}
+
+/** The views of the whole, the Sun and the planets, to fly to. */
+private fun MainActivity.spacePlaces(): List<Act> {
+    val places = JSONArray(globe.call("space_places") ?: "[]")
+    return (0 until places.length()).map { places.getJSONObject(it) }.map { place ->
+        Act(place.getString("name")) { goToThing(place.getString("id")) }
+    }
+}
+
+/** Flies to something of the solar system, or to a view of the whole: that has no card. */
+internal fun MainActivity.goToThing(id: String) {
+    ui.rest()
+    letGo()
+    val thing = globe.call("space_go", "id" to id, "fly" to true)?.let { JSONObject(it) }
+    if (thing != null) showThing(thing)
+    wake()
+}
+
+/** Something touched among the planets. */
+internal fun MainActivity.pickThing(id: String) {
+    letGo()
+    showThing(JSONObject(globe.call("space_go", "id" to id, "fly" to false) ?: return))
+    refreshMarkers()
+    wake()
+}
+
+private fun MainActivity.showThing(thing: JSONObject) {
+    val id = thing.getString("id")
+    val card = Card(
+        "$THING_CARD$id", thing.optString("title"), thing.words("sub"), thing.optJSONArray("lines").lines(),
+        main = Act(getString(R.string.closer)) { goToThing(id) },
+        acts = listOfNotNull(thing.words("world")?.let { world -> Act(getString(R.string.fly_over), Icons.WORLD) { goToWorld(world) } }),
+    )
+    pick(card)
+    readUp(card, thing.words("article"))
+}
+
+/** Whether [card] is of something in the solar system. */
+internal fun ofSpace(card: Card) = card.id.startsWith(THING_CARD)
 
 /** Adds the beginning of the Wikipedia article [title] to [card] once it is there, if the card still is. */
 private fun MainActivity.readUp(card: Card, title: String?, tries: Int = ARTICLE_TRIES) {
@@ -178,7 +264,7 @@ private fun MainActivity.readUp(card: Card, title: String?, tries: Int = ARTICLE
     ui.card = Card(
         card.id, card.title, card.sub, card.lines + listOfNotNull(answer.words("text")), card.main,
         // The words are Wikipedia's (CC BY-SA 4.0): its name leads to the article.
-        acts = listOfNotNull(link(answer.words("url"), "Wikipedia, CC BY-SA 4.0")),
+        acts = card.acts + listOfNotNull(link(answer.words("url"), "Wikipedia, CC BY-SA 4.0")),
     )
 }
 

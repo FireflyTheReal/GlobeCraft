@@ -317,6 +317,21 @@ private val Air = Symbol(
     "M14 52a30 30 0 0 1 48 0z",
     "M9 42a36 36 0 0 1 58 0M10 32a44 44 0 0 1 56 0",
 )
+private val Orbits = Symbol(
+    0xFF05080F, 0xFF8FA6C4, 0xFFFFE1A0,
+    dot(38f, 27f, 4.500f) + dot(60f, 34f, 3f) + dot(24f, 24f, 2f),
+    "M38 11c17 0 28 7 28 16s-11 16-28 16S10 36 10 27s11-16 28-16zM38 19c9 0 15 3.500 15 8s-6 8-15 8-15-3.500-15-8 6-8 15-8z",
+)
+private val Asteroids = Symbol(
+    0xFF05080F, 0xFF05080F, 0xFFE2C48F,
+    "M28 15l13-3 10 7 3 11-8 11-15 2-11-8-1-11z" + dot(63f, 14f, 1.800f) + dot(12f, 41f, 1.800f) + dot(66f, 42f, 1.400f),
+    "M34 23a3 3 0 1 0 .1 0zM43 31a2 2 0 1 0 .1 0z",
+)
+private val Comets = Symbol(
+    0xFF05080F, 0xFF8CECCE, 0xFF8CECCE,
+    dot(23f, 36f, 6f),
+    "M30 30 62 11M31 35 58 25M26 27 47 9",
+)
 /** A layer without a symbol of its own: the globe. */
 private val Other = Yesterday
 
@@ -337,6 +352,9 @@ private val SYMBOLS = mapOf(
     "clouds" to Clouds,
     "stars" to Stars,
     "landings" to Landing,
+    "orbits" to Orbits,
+    "asteroids" to Asteroids,
+    "comets" to Comets,
     "atmosphere" to Air,
     "aurora" to Aurora,
     "glint" to SunGlint,

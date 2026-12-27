@@ -183,33 +183,6 @@ const BODIES: [Option<SkyBodyKind>; 9] = [
     Some(SkyBodyKind::Neptune),
 ];
 
-/// Where a `kind` ("star", "body" or "figure") of the sky stands over a place, seen or
-/// not: `{"bearing", "up"}`; with `crossing` also `{"next", "rising"}`, when it next passes
-/// the horizon, if it does within a day.
-pub(crate) fn sky_place(
-    (kind, index): (&str, usize),
-    (lat, lon): (f64, f64),
-    unix: f64,
-    crossing: bool,
-) -> Option<Value> {
-    let wanted = match kind {
-        "star" => Wanted::Fixed(STARS.get(index)?.direction),
-        "figure" => Wanted::Fixed(CONSTELLATIONS.get(index)?.middle),
-        "object" => Wanted::Fixed(OBJECTS.get(index)?.direction),
-        "body" => Wanted::Body(*BODIES.get(index)?),
-        _ => return None,
-    };
-    let at = whereabouts(lat, lon, unix, wanted)?;
-    let next = crossing.then(|| next_crossing(lat, lon, unix, wanted));
-    let next = next.flatten();
-    Some(json!({
-        "bearing": at.bearing,
-        "up": at.up,
-        "next": next.map(|(unix, _)| unix),
-        "rising": next.map(|(_, rising)| rising),
-    }))
-}
-
 fn kind_code(kind: SkyBodyKind) -> i32 {
     match kind {
         SkyBodyKind::Moon => 1,
@@ -237,6 +210,35 @@ pub(crate) struct Night {
 }
 
 impl Globe {
+    /// Where a `kind` ("star", "body", "figure", "object" or "small") of the sky stands over a place, seen or
+    /// not: `{"bearing", "up"}`; with `crossing` also `{"next", "rising"}`, when it next passes
+    /// the horizon, if it does within a day.
+    pub(crate) fn sky_place(
+        &self,
+        (kind, index): (&str, usize),
+        (lat, lon): (f64, f64),
+        unix: f64,
+        crossing: bool,
+    ) -> Option<Value> {
+        let wanted = match kind {
+            "star" => Wanted::Fixed(STARS.get(index)?.direction),
+            "figure" => Wanted::Fixed(CONSTELLATIONS.get(index)?.middle),
+            "object" => Wanted::Fixed(OBJECTS.get(index)?.direction),
+            "body" => Wanted::Body(*BODIES.get(index)?),
+            "small" => Wanted::Fixed(self.sky_small_direction(index, unix)?),
+            _ => return None,
+        };
+        let at = whereabouts(lat, lon, unix, wanted)?;
+        let next = crossing.then(|| next_crossing(lat, lon, unix, wanted));
+        let next = next.flatten();
+        Some(json!({
+            "bearing": at.bearing,
+            "up": at.up,
+            "next": next.map(|(unix, _)| unix),
+            "rising": next.map(|(_, rising)| rising),
+        }))
+    }
+
     /// How much light cities add straight up over a place, `{"mcd"}` or, until it is
     /// known, `{"loading"}`.
     pub(crate) fn city_light(&mut self, lat: f64, lon: f64) -> Value {
@@ -389,6 +391,7 @@ mod tests {
 
     #[test]
     fn the_sky_is_told_as_long_as_its_counts_say() {
+        let g = crate::tests::globe();
         // Jena on 10 December 2026, 21:00 UTC.
         let flat = night_sky(&Watcher {
             through_ground: false,
@@ -416,14 +419,14 @@ mod tests {
         for body in 0..bodies {
             let at = 10 + 5 * stars + 10 * body;
             let kind = flat[at] as usize;
-            let alone = sky_place(("body", kind), (50.927, 11.589), 1_796_936_400.0, true);
+            let alone = g.sky_place(("body", kind), (50.927, 11.589), 1_796_936_400.0, true);
             let up = alone.unwrap()["up"].as_f64().unwrap();
             assert!(
                 (up - f64::from(number(at + 2))).abs() < 0.01,
                 "{kind}: {up}"
             );
         }
-        assert_eq!(sky_place(("star", 99_999), (0.0, 0.0), 0.0, false), None);
+        assert_eq!(g.sky_place(("star", 99_999), (0.0, 0.0), 0.0, false), None);
         // The picture's last pixel is opaque.
         assert_eq!(flat[long - 1].cast_unsigned() >> 24, 255);
     }

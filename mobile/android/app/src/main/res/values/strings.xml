@@ -174,6 +174,11 @@
     <string name="no_sunset">The Sun does not set here for a long time</string>
     <string name="search_world">Find a crater, sea or landing site</string>
     <string name="stars_only">Stars</string>
+    <string name="go_to">Go to</string>
+    <string name="fly_over">Fly over it</string>
+    <string name="orbits">Orbits</string>
+    <string name="asteroids">Asteroids</string>
+    <string name="comets">Comets</string>
     <string name="stars_seen">%s stars visible</string>
     <string name="no_stars">Too bright for stars</string>
     <!-- %1$s: one of sky_kinds; %2$d: the class of the Bortle scale. -->
@@ -256,6 +261,9 @@
     <string name="red_light">Red light</string>
     <string name="space_station">Space station</string>
     <string name="satellite">Satellite</string>
+    <string name="starlink_train">Just launched, still flying in line</string>
+    <string name="comet">Comet</string>
+    <string name="asteroid">Asteroid</string>
     <string name="craft_shadow">in the Earth’s shadow</string>
     <string name="craft_pass_seen">Visible %1$s to %2$s, up to %3$d° high in the %4$s</string>
     <string name="craft_pass_unseen">Next pass %1$s to %2$s, up to %3$d° high in the %4$s, not visible</string>
@@ -272,6 +280,19 @@
     <string name="size_cm">%d cm</string>
     <string name="size_times">%s times real size</string>
     <string name="follow_smooth">Smoothing of phone movement</string>
+    <string name="less_motion">Less motion: jump, do not fly</string>
+    <string name="worlds_gpu">Other worlds on the graphics chip</string>
+    <string name="worlds_gpu_help">Faster and sharper, but an earlier version froze a Pixel 10 Pro this way. Should it hang, hold the power button until the phone restarts: this switches itself off again.</string>
+    <string name="worlds_gpu_hung">The graphics chip hung on another world: switched off again</string>
+    <string name="welcome_again">Introduction</string>
+    <string name="welcome_about">The Earth, the sky above it and the worlds beyond.</string>
+    <string name="welcome_move">One finger moves the globe, two draw it nearer and turn it; two fingers up or down tilt it.</string>
+    <string name="welcome_hold">Hold a finger on a place to learn about it, save it, measure from it or see its night sky.</string>
+    <string name="welcome_layers">The arrow at the top right opens the layers and tools: maps, live planes and ships, weather, buildings.</string>
+    <string name="welcome_search">The bar at the bottom finds places and everything the app can do; its ruler moves the time.</string>
+    <string name="welcome_more">The night sky, the mountains round you and other worlds are among the tools.</string>
+    <string name="welcome_data">Maps and data load from public services as you look. No account, no tracking.</string>
+    <string name="welcome_begin">Begin</string>
     <string name="object_lost">Lost in the bright sky here</string>
     <string name="object_eye">Visible to the eye now</string>
     <string name="object_binoculars">Visible through binoculars now</string>

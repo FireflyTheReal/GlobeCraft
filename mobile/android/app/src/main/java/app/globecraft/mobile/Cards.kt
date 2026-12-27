@@ -40,6 +40,7 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
         "info" -> marker.words("ship")?.let { pickShip(it, marker) } ?: pickInfo(marker)
         "station" -> askPasses()
         "world" -> pickThere(marker.optInt("index"), fly = false)
+        "space" -> pickThing(marker.optString("id"))
         "place" -> pickPlace(marker.optString("name"), marker.words("desc"), marker.optDouble("lat"), marker.optDouble("lon"),
             kept = if (marker.isNull("mine")) null else marker.optInt("mine"))
     }
@@ -92,8 +93,9 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
             },
             mainOn = saved && kept == null,
             acts = listOf(
-                Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3)) },
+                Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3), ui.away?.id ?: EARTH) },
                 Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
+            ) + if (ui.away != null) emptyList() else listOf(
                 Act(getString(R.string.view_from_here), Icons.EYE) {
                     globe.call("viewshed", "lat" to lat, "lon" to lon)
                     wake()

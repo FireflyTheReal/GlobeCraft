@@ -40,9 +40,9 @@ import kotlin.math.sin
  * and shows there, worked out by `night_sky.rs`, drawn as one looks up.
  */
 
-/** Something in the sky: a star of the table, a body (0 the Sun, 1 the Moon, then the planets), a constellation, a satellite by its catalogue number, a galaxy, nebula or cluster, or a planet's moon. */
+/** Something in the sky: a star of the table, a body (0 the Sun, 1 the Moon, then the planets), a constellation, a satellite by its catalogue number (a train by its middle one's), a galaxy, nebula or cluster, a planet's moon, or an asteroid or comet by the number `small_sky.rs` gave it. */
 data class InSky(val kind: Kind, val index: Int) {
-    enum class Kind { STAR, BODY, FIGURE, CRAFT, OBJECT, MOON }
+    enum class Kind { STAR, BODY, FIGURE, CRAFT, OBJECT, MOON, SMALL }
 }
 
 /** A satellite or space station in the sky (`GlobeNative.skyCraft`). */
@@ -56,13 +56,21 @@ class Craft(told: FloatArray, at: Int) {
     val lit = told[at + 6] > 0
     val wasBearing = told[at + 7]
     val wasUp = told[at + 8]
+    /** What it is picked and named as: itself, or the middle one of its train. */
+    val pickedAs = told[at + 9].toInt()
     val seen get() = up > 0 && over > 0
 
     companion object {
-        private const val FIELDS = 9
+        private const val FIELDS = 10
         fun all(told: FloatArray) = List(told.size / FIELDS) { Craft(told, it * FIELDS) }
     }
 }
+
+/** An asteroid or a comet that shows, [over] magnitudes brighter than the faintest seen; its tail points [away]. */
+class SeenSmall(val number: Int, val name: String, val comet: Boolean, val at: Stands, val away: Stands, val over: Float, val magnitude: Float)
+
+/** Those that showed at a moment ([at], Unix seconds): they turn on with the sky. */
+class SmallNow(val seen: List<SeenSmall>, val at: Double)
 
 /** When a satellite next passes over, and its way over the sky. */
 class CraftPass(
@@ -235,6 +243,9 @@ class NightState {
     var craft by mutableStateOf<List<Craft>>(emptyList())
     var craftNames by mutableStateOf<Map<Int, String>>(emptyMap())
     var stations: Set<Int> = emptySet()
+    var trains: Set<Int> = emptySet()
+    /** The asteroids and comets that show. */
+    var small by mutableStateOf(SmallNow(emptyList(), 0.0))
     /** The pass of the one picked. */
     var pass by mutableStateOf<CraftPass?>(null)
     var figureNames: List<Pair<String, Int>> = emptyList()
@@ -251,7 +262,7 @@ class NightState {
     var query by mutableStateOf("")
 
     /** Everything that can be found by its name. */
-    val all get() = fixed + craftNames.map { (norad, name) -> InSky(InSky.Kind.CRAFT, norad) to name }
+    val all get() = fixed + craftNames.map { (norad, name) -> InSky(InSky.Kind.CRAFT, norad) to name } + small.seen.map { InSky(InSky.Kind.SMALL, it.number) to it.name }
     private val fixed: List<Pair<InSky, String>> by lazy {
         bodyNames.mapIndexed { index, name -> InSky(InSky.Kind.BODY, index) to name } +
             figureNames.mapIndexed { index, (name, _) -> InSky(InSky.Kind.FIGURE, index) to name } +
@@ -288,12 +299,13 @@ class NightState {
         val sky = sky ?: return emptyList()
         val bodies = sky.bodies.filter { it.kind != SUN && it.up > 0 && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
         val stars = sky.stars.filter { it.up > 0 && it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
-        val flying = craft.filter { it.seen && it.norad in stations }.map { InSky(InSky.Kind.CRAFT, it.norad) to (craftNames[it.norad] ?: "") }
+        val flying = craft.filter { it.seen && it.norad == it.pickedAs && (it.norad in stations || it.norad in trains) }.map { InSky(InSky.Kind.CRAFT, it.norad) to (craftNames[it.norad] ?: "") }
         val shining = stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
         // The most famous galaxies and nebulae that are up, seen or not.
         val soft = sky.objects.filter { it.at.up > 10 }.mapNotNull { seen -> objects.getOrNull(seen.index)?.takeIf { it.picture > 0 }?.let { seen.index to it } }
             .sortedBy { it.second.rank }.take(3).map { (index, one) -> InSky(InSky.Kind.OBJECT, index) to one.name }
-        return flying + bodies.take(3) + soft + shining + bodies.drop(3)
+        val comets = small.seen.filter { it.comet && it.at.up > 0 }.take(2).map { InSky(InSky.Kind.SMALL, it.number) to it.name }
+        return flying + bodies.take(3) + comets + soft + shining + bodies.drop(3)
     }
 
     /** The finger takes the view from the phone. */
@@ -496,6 +508,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
             if (star.over > 0) drawn += Drawn(InSky(InSky.Kind.STAR, star.index), at, star.over * 2)
         }
         for (body in sky.bodies.reversed()) drawBody(canvas, aim, body, sky, state)
+        val small = SkyAim(aim, state.lat, clock - state.small.at)
+        for (one in state.small.seen) drawSmall(canvas, small, one, state)
         for (one in state.craft) drawCraft(canvas, aim, one, state)
         state.pass?.let { drawPass(aim, it) }
         // What stands behind the land does not show.
@@ -639,7 +653,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
 
     /** A satellite: a star that moves, its last seconds behind it. */
     private fun DrawScope.drawCraft(canvas: android.graphics.Canvas, aim: Aim, craft: Craft, state: NightState) {
-        val picked = state.picked == InSky(InSky.Kind.CRAFT, craft.norad)
+        val picked = state.picked == InSky(InSky.Kind.CRAFT, craft.pickedAs)
         if (!craft.seen && !(picked && craft.up > 0)) return
         val at = aim.see(craft.bearing, craft.up) ?: return
         val radius = (1.1f + 0.36f * craft.over.coerceAtLeast(0f)) * density
@@ -650,7 +664,22 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         dot.color = CRAFT.toArgb()
         dot.alpha = if (craft.seen) 255 else 90
         canvas.drawCircle(at.x, at.y, radius, dot)
-        drawn += Drawn(InSky(InSky.Kind.CRAFT, craft.norad), at, 10f)
+        drawn += Drawn(InSky(InSky.Kind.CRAFT, craft.pickedAs), at, 10f)
+    }
+
+    /** An asteroid is a point like a star, a comet has its tail from the Sun. */
+    private fun DrawScope.drawSmall(canvas: android.graphics.Canvas, sky: SkyAim, one: SeenSmall, state: NightState) {
+        val at = sky.see(one.at) ?: return
+        val what = InSky(InSky.Kind.SMALL, one.number)
+        val colour = if (one.comet) COMET else ASTEROID
+        if (one.comet && sky.find(one.away)) {
+            val way = Offset(middle.x + sky.x, middle.y + sky.y) - at
+            val long = way.getDistance().coerceAtLeast(1f)
+            val tail = at + way * ((16 + 5 * one.over.coerceIn(0f, 6f)) * density / long)
+            drawLine(Brush.linearGradient(listOf(colour.copy(alpha = 0.7f), Color.Transparent), at, tail), at, tail, 3 * density, StrokeCap.Round)
+        }
+        drawStar(canvas, at, one.over, colour.toArgb(), state.zoom)
+        drawn += Drawn(what, at, 6f + one.over)
     }
 
     /** The way of a pass: strong where the satellite shows, faint in the shadow or by day. */
@@ -840,11 +869,20 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         }
         for (craft in state.craft) {
             val picked = state.picked == InSky(InSky.Kind.CRAFT, craft.norad)
-            // The stations always, others zoomed in.
-            if (!picked && !(craft.seen && (craft.norad in state.stations || state.zoom > 1.6f))) continue
+            // The stations and trains always, others zoomed in; of a train only its middle one.
+            if (craft.norad != craft.pickedAs) continue
+            if (!picked && !(craft.seen && (craft.norad in state.stations || craft.norad in state.trains || state.zoom > 1.6f))) continue
             if (!state.clear(craft.bearing, craft.up)) continue
             val at = aim.see(craft.bearing, craft.up) ?: continue
             write(state.craftNames[craft.norad] ?: continue, at.x + 10 * density, at.y + 5 * density, 15f, (if (picked) Amber else CRAFT).toArgb(), false)
+        }
+        val smallSky = SkyAim(aim, state.lat, state.drawnAt - state.small.at)
+        for (one in state.small.seen) {
+            val picked = state.picked == InSky(InSky.Kind.SMALL, one.number)
+            // Asteroids look like any star: named once one looks closer.
+            if (!picked && (one.over < 0 || !one.comet && state.zoom < 2.5f) || !state.clear(one.at.bearing, one.at.up)) continue
+            val at = smallSky.see(one.at) ?: continue
+            write(one.name, at.x + 9 * density, at.y + 5 * density, 14f, (if (picked) Amber else if (one.comet) COMET else ASTEROID).toArgb(), false)
         }
         // The objects: the table has the brightest first.
         val ranked = ObjectPainter.named(state.zoom)
@@ -948,6 +986,8 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
         val BODY_COLOURS = intArrayOf(0, 0, 0xFFE3D9CC.toInt(), 0xFFFFF8E4.toInt(), 0xFFFFB487.toInt(), 0xFFFFEBCB.toInt(), 0xFFF7DFA8.toInt(), 0xFFC4EDF4.toInt(), 0xFF9EC4FF.toInt())
         /** Satellites are told from stars by their colour. */
         val CRAFT = Color(0xFFA6F2D4)
+        val COMET = Color(0xFF8CECCE)
+        val ASTEROID = Color(0xFFE2C48F)
     }
 }
 

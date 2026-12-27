@@ -3,16 +3,39 @@
 
 use crate::{FLIGHT_SECS, Globe, LOCATE_ALTITUDE_KM, jobs, scene::Hit};
 use emath::pos2;
+use globecraft_core::body::Body;
+use globecraft_core::placemark::{PlaceItem, PlaceNode, Placemark, Places};
 use globecraft_core::{earth_model::EarthModel, flight::Flight};
 use std::sync::Arc;
 
 /// The user's places, in the app's folder.
 const MY_PLACES_FILE: &str = "my-places.kml";
 
+/// The placemarks of `places`, each with the world it is on.
+pub(crate) fn markers(places: &Places) -> Vec<(Body, Placemark)> {
+    placed(&places.roots, &|item| match item {
+        PlaceItem::Marker(place) => Some(place.clone()),
+        _ => None,
+    })
+}
+
+/// What `pick` takes of `nodes` and their folders, hidden or not, each with its world.
+pub(crate) fn placed<T>(
+    nodes: &[PlaceNode],
+    pick: &impl Fn(&PlaceItem) -> Option<T>,
+) -> Vec<(Body, T)> {
+    let mut taken = Vec::new();
+    for node in nodes {
+        if let PlaceItem::Folder { children, .. } = &node.item {
+            taken.extend(placed(children, pick));
+        }
+        taken.extend(pick(&node.item).map(|one| (node.world, one)));
+    }
+    taken
+}
+
 /// The user's saved places, or none when the file is missing or unreadable (logged).
-pub(crate) fn read_my_places(
-    app_dir: &std::path::Path,
-) -> Vec<globecraft_core::placemark::Placemark> {
+pub(crate) fn read_my_places(app_dir: &std::path::Path) -> Vec<(Body, Placemark)> {
     let path = app_dir.join(MY_PLACES_FILE);
     if !path.exists() {
         return Vec::new();
@@ -21,7 +44,7 @@ pub(crate) fn read_my_places(
         &path.to_string_lossy(),
         globecraft_core::language::Lang::En,
     ) {
-        Ok(places) => places.markers(false).cloned().collect(),
+        Ok(places) => markers(&places),
         Err(error) => {
             globecraft_data::log_line!("Mobile: my places could not be read: {error}");
             Vec::new()
@@ -29,6 +52,8 @@ pub(crate) fn read_my_places(
     }
 }
 
+/// A place is looked at from this high, km; where the maps are coarser, from higher.
+const PLACE_ALTITUDE_KM: f64 = 3.0;
 /// Heights sampled along the ruler, and what picks their elevation level.
 const PROFILE_SAMPLES: usize = 120;
 const DEM_TILE_SAMPLES: f64 = 256.0;
@@ -69,7 +94,9 @@ impl Globe {
     /// Searches places by name; the answer arrives as a message (`{"query",…}`).
     pub fn search(&mut self, query: &str) {
         let query = query.trim();
-        if self.away().is_some() {
+        if self.in_space() {
+            self.search_space(query);
+        } else if self.away().is_some() {
             self.search_world(query);
         } else if !query.is_empty() {
             jobs::search(
@@ -107,7 +134,7 @@ impl Globe {
     /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
     /// or None off the globe.
     pub fn pick(&mut self, x: f32, y: f32) -> Option<String> {
-        if self.shape().is_some() {
+        if self.shape().is_some() || self.in_space() {
             return None;
         }
         let (lat, lon) = self.placer()?.pick(pos2(x, y))?;
@@ -264,21 +291,6 @@ impl Globe {
     pub(crate) fn paths(&self) -> Vec<crate::layers::Path> {
         let mut paths = self.extras.paths(self.scene_unix());
         paths.extend(self.extras.ship_paths(self.scene_unix(), Self::now_unix()));
-        for place in &self.kml_paths {
-            let [r, g, b, _] = place.style.line;
-            let mut points = place.points.clone();
-            if place.closed
-                && let Some(&first) = points.first()
-            {
-                points.push(first);
-            }
-            paths.push(crate::layers::Path {
-                points,
-                colour: [r, g, b],
-                width: place.style.width_points.clamp(1.0, 6.0),
-                dashed: false,
-            });
-        }
         paths.extend(self.sight_paths());
         if self.layers.borders {
             for side in globecraft_data::antarctic_claims::boundaries() {
@@ -297,6 +309,29 @@ impl Globe {
                     dashed: true,
                 });
             }
+        }
+        paths.extend(self.own_paths());
+        paths
+    }
+
+    /// The lines of one's own on the world shown: those of files, and what is measured.
+    pub(crate) fn own_paths(&self) -> Vec<crate::layers::Path> {
+        let world = self.world_shown();
+        let mut paths = Vec::new();
+        for (_, place) in (self.kml_paths.iter()).filter(|(on, _)| *on == world) {
+            let [r, g, b, _] = place.style.line;
+            let mut points = place.points.clone();
+            if place.closed
+                && let Some(&first) = points.first()
+            {
+                points.push(first);
+            }
+            paths.push(crate::layers::Path {
+                points,
+                colour: [r, g, b],
+                width: place.style.width_points.clamp(1.0, 6.0),
+                dashed: false,
+            });
         }
         for path in self
             .ruler
@@ -369,21 +404,24 @@ impl Globe {
         let last = points.len().checked_sub(1)?;
         let point = &points[(share.clamp(0.0, 1.0) * last as f64).round() as usize];
         self.profile_mark = Some((point.lat, point.lon));
+        let scale = self.scale_there();
         let metres = self
             .cache
-            .loaded_elevation_m(point.lat, point.lon, MARK_ZOOM);
-        Some(
-            serde_json::json!({ "m": metres.map(f32::round), "km": point.distance_km }).to_string(),
-        )
+            .loaded_elevation_m(point.lat, point.lon, MARK_ZOOM)
+            .map(|metres| (f64::from(metres) * scale).round());
+        Some(serde_json::json!({ "m": metres, "km": point.distance_km * scale }).to_string())
     }
 
     /// `{"points","km","area_km2"?,"closed"}`.
     pub fn measure_json(&self) -> String {
         let model = EarthModel::default();
+        // Other worlds are drawn at the Earth's size.
+        let scale = self.scale_there();
+        let area = self.ruler.area_km2(model);
         serde_json::json!({
             "points": self.ruler.point_count(),
-            "km": self.ruler.distance_km(model),
-            "area_km2": self.ruler.area_km2(model),
+            "km": self.ruler.distance_km(model) * scale,
+            "area_km2": area.map(|km2| km2 * scale * scale),
             "closed": self.ruler.closed(),
             "profile": self.profile_json(model),
         })
@@ -413,9 +451,11 @@ impl Globe {
                 0.0,
                 f64::from(globecraft_data::tiles::Provider::TerrainDem.max_zoom()),
             ) as u8;
+        let scale = self.scale_there() as f32;
         let heights: Vec<Option<f32>> = points
             .iter()
             .map(|point| self.cache.elevation_m(point.lat, point.lon, zoom))
+            .map(|metres| metres.map(|metres| metres * scale))
             .collect();
         let stats = globecraft_core::profile::stats(&points, &heights);
         serde_json::json!({
@@ -427,21 +467,27 @@ impl Globe {
         })
     }
 
-    /// Keeps the place (`lat`, `lon`) as `name` in the user's places; their list.
+    /// The world whose globe is shown, the Earth too.
+    pub(crate) fn world_shown(&self) -> Body {
+        self.world().unwrap_or(Body::Earth)
+    }
+
+    /// Keeps the place (`lat`, `lon`) of the world shown as `name` in the user's places;
+    /// their list.
     pub fn save_place(&mut self, name: &str, lat: f64, lon: f64) -> String {
         if lat.is_finite() && lon.is_finite() {
             let name = name.trim();
-            self.my_places.push(globecraft_core::placemark::Placemark {
+            let place = Placemark {
                 name: if name.is_empty() {
                     format!("{lat:.4}, {lon:.4}")
                 } else {
                     name.to_owned()
                 },
-                desc: String::new(),
                 lat,
                 lon,
-                time: None,
-            });
+                ..Default::default()
+            };
+            self.my_places.push((self.world_shown(), place));
             self.write_my_places();
         }
         self.my_places_json()
@@ -456,22 +502,33 @@ impl Globe {
         self.my_places_json()
     }
 
-    /// The user's places: `[{"name","lat","lon"}]`.
+    /// The user's places: `[{"name","lat","lon","alt","world","there"}]`: how high they
+    /// are looked at from, km there; `there` names a world that is not the Earth.
     pub fn my_places_json(&self) -> String {
-        let list: Vec<_> = self
-            .my_places
-            .iter()
-            .map(|p| serde_json::json!({ "name": p.name, "lat": p.lat, "lon": p.lon }))
-            .collect();
-        serde_json::Value::Array(list).to_string()
+        self.placed_json(&self.my_places).to_string()
+    }
+
+    /// Places with their worlds, as the host's lists have them.
+    pub(crate) fn placed_json(&self, places: &[(Body, Placemark)]) -> serde_json::Value {
+        let told = |(world, place): &(Body, Placemark)| {
+            let there = (*world != Body::Earth)
+                .then(|| globecraft_core::world_facts::name(self.lang, *world));
+            serde_json::json!({
+                "name": place.name, "lat": place.lat, "lon": place.lon,
+                "alt": crate::worlds::near_km(*world).max(PLACE_ALTITUDE_KM),
+                "world": world.code(), "there": there,
+            })
+        };
+        places.iter().map(told).collect()
     }
 
     /// Writes the user's places off the host's thread (failures go to the log).
     fn write_my_places(&self) {
-        let mut places = globecraft_core::placemark::Places::default();
-        for place in &self.my_places {
-            places.push(place.clone());
-        }
+        let nodes = self.my_places.iter();
+        let nodes = nodes.map(|(world, place)| PlaceNode::marker(place.clone()).on(*world));
+        let places = Places {
+            roots: nodes.collect(),
+        };
         let path = self
             .app_dir
             .join(MY_PLACES_FILE)
@@ -496,8 +553,8 @@ impl Globe {
 
     /// What is under the point (`x`, `y`) within a finger's reach: a plane (its
     /// details), the station, a place or the pin; None for the bare globe.
-    pub fn marker_at(&self, x: f32, y: f32) -> Option<String> {
-        let scene = &self.drawn.scene;
+    pub fn marker_at(&mut self, x: f32, y: f32) -> Option<String> {
+        let scene = self.drawn.scene.clone();
         let ship = |mmsi: &str, name: &str| {
             serde_json::json!({
                 "k": "info", "title": name, "lines": [], "ship": mmsi,
@@ -549,6 +606,10 @@ impl Globe {
                 })
             }
             Hit::There(index) => self.world_place(index)?,
+            Hit::Thing(index) => {
+                let thing = self.space_thing(index)?.clone();
+                self.space_card(&thing, self.scene_unix())?
+            }
             Hit::Pin | Hit::Me => return None,
         };
         Some(value.to_string())
@@ -567,6 +628,7 @@ impl Globe {
                 Hit::Mark(index) => scene.marks.get(index)?.info.title.clone(),
                 Hit::Place(index) => scene.places.get(index)?.name.clone(),
                 Hit::There(index) => index.to_string(),
+                Hit::Thing(index) => self.space_thing(index)?.id(),
                 Hit::Station | Hit::Pin | Hit::Me => return None,
             })
         };
@@ -583,6 +645,7 @@ impl Globe {
                     Hit::Mark(_) => "dot",
                     Hit::Place(_) => "place",
                     Hit::There(_) => "there",
+                    Hit::Thing(_) => "thing",
                     Hit::Pin => "pin",
                     Hit::Me => "me",
                 };
@@ -646,10 +709,10 @@ impl Globe {
         if at_once {
             self.cam = flight.destination();
             self.flight = None;
+            self.changed = true;
         } else {
-            self.flight = Some(flight);
+            self.set_out(flight);
         }
-        self.changed = true;
         true
     }
 
