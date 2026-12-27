@@ -168,6 +168,9 @@
     <string name="landing_sites">Sitios de aterrizaje</string>
     <string name="day_and_night">Día y noche</string>
     <string name="day_and_night_help">El Sol lo ilumina como a la hora mostrada; si no, todo está claro.</string>
+    <string name="world_air_help">Su aire, según lo que midieron las sondas. La bruma de Venus y Titán se dibuja más fina de lo que es, para que se vea el suelo.</string>
+    <string name="sunset_here">Puesta de sol aquí</string>
+    <string name="no_sunset">Aquí el Sol no se pone en mucho tiempo</string>
     <string name="search_world">Buscar un cráter, mar o lugar de aterrizaje</string>
     <string name="stars_only">Estrellas</string>
     <string name="stars_seen">%s estrellas visibles</string>

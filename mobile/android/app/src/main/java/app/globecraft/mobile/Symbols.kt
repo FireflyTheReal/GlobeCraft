@@ -311,6 +311,12 @@ private val Landing = Symbol(
     "M30 11l20 7-20 7z",
     "M30 10v32M20 43c8-4 28-4 36 0",
 )
+/** A world's edge under two bands of air. */
+private val Air = Symbol(
+    0xFF2B1B14, 0xFFC9865C, 0xFFE9CFAE,
+    "M14 52a30 30 0 0 1 48 0z",
+    "M9 42a36 36 0 0 1 58 0M10 32a44 44 0 0 1 56 0",
+)
 /** A layer without a symbol of its own: the globe. */
 private val Other = Yesterday
 
@@ -331,6 +337,7 @@ private val SYMBOLS = mapOf(
     "clouds" to Clouds,
     "stars" to Stars,
     "landings" to Landing,
+    "atmosphere" to Air,
     "aurora" to Aurora,
     "glint" to SunGlint,
     "aircraft" to Aircraft,

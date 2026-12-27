@@ -168,6 +168,9 @@
     <string name="landing_sites">着陸地点</string>
     <string name="day_and_night">昼と夜</string>
     <string name="day_and_night_help">表示時刻の太陽の光で照らします。オフでは全体が明るく表示されます。</string>
+    <string name="world_air_help">探査機の測定に基づく大気です。金星とタイタンのもやは、地表が見えるように実際より薄く描いています。</string>
+    <string name="sunset_here">ここの日の入り</string>
+    <string name="no_sunset">ここでは長い間、日が沈みません</string>
     <string name="search_world">クレーター、海、着陸地点を探す</string>
     <string name="stars_only">星</string>
     <string name="stars_seen">見える星：%s個</string>

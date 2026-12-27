@@ -10,8 +10,11 @@ use globecraft_core::celestial::CelestialFrame;
 use globecraft_core::language::Lang;
 use globecraft_core::numbers::{decimal, size, whole};
 use globecraft_core::planets::MOONS;
+use globecraft_core::sunset::next_sunset;
 use globecraft_core::world_facts::{self, FIRST_ALTITUDE_KM, GROUPS};
-use globecraft_core::{EARTH_RADIUS_KM, MAX_CAMERA_ALTITUDE_KM, fov, math::haversine_km};
+use globecraft_core::{
+    EARTH_RADIUS_KM, MAX_CAMERA_ALTITUDE_KM, fov, math::haversine_km, math::wrap_lon,
+};
 use globecraft_data::tiles::{Provider, worlds as maps};
 use globecraft_data::{shapes, small_bodies, world_names};
 use globecraft_render::shape_view::towards_sun;
@@ -19,6 +22,10 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
+/// How far from the ground in the middle of the view a sunset is seen, and how far the
+/// view leans to it (as on the desktop).
+const SUNSET_DISTANCE_KM: f64 = 4.0;
+const SUNSET_TILT_DEG: f64 = 82.0;
 /// A place found fills this much of the view.
 const FILLS: f64 = 0.55;
 /// A landing site is seen from this high, km there.
@@ -96,6 +103,7 @@ struct Look {
     /// The Sun lights them as it does at the time shown; else all of them is light.
     sunlight: bool,
     stars: bool,
+    air: bool,
     names: bool,
     landings: bool,
 }
@@ -121,6 +129,7 @@ impl Default for Worlds {
                 relief: true,
                 sunlight: false,
                 stars: true,
+                air: true,
                 names: true,
                 landings: true,
             },
@@ -360,7 +369,32 @@ impl Globe {
         true
     }
 
-    /// Sets what the other worlds show (`relief`, `sunlight`, `stars`, `names`,
+    /// Whether the air of the world shown is drawn.
+    pub(crate) fn air_there(&self) -> bool {
+        self.worlds.look.air && self.world().is_some_and(Body::has_air)
+    }
+
+    /// Goes near the ground in the middle of the view, looking at the next sunset there:
+    /// tells how many seconds from now it is, `None` if there is none within the time the
+    /// timeline reaches. The host moves the time.
+    pub(crate) fn go_to_sunset(&mut self) -> Option<f64> {
+        self.world()?;
+        let (lat, lon) = (self.cam.lat, self.cam.lon);
+        let sunset = next_sunset(lat, lon, self.scene_unix(), |unix| self.subsolar(unix))?;
+        let secs = sunset.unix - Self::now_unix();
+        if secs.abs() > crate::MAX_TIME_OFFSET_SECS {
+            return None;
+        }
+        (self.flight, self.momentum, self.looking) = (None, None, None);
+        self.cam.alt = SUNSET_DISTANCE_KM;
+        self.cam.heading = wrap_lon(sunset.heading_deg);
+        self.cam.look_up = 0.0;
+        self.cam.set_tilt(SUNSET_TILT_DEG);
+        self.moved();
+        Some(secs)
+    }
+
+    /// Sets what the other worlds show (`relief`, `sunlight`, `stars`, `air`, `names`,
     /// `landings`), and tells it with what the one shown has.
     pub(crate) fn world_layers(&mut self, args: &Value) -> Value {
         let look = &mut self.worlds.look;
@@ -368,6 +402,7 @@ impl Globe {
             ("relief", &mut look.relief),
             ("sunlight", &mut look.sunlight),
             ("stars", &mut look.stars),
+            ("air", &mut look.air),
             ("names", &mut look.names),
             ("landings", &mut look.landings),
         ] {
@@ -382,6 +417,7 @@ impl Globe {
         let places = self.world().map(world_names::places).unwrap_or_default();
         json!({
             "relief": look.relief, "sunlight": look.sunlight, "stars": look.stars,
+            "air": look.air, "has_air": self.world().is_some_and(Body::has_air),
             "names": look.names, "landings": look.landings,
             "has_relief": self.world().is_some_and(maps::has_heights),
             "has_names": !places.is_empty(),
@@ -670,6 +706,31 @@ mod tests {
         assert_eq!(answer(&mut g, "world", r#"{"id":"earth"}"#)["ok"], true);
         assert_eq!((g.cam.lat, g.cam.alt), (46.6, 30.0));
         assert!(g.layers.radar && g.layers.basemap == Provider::Satellite);
+    }
+
+    #[test]
+    fn worlds_with_air_show_it_and_their_sunset() {
+        let mut g = globe();
+        assert!(g.go_to_world("moon") && !g.air_there());
+        assert_eq!(answer(&mut g, "world_layers", "")["has_air"], false);
+        assert!(g.go_to_world("mars") && g.air_there());
+        assert_eq!(
+            answer(&mut g, "world_layers", r#"{"air":false}"#)["air"],
+            false
+        );
+        assert!(!g.air_there());
+        // The Earth has its own switch.
+        assert!(g.atmosphere);
+        (g.cam.lat, g.cam.lon) = (-13.6, -59.0);
+        let secs = answer(&mut g, "world_sunset", "")["secs"].as_f64().unwrap();
+        assert!((0.0..90_000.0).contains(&secs), "{secs}");
+        assert!(g.cam.tilt > 70.0 && g.cam.alt < 10.0);
+        let (lat, lon) = g.subsolar(Globe::now_unix() + secs);
+        let up = globecraft_core::math::ll_to_v3(g.cam.lat, g.cam.lon);
+        let sun = globecraft_core::math::ll_to_v3(lat, lon);
+        assert!((0.0..0.03).contains(&up.dot(sun)));
+        assert!(g.go_to_world("earth"));
+        assert_eq!(g.call("world_sunset", ""), None);
     }
 
     #[test]

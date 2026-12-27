@@ -422,6 +422,7 @@ impl Globe {
             "world" => json!({ "ok": self.go_to_world(text(&args, "id")) }),
             "world_layers" => self.world_layers(&args),
             "world_card" => self.world_facts()?,
+            "world_sunset" => json!({ "secs": self.go_to_sunset()? }),
             "world_place" => {
                 let index = number(&args, "index").filter(|n| *n >= 0.0);
                 self.go_to_place(index.map(|n| n as usize), flag(&args, "fly", true))?

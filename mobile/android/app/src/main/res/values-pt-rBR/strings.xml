@@ -168,6 +168,9 @@
     <string name="landing_sites">Locais de pouso</string>
     <string name="day_and_night">Dia e noite</string>
     <string name="day_and_night_help">O Sol o ilumina como na hora exibida; senão, tudo fica claro.</string>
+    <string name="world_air_help">Seu ar, segundo o que as sondas mediram. A névoa de Vênus e Titã é desenhada mais fina do que é, para que o solo continue visível.</string>
+    <string name="sunset_here">Pôr do sol aqui</string>
+    <string name="no_sunset">O Sol não se põe aqui por muito tempo</string>
     <string name="search_world">Encontrar uma cratera, mar ou local de pouso</string>
     <string name="stars_only">Estrelas</string>
     <string name="stars_seen">%s estrelas visíveis</string>

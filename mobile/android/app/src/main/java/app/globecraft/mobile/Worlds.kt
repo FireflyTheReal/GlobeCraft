@@ -99,6 +99,7 @@ internal fun MainActivity.worldLayers(away: Away): List<LayerGroup> {
         layer("sunlight", "sunlight", R.string.day_and_night, R.string.day_and_night_help),
         if (now.optBoolean("has_names")) layer("labels", "names", R.string.names) else null,
         if (now.optBoolean("has_landings")) layer("landings", "landings", R.string.landing_sites) else null,
+        if (now.optBoolean("has_air")) layer("atmosphere", "air", R.string.atmosphere, R.string.world_air_help) else null,
         if (away.small) null else layer("stars", "stars", R.string.stars_only),
     )))
 }
@@ -128,9 +129,20 @@ internal fun MainActivity.quickThere(away: Away): List<Quick> {
 /** What is known of the world shown. */
 private fun MainActivity.showWorld() {
     val world = globe.call("world_card")?.let { JSONObject(it) } ?: return
-    val card = Card(WORLD_CARD, world.optString("title"), world.words("sub"), world.optJSONArray("lines").lines(), main = null)
+    val card = Card(WORLD_CARD, world.optString("title"), world.words("sub"), world.optJSONArray("lines").lines(),
+        main = if (ui.away?.small == false) Act(getString(R.string.sunset_here)) { sunsetThere() } else null)
     pick(card)
     readUp(card, world.words("article"))
+}
+
+/** The next sunset in the middle of the view, seen from near the ground. */
+private fun MainActivity.sunsetThere() {
+    setWorldLayer("sunlight", true)
+    setWorldLayer("air", true)
+    val sunset = globe.call("world_sunset")?.let { JSONObject(it) } ?: return toast(getString(R.string.no_sunset))
+    setPlaying(false)
+    letGo()
+    setOffset(sunset.getDouble("secs"), sliding = false)
 }
 
 /** A place there by its number: its card, and flown to if [fly]. */

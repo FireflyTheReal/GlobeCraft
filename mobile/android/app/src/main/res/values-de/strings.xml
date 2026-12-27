@@ -168,6 +168,9 @@
     <string name="landing_sites">Landeplätze</string>
     <string name="day_and_night">Tag und Nacht</string>
     <string name="day_and_night_help">Die Sonne beleuchtet sie wie zur gezeigten Zeit; sonst ist alles hell.</string>
+    <string name="world_air_help">Ihre Luft, nach Messungen von Sonden. Der Dunst von Venus und Titan ist dünner gezeichnet, als er ist, damit der Boden sichtbar bleibt.</string>
+    <string name="sunset_here">Sonnenuntergang hier</string>
+    <string name="no_sunset">Die Sonne geht hier lange nicht unter</string>
     <string name="search_world">Krater, Meer oder Landeplatz finden</string>
     <string name="stars_only">Sterne</string>
     <string name="stars_seen">%s Sterne sichtbar</string>

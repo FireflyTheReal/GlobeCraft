@@ -1096,7 +1096,10 @@ impl Globe {
             rel: self.release(),
             grid: self.grid,
             grid_step: globecraft_render::grid_step(self.cam.alt, width, height),
-            atmo: self.atmosphere && on_earth,
+            atmo: match self.away() {
+                None => self.atmosphere,
+                Some(_) => self.air_there(),
+            },
             sun: self.layers.sunlight.then(|| ll_to_v3(lat, lon)),
             lod_scale,
             level_blend: true,

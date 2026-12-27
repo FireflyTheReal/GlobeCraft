@@ -168,6 +168,9 @@
     <string name="landing_sites">Sites d’atterrissage</string>
     <string name="day_and_night">Jour et nuit</string>
     <string name="day_and_night_help">Le Soleil l’éclaire comme à l’heure affichée ; sinon tout est clair.</string>
+    <string name="world_air_help">Son air, d’après les mesures des sondes. La brume de Vénus et de Titan est dessinée plus fine qu’elle ne l’est, pour que le sol reste visible.</string>
+    <string name="sunset_here">Coucher de soleil ici</string>
+    <string name="no_sunset">Le Soleil ne se couche pas ici avant longtemps</string>
     <string name="search_world">Trouver un cratère, une mer ou un site</string>
     <string name="stars_only">Étoiles</string>
     <string name="stars_seen">%s étoiles visibles</string>

@@ -169,6 +169,9 @@
     <string name="landing_sites">Landing sites</string>
     <string name="day_and_night">Day and night</string>
     <string name="day_and_night_help">The Sun lights it as it does at the time shown; otherwise all of it is light.</string>
+    <string name="world_air_help">Its air, from what probes measured. The haze of Venus and Titan is drawn thinner than it is, so that the ground stays in sight.</string>
+    <string name="sunset_here">Sunset here</string>
+    <string name="no_sunset">The Sun does not set here for a long time</string>
     <string name="search_world">Find a crater, sea or landing site</string>
     <string name="stars_only">Stars</string>
     <string name="stars_seen">%s stars visible</string>
