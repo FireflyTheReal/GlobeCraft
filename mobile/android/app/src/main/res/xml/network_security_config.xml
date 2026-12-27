@@ -94,8 +94,7 @@
         <domain includeSubdomains="true">ocsp.rootca3.amazontrust.com</domain>
         <domain includeSubdomains="true">ocsp.rootca4.amazontrust.com</domain>
         <!-- Lists. -->
-        <domain includeSubdomains="true">
-    </domain>
+        <domain includeSubdomains="true">abitabdv.crl.certum.pl</domain>
         <domain includeSubdomains="true">abitabev.crl.certum.pl</domain>
         <domain includeSubdomains="true">abitabov.crl.certum.pl</domain>
         <domain includeSubdomains="true">alpiro.crl.sectigo.com</domain>

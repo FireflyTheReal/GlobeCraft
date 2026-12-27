@@ -915,3 +915,19 @@ fn live_aircraft_shows_its_track() {
     println!("{}", &trip[..trip.len().min(400)]);
     assert!(g.flight_paths(None).len() > 1);
 }
+
+/// Android ends the app at its start over a server without a name or one named twice in
+/// this file (preview 16 did not open).
+#[test]
+fn the_rules_for_plain_http_name_every_server_once() {
+    let rules =
+        include_str!("../../../mobile/android/app/src/main/res/xml/network_security_config.xml");
+    let mut seen = std::collections::HashSet::new();
+    for entry in rules.split("<domain ").skip(1) {
+        let name = entry.split(['>', '<']).nth(1).unwrap_or_default();
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-".contains(c);
+        assert!(name.contains('.') && name.chars().all(plain), "{name:?}");
+        assert!(seen.insert(name), "{name} twice");
+    }
+    assert!(seen.contains("ocsp.digicert.com") && !seen.contains("crl3.digicert.com"));
+}
