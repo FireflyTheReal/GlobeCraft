@@ -448,13 +448,13 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
     // The limit is data: as a constant, Direct3D's compiler knew the loop's length, and
     // its software device was lost at the first frame (CI, 2026-12-27).
-    for (var probe = 0u; probe < view.need_looks.x; probe++) {
+    for (var probe = 0u; probe < size; probe++) {
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
             let swap = atomicCompareExchangeWeak(&needs[index], 0xffffffffu, key);
             held = swap.old_value;
             // Lost to a spurious failure: the slot is still empty, the next look tries it again.
-            if !swap.exchanged && held == 0xffffffffu { continue; }
+            if !swap.exchanged && held == 0xffffffffu { probe--; continue; }
             if swap.exchanged { held = key; }
         }
         if held == key {
