@@ -1,16 +1,15 @@
 //! The solar system's tab of the side pane, the words over the view and its legend.
-use super::painter::{ASTEROID, COMET, PICKED, comets_now};
-use super::things::{EARTH, Heavens, PLANETS, Thing, search};
+use super::painter::{ASTEROID, COMET, PICKED};
 use super::{App, scale_of};
 use crate::app::night::{decimal, whole};
 use crate::app::ui::icons;
 use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Align2, Color32, Key, Rect, RichText, Sense, Stroke, Ui, vec2};
 use globecraft_core::language::Lang;
-use globecraft_core::numbers::{metres, size};
-use globecraft_core::orbits::{day_of_unix, unix_of_day};
+use globecraft_core::numbers::metres;
 use globecraft_core::time::DAY_SECS;
-use globecraft_data::small_bodies::{LUNAR_DISTANCE_AU, SmallBody};
+use globecraft_data::small_bodies::LUNAR_DISTANCE_AU;
+use globecraft_render::solar_system::{EARTH, Heavens, PLANETS, Thing, comets_now, facts, search};
 use globecraft_render::space_view::{KM_PER_AU, SpaceView};
 use serde_json::{Value, json};
 
@@ -19,9 +18,6 @@ const COMETS_LISTED: usize = 6;
 const PASSES_LISTED: usize = 8;
 /// Fainter comets are for large telescopes.
 const COMET_LISTED_TO: f64 = 15.0;
-const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
-/// GM of the Sun, km³/s².
-const SUN_PULL_KM: f64 = 1.327_124_4e11;
 /// The rates the time can run at, hours a second, and their texts.
 const RATES: [(f64, &str); 4] = [
     (1.0, "space-rate-hour"),
@@ -31,71 +27,6 @@ const RATES: [(f64, &str); 4] = [
 ];
 /// Views of the whole: how far from the Sun, au.
 const WHOLES: [(f64, &str); 2] = [(5.2, "space-inner"), (82.0, "space-all")];
-
-/// A distance: in km near by, in millions of km, and in au with it.
-fn far(au: f64, lang: Lang) -> String {
-    let km = au * KM_PER_AU;
-    if km < 1e7 {
-        if km < 10.0 {
-            let metres = whole((km * 1_000.0).round(), lang);
-            return lang.format("space-metres", &[("count", metres.into())]);
-        }
-        let rounded = if km < 1e4 {
-            km.round()
-        } else {
-            (km / 100.0).round() * 100.0
-        };
-        return lang.format("space-km", &[("count", whole(rounded, lang).into())]);
-    }
-    let millions = km / 1e6;
-    let millions = if millions < 100.0 {
-        decimal(millions, 1, lang)
-    } else {
-        whole(millions.round(), lang)
-    };
-    let args = [
-        ("count", millions.into()),
-        (
-            "au",
-            decimal(au, if au < 10.0 { 2 } else { 1 }, lang).into(),
-        ),
-    ];
-    lang.format("space-million-km", &args)
-}
-
-fn light_time(au: f64, lang: Lang) -> String {
-    let secs = au * KM_PER_AU / LIGHT_KM_PER_SECOND;
-    if secs < 100.0 {
-        lang.format("world-seconds", &[("count", decimal(secs, 1, lang).into())])
-    } else if secs < 5_400.0 {
-        lang.format(
-            "world-minutes",
-            &[("count", whole((secs / 60.0).round(), lang).into())],
-        )
-    } else {
-        lang.format(
-            "world-hours",
-            &[("hours", decimal(secs / 3_600.0, 1, lang).into())],
-        )
-    }
-}
-
-fn period(days: f64, lang: Lang) -> String {
-    if days < 730.0 {
-        let digits = usize::from(days < 100.0);
-        lang.format(
-            "world-days",
-            &[("days", decimal(days, digits, lang).into())],
-        )
-    } else {
-        let years = days / 365.25;
-        let digits = usize::from(years < 100.0);
-        lang.format(
-            "space-years",
-            &[("years", decimal(years, digits, lang).into())],
-        )
-    }
-}
 
 impl App {
     /// A moment's day as the timeline writes it.
@@ -198,7 +129,7 @@ impl App {
         if let Some((_, heavens)) = &heavens {
             if self.space.picked.is_some() {
                 ui.separator();
-                self.thing_card(ui, heavens, unix, &mut run);
+                self.thing_card(ui, heavens, &mut run);
             }
             ui.separator();
             self.comet_list(ui, heavens, &mut run);
@@ -236,7 +167,7 @@ impl App {
             let clicked = ui.horizontal(|ui| {
                 let name = thing.name(lang, &self.space.extra);
                 let clicked = ui.selectable_label(false, name).clicked();
-                ui.weak(self.thing_kind(&thing));
+                ui.weak(facts::kind(&thing, lang, &self.space.extra));
                 clicked
             });
             if clicked.inner || entered && row == 0 {
@@ -250,33 +181,7 @@ impl App {
         }
     }
 
-    /// A word for what something is.
-    fn thing_kind(&self, thing: &Thing) -> String {
-        let lang = self.lang;
-        match thing {
-            Thing::Sun => lang.text("night-star").to_owned(),
-            Thing::Planet(_) => lang.text("night-planet").to_owned(),
-            Thing::Moon | Thing::MoonOf(_) | Thing::Companion(_) => {
-                let host = thing.goes_round().map(|(host, _)| host).unwrap_or_default();
-                let planet = host.name(lang, &self.space.extra);
-                lang.format("night-moon-of", &[("planet", planet.into())])
-            }
-            Thing::Small(designation) => {
-                let Some(body) = self.space.extra.small(designation) else {
-                    return lang.text("space-asteroid").to_owned();
-                };
-                lang.text(body.sort()).to_owned()
-            }
-        }
-    }
-
-    fn thing_card(
-        &mut self,
-        ui: &mut Ui,
-        heavens: &Heavens,
-        unix: f64,
-        run: &mut Vec<(&'static str, Value)>,
-    ) {
+    fn thing_card(&mut self, ui: &mut Ui, heavens: &Heavens, run: &mut Vec<(&'static str, Value)>) {
         let lang = self.lang;
         let Some(thing) = self.space.picked.clone() else {
             return;
@@ -290,20 +195,23 @@ impl App {
                 }
             });
         });
-        ui.label(self.thing_kind(&thing));
-        let small = match &thing {
-            Thing::Small(designation) => match self.space.extra.small(designation) {
-                Some(body) => Some(body.clone()),
-                None => {
-                    // Its orbit is on its way.
-                    ui.spinner();
-                    return;
-                }
-            },
+        ui.label(facts::kind(&thing, lang, &self.space.extra));
+        if let Thing::Small(designation) = &thing
+            && self.space.extra.small(designation).is_none()
+        {
+            // Its orbit is on its way.
+            ui.spinner();
+            return;
+        }
+        ui.add_space(4.0);
+        let pass = match &thing {
+            Thing::Small(designation) => {
+                (self.space.passes.iter()).find(|pass| pass.designation == *designation)
+            }
             _ => None,
         };
-        ui.add_space(4.0);
-        for line in self.thing_lines(&thing, small.as_ref(), heavens, unix) {
+        let about = (heavens, &self.space.extra);
+        for line in facts::lines(&thing, lang, about, pass, |unix| self.day_words(unix)) {
             ui.label(line);
         }
         ui.add_space(4.0);
@@ -330,106 +238,6 @@ impl App {
         if let Some(title) = thing.article(lang, &self.space.extra) {
             self.article_view(ui, &title);
         }
-    }
-
-    /// What is known of something at the time shown.
-    fn thing_lines(
-        &self,
-        thing: &Thing,
-        small: Option<&SmallBody>,
-        heavens: &Heavens,
-        unix: f64,
-    ) -> Vec<String> {
-        let lang = self.lang;
-        let extra = &self.space.extra;
-        let place = heavens.place(thing, extra);
-        let mut lines = Vec::new();
-        match small {
-            Some(body) => {
-                if let Some((km, measured)) = body.size_km() {
-                    lines.push(size(km, measured, lang));
-                }
-            }
-            None => lines.push(size(2.0 * thing.radius_km(extra), true, lang)),
-        }
-        let from_sun = place.length();
-        let from_earth = place.distance(heavens.planets[EARTH]);
-        if *thing != Thing::Sun {
-            let args = [("far", far(from_sun, lang).into())];
-            lines.push(lang.format("space-from-sun", &args));
-        }
-        if *thing != Thing::Planet(EARTH) {
-            let args = [
-                ("far", far(from_earth, lang).into()),
-                ("light", light_time(from_earth, lang).into()),
-            ];
-            lines.push(lang.format("space-from-earth", &args));
-        }
-        let round = match thing {
-            Thing::Planet(planet) => {
-                let orbits = super::things::planet_orbits(heavens.day);
-                orbits.map(|(planets, _)| planets[*planet])
-            }
-            _ => small.map(|body| body.orbit),
-        };
-        if let Some(orbit) = round {
-            let half = orbit.half_length_au();
-            let inverse = if half.is_finite() {
-                1.0 / half
-            } else {
-                (orbit.eccentricity - 1.0) / -orbit.perihelion_au
-            };
-            let speed = (SUN_PULL_KM / KM_PER_AU * (2.0 / from_sun - inverse))
-                .max(0.0)
-                .sqrt();
-            let args = [("speed", decimal(speed, 1, lang).into())];
-            lines.push(lang.format("space-speed", &args));
-            lines.push(match orbit.period_days() {
-                Some(days) => {
-                    lang.format("space-round-sun", &[("time", period(days, lang).into())])
-                }
-                None => lang.text("space-never-back").to_owned(),
-            });
-        }
-        if let Some((host, days)) = thing.goes_round() {
-            let away = place.distance(heavens.place(&host, extra));
-            let args = [
-                ("planet", host.name(lang, extra).into()),
-                ("far", far(away, lang).into()),
-                ("time", period(days, lang).into()),
-            ];
-            lines.push(lang.format("space-round-planet", &args));
-        }
-        if let Some(body) = small.filter(|body| body.comet) {
-            if let Some(magnitude) = body.magnitude(from_sun, from_earth) {
-                let args = [
-                    ("magnitude", decimal(magnitude, 1, lang).into()),
-                    ("how", lang.text(seen_with(magnitude)).into()),
-                ];
-                lines.push(lang.format("space-magnitude", &args));
-            }
-            // The perihelion nearest to the time shown.
-            let mut day = body.orbit.perihelion_day;
-            if let Some(period) = body.orbit.period_days() {
-                day += period * ((day_of_unix(unix) - day) / period).round();
-            }
-            let args = [
-                ("day", self.day_words(unix_of_day(day)).into()),
-                ("far", far(body.orbit.perihelion_au, lang).into()),
-            ];
-            lines.push(lang.format("space-perihelion", &args));
-        }
-        if let Thing::Small(designation) = thing
-            && let Some(pass) =
-                (self.space.passes.iter()).find(|pass| pass.designation == *designation)
-        {
-            let args = [
-                ("day", self.day_words(pass.unix).into()),
-                ("far", far(pass.distance_au, lang).into()),
-            ];
-            lines.push(lang.format("space-passes", &args));
-        }
-        lines
     }
 
     fn comet_list(&self, ui: &mut Ui, heavens: &Heavens, run: &mut Vec<(&'static str, Value)>) {
@@ -592,46 +400,5 @@ impl App {
                 ui.add(egui::Label::new(lang.text(key)).wrap());
             });
         }
-    }
-}
-
-/// What one needs to see something of a magnitude.
-fn seen_with(magnitude: f64) -> &'static str {
-    match magnitude {
-        ..5.5 => "space-by-eye",
-        ..9.5 => "space-by-binoculars",
-        ..14.0 => "space-by-telescope",
-        _ => "space-by-large-telescope",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn distances_and_sizes_are_told_in_fitting_units() {
-        assert!(far(0.002_57, Lang::En).starts_with("384,500 km"));
-        assert!(far(1.0, Lang::De).contains("150"), "{}", far(1.0, Lang::De));
-        assert!(light_time(1.0, Lang::En).starts_with("8 "));
-        assert!(period(365.25 * 11.86, Lang::De).starts_with("11,9"));
-        assert!(size(0.34, true, Lang::En).contains("340"));
-        assert_eq!(metres(0.004_3, Lang::En), "4");
-        assert_eq!(metres(0.127, Lang::En), "130");
-        for (magnitude, key) in [(2.0, "eye"), (8.0, "binoculars"), (12.0, "telescope")] {
-            assert!(seen_with(magnitude).ends_with(key));
-        }
-    }
-
-    #[test]
-    fn small_bodies_have_their_sorts() {
-        let extra = super::super::things::Extra::default();
-        let kind = |designation: &str| extra.small(designation).unwrap().sort();
-        assert_eq!(kind("134340"), "space-dwarf-planet");
-        assert_eq!(kind("4"), "space-main-belt");
-        assert_eq!(kind("99942"), "space-near-earth");
-        assert_eq!(kind("1P"), "space-comet");
-        assert_eq!(kind("2025 N1"), "space-interstellar");
-        assert_eq!(kind("617"), "space-trojan");
     }
 }

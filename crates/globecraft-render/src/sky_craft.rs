@@ -61,6 +61,11 @@ fn known(norad: &str) -> Option<&'static (&'static str, &'static str, f64)> {
     KNOWN.iter().find(|(number, ..)| *number == norad)
 }
 
+/// What it is called: people know some by a name of their own.
+pub fn name_of(satellite: &Satellite) -> &str {
+    known(&satellite.norad).map_or(&satellite.name, |(_, name, _)| name)
+}
+
 fn standard_magnitude(satellite: &Satellite) -> f64 {
     let usual = if satellite.train.is_some() {
         TRAIN_MAGNITUDE
@@ -106,8 +111,7 @@ pub fn craft_over(all: &[Satellite], watcher: &Watcher) -> Vec<Craft> {
             };
             Some(Craft {
                 norad: satellite.norad.clone(),
-                name: known(&satellite.norad)
-                    .map_or_else(|| satellite.name.clone(), |(_, name, _)| (*name).into()),
+                name: name_of(satellite).to_owned(),
                 is_station: satellite.group == SatelliteGroup::Station,
                 train: satellite.train.as_ref().map(|train| train.middle.clone()),
                 seen: look(&sky, at),

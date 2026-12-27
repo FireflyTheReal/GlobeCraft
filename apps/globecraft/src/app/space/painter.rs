@@ -1,10 +1,6 @@
 //! Draws the solar system: stars, orbits, the asteroids' belt, globes lit by the Sun,
 //! comets with their tails, and names.
 use super::rings::{RingPicture, ring_mesh};
-use super::things::{
-    COMPANIONS, EARTH, Extra, Heavens, PLANETS, PLUTO, SATURN, Thing, moon_path, planet_of,
-    planet_orbits,
-};
 use crate::app::night::draw::{SHADE, glow};
 use eframe::egui::epaint::{Mesh, Vertex};
 use eframe::egui::{
@@ -16,8 +12,12 @@ use globecraft_core::language::Lang;
 use globecraft_core::orbits::{Conic, ecliptic_from_celestial};
 use globecraft_core::planets::MOONS;
 use globecraft_core::rings;
-use globecraft_data::small_bodies::{SmallBody, bodies};
+use globecraft_data::small_bodies::bodies;
 use globecraft_render::shape_view::{Placed, shape_corners};
+use globecraft_render::solar_system::{
+    COMPANIONS, EARTH, Extra, Heavens, PLANETS, PLUTO, SATURN, Thing, comets_now, moon_path,
+    planet_of, planet_orbits,
+};
 use globecraft_render::space_view::{
     Corner, Globe, KM_PER_AU, SpaceView, globe_corners, ring_corners, sun_map, sun_tilt, sun_turned,
 };
@@ -383,7 +383,7 @@ impl SpacePainter {
             return None;
         }
         if self.sun_map.as_ref().is_none_or(|(of, ..)| of != taken) {
-            let (planets, _) = super::things::planets_at(*taken)?;
+            let (planets, _) = globecraft_render::solar_system::planets_at(*taken)?;
             let earth = planets[EARTH];
             let map = sun_map(picture, globecraft_data::solar::DISC_SHARE, sun_tilt(earth));
             let size = [map.width() as usize, map.height() as usize];
@@ -426,7 +426,7 @@ impl SpacePainter {
         let pictured = self.sun_picture(scene);
         let globe = Globe {
             middle: place,
-            radius: super::things::SUN_RADIUS_KM / KM_PER_AU,
+            radius: globecraft_render::solar_system::SUN_RADIUS_KM / KM_PER_AU,
             fixed_from_ecliptic: pictured.map_or(glam::DMat3::IDENTITY, |(_, turned)| turned),
             sun: None,
             tone: if pictured.is_some() {
@@ -621,26 +621,6 @@ impl SpacePainter {
         }
         painter.galley(place.min, galley, colour);
     }
-}
-
-/// The comets that have a brightness, with their magnitudes from the Earth at the moment.
-pub(super) fn comets_now<'a>(heavens: &Heavens, extra: &'a Extra) -> Vec<(&'a SmallBody, f64)> {
-    // Of two orbits of one comet the one in use counts.
-    let used = |body: &&SmallBody| {
-        let used = extra.small(&body.designation);
-        body.comet && used.is_some_and(|used| std::ptr::eq(used, *body))
-    };
-    let earth = heavens.planets[EARTH];
-    let mut comets: Vec<(&SmallBody, f64)> = (bodies().iter())
-        .chain(extra.bodies())
-        .filter(used)
-        .filter_map(|body| {
-            let place = body.orbit.position_au(heavens.day);
-            Some((body, body.magnitude(place.length(), place.distance(earth))?))
-        })
-        .collect();
-    comets.sort_by(|a, b| a.1.total_cmp(&b.1));
-    comets
 }
 
 /// A line of places round `middle`; it is stronger where its body has just been.
