@@ -1273,6 +1273,8 @@ pub mod panorama;
 pub mod shape_view;
 pub mod sky_craft;
 pub mod sky_view;
+pub mod solar_system;
+pub mod space_paint;
 pub mod space_view;
 pub mod still;
 pub mod street_photos;

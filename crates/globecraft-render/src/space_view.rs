@@ -24,6 +24,7 @@ pub struct SpaceView {
     /// Points a tangent of 1 takes on the screen.
     pub focal: f64,
     middle: Pos2,
+    rect: Rect,
 }
 
 impl SpaceView {
@@ -41,7 +42,17 @@ impl SpaceView {
             forward: -out,
             focal: f64::from(rect.height()) / 2.0 / (FIELD_DEG / 2.0).to_radians().tan(),
             middle: rect.center(),
+            rect,
         }
+    }
+
+    pub(crate) fn middle(&self) -> Pos2 {
+        self.middle
+    }
+
+    /// The view on the screen, points.
+    pub fn rect(&self) -> Rect {
+        self.rect
     }
 
     /// Where a direction (a star's) is on the screen.

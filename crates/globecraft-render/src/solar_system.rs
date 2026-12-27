@@ -1,5 +1,9 @@
 //! What there is in the solar system: the Sun, the planets, their moons, asteroids and
-//! comets, and where each of them stands at a moment.
+//! comets, and where each of them stands at a moment; what is told of them is in `facts`.
+pub mod facts;
+
+use crate::shape_view;
+use crate::space_view::KM_PER_AU;
 use glam::{DMat3, DVec3};
 use globecraft_core::body::{self, Body, WorldSky};
 use globecraft_core::celestial::{CelestialFrame, SkyBodyKind};
@@ -8,22 +12,20 @@ use globecraft_core::orbits::{Conic, day_of_unix, ecliptic_from_celestial, unix_
 use globecraft_core::planets::{self, MOONS};
 use globecraft_data::shapes;
 use globecraft_data::small_bodies::{self, SmallBody};
-use globecraft_render::shape_view;
-use globecraft_render::space_view::KM_PER_AU;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
 /// The planets from the Sun out, the Earth among them.
-pub(super) const PLANETS: [&str; 8] = [
+pub const PLANETS: [&str; 8] = [
     "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune",
 ];
-pub(super) const EARTH: usize = 2;
-pub(super) const SATURN: usize = 5;
-pub(super) const SUN_RADIUS_KM: f64 = 695_700.0;
+pub const EARTH: usize = 2;
+pub const SATURN: usize = 5;
+pub const SUN_RADIUS_KM: f64 = 695_700.0;
 
 /// One of them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub(super) enum Thing {
+pub enum Thing {
     #[default]
     Sun,
     Planet(usize),
@@ -37,11 +39,11 @@ pub(super) enum Thing {
     Small(String),
 }
 
-pub(super) const PLUTO: &str = "134340";
+pub const PLUTO: &str = "134340";
 const DIDYMOS: &str = "65803";
 
 /// A moon of a dwarf planet or an asteroid, always over the same side of it.
-pub(super) struct Companion {
+pub struct Companion {
     id: &'static str,
     host: &'static str,
     /// The texts of its name and of its article's title.
@@ -50,8 +52,8 @@ pub(super) struct Companion {
     period_days: f64,
 }
 
-pub(super) const CHARON: usize = 0;
-pub(super) const COMPANIONS: [Companion; 2] = [
+pub const CHARON: usize = 0;
+pub const COMPANIONS: [Companion; 2] = [
     Companion {
         id: "charon",
         host: PLUTO,
@@ -84,7 +86,7 @@ fn sky_kind(planet: usize) -> Option<SkyBodyKind> {
 }
 
 /// The planet a moon goes round.
-pub(super) fn planet_of(moon: usize) -> usize {
+pub fn planet_of(moon: usize) -> usize {
     let of = MOONS[moon].planet;
     (0..PLANETS.len())
         .find(|planet| sky_kind(*planet) == Some(of))
@@ -93,7 +95,7 @@ pub(super) fn planet_of(moon: usize) -> usize {
 
 impl Thing {
     /// Its name in commands.
-    pub(super) fn id(&self) -> String {
+    pub fn id(&self) -> String {
         match self {
             Self::Sun => "sun".into(),
             Self::Planet(planet) => PLANETS[*planet].into(),
@@ -105,7 +107,7 @@ impl Thing {
     }
 
     /// What a moon goes round, and how long it takes, days.
-    pub(super) fn goes_round(&self) -> Option<(Self, f64)> {
+    pub fn goes_round(&self) -> Option<(Self, f64)> {
         match self {
             Self::Moon => Some((Self::Planet(EARTH), 27.32)),
             Self::MoonOf(moon) => {
@@ -119,7 +121,7 @@ impl Thing {
         }
     }
 
-    pub(super) fn from_id(id: &str) -> Option<Self> {
+    pub fn from_id(id: &str) -> Option<Self> {
         if let Some(designation) = id.strip_prefix("small:") {
             return Some(Self::Small(designation.to_owned()));
         }
@@ -141,7 +143,7 @@ impl Thing {
         }
     }
 
-    pub(super) fn of_world(body: Body) -> Self {
+    pub fn of_world(body: Body) -> Self {
         match body {
             Body::Ceres => Self::Small("1".into()),
             Body::Vesta => Self::Small("4".into()),
@@ -151,7 +153,7 @@ impl Thing {
     }
 
     /// The world it can be flown over as.
-    pub(super) fn world(&self) -> Option<Body> {
+    pub fn world(&self) -> Option<Body> {
         let body = match self {
             Self::Small(designation) => match designation.as_str() {
                 "1" => Body::Ceres,
@@ -164,7 +166,7 @@ impl Thing {
         (body == Body::Earth || globecraft_data::tiles::worlds::has_map(body)).then_some(body)
     }
 
-    pub(super) fn name(&self, lang: Lang, extra: &Extra) -> String {
+    pub fn name(&self, lang: Lang, extra: &Extra) -> String {
         let key = match self {
             Self::Small(designation) => {
                 if let Some(world) = self.world() {
@@ -182,7 +184,7 @@ impl Thing {
     }
 
     /// The title of its Wikipedia article.
-    pub(super) fn article(&self, lang: Lang, extra: &Extra) -> Option<String> {
+    pub fn article(&self, lang: Lang, extra: &Extra) -> Option<String> {
         let key = match self {
             Self::Small(designation) => {
                 return extra.small(designation)?.article(lang).map(str::to_owned);
@@ -196,7 +198,7 @@ impl Thing {
     }
 
     /// Half as wide as it is, km.
-    pub(super) fn radius_km(&self, extra: &Extra) -> f64 {
+    pub fn radius_km(&self, extra: &Extra) -> f64 {
         const UNKNOWN_KM: f64 = 1.0;
         if let Some(shape) = self.shape() {
             return shape.reach_km;
@@ -217,7 +219,7 @@ impl Thing {
     }
 
     /// Its true shape, if it is no ball and was measured.
-    pub(super) fn shape(&self) -> Option<&'static shapes::Shape> {
+    pub fn shape(&self) -> Option<&'static shapes::Shape> {
         match self {
             Self::Small(designation) => shapes::of(designation),
             Self::MoonOf(_) | Self::Companion(_) => shapes::of(&self.id()),
@@ -226,13 +228,13 @@ impl Thing {
     }
 
     /// Those whose true shapes are known, the better known first.
-    pub(super) fn with_shapes() -> impl Iterator<Item = Self> {
+    pub fn with_shapes() -> impl Iterator<Item = Self> {
         (shapes::NAMES.iter())
             .map(|name| Self::from_id(name).unwrap_or_else(|| Self::Small((*name).to_owned())))
     }
 
     /// How much shorter it is from pole to pole than across its equator, as a share.
-    pub(super) fn flattening(&self) -> f64 {
+    pub fn flattening(&self) -> f64 {
         match self {
             Self::Planet(planet) => sky_kind(*planet).map_or(0.0, |kind| {
                 let (wide, high) = planets::radii_km(kind);
@@ -243,7 +245,7 @@ impl Thing {
     }
 
     /// The colour of its dot, and of its globe without a map.
-    pub(super) fn colour(&self) -> [u8; 3] {
+    pub fn colour(&self) -> [u8; 3] {
         if let Some(colour) = self
             .shape()
             .and_then(|_| shape_view::tone(self.id().trim_start_matches("small:")))
@@ -268,7 +270,7 @@ impl Thing {
     }
 
     /// From the ecliptic's axes to its own.
-    pub(super) fn fixed_from_ecliptic(&self, unix: f64) -> DMat3 {
+    pub fn fixed_from_ecliptic(&self, unix: f64) -> DMat3 {
         let celestial_from_ecliptic = ecliptic_from_celestial().transpose();
         let Ok(frame) = CelestialFrame::at_unix(unix) else {
             return DMat3::IDENTITY;
@@ -311,7 +313,7 @@ impl Thing {
 /// What was asked for beside the bodies that come with the app: the comets of now, and
 /// asteroids picked among those that pass. The newer orbit is used.
 #[derive(Default)]
-pub(super) struct Extra {
+pub struct Extra {
     bodies: Vec<SmallBody>,
     places: HashMap<String, usize>,
 }
@@ -324,11 +326,11 @@ static BUNDLED: LazyLock<HashMap<&'static str, usize>> = LazyLock::new(|| {
 });
 
 impl Extra {
-    pub(super) fn bodies(&self) -> &[SmallBody] {
+    pub fn bodies(&self) -> &[SmallBody] {
         &self.bodies
     }
 
-    pub(super) fn add(&mut self, bodies: Vec<SmallBody>) {
+    pub fn add(&mut self, bodies: Vec<SmallBody>) {
         for body in bodies {
             if let Some(at) = self.places.get(&body.designation) {
                 self.bodies[*at] = body;
@@ -340,7 +342,7 @@ impl Extra {
         }
     }
 
-    pub(super) fn small(&self, designation: &str) -> Option<&SmallBody> {
+    pub fn small(&self, designation: &str) -> Option<&SmallBody> {
         let bundled = || {
             BUNDLED
                 .get(designation)
@@ -356,7 +358,7 @@ impl Extra {
 
 /// Where the Sun's family stands at a moment: au from the Sun, on the ecliptic's axes.
 #[derive(Clone, Debug)]
-pub(super) struct Heavens {
+pub struct Heavens {
     pub day: f64,
     pub planets: [DVec3; 8],
     pub moon: DVec3,
@@ -364,7 +366,7 @@ pub(super) struct Heavens {
 }
 
 /// The planets and the Moon.
-pub(super) fn planets_at(unix: f64) -> Option<([DVec3; 8], DVec3)> {
+pub fn planets_at(unix: f64) -> Option<([DVec3; 8], DVec3)> {
     let frame = CelestialFrame::at_unix(unix).ok()?;
     let sun = frame.sun_km()?;
     let turned = ecliptic_from_celestial();
@@ -382,7 +384,7 @@ pub(super) fn planets_at(unix: f64) -> Option<([DVec3; 8], DVec3)> {
 }
 
 impl Heavens {
-    pub(super) fn at(unix: f64) -> Option<Self> {
+    pub fn at(unix: f64) -> Option<Self> {
         let day = day_of_unix(unix);
         let (planets, moon) = planets_at(unix)?;
         let turned = ecliptic_from_celestial();
@@ -396,7 +398,7 @@ impl Heavens {
         })
     }
 
-    pub(super) fn place(&self, thing: &Thing, extra: &Extra) -> DVec3 {
+    pub fn place(&self, thing: &Thing, extra: &Extra) -> DVec3 {
         match thing {
             Thing::Sun => DVec3::ZERO,
             Thing::Planet(planet) => self.planets[*planet],
@@ -419,8 +421,28 @@ impl Heavens {
     }
 }
 
+/// The comets that have a brightness, with their magnitudes from the Earth at the moment.
+pub fn comets_now<'a>(heavens: &Heavens, extra: &'a Extra) -> Vec<(&'a SmallBody, f64)> {
+    // Of two orbits of one comet the one in use counts.
+    let used = |body: &&SmallBody| {
+        let used = extra.small(&body.designation);
+        body.comet && used.is_some_and(|used| std::ptr::eq(used, *body))
+    };
+    let earth = heavens.planets[EARTH];
+    let mut comets: Vec<(&SmallBody, f64)> = (small_bodies::bodies().iter())
+        .chain(extra.bodies())
+        .filter(used)
+        .filter_map(|body| {
+            let place = body.orbit.position_au(heavens.day);
+            Some((body, body.magnitude(place.length(), place.distance(earth))?))
+        })
+        .collect();
+    comets.sort_by(|a, b| a.1.total_cmp(&b.1));
+    comets
+}
+
 /// The orbits of the planets and of the Moon as they are on a day.
-pub(super) fn planet_orbits(day: f64) -> Option<([Conic; 8], Conic)> {
+pub fn planet_orbits(day: f64) -> Option<([Conic; 8], Conic)> {
     const STEP_DAYS: f64 = 0.25;
     let at = |day: f64| planets_at(unix_of_day(day));
     let (before, now, after) = (at(day - STEP_DAYS)?, at(day)?, at(day + STEP_DAYS)?);
@@ -435,7 +457,7 @@ pub(super) fn planet_orbits(day: f64) -> Option<([Conic; 8], Conic)> {
 }
 
 /// A planet's moon's way round it, from its middle, au.
-pub(super) fn moon_path(moon: usize, day: f64) -> Vec<DVec3> {
+pub fn moon_path(moon: usize, day: f64) -> Vec<DVec3> {
     const STEPS: i32 = 72;
     let period = MOONS[moon].period_days();
     let turned = ecliptic_from_celestial();
@@ -447,7 +469,7 @@ pub(super) fn moon_path(moon: usize, day: f64) -> Vec<DVec3> {
 }
 
 /// Things by what is typed: worlds first, then asteroids and comets.
-pub(super) fn search(typed: &str, lang: Lang, extra: &Extra) -> Vec<Thing> {
+pub fn search(typed: &str, lang: Lang, extra: &Extra) -> Vec<Thing> {
     const MOST_SMALL: usize = 12;
     let fold = globecraft_core::language::fold_name;
     let wanted = fold(typed);

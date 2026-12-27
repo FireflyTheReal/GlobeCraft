@@ -5,7 +5,6 @@
 mod painter;
 mod pane;
 pub(super) mod rings;
-mod things;
 
 use super::App;
 use super::articles::Job;
@@ -17,11 +16,11 @@ use globecraft_core::math::ll_to_v3;
 use globecraft_core::tour::SpaceCam;
 use globecraft_data::settings::workspace::PaneTab;
 use globecraft_data::small_bodies::{self, Pass, SmallBody};
+use globecraft_render::solar_system::{EARTH, Extra, Heavens, SATURN, Thing, search};
 use globecraft_render::space_view::{KM_PER_AU, SpaceView};
 use painter::{Scene, Shows, SpacePainter};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use things::{EARTH, Extra, Heavens, SATURN, Thing, search};
 
 const TURN_DEG_PER_POINT: f64 = 0.28;
 const ZOOM_PER_POINT: f64 = 0.0032;
