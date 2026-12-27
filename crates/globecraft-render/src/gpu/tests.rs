@@ -2055,71 +2055,558 @@ fn windows_variants() {
     log::set_max_level(log::LevelFilter::Warn);
     type Patch = Vec<(&'static str, &'static str)>;
     let variants: Vec<(&str, Patch)> = vec![
-        ("as it is", vec![]),
-        ("sky empty", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    return;
-"####)]),
-        ("main empty", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick as it is", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
 "####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
 "####)]),
-        ("both empty", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    return;
-"####), (r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick single returns", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
 "####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
+}
 "####)]),
-        ("sky colour stub", vec![(r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
-"####, r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
-    return vec4<f32>(0.0);
-"####)]),
-        ("aurora stub", vec![(r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
-"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
-    return vec3<f32>(0.0);
-"####)]),
-        ("main empty, aurora stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick no branches", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
 "####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
-"####), (r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
-"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
-    return vec3<f32>(0.0);
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = view.air_look.w / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+    return select(entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread))), entry.xyz*dust + view.dust_many.xyz*entry.w, view.air_look.w > 0.0);
+}
 "####)]),
-        ("main empty, sky inside stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick one site", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
 "####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
+"####), (r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
 "####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
-"####, r####""####)]),
-        ("main empty, sky outside stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    return;
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
 "####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
-"####, r####""####)]),
-        ("sky empty, no dust", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####)]),
+        ("quick one site, single returns", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
-"####), (r####"    if view.air_look.w > 0.0 {
+"####), (r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
         let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
         return entry.xyz*dust + view.dust_many.xyz*entry.w;
     }
-"####, r####""####)]),
-        ("no dust no hue", vec![(r####"    if view.air_look.w > 0.0 {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
+}
+"####)]),
+        ("quick one site, no branches", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = view.air_look.w / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
         let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
         return entry.xyz*dust + view.dust_many.xyz*entry.w;
     }
-"####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
-"####, r####"    return light;
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+    return select(entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread))), entry.xyz*dust + view.dust_many.xyz*entry.w, view.air_look.w > 0.0);
+}
 "####)]),
-        ("sky empty again", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick drawn single, radiance as is", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
 "####)]),
-        ("main empty again", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+        ("quick radiance single, drawn as is", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
+}
+"####)]),
+        ("quick drawn off", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> { return light; }
+"####)]),
+        ("quick again", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
 "####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     return;
 "####)]),
-        ("as it is again", vec![])
+        ("full single returns", vec![(r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
+}
+"####)]),
+        ("full no branches", vec![(r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = view.air_look.w / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+    return select(entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread))), entry.xyz*dust + view.dust_many.xyz*entry.w, view.air_look.w > 0.0);
+}
+"####)]),
+        ("full one site", vec![(r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####)]),
+        ("full one site, single returns", vec![(r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
+}
+"####)]),
+        ("full one site, no branches", vec![(r####"            var nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####, r####"            nu = mu * sun_cosine;
+            if sunlit { nu = dot(dir, sun); }
+            let way = inside_way_out(r, mu);
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####"            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
+"####), (r####"                var nu = mu_top * sun_cosine;
+"####, r####"                nu = mu_top * sun_cosine;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####"                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
+"####), (r####"                let entry = -r * mu - sqrt(reach);
+"####, r####"                let start = -r * mu - sqrt(reach);
+"####), (r####"                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+"####, r####"                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
+"####), (r####"                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+"####, r####"                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
+"####), (r####"    var scattered = vec3<f32>(0.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####, r####"    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
+    var through = vec3<f32>(1.0);
+    var air = false;
+"####), (r####"    if air {
+        let light = scattered * AIR_EXPOSURE;
+"####, r####"    if air {
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
+"####), (r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####, r####"fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = view.air_look.w / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+"####), (r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+}
+"####, r####"fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
+    let both = 1.0 + nu*nu;
+    var haze = vec3<f32>(0.0);
+    if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
+    let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+    return select(entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread))), entry.xyz*dust + view.dust_many.xyz*entry.w, view.air_look.w > 0.0);
+}
+"####)])
     ];
     for (name, patch) in variants {
         *super::shader::SHADER_PATCH.lock().unwrap() = (patch.iter())
