@@ -38,7 +38,6 @@ pub(super) fn source() -> String {
             u32::from_le_bytes(super::overview::UNDRAWN) as usize,
         ),
         ("MAP_ZOOM", usize::from(super::overview::MAX_TRACKED_ZOOM)),
-        ("MAX_NEED_PROBES", super::overview::MAX_NEED_PROBES),
         ("FAR_COLS", crate::terrain::far::FAR_COLS),
         ("FAR_ROWS", crate::terrain::far::FAR_ROWS),
         (

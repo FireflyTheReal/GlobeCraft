@@ -61,6 +61,8 @@ struct View {
     // The colour of the sky's light on the ground, at dusk and by day
     // (`atmosphere::sky_light`).
     dusk_sky: vec4<f32>, day_sky: vec4<f32>,
+    // How often `need` looks for one tile's slot at most.
+    need_looks: vec4<u32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read_write> output: array<u32>;
@@ -424,10 +426,6 @@ fn stride_at(zz: i32, base: i32, frac: f32) -> f32 {
     return exp2(exponent);
 }
 fn overflow() { atomicStore(&needs[2u * view.limits.y], 1u); }
-// Looks for one tile's slot at most, and after how many a pixel asks whether the frame
-// is the CPU's already.
-const MAX_NEED_PROBES: u32 = __MAX_NEED_PROBES__u;
-const MANY_NEED_PROBES: u32 = 32u;
 // A need's key: the source (top bit), the zoom (5 bits) and the tile's offset from the
 // camera's tile at that zoom (13 bits each, signed; x round the globe); 0xffffffff
 // (empty) is never one, the zoom being at most 20.
@@ -448,8 +446,9 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     let size = view.limits.y;
     let priority = bitcast<u32>(distance);
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
-    for (var probe = 0u; probe < min(size, MAX_NEED_PROBES); probe++) {
-        if probe == MANY_NEED_PROBES && atomicLoad(&needs[2u * size]) == 1u { return; }
+    // The limit is data: as a constant, Direct3D's compiler knew the loop's length, and
+    // its software device was lost at the first frame (CI, 2026-12-27).
+    for (var probe = 0u; probe < view.need_looks.x; probe++) {
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
             let swap = atomicCompareExchangeWeak(&needs[index], 0xffffffffu, key);

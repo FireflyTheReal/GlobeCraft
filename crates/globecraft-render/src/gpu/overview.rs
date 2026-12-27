@@ -18,7 +18,7 @@ const NEEDS_SET_SIZE: usize = 16_384;
 /// Slots looked at for one tile of that set before the frame falls back to the CPU. In a
 /// full set every pixel would look through all of it for every level, which can keep a
 /// GPU busy so long that the whole screen stands still.
-pub(super) const MAX_NEED_PROBES: usize = 512;
+const MAX_NEED_PROBES: usize = 512;
 /// The zoom the needs' origin is counted at (`need_key`).
 const ORIGIN_ZOOM: u32 = MAX_TRACKED_ZOOM as u32;
 /// The inside air's entries (`atmosphere::InsideAir`).
@@ -118,6 +118,8 @@ struct View {
     dust_many: [f32; 4],
     /// The colour of the sky's light on the ground, at dusk and by day.
     sky_light: [[f32; 4]; 2],
+    /// How often `need` looks for one tile's slot at most (`MAX_NEED_PROBES`).
+    need_looks: [u32; 4],
 }
 pub(super) struct Context<'a> {
     pub device: &'a wgpu::Device,
@@ -625,6 +627,7 @@ impl Overview {
             }),
             dust_many: tables.many.to_array(),
             sky_light: crate::atmosphere::sky_light().map(|[r, g, b]| [r, g, b, 0.0]),
+            need_looks: [MAX_NEED_PROBES.min(NEEDS_SET_SIZE) as u32, 0, 0, 0],
         };
         let mut table = vec![[u32::MAX; 4]; TILE_TABLE_SIZE];
         for (&key, &layer) in slots {
@@ -992,7 +995,7 @@ mod tests {
             .filter(|(_, global)| matches!(global.space, naga::AddressSpace::Storage { .. }))
             .count();
         assert!(storage <= 8, "{storage} storage buffers");
-        assert_eq!(std::mem::size_of::<View>(), 656);
+        assert_eq!(std::mem::size_of::<View>(), 672);
         assert_eq!(std::mem::offset_of!(View, lidar), 496);
         assert_eq!(std::mem::offset_of!(View, lights), 160);
         assert_eq!(std::mem::offset_of!(View, origin), 176);
