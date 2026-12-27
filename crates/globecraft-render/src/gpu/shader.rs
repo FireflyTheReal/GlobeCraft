@@ -50,12 +50,6 @@ pub(super) fn source() -> String {
     }
     for (name, value) in [
         ("AIR_GROUND", air::GROUND_KM),
-        ("AIR_TOP", air::TOP_KM),
-        ("AIR_HEIGHT", air::HEIGHT_KM),
-        ("AIR_HORIZON", air::TABLES.horizon),
-        ("AIR_LOWEST_SUN", air::TABLES.lowest_sun),
-        ("AIR_NOON_GREEN", air::TABLES.noon[0]),
-        ("AIR_NOON_BLUE", air::TABLES.noon[1]),
         ("AIR_PHASE", air::AIR_PHASE),
         ("HAZE_PHASE", air::HAZE_PHASE),
         ("HAZE_SPREAD", air::HAZE_SPREAD[0]),
@@ -63,7 +57,6 @@ pub(super) fn source() -> String {
         ("HAZE_GREEN", air::HAZE_GREEN),
         ("HAZE_BLUE", air::HAZE_BLUE),
         ("AIR_EXPOSURE", air::EXPOSURE),
-        ("AIR_NADIR_SHARE", air::NADIR_HAZE_SHARE),
         ("AIR_UNLIT_SUN", air::UNLIT_SUN_COSINE),
         ("AIR_NIGHT_SUN", air::NIGHT_SUN_COSINE),
         ("GLINT_STRENGTH", crate::sun::GLINT_STRENGTH),
@@ -159,16 +152,8 @@ pub(super) fn source() -> String {
             &format!("vec3<f32>({r:?}, {g:?}, {b:?})"),
         );
     }
-    for (name, [r, g, b]) in [
-        ("TWILIGHT_SKY", tuning::TWILIGHT_SKY),
-        ("DAY_SKY", tuning::DAY_SKY),
-        ("LUMINANCE", tuning::LUMINANCE),
-    ] {
-        source = source.replace(
-            &format!("__{name}__"),
-            &format!("vec3<f32>({r:?}, {g:?}, {b:?})"),
-        );
-    }
+    let [r, g, b] = tuning::LUMINANCE;
+    source = source.replace("__LUMINANCE__", &format!("vec3<f32>({r:?}, {g:?}, {b:?})"));
     #[cfg(test)]
     let source = SHADER_PATCH
         .lock()

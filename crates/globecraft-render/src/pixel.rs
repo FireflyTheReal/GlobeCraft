@@ -16,7 +16,7 @@ pub(super) struct Surface {
     /// How far into the night the pixel is: 0 by day, 1 past twilight (0 without sun).
     pub(super) darkness: f32,
     /// The air between the eye and the pixel and the share of it that is drawn
-    /// (`atmosphere::ground_share`): set by `with_air` where a frame is drawn.
+    /// (`atmosphere::Frame::ground_share`): set by `with_air` where a frame is drawn.
     pub(super) air: Option<(atmosphere::Air, f32)>,
     /// Where the pixel is, degrees, and how much ground it covers (metres): for the
     /// polar caps, which use their own tiles (see `polar`).
@@ -265,8 +265,9 @@ impl Daylight {
         let direct = risen
             * (DIRECT_RISE + (day_direct - DIRECT_RISE) * smooth(sun_cosine / SKY_DAY_COSINE));
         let flat_cosine = sun_cosine.max(0.0) as f32;
-        let colour = glam::Vec3::from(TWILIGHT_SKY).lerp(
-            glam::Vec3::from(DAY_SKY),
+        let [dusk, by_day] = atmosphere::sky_light();
+        let colour = glam::Vec3::from(dusk).lerp(
+            glam::Vec3::from(by_day),
             smooth(sun_cosine / SKY_DAY_COSINE),
         );
         // The colour carries no brightness of its own.
@@ -309,7 +310,7 @@ pub(super) fn with_air(
                 ray.normal,
                 view_cosine,
             ),
-            atmosphere::ground_share(view_cosine),
+            air.ground_share(view_cosine),
         )
     });
     surface

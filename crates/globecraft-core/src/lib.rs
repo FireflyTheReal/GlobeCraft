@@ -28,6 +28,7 @@ pub mod polar;
 pub mod profile;
 pub mod rings;
 pub mod ruler;
+pub mod sunset;
 #[cfg(test)]
 mod test_inputs;
 pub mod time;

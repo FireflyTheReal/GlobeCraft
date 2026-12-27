@@ -163,7 +163,8 @@ impl App {
                     enabled: (earth
                         || self.world().is_some()
                             && layer.is_some_and(|layer| {
-                                crate::app::worlds::shows(layer) || layer == MapLayer::PlaceLabels
+                                crate::app::worlds::shows(self.explorer.active, layer)
+                                    || layer == MapLayer::PlaceLabels
                             }))
                         && layer.is_none_or(Self::offers)
                         && layer

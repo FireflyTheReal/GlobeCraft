@@ -150,6 +150,36 @@ fn relief_and_rings_screenshots() {
 }
 
 #[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn air_and_sunset_screenshots() {
+    let Some(dir) = folder() else {
+        return;
+    };
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 3.0);
+    run(&mut h, "time.set", json!({"time": 1_796_936_400.0}));
+    for (world, lat, lon) in [
+        ("mars", -13.6, -59.0),
+        ("venus", -2.5, -165.5),
+        ("titan", -10.3, 167.6),
+        ("pluto", 20.0, 175.0),
+        ("moon", -43.3, -11.2),
+    ] {
+        run(&mut h, "world.body", json!({"body": world}));
+        wait(&mut h, 14.0);
+        save(&mut h, &dir, &format!("air-{world}"));
+        run(
+            &mut h,
+            "camera.set",
+            json!({"lat": lat, "lon": lon, "altitude_km": 300, "tilt_deg": 0}),
+        );
+        run(&mut h, "world.sunset", json!({}));
+        wait(&mut h, 25.0);
+        save(&mut h, &dir, &format!("sunset-{world}"));
+    }
+}
+
+#[test]
 #[ignore = "manual: needs the network"]
 fn the_ground_has_its_height_on_the_moon() {
     let mut h = harness(ThemePreference::Dark);
@@ -197,7 +227,7 @@ fn nothing_of_the_earths_map_shows_on_another_world() {
     let app = h.state_mut();
     for layer in globecraft_core::layers::MapLayer::ALL {
         assert!(
-            !app.layer(layer) || crate::app::worlds::shows(layer),
+            !app.layer(layer) || crate::app::worlds::shows(app.explorer.active, layer),
             "{layer:?}"
         );
     }

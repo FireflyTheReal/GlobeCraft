@@ -882,7 +882,15 @@ fn gpu_close_overview_matches_cpu() {
     };
     let (w, h) = (160usize, 100usize);
     let mut failures = Vec::new();
-    for provider in [Provider::Satellite, Provider::Streets] {
+    use globecraft_core::body::Body;
+    for (provider, world) in [
+        (Provider::Satellite, Body::Earth),
+        (Provider::Streets, Body::Earth),
+        // Dusty airs over the same map: Mars' thin one, Titan's deep and high one.
+        (Provider::Streets, Body::Mars),
+        (Provider::Streets, Body::Titan),
+    ] {
+        globecraft_core::body::show(world);
         for (lat, lon, alt, tilt, heading, sun_east, fine, fov) in [
             (45.0, 9.0, 900.0, 0.0, 0.0, 30.0, false, 45.0),
             (45.0, 9.0, 500.0, 30.0, 40.0, 30.0, false, 45.0),
@@ -974,7 +982,7 @@ fn gpu_close_overview_matches_cpu() {
                 };
                 request.cfg.lod_scale = (h as f64 / lod_height) as f32;
                 let name = format!(
-                    "{provider:?} ({lat},{lon}) {alt} km tilt {tilt} view {fov}° (eye {eye_km:.0} km) sun east {sun_east} lit {lit} lights {lights}"
+                    "{provider:?} on {world:?} ({lat},{lon}) {alt} km tilt {tilt} view {fov}° (eye {eye_km:.0} km) sun east {sun_east} lit {lit} lights {lights}"
                 );
                 assert!(GpuRenderer::supports(&request), "{name}");
                 asked.lock().unwrap().clear();
@@ -1020,6 +1028,7 @@ fn gpu_close_overview_matches_cpu() {
             }
         }
     }
+    globecraft_core::body::show(Body::Earth);
     assert!(failures.is_empty(), "{failures:?}");
 }
 

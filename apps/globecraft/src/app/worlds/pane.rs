@@ -6,12 +6,16 @@ use crate::app::night::whole;
 use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Key, Rect, RichText, Sense, Ui, vec2};
 use globecraft_core::body::Body;
+use globecraft_core::layers::MapLayer;
 use globecraft_core::math::ll_to_v3;
 use globecraft_core::world_facts;
 use globecraft_data::world_names::{self, Place};
 use serde_json::{Value, json};
 
 const MOST_FOUND: usize = 12;
+/// The air and the ground in the legend: Mars'.
+const AIR: egui::Color32 = egui::Color32::from_rgb(222, 200, 172);
+const GROUND: egui::Color32 = egui::Color32::from_rgb(168, 98, 62);
 /// How large something is: in whole kilometres (or miles) from ten of them.
 fn across(units: globecraft_core::units::DistanceUnits, km: f64) -> String {
     if km >= 10.0 {
@@ -69,6 +73,23 @@ impl App {
                 "layer.show",
                 json!({"layer": "sunlight", "visible": sunlit}),
             ));
+        }
+        if world.has_air() {
+            let mut air = self.layer(MapLayer::Atmosphere);
+            if ui
+                .checkbox(&mut air, lang.text("ribbon-layer-atmosphere"))
+                .on_hover_text(lang.text("world-air-help"))
+                .changed()
+            {
+                run.push(("layer.show", json!({"layer": "atmosphere", "visible": air})));
+            }
+        }
+        if ui
+            .button(lang.text("cmd-world-sunset"))
+            .on_hover_text(lang.text("cmd-world-sunset-help"))
+            .clicked()
+        {
+            run.push(("world.sunset", json!({})));
         }
         ui.separator();
         ui.weak(lang.text("world-hint"));
@@ -232,7 +253,7 @@ impl App {
                 colour,
             );
         }
-        let signs: [(Paint, &str); 4] = [
+        let signs: [(Paint, &str); 5] = [
             (
                 |painter, place| words(painter, place, NAME),
                 "world-legend-name",
@@ -258,6 +279,17 @@ impl App {
                     painter.circle_stroke(place.center(), 7.0, stroke);
                 },
                 "world-legend-picked",
+            ),
+            (
+                |painter, place| {
+                    // A piece of the globe's edge with its glow.
+                    let middle = place.center_bottom() + vec2(0.0, 10.0);
+                    for (radius, light) in [(23.0, 0.2), (21.0, 0.45), (19.0, 1.0)] {
+                        painter.circle_filled(middle, radius, AIR.gamma_multiply(light));
+                    }
+                    painter.circle_filled(middle, 17.0, GROUND);
+                },
+                "world-legend-air",
             ),
         ];
         ui.strong(lang.text("world-legend"));

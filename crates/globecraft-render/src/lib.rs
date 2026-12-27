@@ -43,8 +43,8 @@ use tuning::{
     WEB_MERCATOR_MAX_LATITUDE_DEG,
 };
 use tuning::{
-    DAY_SKY, DIRECT_RISE, EYE_TWILIGHT_COSINE, LUMINANCE, SHADE_DAY, SHADE_RISE, SKY_DAY_COSINE,
-    SUN_RISE_FULL_COSINE, SUN_RISE_START_COSINE, TWILIGHT_SKY,
+    DIRECT_RISE, EYE_TWILIGHT_COSINE, LUMINANCE, SHADE_DAY, SHADE_RISE, SKY_DAY_COSINE,
+    SUN_RISE_FULL_COSINE, SUN_RISE_START_COSINE,
 };
 const GRID_STEPS_DEG: [f64; 12] = [
     30.0, 10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.01, 0.005, 0.001,
@@ -589,10 +589,11 @@ pub(crate) fn pixel_angle(h: usize, half_tan: f64, cfg: &RenderCfg) -> f64 {
 
 /// The air as this frame's camera sees it, when the frame has an atmosphere.
 fn frame_air(rays: &RayCaster, cfg: &RenderCfg) -> Option<atmosphere::Frame> {
-    cfg.atmo.then(|| {
-        let (camera, radius) = (rays.camera(), rays.camera_len_squared.sqrt());
-        atmosphere::Frame::new(camera, radius, cfg.sun, cfg.night_everywhere())
-    })
+    let (camera, radius) = (rays.camera(), rays.camera_len_squared.sqrt());
+    let night = cfg.night_everywhere();
+    cfg.atmo
+        .then(|| atmosphere::Frame::shown(camera, radius, cfg.sun, night))
+        .flatten()
 }
 
 /// The relief's sunlight along a row (`terrain::sun_light`): within a stretch wholly
