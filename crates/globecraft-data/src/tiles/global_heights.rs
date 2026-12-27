@@ -181,7 +181,7 @@ pub fn ensure_on(runtime: &tokio::runtime::Handle) {
 
 /// Reads another world's grid from disk, or makes it from its map.
 async fn load_world(world: Body) {
-    let name = format!("world-heights-{}.i16", world.code());
+    let name = format!("world-heights-{}.i16", super::worlds::heights_folder(world));
     let path = crate::paths::cache_dir().join(name);
     let heights = match tokio::fs::read(&path).await {
         Ok(bytes) if bytes.len() == ROWS * COLS * 2 => decode_file(&bytes),
