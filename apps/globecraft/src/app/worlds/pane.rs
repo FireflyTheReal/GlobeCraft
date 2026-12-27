@@ -2,141 +2,22 @@
 //! known of the one picked and of the world itself; and its part of the legend.
 use super::names::{LANDED, NAME, PLAIN, flag};
 use super::{App, kind_words};
-use crate::app::night::{decimal, whole};
+use crate::app::night::whole;
 use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Key, Rect, RichText, Sense, Ui, vec2};
-use globecraft_core::EARTH_RADIUS_KM;
 use globecraft_core::body::Body;
-use globecraft_core::language::Lang;
 use globecraft_core::math::ll_to_v3;
+use globecraft_core::world_facts;
 use globecraft_data::world_names::{self, Place};
 use serde_json::{Value, json};
 
 const MOST_FOUND: usize = 12;
-/// What light goes in a second, km.
-const LIGHT_KM_PER_SECOND: f64 = 299_792.458;
-const EARTH_GRAVITY: f64 = 9.81;
-
-/// How strongly a world pulls on its ground (m/s²), and from noon to noon there (hours).
-fn known(body: Body) -> (f64, f64) {
-    match body {
-        Body::Moon => (1.62, 708.7),
-        Body::Mercury => (3.70, 4_222.6),
-        Body::Venus => (8.87, 2_802.0),
-        Body::Mars => (3.73, 24.66),
-        Body::Ceres => (0.28, 9.07),
-        Body::Vesta => (0.25, 5.34),
-        Body::Jupiter => (24.79, 9.93),
-        Body::Io => (1.80, 42.5),
-        Body::Europa => (1.31, 85.2),
-        Body::Ganymede => (1.43, 171.7),
-        Body::Callisto => (1.24, 401.6),
-        Body::Saturn => (10.44, 10.7),
-        Body::Mimas => (0.064, 22.6),
-        Body::Enceladus => (0.113, 32.9),
-        Body::Tethys => (0.146, 45.3),
-        Body::Dione => (0.232, 65.7),
-        Body::Rhea => (0.264, 108.5),
-        Body::Titan => (1.35, 382.7),
-        Body::Iapetus => (0.223, 1_917.0),
-        Body::Uranus => (8.87, 17.24),
-        Body::Miranda => (0.079, 33.9),
-        Body::Ariel => (0.269, 60.5),
-        Body::Umbriel => (0.2, 99.5),
-        Body::Titania => (0.367, 208.9),
-        Body::Oberon => (0.346, 323.1),
-        Body::Neptune => (11.15, 16.11),
-        Body::Triton => (0.779, 141.0),
-        Body::Pluto | Body::Charon => (if body == Body::Pluto { 0.62 } else { 0.288 }, 153.3),
-        Body::Earth | Body::Custom => (EARTH_GRAVITY, 24.0),
-    }
-}
-
-/// The worlds in their groups, by the texts of their headings.
-const GROUPS: [(&str, &[Body]); 6] = [
-    (
-        "world-group-near",
-        &[
-            Body::Earth,
-            Body::Moon,
-            Body::Mars,
-            Body::Venus,
-            Body::Mercury,
-        ],
-    ),
-    ("world-group-small", &[Body::Vesta, Body::Ceres]),
-    (
-        "world-group-jupiter",
-        &[
-            Body::Jupiter,
-            Body::Io,
-            Body::Europa,
-            Body::Ganymede,
-            Body::Callisto,
-        ],
-    ),
-    (
-        "world-group-saturn",
-        &[
-            Body::Saturn,
-            Body::Mimas,
-            Body::Enceladus,
-            Body::Tethys,
-            Body::Dione,
-            Body::Rhea,
-            Body::Titan,
-            Body::Iapetus,
-        ],
-    ),
-    (
-        "world-group-uranus",
-        &[
-            Body::Uranus,
-            Body::Miranda,
-            Body::Ariel,
-            Body::Umbriel,
-            Body::Titania,
-            Body::Oberon,
-        ],
-    ),
-    (
-        "world-group-far",
-        &[Body::Neptune, Body::Triton, Body::Pluto, Body::Charon],
-    ),
-];
-
-/// The day of a landing as each language writes it.
-fn day(written: &str, lang: Lang) -> String {
-    let mut parts = written.split('-');
-    let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
-        return written.to_owned();
-    };
-    let short = |part: &str| part.trim_start_matches('0').to_owned();
-    match lang {
-        Lang::En => written.to_owned(),
-        Lang::De => format!("{}.{}.{year}", short(day), short(month)),
-        Lang::Es | Lang::Fr | Lang::PtBr => format!("{day}/{month}/{year}"),
-        Lang::Ja => format!("{year}年{}月{}日", short(month), short(day)),
-    }
-}
-
 /// How large something is: in whole kilometres (or miles) from ten of them.
 fn across(units: globecraft_core::units::DistanceUnits, km: f64) -> String {
     if km >= 10.0 {
         units.altitude(km.round())
     } else {
         units.distance(km)
-    }
-}
-
-/// Hours in words: in days from three of them.
-fn long(hours: f64, lang: Lang) -> String {
-    if hours >= 72.0 {
-        let days = hours / 24.0;
-        let days = decimal(days, usize::from(days < 100.0), lang);
-        lang.format("world-days", &[("days", days.into())])
-    } else {
-        lang.format("world-hours", &[("hours", decimal(hours, 1, lang).into())])
     }
 }
 
@@ -199,7 +80,7 @@ impl App {
     /// The worlds, each a button of its group.
     pub(in crate::app) fn world_choice(&self, ui: &mut Ui, run: &mut Vec<(&'static str, Value)>) {
         let lang = self.lang;
-        for (title, bodies) in GROUPS {
+        for (title, bodies) in world_facts::GROUPS {
             ui.add_space(2.0);
             ui.label(RichText::new(lang.text(title)).small().weak());
             ui.horizontal_wrapped(|ui| {
@@ -274,7 +155,7 @@ impl App {
         ui.label(kind_words(lang, place.kind));
         ui.add_space(4.0);
         if place.kind.is_landing() {
-            let args = [("day", day(place.origin, lang).into())];
+            let args = [("day", world_facts::day(place.origin, lang).into())];
             ui.label(lang.format("world-landed", &args));
         } else {
             let across = across(self.distance_units(), f64::from(place.across_km));
@@ -321,41 +202,9 @@ impl App {
     fn world_card(&mut self, ui: &mut Ui, world: Body) {
         let lang = self.lang;
         ui.label(RichText::new(self.world_name(world)).font(semibold(17.0)));
-        let radius = world.radius_km();
-        let across = across(self.distance_units(), 2.0 * radius);
-        let (pull, hours) = known(world);
-        let times = radius / EARTH_RADIUS_KM;
-        let args = [
-            ("distance", across.into()),
-            ("times", decimal(times, 2, lang).into()),
-        ];
-        ui.label(lang.format("world-size", &args));
-        let percent = pull / EARTH_GRAVITY * 100.0;
-        let percent = decimal(percent, usize::from(percent < 10.0), lang);
-        ui.label(lang.format("world-gravity", &[("percent", percent.into())]));
-        ui.label(lang.format("world-noon-to-noon", &[("time", long(hours, lang).into())]));
-        if let Some(far) = self
-            .world_sky(self.scene_unix())
-            .and_then(|sky| Some(sky.earth_km?.length()))
-        {
-            let secs = far / LIGHT_KM_PER_SECOND;
-            let light = if secs < 100.0 {
-                lang.format("world-seconds", &[("count", decimal(secs, 1, lang).into())])
-            } else {
-                lang.format(
-                    "world-minutes",
-                    &[("count", whole((secs / 60.0).round(), lang).into())],
-                )
-            };
-            let far = if far >= 1e7 {
-                let millions = whole((far / 1e6).round(), lang);
-                lang.format("night-far-millions", &[("distance", millions.into())])
-            } else {
-                let far = whole((far / 100.0).round() * 100.0, lang);
-                lang.format("night-far-km", &[("distance", far.into())])
-            };
-            let args = [("far", far.into()), ("light", light.into())];
-            ui.label(lang.format("world-far", &args));
+        let across = across(self.distance_units(), 2.0 * world.radius_km());
+        for line in world_facts::lines(lang, world, across, self.scene_unix()) {
+            ui.label(line);
         }
         let named = world_names::places(world).len();
         if named > 0 {
@@ -363,7 +212,7 @@ impl App {
             ui.label(lang.format("world-names-count", &[("count", count.into())]));
         }
         if self.worlds.picked.is_none() {
-            let title = world_article(lang, world);
+            let title = world_facts::article(lang, world);
             self.article_view(ui, &title);
         }
     }
@@ -420,52 +269,5 @@ impl App {
                 ui.add(egui::Label::new(lang.text(key)).wrap());
             });
         }
-    }
-}
-
-/// The title of a world's Wikipedia article.
-fn world_article(lang: Lang, body: Body) -> String {
-    match body {
-        Body::Ceres => lang.text("world-article-ceres").to_owned(),
-        Body::Vesta => lang.text("world-article-vesta").to_owned(),
-        Body::Pluto => lang.text("world-article-pluto").to_owned(),
-        Body::Charon => lang.text("world-article-charon").to_owned(),
-        _ => {
-            let key = match super::moon_index(body) {
-                Some(index) => format!("night-moon-article-{index}"),
-                None => format!("night-article-{}", body.code()),
-            };
-            lang.text(&key).to_owned()
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_world_is_in_a_group_and_has_its_words() {
-        let grouped: Vec<Body> = (GROUPS.iter())
-            .flat_map(|(_, bodies)| bodies.iter().copied())
-            .collect();
-        for body in Body::WORLDS {
-            assert_eq!(grouped.iter().filter(|one| **one == body).count(), 1);
-            for lang in Lang::ALL {
-                assert!(!super::super::world_name(lang, body).contains("world-"));
-                if body != Body::Earth {
-                    let title = world_article(lang, body);
-                    assert!(!title.contains("-article"), "{title}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn days_and_hours_are_written_as_each_language_does() {
-        assert_eq!(day("1969-07-20", Lang::De), "20.7.1969");
-        assert_eq!(day("1969-07-20", Lang::Ja), "1969年7月20日");
-        assert!(long(24.66, Lang::De).starts_with("24,7"));
-        assert!(long(708.7, Lang::En).starts_with("29.5"));
     }
 }

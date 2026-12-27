@@ -8,6 +8,7 @@ use globecraft_core::orbits::{Conic, day_of_unix, ecliptic_from_celestial, unix_
 use globecraft_core::planets::{self, MOONS};
 use globecraft_data::shapes;
 use globecraft_data::small_bodies::{self, SmallBody};
+use globecraft_render::shape_view;
 use globecraft_render::space_view::KM_PER_AU;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -67,59 +68,6 @@ pub(super) const COMPANIONS: [Companion; 2] = [
         period_days: 0.473_7,
     },
 ];
-
-/// The colours of the bodies whose shapes are known, as spacecraft saw them, dark ones not
-/// quite as dark as they are.
-fn shape_colour(id: &str) -> Option<[u8; 3]> {
-    Some(match id.trim_start_matches("small:") {
-        "phobos" => [156, 144, 132],
-        "deimos" => [178, 162, 142],
-        "hyperion" => [198, 172, 146],
-        "phoebe" => [146, 142, 136],
-        // Saturn's small ones: the dust of the rings lies on those near them.
-        "pan" | "daphnis" | "atlas" => [206, 194, 174],
-        "prometheus" | "pandora" => [200, 194, 184],
-        "janus" | "epimetheus" => [192, 189, 184],
-        "telesto" | "calypso" | "helene" => [220, 219, 216],
-        "433" => [204, 174, 136],
-        "25143" => [190, 176, 156],
-        "101955" => [128, 131, 136],
-        "486958" => [190, 122, 88],
-        "67P" | "9P" | "103P" => [132, 124, 116],
-        "21" => [176, 170, 162],
-        "16" => [184, 176, 166],
-        "2867" => [206, 196, 180],
-        DIDYMOS | "dimorphos" => [178, 172, 164],
-        _ => return None,
-    })
-}
-
-/// How the bodies stand and turn whose shapes are known: the right ascension and the
-/// declination of the pole, where the prime meridian was at J2000 and how far it turns a
-/// day, degrees (IAU; Shepard 2021 for Psyche; for the last five the pole or the start is
-/// about right or a guess, which looks the same).
-fn spin(designation: &str) -> Option<[f64; 4]> {
-    Some(match designation {
-        "phoebe" => [356.90, 77.80, 178.58, 931.639],
-        // It tumbles, and nobody can tell how it stands: about once in 13 days.
-        "hyperion" => [40.6, 83.5, 0.0, 27.7],
-        "433" => [11.35, 17.22, 326.07, 1_639.388_647],
-        "25143" => [90.53, -66.30, 0.0, 712.143],
-        "101955" => [85.65, -60.17, 140.688, 2_011.164_5],
-        "67P" => [69.54, 64.11, 114.69, 696.543_885],
-        "21" => [52.0, 12.0, 94.0, 1_057.751_5],
-        "2867" => [91.0, -62.0, 321.76, 1_428.099_17],
-        "9P" => [255.0, 64.5, 0.0, 212.06],
-        "486958" => [317.5, -24.9, 0.0, 542.7],
-        "16" => [36.34, 5.96, 0.0, 2_059.16],
-        DIDYMOS => [69.6, -72.7, 0.0, 3_823.0],
-        "dimorphos" => [69.6, -72.7, 0.0, 759.97],
-        "99942" => [88.6, -71.5, 0.0, 282.4],
-        "52246" => [270.0, 66.56, 0.0, 34.4],
-        "103P" => [270.0, 66.56, 0.0, 480.0],
-        _ => return None,
-    })
-}
 
 fn sky_kind(planet: usize) -> Option<SkyBodyKind> {
     use SkyBodyKind::*;
@@ -220,7 +168,7 @@ impl Thing {
         let key = match self {
             Self::Small(designation) => {
                 if let Some(world) = self.world() {
-                    return super::super::worlds::world_name(lang, world);
+                    return globecraft_core::world_facts::name(lang, world);
                 }
                 let body = extra.small(designation);
                 return body.map_or(designation.clone(), |body| body.title().to_owned());
@@ -296,7 +244,10 @@ impl Thing {
 
     /// The colour of its dot, and of its globe without a map.
     pub(super) fn colour(&self) -> [u8; 3] {
-        if let Some(colour) = self.shape().and_then(|_| shape_colour(&self.id())) {
+        if let Some(colour) = self
+            .shape()
+            .and_then(|_| shape_view::tone(self.id().trim_start_matches("small:")))
+        {
             return colour;
         }
         match self {
@@ -343,12 +294,12 @@ impl Thing {
             return sky.celestial_from_fixed().transpose();
         }
         let spin = match self {
-            Self::MoonOf(moon) => match spin(&self.id()) {
+            Self::MoonOf(moon) => match shape_view::spin(&self.id()) {
                 Some(spin) => Some(spin),
                 None => return body::facing_its_planet(&MOONS[*moon], days),
             },
-            Self::Small(designation) => spin(designation),
-            Self::Companion(_) => spin(&self.id()),
+            Self::Small(designation) => shape_view::spin(designation),
+            Self::Companion(_) => shape_view::spin(&self.id()),
             _ => None,
         };
         spin.map_or(DMat3::IDENTITY, |[ascension, declination, start, a_day]| {

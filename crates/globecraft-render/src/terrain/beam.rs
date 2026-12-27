@@ -87,7 +87,7 @@ pub(in crate::terrain) fn clear_distance(
     let mut anchor = Anchor::at(geometry, origin, axis, t);
     let mut current: Option<DemTile> = None;
     let mut coarser: Option<Option<DemTile>> = None;
-    let mut levels = ZoomTrack::new();
+    let mut levels = ZoomTrack::new(terrain.finest());
     let mut looked_up: Option<i32> = None;
     let mut start_level = usize::MAX;
     for _ in 0..MAX_MARCH_STEPS {

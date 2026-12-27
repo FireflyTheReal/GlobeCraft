@@ -1,9 +1,10 @@
 //! The night sky's tab of the side pane: the search, what is known of what is picked, how
 //! dark the sky is and how near one looks; and the words at the view's top left.
 use super::draw::{outline, words};
-use super::facts::{Card, Told, whole};
+use super::facts::{Card, Told};
 use super::names::{BODIES, InSky, SUN, search};
 use super::sky_painter::{CRAFT, OBJECT, PICKED};
+use super::whole;
 use super::{FIRST_LOOK, SkyMode};
 use crate::app::App;
 use crate::app::ui::icons;

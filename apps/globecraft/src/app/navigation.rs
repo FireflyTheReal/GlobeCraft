@@ -208,6 +208,32 @@ impl App {
         globecraft_render::clouds::eye_height_km(&self.view_basis(1.0))
     }
 
+    /// The camera's height as it is told: over the sea on the Earth; on another world, of
+    /// which half may lie under its zero level, over the ground below it, km there.
+    pub(super) fn told_height_km(&self) -> f64 {
+        (self.eye_height_km() - self.ground_under_eye_km()) * self.world_scale()
+    }
+
+    /// The camera distance at which `told_height_km` is `height_km`.
+    pub(super) fn alt_for_told_height(&self, height_km: f64) -> f64 {
+        self.alt_for_eye_height(height_km / self.world_scale() + self.ground_under_eye_km())
+    }
+
+    /// How high another world's ground is under the camera, as drawn; 0 on the Earth.
+    fn ground_under_eye_km(&self) -> f64 {
+        const ZOOM: u8 = 14;
+        if self.world().is_none() || !self.terrain_active() {
+            return 0.0;
+        }
+        let (lat, lon) = self
+            .active_earth_model()
+            .geometry()
+            .coordinates(self.view_basis(1.0).c);
+        let metres = self.tiles.cache.loaded_elevation_m(lat, lon, ZOOM);
+        f64::from(metres.unwrap_or_default()) / METERS_PER_KM
+            * f64::from(self.relief_exaggeration())
+    }
+
     /// The camera distance that puts the camera `height_km` above sea level, along
     /// its line of sight to the point it looks at.
     pub(super) fn alt_for_eye_height(&self, height_km: f64) -> f64 {

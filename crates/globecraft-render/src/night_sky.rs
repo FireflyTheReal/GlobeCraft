@@ -233,10 +233,13 @@ fn airmass(up: f64) -> f64 {
 
 /// How much higher the air lifts what stands `up` degrees high (Sæmundsson).
 fn refraction(up: f64) -> f64 {
-    if up < -2.0 {
-        return 0.0;
-    }
-    1.02 / 60.0 / (up + 10.3 / (up + 5.11)).to_radians().tan()
+    /// Under the horizon nothing is seen, unless the ground is of glass. The formula ends
+    /// there: its last lift goes back to none over so many degrees. Ended at once, it left
+    /// a strip without stars (Julien, 26 Dec 2026).
+    const ENDS: (f64, f64) = (-1.0, -5.0);
+    let lift = |up: f64| 1.02 / 60.0 / (up + 10.3 / (up + 5.11)).to_radians().tan();
+    let left = ((up - ENDS.1) / (ENDS.0 - ENDS.1)).clamp(0.0, 1.0);
+    lift(up.max(ENDS.0)) * left
 }
 
 /// The sky's brightness straight up with the Sun `sun_up` degrees high, by daylight
@@ -371,7 +374,13 @@ struct Brightness {
     city_mcd: f64,
     extinction: f64,
     gain: f64,
+    /// The ground is of glass (`Watcher::through_ground`).
+    glass: bool,
 }
+
+/// How many more airs than overhead the sky's edge takes light away for, over a ground
+/// of glass.
+const GLASS_HAZE: f64 = 0.8;
 
 impl Brightness {
     /// Twilight, the Moon's light and the cities', mcd/m².
@@ -397,6 +406,13 @@ impl Brightness {
     fn over_faintest(&self, magnitude: f64, at: Direction) -> f64 {
         let up = f64::from(at.up);
         let deep = if up < 0.0 { 0.0 } else { airmass(up) - 1.0 };
+        // Stars stand thick under a ground of glass: the haze over it would be an empty
+        // strip between them and the sky.
+        let deep = if self.glass {
+            deep.min(GLASS_HAZE)
+        } else {
+            deep
+        };
         faintest(self.all(at)) + self.gain - magnitude - self.extinction * deep
     }
 
@@ -612,6 +628,7 @@ fn moment(watcher: &Watcher) -> Result<Moment, CelestialTimeError> {
         city_mcd: watcher.city_mcd.max(0.0),
         extinction,
         gain: watcher.gain,
+        glass: watcher.through_ground,
     };
     for body in &mut bodies[1..] {
         body.over_faintest = brightness.over_faintest(f64::from(body.magnitude), body.at) as f32;
@@ -806,6 +823,17 @@ mod tests {
     fn star(sky: &NightSky, name: &str) -> Option<SeenStar> {
         let find = |seen: &&SeenStar| STARS[seen.index].name == name;
         sky.stars.iter().find(find).copied()
+    }
+
+    #[test]
+    fn the_air_lifts_the_stars_without_a_strip_between_them() {
+        let place = |tenth: i32| f64::from(tenth) / 10.0 + refraction(f64::from(tenth) / 10.0);
+        for tenth in -120..900 {
+            let step = place(tenth + 1) - place(tenth);
+            assert!((0.02..0.14).contains(&step), "{tenth}: {step}");
+        }
+        assert_eq!(refraction(-6.0), 0.0);
+        assert!((refraction(0.0) - 0.48).abs() < 0.02);
     }
 
     #[test]

@@ -618,7 +618,7 @@ impl ReliefMarch {
                 None => [0.0; 4],
             },
             shade: [0.0, relief.fade, 0.0, 0.0],
-            near: [near.whole[0], near.whole[1], 0, 0],
+            near: [near.whole[0], near.whole[1], relief.finest() as u32, 0],
             near_frac: [
                 near.fraction[0],
                 near.fraction[1],

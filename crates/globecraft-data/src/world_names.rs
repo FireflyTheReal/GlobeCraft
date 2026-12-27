@@ -6,6 +6,8 @@ use globecraft_core::language::{Lang, fold_name};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+/// Whose names they are.
+pub const CREDIT: &str = "Names: IAU/USGS Gazetteer of Planetary Nomenclature";
 /// The table unpacked is smaller than this.
 const MAX_TABLE_BYTES: u64 = 8 << 20;
 

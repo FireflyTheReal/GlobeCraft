@@ -86,6 +86,12 @@ pub(crate) const DEM_MAX_ZOOM: i32 = 17;
 /// Elevation texels per screen pixel along the ray: relief varies slowly, so a texel
 /// may cover two pixels.
 pub(crate) const DEM_PIXELS_PER_TEXEL: f64 = 2.0;
+/// The finest elevation level of the world shown.
+fn finest_level() -> i32 {
+    let world = globecraft_core::body::shown();
+    globecraft_data::tiles::worlds::finest_heights(world)
+        .map_or(DEM_MAX_ZOOM, |finest| i32::from(finest).min(DEM_MAX_ZOOM))
+}
 /// Above every summit (Everest 8,849 m): rays higher than this cannot hit the ground.
 pub(crate) const MAX_TERRAIN_M: f64 = 8_900.0;
 /// Steps per ray before it gives up and keeps the ellipsoid (a safety bound; typical
@@ -151,6 +157,10 @@ pub struct TerrainCfg {
     floor_m: f64,
     /// The highest it may stand, metres.
     ceiling_m: f64,
+    /// The finest elevation level there is, `DEM_MAX_ZOOM` on the Earth. Asked for a
+    /// finer one, another world's relief stood in for it everywhere, which the GPU's walk
+    /// gives up on: the CPU drew a frame a second over Mars (Julien, 26 Dec 2026).
+    finest: i32,
 }
 
 /// The deepest the ground lies with the Seafloor shown (the Challenger Deep, 10,935 m).
@@ -188,7 +198,12 @@ impl TerrainCfg {
             smooth: true,
             floor_m,
             ceiling_m,
+            finest: finest_level(),
         }
+    }
+    /// The finest elevation level there is.
+    pub(crate) fn finest(self) -> i32 {
+        self.finest
     }
     /// This relief with the ground below the sea's surface as deep as it lies (the
     /// Seafloor): rays go on under sea level to the sea's floor.
@@ -789,7 +804,7 @@ pub(super) fn met_at(
     let normal = geometry.normal(point).normalize();
     let latitude_cosine = normal.x.hypot(normal.y);
     let zoom = (dem_zoom_exact(t, pixel_angle, latitude_cosine, DEM_TILE_TEXELS).floor() as i32)
-        .clamp(0, DEM_MAX_ZOOM);
+        .clamp(0, terrain.finest);
     let uv = mercator_uv(normal);
     let tile = dem_tile(loc, zoom, uv, dist)?;
     if tile.level() != zoom || (terrain.smooth && tile.morph.is_some()) {
@@ -891,6 +906,7 @@ impl Anchor {
 /// logarithm of the distance, so where each level starts, blends and ends is worked
 /// out once per level; the march asks at every step.
 pub(super) struct ZoomTrack {
+    finest: i32,
     level: i32,
     /// A distance and its exact zoom, which the others follow from.
     t0: f64,
@@ -902,8 +918,9 @@ pub(super) struct ZoomTrack {
 }
 
 impl ZoomTrack {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(finest: i32) -> Self {
         Self {
+            finest,
             level: 0,
             t0: 0.0,
             zoom0: 0.0,
@@ -916,14 +933,15 @@ impl ZoomTrack {
     pub(super) fn at(&mut self, t: f64, pixel_angle: f64, latitude_cosine: f64) -> (i32, f64) {
         if !(self.nearest..=self.until).contains(&t) {
             let zoom = dem_zoom_exact(t, pixel_angle, latitude_cosine, DEM_TILE_TEXELS);
-            let level = (zoom.floor() as i32).clamp(0, DEM_MAX_ZOOM);
+            let level = (zoom.floor() as i32).clamp(0, self.finest);
             // The distance at which the zoom is `z`.
             let at = |z: f64| t * (zoom - z).exp2();
             *self = Self {
+                finest: self.finest,
                 level,
                 t0: t,
                 zoom0: zoom,
-                nearest: if level == DEM_MAX_ZOOM {
+                nearest: if level == self.finest {
                     0.0
                 } else {
                     at(f64::from(level + 1))
@@ -1102,9 +1120,15 @@ fn march_near(
         .map(|(near, _)| near);
     let end = match (hits_surface, deep_end) {
         (true, Some(deep)) => deep.min(leave),
+        // It goes under the sea's surface and comes up again.
+        (true, None) if floor < 0.0 => leave,
         (true, None) => ray.distance.min(leave),
         (false, _) => leave,
     };
+    // Where the ground lies deep, a ray may pass over it all though it meets the sea's
+    // surface: painted there, that surface stood behind Mars' plains as a flat band
+    // (Julien, 26 Dec 2026). Only where no heights are known does it stand for the ground.
+    let mut unknown = floor >= 0.0 || deep_end.is_some();
     let q = geometry.inverse_axes_squared();
     let mut t = enter.max(start);
     // The last point known to be above the ground and its clearance, for the hit.
@@ -1115,7 +1139,7 @@ fn march_near(
     // The next coarser level's tile under the ray, which the heights blend from.
     // Looked up once a blend needs it (`Some(None)`: there is none).
     let mut coarser: Option<Option<DemTile>> = None;
-    let mut levels = ZoomTrack::new();
+    let mut levels = ZoomTrack::new(terrain.finest);
     // The march may climb one level coarser per step (the classic max-mipmap walk).
     let mut start_level = usize::MAX;
     for _ in 0..MAX_MARCH_STEPS {
@@ -1193,6 +1217,7 @@ fn march_near(
             // No elevation here yet: flat at sea level until this zoom's tile area ends
             // (with the Seafloor, the ray stops at the sea's surface there).
             if height <= 0.0 {
+                unknown = true;
                 break;
             }
             let n = (1u64 << zoom) as f64;
@@ -1359,7 +1384,7 @@ fn march_near(
             }
         }
     }
-    if hits_surface {
+    if hits_surface && unknown {
         March::Floor
     } else {
         March::Miss
@@ -1756,6 +1781,37 @@ mod march_tests {
             (depth_km + 2.0).abs() < 0.01,
             "met the floor at {depth_km} km"
         );
+        // Just over the horizon of ground that deep a ray goes under the sea's surface and
+        // comes up again: sky, not a band of that surface. A finer level than there is is
+        // never asked for.
+        let along = globecraft_core::math::ll_to_v3(40.0, 60.0)
+            .cross(up)
+            .normalize();
+        let at = |down_deg: f64| {
+            let direction = along * down_deg.to_radians().cos() - up * down_deg.to_radians().sin();
+            ray_from(origin, direction, geometry)
+        };
+        let world = TerrainCfg {
+            finest: 6,
+            ..cfg.with_seafloor()
+        };
+        // The sea's horizon lies 2.27 degrees down, that of the ground 2.68.
+        let (ray, hits) = at(2.45);
+        assert!(hits);
+        let level = |loc: &Local<_>| loc.dem_index.keys().map(|key| crate::unkey(*key).1).max();
+        loc.dem_index.clear();
+        loc.dem.clear();
+        loc.dem_placed.clear();
+        let met = march(
+            &ray, 0.0, hits, origin, geometry, world, 1e-3, 0.0, &mut loc,
+        );
+        assert!(matches!(met, March::Miss));
+        assert!(level(&loc).is_some_and(|finest| finest <= 6));
+        let (ray, hits) = at(2.9);
+        let met = march(
+            &ray, 0.0, hits, origin, geometry, world, 1e-3, 0.0, &mut loc,
+        );
+        assert!(matches!(met, March::Hit(..)));
     }
 
     /// A ray that meets the ground just past a tile's edge meets it there, not in

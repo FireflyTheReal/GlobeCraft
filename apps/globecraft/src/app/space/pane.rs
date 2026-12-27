@@ -7,6 +7,7 @@ use crate::app::ui::icons;
 use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Align2, Color32, Key, Rect, RichText, Sense, Stroke, Ui, vec2};
 use globecraft_core::language::Lang;
+use globecraft_core::numbers::{metres, size};
 use globecraft_core::orbits::{day_of_unix, unix_of_day};
 use globecraft_core::time::DAY_SECS;
 use globecraft_data::small_bodies::{LUNAR_DISTANCE_AU, SmallBody};
@@ -94,31 +95,6 @@ fn period(days: f64, lang: Lang) -> String {
             &[("years", decimal(years, digits, lang).into())],
         )
     }
-}
-
-/// Metres to two figures: more is not known.
-fn metres(km: f64, lang: Lang) -> String {
-    let metres = (km * 1_000.0).max(1.0);
-    let step = 10_f64.powf(metres.log10().floor() - 1.0).max(1.0);
-    whole((metres / step).round() * step, lang)
-}
-
-/// How large something small is.
-fn size(km: f64, measured: bool, lang: Lang) -> String {
-    let (key, value) = if km < 1.0 {
-        ("space-metres", metres(km, lang))
-    } else if km < 20.0 {
-        ("space-km", decimal(km, 1, lang))
-    } else {
-        ("space-km", whole(km.round(), lang))
-    };
-    let value = lang.format(key, &[("count", value.into())]);
-    let key = if measured {
-        "space-size"
-    } else {
-        "space-size-about"
-    };
-    lang.format(key, &[("size", value.into())])
 }
 
 impl App {
@@ -289,7 +265,7 @@ impl App {
                 let Some(body) = self.space.extra.small(designation) else {
                     return lang.text("space-asteroid").to_owned();
                 };
-                lang.text(small_kind(body)).to_owned()
+                lang.text(body.sort()).to_owned()
             }
         }
     }
@@ -619,25 +595,6 @@ impl App {
     }
 }
 
-/// What sort of thing a small body is, by JPL's sort of its orbit.
-fn small_kind(body: &SmallBody) -> &'static str {
-    const DWARF_PLANETS: [&str; 5] = ["1", "134340", "136199", "136108", "136472"];
-    if DWARF_PLANETS.contains(&body.designation.as_str()) {
-        return "space-dwarf-planet";
-    }
-    if body.orbit.eccentricity > 1.1 {
-        return "space-interstellar";
-    }
-    match body.class.as_str() {
-        _ if body.comet => "space-comet",
-        "APO" | "ATE" | "AMO" | "IEO" => "space-near-earth",
-        "TJN" => "space-trojan",
-        "TNO" | "CEN" => "space-far-out",
-        "MBA" | "IMB" | "OMB" => "space-main-belt",
-        _ => "space-asteroid",
-    }
-}
-
 /// What one needs to see something of a magnitude.
 fn seen_with(magnitude: f64) -> &'static str {
     match magnitude {
@@ -669,7 +626,7 @@ mod tests {
     #[test]
     fn small_bodies_have_their_sorts() {
         let extra = super::super::things::Extra::default();
-        let kind = |designation: &str| small_kind(extra.small(designation).unwrap());
+        let kind = |designation: &str| extra.small(designation).unwrap().sort();
         assert_eq!(kind("134340"), "space-dwarf-planet");
         assert_eq!(kind("4"), "space-main-belt");
         assert_eq!(kind("99942"), "space-near-earth");
