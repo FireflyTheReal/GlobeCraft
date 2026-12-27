@@ -15,6 +15,10 @@ const TILE_TABLE_SIZE: usize = 2048;
 /// Slots of the set of tiles a frame sampled or missed (`need` in the shader): a few
 /// thousand at most even in a wide view; more fall back to the CPU.
 const NEEDS_SET_SIZE: usize = 16_384;
+/// Slots looked at for one tile of that set before the frame falls back to the CPU. In a
+/// full set every pixel would look through all of it for every level, which can keep a
+/// GPU busy so long that the whole screen stands still.
+pub(super) const MAX_NEED_PROBES: usize = 512;
 /// The zoom the needs' origin is counted at (`need_key`).
 const ORIGIN_ZOOM: u32 = MAX_TRACKED_ZOOM as u32;
 /// The inside air's entries (`atmosphere::InsideAir`).
@@ -986,6 +990,37 @@ mod tests {
         (dx.abs() < 4096 && dy.abs() < 4096).then_some(
             (source << 31) | (z << 26) | ((dx as u32 & 0x1fff) << 13) | (dy as u32 & 0x1fff),
         )
+    }
+
+    /// The set holds half its size of tiles, from many levels round the camera and two
+    /// sources, with far fewer looks for each than `MAX_NEED_PROBES`.
+    #[test]
+    fn a_need_finds_its_slot_long_before_the_limit() {
+        const LEVELS: std::ops::Range<u32> = 8..18;
+        let origin = (300_000, 180_000);
+        let mut set = vec![None; NEEDS_SET_SIZE];
+        let mut held = 0;
+        let mut longest = 0;
+        for (source, z) in (0..2).flat_map(|source| LEVELS.map(move |z| (source, z))) {
+            let camera = (origin.0 >> (ORIGIN_ZOOM - z), origin.1 >> (ORIGIN_ZOOM - z));
+            for (dx, dy) in (0..20).flat_map(|dx| (0..20).map(move |dy| (dx, dy))) {
+                let tile = (camera.0 + dx - 10, camera.1 + dy - 10);
+                let key = need_key(source, z, tile, origin).unwrap();
+                // As `need` in the shader.
+                let mut index = (key.wrapping_mul(2_654_435_761) >> 12) as usize;
+                let mut looks = 1;
+                while set[index % NEEDS_SET_SIZE].is_some_and(|other| other != key) {
+                    index += 1;
+                    looks += 1;
+                }
+                set[index % NEEDS_SET_SIZE] = Some(key);
+                held += 1;
+                longest = longest.max(looks);
+            }
+        }
+        assert!(held * 2 > NEEDS_SET_SIZE * 9 / 10, "{held}");
+        println!("{held} tiles, at most {longest} looks");
+        assert!(longest * 2 < MAX_NEED_PROBES, "{longest}");
     }
 
     /// The near map's place for a point within its range (as the shader works it out

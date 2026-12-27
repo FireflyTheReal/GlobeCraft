@@ -412,6 +412,10 @@ fn stride_at(zz: i32, base: i32, frac: f32) -> f32 {
     return exp2(exponent);
 }
 fn overflow() { atomicStore(&needs[2u * view.limits.y], 1u); }
+// Looks for one tile's slot at most, and after how many a pixel asks whether the frame
+// is the CPU's already.
+const MAX_NEED_PROBES: u32 = __MAX_NEED_PROBES__u;
+const MANY_NEED_PROBES: u32 = 32u;
 // A need's key: the source (top bit), the zoom (5 bits) and the tile's offset from the
 // camera's tile at that zoom (13 bits each, signed; x round the globe); 0xffffffff
 // (empty) is never one, the zoom being at most 20.
@@ -432,13 +436,14 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     let size = view.limits.y;
     let priority = bitcast<u32>(distance);
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
-    for (var probe = 0u; probe < size; probe++) {
+    for (var probe = 0u; probe < min(size, MAX_NEED_PROBES); probe++) {
+        if probe == MANY_NEED_PROBES && atomicLoad(&needs[2u * size]) == 1u { return; }
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
             let swap = atomicCompareExchangeWeak(&needs[index], 0xffffffffu, key);
             held = swap.old_value;
-            // Lost to a spurious failure: the slot is still empty, try it again.
-            if !swap.exchanged && held == 0xffffffffu { probe--; continue; }
+            // Lost to a spurious failure: the slot is still empty, the next look tries it again.
+            if !swap.exchanged && held == 0xffffffffu { continue; }
             if swap.exchanged { held = key; }
         }
         if held == key {
