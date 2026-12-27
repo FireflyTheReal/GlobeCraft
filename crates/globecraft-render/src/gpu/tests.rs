@@ -2035,3 +2035,76 @@ fn the_overview_shader_compiles() {
     let error = pollster::block_on(scope.pop());
     assert!(error.is_none(), "{error:?}");
 }
+
+#[test]
+#[ignore = "CI experiment"]
+fn windows_variants() {
+    type Patch = Vec<(&'static str, &'static str)>;
+    let variants: Vec<(&str, Patch)> = vec![
+        ("as it is", vec![]),
+        ("old loop", vec![(r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####)]),
+        ("no dust", vec![(r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####""####)]),
+        ("no hue", vec![(r####"    if view.air_look.w <= 0.0 { return light; }
+"####, r####"    return light;
+"####)]),
+        ("vector dust", vec![(r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####"    if view.air_look.w > 0.0 {
+        let near = vec3<f32>(view.dust_red.x,view.dust_green.x,view.dust_blue.x);
+        let wide = vec3<f32>(view.dust_red.y,view.dust_green.y,view.dust_blue.y);
+        let a = vec3<f32>(view.dust_red.z,view.dust_green.z,view.dust_blue.z);
+        let b = vec3<f32>(view.dust_red.w,view.dust_green.w,view.dust_blue.w);
+        let sa = max(1.0 + a*a - 2.0*a*nu, vec3<f32>(1e-6));
+        let sb = max(1.0 + b*b - 2.0*b*nu, vec3<f32>(1e-6));
+        let dust = (near*(1.0 - a*a)/(sa*sqrt(sa)) + wide*(1.0 - b*b)/(sb*sqrt(sb)) + (1.0 - near - wide)) / (4.0*PI);
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####)]),
+        ("no dust, no hue", vec![(r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
+"####, r####"    return light;
+"####)]),
+        ("no dust, no hue, old loop", vec![(r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
+"####, r####"    return light;
+"####), (r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####)]),
+        ("old loop, vector dust", vec![(r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####), (r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####"    if view.air_look.w > 0.0 {
+        let near = vec3<f32>(view.dust_red.x,view.dust_green.x,view.dust_blue.x);
+        let wide = vec3<f32>(view.dust_red.y,view.dust_green.y,view.dust_blue.y);
+        let a = vec3<f32>(view.dust_red.z,view.dust_green.z,view.dust_blue.z);
+        let b = vec3<f32>(view.dust_red.w,view.dust_green.w,view.dust_blue.w);
+        let sa = max(1.0 + a*a - 2.0*a*nu, vec3<f32>(1e-6));
+        let sb = max(1.0 + b*b - 2.0*b*nu, vec3<f32>(1e-6));
+        let dust = (near*(1.0 - a*a)/(sa*sqrt(sa)) + wide*(1.0 - b*b)/(sb*sqrt(sb)) + (1.0 - near - wide)) / (4.0*PI);
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####)]),
+        ("loop: exchange decides, no continue", vec![(r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { held = key ^ 1u; }"####)]),
+        ("loop: strong path only", vec![(r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####""####)]),
+        ("no need at all", vec![(r####"    if key == 0xffffffffu { overflow(); return; }"####, r####"    if key != 0u { return; }"####)]),
+        ("again as it is", vec![])
+    ];
+    for (name, patch) in variants {
+        *super::shader::SHADER_PATCH.lock().unwrap() =
+            (patch.iter()).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let started = std::time::Instant::now();
+        let made = std::panic::catch_unwind(|| GpuRenderer::new().err());
+        println!("VARIANT {name}: {made:?} after {} ms", started.elapsed().as_millis());
+    }
+}

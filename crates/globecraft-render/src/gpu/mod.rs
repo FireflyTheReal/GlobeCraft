@@ -227,12 +227,14 @@ impl GpuRenderer {
         let failure = Arc::new(Mutex::new(None));
         let errors = failure.clone();
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            println!("ERROR {error}");
             *errors
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error.to_string());
         }));
         let lost = failure.clone();
         device.set_device_lost_callback(move |reason, message| {
+            println!("LOST {reason:?}: {message}");
             *lost
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
