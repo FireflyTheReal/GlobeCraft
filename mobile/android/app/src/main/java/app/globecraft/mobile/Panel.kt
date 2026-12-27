@@ -82,7 +82,8 @@ fun Panel(ui: ChromeState, host: ChromeHost, modifier: Modifier, trayMax: Dp) = 
             ui.area != null -> AreaCard(ui, host)
             ui.measured != null -> MeasureCard(ui, host)
             else -> {
-                ui.card?.let { CardTray(ui, host, it, trayMax) }
+                // Its own line stands over it: lying down, there is no more room than this.
+                ui.card?.let { CardTray(ui, host, it, trayMax - 60.dp) }
                 if (ui.tray == Tray.TIME) DayTray(ui, host)
             }
         }
