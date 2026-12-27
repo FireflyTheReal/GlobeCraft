@@ -493,6 +493,12 @@ impl Globe {
     /// Picks a place of the world shown (its ring shows), and flies there if asked to; or
     /// lets go of it. Answers what is known of it.
     pub(crate) fn go_to_place(&mut self, index: Option<usize>, fly: bool) -> Option<Value> {
+        // One found on another world may be picked after leaving it.
+        let known = |index: &usize| {
+            let world = self.world();
+            world.is_some_and(|world| *index < world_names::places(world).len())
+        };
+        let index = index.filter(known);
         self.worlds.picked = index;
         self.gathered = None;
         self.changed = true;
@@ -664,6 +670,17 @@ mod tests {
         assert_eq!(answer(&mut g, "world", r#"{"id":"earth"}"#)["ok"], true);
         assert_eq!((g.cam.lat, g.cam.alt), (46.6, 30.0));
         assert!(g.layers.radar && g.layers.basemap == Provider::Satellite);
+    }
+
+    #[test]
+    fn a_place_the_world_does_not_have_is_not_picked() {
+        let mut g = globe();
+        assert!(g.go_to_world("mars") && g.call("world_place", r#"{"index": 17}"#).is_some());
+        assert!(g.go_to_world("saturn"));
+        assert_eq!(g.call("world_place", r#"{"index": 17}"#), None);
+        assert_eq!(g.worlds.picked, None);
+        // The names are laid out with what is picked first: the app ended here.
+        g.call("refresh", "{}");
     }
 
     #[test]

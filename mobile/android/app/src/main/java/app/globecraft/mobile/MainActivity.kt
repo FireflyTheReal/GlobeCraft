@@ -90,7 +90,6 @@ class MainActivity : ComponentActivity(), ChromeHost {
         }
         globe = Globe(handle)
         keepErrors()
-        if (crashedInNativeCode()) globe.call("worlds_on_cpu")
         restoreLayers()
         sensors = Sensors(this)
         mountains = MountainsMode(this, sensors)

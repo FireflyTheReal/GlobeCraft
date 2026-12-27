@@ -15,8 +15,6 @@ import java.time.Instant
 private const val MOST_EXITS = 6
 private const val MOST_TRACE_CHARS = 9_000
 private const val MOST_FRAMES = 40
-/** A crash counts this long: ten days. */
-private const val REMEMBERED_MS = 10L * 24 * 3_600 * 1_000
 
 private fun reason(code: Int) = when (code) {
     ApplicationExitInfo.REASON_CRASH -> "crash (Java)"
@@ -91,11 +89,6 @@ private fun trace(exit: ApplicationExitInfo): String {
 
 private fun Context.exits() = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, MOST_EXITS)
 
-/** Whether one of the last ends was a crash in native code: the engine's, the system's or a driver's. */
-internal fun Context.crashedInNativeCode() = runCatching { exits() }.getOrNull().orEmpty().any {
-    it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && System.currentTimeMillis() - it.timestamp < REMEMBERED_MS
-}
-
 private fun Context.errorFile() = File(filesDir, "last-error.txt")
 
 /** Writes down an error nothing caught, which Android's own record tells without its place. */
@@ -120,5 +113,7 @@ internal fun Context.lastExits(): String = runCatching {
         val trace = runCatching { trace(exit) }.getOrElse { "its record could not be read: $it" }
         if (trace.isBlank()) told else "$told\n$trace"
     }
-    (ends + listOfNotNull(errorFile().takeIf { it.exists() }?.readText())).joinToString("\n\n")
+    val java = Runtime.getRuntime()
+    val used = "Java memory now: ${(java.totalMemory() - java.freeMemory()) shr 20} of ${java.maxMemory() shr 20} MB"
+    (listOf(used) + ends + listOfNotNull(errorFile().takeIf { it.exists() }?.readText())).joinToString("\n\n")
 }.getOrElse { "The last ends could not be read: $it" }
