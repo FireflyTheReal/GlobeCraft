@@ -6,8 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -129,7 +131,7 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Hair))
 
 @Composable
 private fun RowScope.SearchField(ui: ChromeState, host: ChromeHost) = TypedField(
-    ui.query, stringResource(R.string.search),
+    ui.query, stringResource(if (ui.away == null) R.string.search else R.string.search_world),
     { ui.query = it; ui.found = null; ui.searchError = null },
     { if (ui.query.isNotBlank()) host.search(ui.query.trim()) },
 ) {
@@ -185,7 +187,7 @@ private fun SearchTray(ui: ChromeState, host: ChromeHost, trayMax: Dp) {
         }
         for (command in commands.filter { matches(it.label, typed) }.sortedByDescending { startsWith(it.label, typed) }.take(MAX_OWN)) {
             val on = command.state?.invoke()
-            Hit(command.label, stringResource(if (on == null) R.string.tool else if (on) R.string.on else R.string.off)) {
+            Hit(command.label, command.kind ?: stringResource(if (on == null) R.string.tool else if (on) R.string.on else R.string.off)) {
                 ui.rest()
                 command.run(on != true)
             }
@@ -252,7 +254,7 @@ private fun CardTray(ui: ChromeState, host: ChromeHost, card: Card, trayMax: Dp)
     if (open) {
         Column(Modifier.heightIn(max = trayMax).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                for (line in card.lines) Words(line, 16.sp, lines = 6, modifier = Modifier.padding(vertical = 4.dp))
+                for (line in card.lines) Words(line, 16.sp, lines = 14, modifier = Modifier.padding(vertical = 4.dp))
             }
             if (card.acts.isNotEmpty()) {
                 Rule()
@@ -349,6 +351,7 @@ private fun PageLine(line: Line) = when (line) {
     is Line.Go -> LineButton(line.act.label, line.act.icon, if (line.further) Icons.ON else null, line.value, action = line.act.run)
     is Line.Toggle -> ToggleLine(line.text, line.on, line.set)
     is Line.Slide -> SlideLine(line)
+    is Line.Several -> SeveralLine(line)
     is Line.Choice -> Column {
         line.options.forEachIndexed { n, option ->
             Row(
@@ -361,6 +364,25 @@ private fun PageLine(line: Line) = when (line) {
                 }
             }
         }
+    }
+}
+
+/** Short names as buttons side by side, as many to a row as fit. */
+@Composable
+private fun SeveralLine(line: Line.Several) = FlowRow(Modifier.padding(horizontal = LINE_INSET), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    line.acts.forEachIndexed { n, act ->
+        val chosen = n == line.chosen
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .height(48.dp)
+                .padding(vertical = 4.dp)
+                .clip(CircleShape)
+                .border(1.dp, if (chosen) Amber else Edge, CircleShape)
+                .clickable(role = Role.Button, onClick = act.run)
+                .semantics { selected = chosen }
+                .padding(horizontal = 14.dp),
+        ) { Words(act.label, 17.sp, if (chosen) Amber else Light, FontWeight.Medium) }
     }
 }
 

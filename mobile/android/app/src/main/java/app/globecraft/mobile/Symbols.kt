@@ -306,6 +306,11 @@ private val RealHeight = Symbol(
     "M38 4c1.200 0 1.800 1.700 1.800 3.400v4l9.600 6.200v2.300l-9.600-2.800v4.500l2.800 2.300v1.700L38 24.500l-4.600 1.100v-1.700l2.800-2.300V17.100l-9.600 2.800v-2.300l9.600-6.200v-4C36.200 5.700 36.800 4 38 4z",
     "M38 32v8M22 46h32",
 )
+private val Landing = Symbol(
+    0xFF7A4E3A, 0xFFFFFFFF, 0xFFFFFFFF,
+    "M30 11l20 7-20 7z",
+    "M30 10v32M20 43c8-4 28-4 36 0",
+)
 /** A layer without a symbol of its own: the globe. */
 private val Other = Yesterday
 
@@ -325,6 +330,7 @@ private val SYMBOLS = mapOf(
     "night_lights" to NightLights,
     "clouds" to Clouds,
     "stars" to Stars,
+    "landings" to Landing,
     "aurora" to Aurora,
     "glint" to SunGlint,
     "aircraft" to Aircraft,

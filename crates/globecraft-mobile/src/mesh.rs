@@ -128,6 +128,23 @@ impl Mesh {
         (part, next)
     }
 
+    /// Triangles over shared corners, each corner in its own colour and without soft edges
+    /// (they lie side by side).
+    pub(crate) fn shaded(&mut self, corners: &[(Pos2, Rgba)], triangles: &[[u16; 3]]) {
+        if corners.is_empty() || corners.len() > MAX_PART_VERTICES {
+            return;
+        }
+        let scale = self.scale;
+        let (part, base) = self.part(corners.len());
+        for (at, colour) in corners {
+            part.positions.extend([at.x * scale, at.y * scale]);
+            part.colours.push(argb(*colour));
+        }
+        let indices = triangles.iter().flatten();
+        part.indices
+            .extend(indices.map(|corner| (base + usize::from(*corner)) as u16 as i16));
+    }
+
     /// Half the soft edge's width, points: one pixel in all.
     fn feather(&self) -> f32 {
         0.5 / self.scale.max(0.1)

@@ -2182,6 +2182,7 @@ name = "globecraft-mobile"
 version = "0.7.0"
 dependencies = [
  "emath",
+ "glam",
  "globecraft-core",
  "globecraft-data",
  "globecraft-render",

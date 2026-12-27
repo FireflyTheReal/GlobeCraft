@@ -162,6 +162,14 @@
         <item>西</item>
     </string-array>
     <string name="night_sky">星空</string>
+    <string name="other_worlds">ほかの天体</string>
+    <string name="back_to_earth">地球に戻る</string>
+    <string name="world">天体</string>
+    <string name="landing_sites">着陸地点</string>
+    <string name="day_and_night">昼と夜</string>
+    <string name="day_and_night_help">表示時刻の太陽の光で照らします。オフでは全体が明るく表示されます。</string>
+    <string name="search_world">クレーター、海、着陸地点を探す</string>
+    <string name="stars_only">星</string>
     <string name="stars_seen">見える星：%s個</string>
     <string name="no_stars">明るくて星は見えません</string>
     <string name="sky_class">%1$s、ボートル%2$d</string>
@@ -303,6 +311,16 @@
         <item>ダイモス</item>
         <item>ヒペリオン</item>
         <item>フェーベ</item>
+        <item>パン</item>
+        <item>ダフニス</item>
+        <item>アトラス</item>
+        <item>プロメテウス</item>
+        <item>パンドラ</item>
+        <item>エピメテウス</item>
+        <item>ヤヌス</item>
+        <item>テレスト</item>
+        <item>カリプソ</item>
+        <item>ヘレネ</item>
     </string-array>
     <string-array name="moon_articles">
         <item>イオ (衛星)</item>
@@ -326,5 +344,15 @@
         <item>ダイモス (衛星)</item>
         <item>ヒペリオン (衛星)</item>
         <item>フェーベ (衛星)</item>
+        <item>パン (衛星)</item>
+        <item>ダフニス (衛星)</item>
+        <item>アトラス (衛星)</item>
+        <item>プロメテウス (衛星)</item>
+        <item>パンドラ (衛星)</item>
+        <item>エピメテウス (衛星)</item>
+        <item>ヤヌス (衛星)</item>
+        <item>テレスト (衛星)</item>
+        <item>カリプソ (衛星)</item>
+        <item>ヘレネ (衛星)</item>
     </string-array>
 </resources>

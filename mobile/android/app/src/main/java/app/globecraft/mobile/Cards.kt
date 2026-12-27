@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 /** A JSON text, or null when it is missing, null or empty. */
 internal fun JSONObject.words(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 
-private fun JSONArray?.lines(): List<String> = this?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList()
+internal fun JSONArray?.lines(): List<String> = this?.let { list -> (0 until list.length()).map { list.optString(it) } } ?: emptyList()
 
 /**
  * A tap on the globe: a point of the measured line, or what stands there. On open
@@ -39,20 +39,21 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
         "plane" -> pickPlane(marker.optString("hex"))
         "info" -> marker.words("ship")?.let { pickShip(it, marker) } ?: pickInfo(marker)
         "station" -> askPasses()
+        "world" -> pickThere(marker.optInt("index"), fly = false)
         "place" -> pickPlace(marker.optString("name"), marker.words("desc"), marker.optDouble("lat"), marker.optDouble("lon"),
             kept = if (marker.isNull("mine")) null else marker.optInt("mine"))
     }
 }
 
 /** A card takes the place of the one before, whose trip and pin go. */
-private fun MainActivity.pick(card: Card, open: Boolean = false) {
+internal fun MainActivity.pick(card: Card, open: Boolean = false) {
     ui.rest()
     ui.card = card
     if (open) ui.tray = Tray.FACTS
 }
 
-private fun MainActivity.link(url: String?): Act? = url?.takeIf { it.startsWith("http") }?.let {
-    Act(getString(R.string.open_link), Icons.OUT) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
+internal fun MainActivity.link(url: String?, says: String = getString(R.string.open_link)): Act? = url?.takeIf { it.startsWith("http") }?.let {
+    Act(says, Icons.OUT) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
 }
 
 // --- Places -------------------------------------------------------------------------
@@ -62,6 +63,7 @@ internal fun MainActivity.holdGlobe(x: Float, y: Float) {
     if (ui.area != null || ui.measured != null) return
     val place = globe.call("pick", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
     feel(HapticFeedbackConstants.LONG_PRESS)
+    if (place.optBoolean("world")) return holdThere(place)
     val country = place.words("country")
     val town = place.words("town")
     val metres = if (place.isNull("elevation_m")) null else "%,d m".format(place.getDouble("elevation_m").roundToInt())

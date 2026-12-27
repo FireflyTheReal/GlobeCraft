@@ -19,7 +19,11 @@ import org.json.JSONObject
 class OverlayView(context: Context) : View(context) {
     private class Part(val positions: FloatArray, val colours: IntArray, val indices: ShortArray)
 
-    private class Name(val text: String, val kind: Int, val x: Float, val y: Float, val reach: Float)
+    private class Name(
+        val text: String, val kind: Int, val x: Float, val y: Float, val reach: Float,
+        /** Another world's: how much larger (0 to 1), slanted, picked. */
+        val larger: Float, val slanted: Boolean, val picked: Boolean,
+    )
 
     private val density = resources.displayMetrics.density
     private var parts: List<Part> = emptyList()
@@ -73,6 +77,7 @@ class OverlayView(context: Context) : View(context) {
                 name.optString("t"), name.optInt("k"),
                 name.optDouble("x").toFloat() * density, name.optDouble("y").toFloat() * density,
                 name.optDouble("r", 0.0).toFloat() * density,
+                name.optDouble("s", 0.0).toFloat(), name.optBoolean("i"), name.optBoolean("p"),
             )
         }
         val boxes = json?.optJSONArray("taken")
@@ -118,8 +123,10 @@ class OverlayView(context: Context) : View(context) {
             STATE -> { text.textSize = sp(12f); text.typeface = slanted }
             TOWN, TOWN_HELD -> { text.textSize = sp(12f); text.typeface = plain }
             PICKED -> { text.textSize = sp(13f); text.typeface = strong }
+            THERE -> { text.textSize = sp(12f + 5f * name.larger); text.typeface = if (name.picked) strong else if (name.slanted) slanted else plain }
             else -> { text.textSize = sp(11f); text.typeface = strong }
         }
+        text.color = if (name.picked) PICKED_COLOUR else Color.WHITE
         halo.textSize = text.textSize
         halo.typeface = text.typeface
         val width = text.measureText(name.text)
@@ -132,7 +139,7 @@ class OverlayView(context: Context) : View(context) {
         }
         val box = RectF(left, name.y - height / 2, left + width, name.y + height / 2)
         box.inset(-NAME_PADDING_DP * d, -NAME_PADDING_DP * d)
-        if (name.kind != PICKED && placed.any { RectF.intersects(it, box) }) return
+        if (name.kind != PICKED && !name.picked && placed.any { RectF.intersects(it, box) }) return
         placed.add(box)
         if (name.kind == TOWN) {
             canvas.drawCircle(name.x, name.y, 3.7f * d, dotEdge)
@@ -152,6 +159,10 @@ class OverlayView(context: Context) : View(context) {
         const val PICKED = 4
         /** The town one is in, its own place out of view. */
         const val TOWN_HELD = 6
+        /** A place of another world, over its middle. */
+        const val THERE = 7
+        /** Amber, as the ring round it. */
+        val PICKED_COLOUR = Color.rgb(255, 190, 60)
         const val MAX_NAMES = 500
         /** The controls' ink, let through a little: black looked cut out. */
         val HALO = Color.argb(178, 10, 17, 24)

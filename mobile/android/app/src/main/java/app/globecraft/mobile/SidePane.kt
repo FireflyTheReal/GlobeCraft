@@ -170,7 +170,7 @@ private val SETTLE = spring<Float>(dampingRatio = 0.9f, stiffness = Spring.Stiff
 @Composable
 private fun Groups(ui: ChromeState, host: ChromeHost, full: Boolean, bottom: Dp) {
     val groups = remember(ui.revision) { host.groups() }
-    val tools = remember { host.tools() }
+    val tools = remember(ui.revision) { host.tools() }
     val start = if (full) 10.dp else 8.dp
     LazyColumn(Modifier.padding(start = start, end = 4.dp).padding(vertical = 8.dp)) {
         for (group in groups) {

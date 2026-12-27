@@ -141,6 +141,8 @@ object Icons {
     /** Out of the app, to a page on the web. */
     const val OUT = "M10 5.500H4.500v14h14V14M14.500 4.500h5v5M19.500 4.500 11 13"
     const val SETTINGS = "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+    /** A world with its ring. */
+    const val WORLD = "M12 6.200a5.800 5.800 0 1 0 0 11.600 5.800 5.800 0 0 0 0-11.600zM6.500 13.900c-2.900 2-4.400 3.800-3.900 4.700.8 1.300 5.700-.7 11-4.400s8.900-7.800 8.100-9.100c-.5-.9-2.900-.4-6 1.100"
     const val MOUNTAINS = "M2.500 19 9 7.500l3.800 6.300 2.700-4.300 6 9.500zM9 7.500V2.800l3.500 1.200L9 5.200"
     /** The Plough, star to star. */
     const val DIPPER = "M2.800 6.500 7 5.500l3.700 3 3.300 3.500 6 .8-1.800 5.700-5.200-1.200 1-5.300M2.800 6.500v.01M7 5.500v.01M20 12.800v.01M18.200 18.500v.01M13 17.300v.01"
@@ -254,6 +256,11 @@ fun Modifier.roundTouch(label: String? = null, held: (() -> Unit)? = null, actio
 
 /** The touched line of a tray glows this far past its words, with round corners. */
 val LINE_INSET = 10.dp
+
+/** A touch on words over the map, which no glow surrounds. */
+fun Modifier.plainTouch(label: String? = null, action: () -> Unit) = clickable(
+    interactionSource = null, indication = null, onClickLabel = label, role = Role.Button, onClick = action,
+)
 
 fun Modifier.lineTouch(role: Role? = Role.Button, action: () -> Unit) =
     clip(RoundedCornerShape(14.dp)).clickable(role = role, onClick = action).padding(horizontal = LINE_INSET)

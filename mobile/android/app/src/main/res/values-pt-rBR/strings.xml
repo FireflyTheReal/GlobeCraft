@@ -162,6 +162,14 @@
         <item>O</item>
     </string-array>
     <string name="night_sky">Céu noturno</string>
+    <string name="other_worlds">Outros mundos</string>
+    <string name="back_to_earth">Voltar à Terra</string>
+    <string name="world">Mundo</string>
+    <string name="landing_sites">Locais de pouso</string>
+    <string name="day_and_night">Dia e noite</string>
+    <string name="day_and_night_help">O Sol o ilumina como na hora exibida; senão, tudo fica claro.</string>
+    <string name="search_world">Encontrar uma cratera, mar ou local de pouso</string>
+    <string name="stars_only">Estrelas</string>
     <string name="stars_seen">%s estrelas visíveis</string>
     <string name="no_stars">Claro demais para estrelas</string>
     <string name="sky_class">%1$s, Bortle %2$d</string>
@@ -303,6 +311,16 @@
         <item>Deimos</item>
         <item>Hipérion</item>
         <item>Febe</item>
+        <item>Pã</item>
+        <item>Dafnis</item>
+        <item>Atlas</item>
+        <item>Prometeu</item>
+        <item>Pandora</item>
+        <item>Epimeteu</item>
+        <item>Jano</item>
+        <item>Telesto</item>
+        <item>Calipso</item>
+        <item>Helena</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Io (satélite)</item>
@@ -326,5 +344,15 @@
         <item>Deimos (satélite)</item>
         <item>Hipérion (satélite)</item>
         <item>Febe (satélite)</item>
+        <item>Pã (satélite)</item>
+        <item>Dafnis (satélite)</item>
+        <item>Atlas (satélite)</item>
+        <item>Prometeu (satélite)</item>
+        <item>Pandora (satélite)</item>
+        <item>Epimeteu (satélite)</item>
+        <item>Jano (satélite)</item>
+        <item>Telesto (satélite)</item>
+        <item>Calipso (satélite)</item>
+        <item>Helena (satélite)</item>
     </string-array>
 </resources>

@@ -59,6 +59,7 @@ impl Globe {
         let Some((lat, lon, _)) = self.location else {
             return false;
         };
+        self.go_to_world(globecraft_core::body::Body::Earth.code());
         let alt = self.cam.alt.min(LOCATE_ALTITUDE_KM);
         self.fly_to(lat, lon, alt);
         self.pin = None;
@@ -68,7 +69,9 @@ impl Globe {
     /// Searches places by name; the answer arrives as a message (`{"query",…}`).
     pub fn search(&mut self, query: &str) {
         let query = query.trim();
-        if !query.is_empty() {
+        if self.away().is_some() {
+            self.search_world(query);
+        } else if !query.is_empty() {
             jobs::search(
                 &self.runtime,
                 query.to_owned(),
@@ -104,7 +107,13 @@ impl Globe {
     /// What lies under the point (`x`, `y`): `{"lat","lon","country","elevation_m"}`,
     /// or None off the globe.
     pub fn pick(&mut self, x: f32, y: f32) -> Option<String> {
+        if self.shape().is_some() {
+            return None;
+        }
         let (lat, lon) = self.placer()?.pick(pos2(x, y))?;
+        if self.world().is_some() {
+            return Some(self.world_pick(lat, lon).to_string());
+        }
         let country = self.boundaries.data.country_name_at(lat, lon, self.lang);
         let elevation = self.cache.loaded_elevation_m(lat, lon, 14);
         let local_time = self.extras.local_time(lat, lon, self.scene_unix());
@@ -539,6 +548,7 @@ impl Globe {
                     "lat": place.lat, "lon": place.lon, "mine": place.mine,
                 })
             }
+            Hit::There(index) => self.world_place(index)?,
             Hit::Pin | Hit::Me => return None,
         };
         Some(value.to_string())
@@ -556,6 +566,7 @@ impl Globe {
                 Hit::Satellite(index) => scene.satellites.as_ref()?.get(index)?.norad.clone(),
                 Hit::Mark(index) => scene.marks.get(index)?.info.title.clone(),
                 Hit::Place(index) => scene.places.get(index)?.name.clone(),
+                Hit::There(index) => index.to_string(),
                 Hit::Station | Hit::Pin | Hit::Me => return None,
             })
         };
@@ -571,6 +582,7 @@ impl Globe {
                     Hit::Station => "station",
                     Hit::Mark(_) => "dot",
                     Hit::Place(_) => "place",
+                    Hit::There(_) => "there",
                     Hit::Pin => "pin",
                     Hit::Me => "me",
                 };
@@ -588,19 +600,24 @@ impl Globe {
 
     /// A link to the view (`globecraft://view?…`) with the place in words, to share.
     pub fn share_text(&self) -> String {
+        let world = self.world_of_link();
         let link = globecraft_core::view_link::ViewLink {
             lat: self.cam.lat,
             lon: self.cam.lon,
-            altitude_km: Some(self.cam.alt),
+            altitude_km: Some(self.cam.alt * self.scale_there()),
             heading_deg: Some(self.cam.heading),
             tilt_deg: Some(self.cam.tilt),
-            basemap: Some(self.layers.basemap.code().to_owned()),
+            basemap: (world.is_none()).then(|| self.layers.basemap.code().to_owned()),
+            world,
             ..Default::default()
         };
         let place = self
-            .boundaries
-            .data
-            .country_name_at(self.cam.lat, self.cam.lon, self.lang)
+            .world_name()
+            .or_else(|| {
+                let borders = &self.boundaries.data;
+                let name = borders.country_name_at(self.cam.lat, self.cam.lon, self.lang)?;
+                Some(name.to_string())
+            })
             .map(|name| format!("{name} · "))
             .unwrap_or_default();
         format!(
@@ -617,10 +634,11 @@ impl Globe {
         let Ok(link) = globecraft_core::view_link::ViewLink::parse(text) else {
             return false;
         };
+        self.go_to_world(link.world.as_deref().unwrap_or("earth"));
         if let Some(code) = &link.basemap {
             self.set_basemap(code);
         }
-        let alt = link.altitude_km.unwrap_or(self.cam.alt);
+        let alt = (link.altitude_km).map_or(self.cam.alt, |km| km / self.scale_there());
         let flight =
             Flight::new_for_model(self.cam, link.lat, link.lon, alt, EarthModel::default())
                 .with_orientation(link.heading_deg, link.tilt_deg)

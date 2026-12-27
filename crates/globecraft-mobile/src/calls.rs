@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 28] = [
+const ONLY_ASK: [&str; 30] = [
     "article",
     "camera",
     "city_light",
@@ -47,6 +47,8 @@ const ONLY_ASK: [&str; 28] = [
     "star",
     "stop_fling",
     "view",
+    "world_card",
+    "worlds",
 ];
 
 impl Layers {
@@ -89,17 +91,17 @@ impl Globe {
         }
         let answer = match name {
             "layers" => {
-                let mut layers = self.layers().to_json();
+                let mut layers = self.earth_layers().to_json();
                 layers["credits"] = json!(self.credits());
                 layers["aircraft_error"] = json!(self.planes.error());
                 layers
             }
             "set_layers" => {
-                let now = self.layers();
+                let now = self.earth_layers();
                 if let Some(code) = args.get("basemap").and_then(Value::as_str) {
                     self.set_basemap(code);
                 }
-                self.set_layers(Layers {
+                self.set_earth_layers(Layers {
                     relief: flag(&args, "relief", now.relief),
                     borders: flag(&args, "borders", now.borders),
                     labels: flag(&args, "labels", now.labels),
@@ -112,9 +114,9 @@ impl Globe {
                     radar: flag(&args, "radar", now.radar),
                     buildings: flag(&args, "buildings", now.buildings),
                     trees: flag(&args, "trees", now.trees),
-                    ..self.layers()
+                    ..self.earth_layers()
                 });
-                let mut layers = self.layers().to_json();
+                let mut layers = self.earth_layers().to_json();
                 layers["credits"] = json!(self.credits());
                 layers
             }
@@ -127,7 +129,8 @@ impl Globe {
                 let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {
                     return None;
                 };
-                self.fly_to(lat, lon, number(&args, "alt").unwrap_or(self.cam.alt));
+                let alt = number(&args, "alt").map(|km| km / self.scale_there());
+                self.fly_to(lat, lon, alt.unwrap_or(self.cam.alt));
                 return None;
             }
             "set_pin" => {
@@ -156,7 +159,7 @@ impl Globe {
             "camera" => json!({
                 "lat": self.cam.lat,
                 "lon": self.cam.lon,
-                "alt": self.looking_from_km().unwrap_or(self.cam.alt),
+                "alt": self.looking_from_km().unwrap_or(self.cam.alt) * self.scale_there(),
                 "heading": self.heading(),
                 "tilt": self.cam.view_tilt(),
             }),
@@ -315,7 +318,7 @@ impl Globe {
             "measure_mark" => return self.measure_mark(number(&args, "share").unwrap_or(0.0)),
             "view" => return Some(self.view_json()),
             "set_alt" => {
-                self.set_altitude(number(&args, "km").unwrap_or(0.0));
+                self.set_altitude(number(&args, "km").unwrap_or(0.0) / self.scale_there());
                 return None;
             }
             "slide_time" => {
@@ -414,6 +417,14 @@ impl Globe {
             "sight" => {
                 self.set_sight(flag(&args, "on", true));
                 return None;
+            }
+            "worlds" => self.worlds_json(),
+            "world" => json!({ "ok": self.go_to_world(text(&args, "id")) }),
+            "world_layers" => self.world_layers(&args),
+            "world_card" => self.world_facts()?,
+            "world_place" => {
+                let index = number(&args, "index").filter(|n| *n >= 0.0);
+                self.go_to_place(index.map(|n| n as usize), flag(&args, "fly", true))?
             }
             "stats" => return Some(self.stats()),
             "log" => return Some(Self::log_tail()),

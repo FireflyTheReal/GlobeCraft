@@ -201,6 +201,7 @@ internal fun MainActivity.showPlaces(places: JSONArray, tours: JSONArray?) {
             globe.call("clear_pin")
         })
     }
+    leaveWorld()
     places.optJSONObject(0)?.let { first ->
         globe.call("fly_to", "lat" to first.getDouble("lat"), "lon" to first.getDouble("lon"), "alt" to 50.0)
         globe.call("clear_pin")

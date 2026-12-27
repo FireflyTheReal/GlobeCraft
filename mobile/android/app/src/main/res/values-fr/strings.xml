@@ -162,6 +162,14 @@
         <item>O</item>
     </string-array>
     <string name="night_sky">Ciel nocturne</string>
+    <string name="other_worlds">Autres mondes</string>
+    <string name="back_to_earth">Retour à la Terre</string>
+    <string name="world">Monde</string>
+    <string name="landing_sites">Sites d’atterrissage</string>
+    <string name="day_and_night">Jour et nuit</string>
+    <string name="day_and_night_help">Le Soleil l’éclaire comme à l’heure affichée ; sinon tout est clair.</string>
+    <string name="search_world">Trouver un cratère, une mer ou un site</string>
+    <string name="stars_only">Étoiles</string>
     <string name="stars_seen">%s étoiles visibles</string>
     <string name="no_stars">Trop clair pour les étoiles</string>
     <string name="sky_class">%1$s, Bortle %2$d</string>
@@ -303,6 +311,16 @@
         <item>Déimos</item>
         <item>Hypérion</item>
         <item>Phœbé</item>
+        <item>Pan</item>
+        <item>Daphnis</item>
+        <item>Atlas</item>
+        <item>Prométhée</item>
+        <item>Pandore</item>
+        <item>Épiméthée</item>
+        <item>Janus</item>
+        <item>Télesto</item>
+        <item>Calypso</item>
+        <item>Hélène</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Io (lune)</item>
@@ -326,5 +344,15 @@
         <item>Déimos (lune)</item>
         <item>Hypérion (lune)</item>
         <item>Phœbé (lune)</item>
+        <item>Pan (lune)</item>
+        <item>Daphnis (lune)</item>
+        <item>Atlas (lune)</item>
+        <item>Prométhée (lune)</item>
+        <item>Pandore (lune)</item>
+        <item>Épiméthée (lune)</item>
+        <item>Janus (lune)</item>
+        <item>Télesto (lune)</item>
+        <item>Calypso (lune)</item>
+        <item>Hélène (lune)</item>
     </string-array>
 </resources>

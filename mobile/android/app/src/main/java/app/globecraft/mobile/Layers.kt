@@ -33,6 +33,7 @@ private fun paneGroup(id: String, group: String) = when {
 internal fun MainActivity.layersNow() = globe.call("layers")?.let { JSONObject(it) } ?: JSONObject()
 
 internal fun MainActivity.layerGroups(): List<LayerGroup> {
+    ui.away?.let { return worldLayers(it) }
     val now = layersNow()
     fun own(list: List<Pair<String, Int>>) = list.map { (key, label) ->
         val help = if (key == "aircraft" && now.optBoolean(key)) now.words("aircraft_error") else null
@@ -88,6 +89,7 @@ internal fun MainActivity.restoreLayers() {
         if (!layers.has("trees")) layers.put("trees", layers.optBoolean("buildings"))
         GlobeNative.call(globe.handle, "set_layers", layers.toString())
     }
+    restoreWorldLayers()
     prefs().getStringSet("extras", emptySet())?.forEach { globe.call("set_extra", "id" to it, "on" to true) }
     prefs().getString("wayback", null)?.toIntOrNull()?.let { globe.call("set_wayback", "index" to it) }
     prefs().getInt("field_of_view", 0).takeIf { it > 0 }?.let { globe.call("field_of_view", "deg" to it) }

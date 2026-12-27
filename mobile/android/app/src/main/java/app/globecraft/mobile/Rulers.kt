@@ -59,6 +59,8 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -158,7 +160,10 @@ fun TimeRuler(ui: ChromeState, host: ChromeHost, modifier: Modifier, lat: Double
         val zone = ZoneId.systemDefault()
         val first = at - middle / hourPx * HOUR
         val last = at + middle / hourPx * HOUR
-        if (trip == null) {
+        if (trip == null && ui.away != null) {
+            // Another world's days are its own: no band of light.
+            band(first, last, Night)
+        } else if (trip == null) {
             // The light at the place: where the globe is looked at.
             var from = floor(first / LIGHT_STEP) * LIGHT_STEP
             while (from < last) {
@@ -257,8 +262,16 @@ private const val HEIGHT_GLIDE = 0.5f
 /** The height scale's ends, km: past the camera's own reach either way. */
 private const val HIGHEST_KM = 30_000.0
 private const val LOWEST_KM = 0.05
-private val MARKS = listOf(10_000.0, 1_000.0, 100.0, 10.0, 1.0, 0.1)
-private fun markText(km: Double) = if (km < 1) "%.1f".format(km) else "%,d".format(km.roundToInt())
+/** The camera's own reach: Saturn is seen with its rings from there. */
+private const val FARTHEST_KM = 50_000.0
+private fun markText(km: Double) = when {
+    km < 0.05 -> "${(km * 1000).roundToInt()} m"
+    km < 1 -> "%.1f".format(km)
+    else -> "%,d".format(km.roundToInt())
+}
+/** The powers of ten between two heights, the highest first. */
+private fun marks(lowest: Double, highest: Double) =
+    generateSequence(10.0.pow(floor(log10(highest * 1.001)))) { it / 10 }.takeWhile { it > lowest }.toList()
 
 fun heightText(km: Double): String = when {
     km >= 1_000 -> "%,d km".format((km / 10).roundToInt() * 10)
@@ -276,10 +289,14 @@ fun HeightBar(ui: ChromeState, host: ChromeHost, tall: Dp, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val pad = 20.dp
-    val perPx = with(density) { ln(HIGHEST_KM / LOWEST_KM) / (tall - pad * 2).toPx() }
+    // Another world is drawn as large as the Earth, its heights are its own.
+    val scale = ui.away?.scale ?: 1.0
+    val (lowest, highest) = LOWEST_KM * scale to (if (ui.away == null) HIGHEST_KM else FARTHEST_KM) * scale
+    val marks = remember(scale) { marks(lowest, highest) }
+    val perPx = with(density) { ln(highest / lowest) / (tall - pad * 2).toPx() }
     val slide = rememberScrollableState { delta ->
         val before = ui.height
-        host.setHeight((before * exp(-delta * perPx)).coerceIn(LOWEST_KM, HIGHEST_KM))
+        host.setHeight((before * exp(-delta * perPx)).coerceIn(lowest, highest))
         // Held back by the camera's limits: the glide stops there.
         (ln(before / ui.height) / perPx).toFloat()
     }
@@ -291,24 +308,24 @@ fun HeightBar(ui: ChromeState, host: ChromeHost, tall: Dp, modifier: Modifier) {
             .scrollable(slide, Orientation.Vertical, flingBehavior = rememberGlide(HEIGHT_GLIDE)),
     ) {
         val (top, bottom) = pad.toPx() to size.height - pad.toPx()
-        fun y(km: Double) = (top + ln(HIGHEST_KM / km) / perPx).toFloat().coerceIn(top, bottom)
+        fun y(km: Double) = (top + ln(highest / km) / perPx).toFloat().coerceIn(top, bottom)
         val flag = y(ui.height)
         val edge = size.width - 0.75.dp.toPx()
         // One path for the edge and all its marks: the shade under them is one, too.
-        val scale = Path().apply { moveTo(edge, top); lineTo(edge, bottom) }
+        val line = Path().apply { moveTo(edge, top); lineTo(edge, bottom) }
         fun mark(km: Double, long: Dp) {
-            if (km > HIGHEST_KM) return
-            scale.moveTo(size.width - long.toPx(), y(km))
-            scale.lineTo(edge, y(km))
+            if (km > highest) return
+            line.moveTo(size.width - long.toPx(), y(km))
+            line.lineTo(edge, y(km))
         }
-        for (km in MARKS) {
+        for (km in marks) {
             mark(km, 14.dp)
             mark(km * 2, 7.dp)
             mark(km * 5, 7.dp)
         }
-        drawPath(scale, ShadeOnMap.copy(alpha = 0.35f), style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(scale, Light.copy(alpha = 0.9f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        for (km in MARKS) {
+        drawPath(line, ShadeOnMap.copy(alpha = 0.35f), style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(line, Light.copy(alpha = 0.9f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        for (km in marks) {
             if (abs(y(km) - flag) < 28.dp.toPx()) continue
             val text = measurer.measure(markText(km), words(14.sp, weight = FontWeight.Medium, shadow = OnMap))
             drawText(text, topLeft = Offset(size.width - 22.dp.toPx() - text.size.width, y(km) - text.size.height / 2))

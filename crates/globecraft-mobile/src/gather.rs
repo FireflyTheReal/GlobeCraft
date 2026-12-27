@@ -108,6 +108,23 @@ impl Globe {
 
     /// Gathers the scene anew, for the frames to come.
     pub(crate) fn gather(&mut self) -> Arc<Scene> {
+        let scene = Arc::new(match self.seen_world() {
+            Some(world) => Scene {
+                view: Some(self.rect()),
+                scale: self.scale,
+                lang: Some(self.lang),
+                relief: self.layers.relief.then_some(self.exaggeration),
+                world: Some(world),
+                ..Scene::default()
+            },
+            None => self.scene_on_earth(),
+        });
+        *self.scene.lock().unwrap_or_else(PoisonError::into_inner) = scene.clone();
+        self.gathered = Some(Instant::now());
+        scene
+    }
+
+    fn scene_on_earth(&mut self) -> Scene {
         let (unix, now) = (self.scene_unix(), Self::now_unix());
         let picked_plane = self.picked_plane();
         let mut air = self.flight_paths(picked_plane.as_ref().map(|plane| &plane.at));
@@ -127,7 +144,7 @@ impl Globe {
         };
         let mut places = named(false, &self.places);
         places.extend(named(true, &self.my_places));
-        let scene = Arc::new(Scene {
+        Scene {
             view: Some(self.rect()),
             scale: self.scale,
             lang: Some(self.lang),
@@ -153,10 +170,8 @@ impl Globe {
             places,
             ruler: self.ruler.points().copied().collect(),
             profile_mark: self.profile_mark,
-        });
-        *self.scene.lock().unwrap_or_else(PoisonError::into_inner) = scene.clone();
-        self.gathered = Some(Instant::now());
-        scene
+            world: None,
+        }
     }
 
     /// Whether the scene is too old for the next frame.
@@ -183,20 +198,37 @@ impl Globe {
     /// The names over the frame shown, the most important first, for the host to write:
     /// `{"taken":[[x0,y0,x1,y1]],"names":[{"x","y","k","t","r"?}]}` in points. `k`: 0
     /// country, 1 state, 2 town (with its dot), 3 beside a symbol (`r` from its middle),
-    /// 4 the same for what is picked, 5 centred, 6 a town held in view away from its place.
+    /// 4 the same for what is picked, 5 centred, 6 a town held in view away from its place,
+    /// 7 on another world's ground (`s` how much larger, 0 to 1; `i` slanted; `p` picked).
     pub fn names_json(&self) -> String {
         use crate::scene::Hand;
         let craft = |name: &scene::Name| {
+            if let Hand::There {
+                plain,
+                larger,
+                picked,
+            } = name.hand
+            {
+                return serde_json::json!({
+                    "x": name.x, "y": name.y, "k": 7, "t": name.text,
+                    "s": larger, "i": plain, "p": picked,
+                });
+            }
             let (kind, reach) = match name.hand {
                 Hand::Beside(reach) => (3, reach),
                 Hand::Picked(reach) => (4, reach),
-                Hand::Centred => (5, 0.0),
+                Hand::Centred | Hand::There { .. } => (5, 0.0),
             };
             serde_json::json!({
                 "x": name.x, "y": name.y, "k": kind, "t": name.text, "r": reach,
             })
         };
-        let picked = |name: &&scene::Name| matches!(name.hand, Hand::Picked(_));
+        let picked = |name: &&scene::Name| {
+            matches!(
+                name.hand,
+                Hand::Picked(_) | Hand::There { picked: true, .. }
+            )
+        };
         let names = &self.drawn.names;
         let list: Vec<serde_json::Value> = names
             .iter()

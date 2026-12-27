@@ -24,6 +24,7 @@ globecraft-core.workspace = true
 globecraft-data = { workspace = true, features = ["live"] }
 globecraft-render = { workspace = true, features = ["gpu"] }
 emath.workspace = true
+glam.workspace = true
 image.workspace = true
 serde_json.workspace = true
 

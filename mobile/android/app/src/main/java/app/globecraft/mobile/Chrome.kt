@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -31,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,11 +67,11 @@ class Layer(val id: String, val name: String, val help: String?, val on: Boolean
 
 class LayerGroup(val key: String, val name: String, val layers: List<Layer>)
 
-/** A place a search found. */
-class Found(val name: String, val lat: Double, val lon: Double, val alt: Double)
+/** A place a search found; [there]: its number among another world's places. */
+class Found(val name: String, val lat: Double, val lon: Double, val alt: Double, val there: Int? = null)
 
-/** Something of the app that search finds by name; [state] when it is a switch. */
-class Command(val label: String, val state: (() -> Boolean)? = null, val run: (Boolean) -> Unit)
+/** Something of the app that search finds by name; [state] when it is a switch, [kind] when no tool either. */
+class Command(val label: String, val state: (() -> Boolean)? = null, val kind: String? = null, val run: (Boolean) -> Unit)
 
 /** What is picked on the globe: a place, a ship, an aircraft, a point of a feed. */
 class Card(
@@ -96,6 +99,8 @@ sealed interface Line {
         val say: ((Float) -> String)? = null, val set: (Float) -> Unit,
     ) : Line
     class Choice(val options: List<String>, val chosen: Int, val set: (Int) -> Unit) : Line
+    /** Short names side by side; [chosen] is -1 when none is. */
+    class Several(val acts: List<Act>, val chosen: Int) : Line
 }
 
 /** [back]: to the page it was opened from, if one. */
@@ -169,6 +174,10 @@ class ChromeState {
     /** The night sky, while it is open over everything. */
     var night by mutableStateOf<NightState?>(null)
     var place by mutableStateOf("")
+    /** The Earth is seen whole. */
+    var whole by mutableStateOf(false)
+    /** Another world instead of the Earth. */
+    var away by mutableStateOf<Away?>(null)
     /** What is loading or wrong, under the place's name. */
     var note by mutableStateOf<String?>(null)
     var credits by mutableStateOf("")
@@ -217,6 +226,8 @@ interface ChromeHost {
     fun saveArea()
     fun setAreaBuildings(on: Boolean)
     fun showCredits()
+    fun openWorlds()
+    fun backToEarth()
 }
 
 /** The pill's width at most, upright and lying. */
@@ -239,7 +250,7 @@ fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, 
         val trayMax = if (lying) maxHeight - 130.dp else maxHeight * 0.62f
         ui.area?.let { AreaFrame(it, host, DpSize(maxWidth, maxHeight)) }
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Title(ui, Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = if (lying) 10.dp else 12.dp, end = 120.dp).keptClear(ui, "title"))
+            Title(ui, host, Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = if (lying) 4.dp else 6.dp, end = 120.dp).keptClear(ui, "title"))
             val barTop = if (lying) 52.dp else 72.dp
             AnimatedVisibility(
                 // Tall trays would cover half the scale.
@@ -267,7 +278,8 @@ fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, 
             )
         }
         SidePane(ui, host, maxWidth, lying)
-        // Back closes the last thing opened.
+        // Back closes the last thing opened, and at last leaves another world.
+        BackHandler(enabled = ui.away != null) { host.backToEarth() }
         BackHandler(enabled = ui.area != null) { host.setArea(null) }
         BackHandler(enabled = ui.measured != null) { host.endMeasure() }
         BackHandler(enabled = ui.card != null) { host.letGo() }
@@ -283,10 +295,28 @@ fun Modifier.keptClear(ui: ChromeState, key: String) = onGloballyPositioned {
     ui.taken[key] = android.graphics.RectF(at.left, at.top, at.right, at.bottom)
 }
 
-/** The name of the place looked at; under it what loads or is wrong. */
+/**
+ * The name of the place looked at; under it what loads or is wrong. The whole Earth's and
+ * another world's name opens the list of worlds, and from another one leads a way back.
+ */
 @Composable
-private fun Title(ui: ChromeState, modifier: Modifier) = Column(modifier) {
-    Words(ui.place, 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
+private fun Title(ui: ChromeState, host: ChromeHost, modifier: Modifier) = Column(modifier) {
+    val leads = ui.whole || ui.away != null
+    val label = stringResource(R.string.other_worlds)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = if (!leads) Modifier.heightIn(min = 44.dp) else Modifier.heightIn(min = 48.dp).plainTouch(label) { host.openWorlds() },
+    ) {
+        Words(ui.place, 26.sp, weight = FontWeight.SemiBold, shadow = OnMap)
+        if (leads) Box(Modifier.padding(start = 4.dp, top = 4.dp).rotate(90f)) { MapIcon(Icons.ON) }
+    }
+    if (ui.away != null) Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.offset(x = (-6).dp, y = (-8).dp).height(48.dp).plainTouch { host.backToEarth() },
+    ) {
+        MapIcon(Icons.BACK)
+        Words(stringResource(R.string.back_to_earth), 17.sp, weight = FontWeight.Medium, shadow = OnMap)
+    }
     ui.note?.let { Words(it, 16.sp, weight = FontWeight.Medium, lines = 2, shadow = OnMap, modifier = Modifier.padding(top = 2.dp)) }
 }
 
@@ -297,9 +327,9 @@ private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
     val button = with(LocalDensity.current) { MAP_BUTTON.toPx() }
     val chosen = ui.quick.withIndex().filter { it.value != null }
     // A tall card covers the place of the quick buttons: they make way.
-    val room = top + button * (if (lying) 1 else 2 + chosen.size) <= ui.panelTop
+    val room = top + button * (if (lying) 1 else (if (ui.away == null) 2 else 1) + chosen.size) <= ui.panelTop
     val buttons = @Composable {
-        MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
+        if (ui.away == null) MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
         MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
         for ((place, quick) in chosen) AnimatedVisibility(visible = room, enter = fadeIn(), exit = fadeOut()) {
             QuickButton(quick!!) { host.chooseQuick(place) }

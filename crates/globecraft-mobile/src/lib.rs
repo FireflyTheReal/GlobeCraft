@@ -16,7 +16,7 @@ use globecraft_core::{
     earth_model::EarthModel,
     flight::Flight,
     language::{Lang, LanguagePreference},
-    math::{ll_to_v3, subsolar, wrap_lon},
+    math::{ll_to_v3, wrap_lon},
     placemark::Placemark,
 };
 use globecraft_data::{
@@ -71,6 +71,7 @@ mod sky;
 mod vectors;
 mod view;
 pub mod wind;
+mod worlds;
 
 pub use night::{close_up, faint_stars, night_sky};
 pub use overlays::OverlayFrame;
@@ -357,6 +358,8 @@ pub struct Globe {
     location: Option<(f64, f64, f64)>,
     /// A dropped pin (search result or a tapped place).
     pin: Option<(f64, f64)>,
+    /// The Moon, Mars and the others instead of the Earth.
+    worlds: worlds::Worlds,
     /// Places opened from KML files (this session only).
     places: Vec<Placemark>,
     /// The user's own places, kept in `my-places.kml` in the app's folder.
@@ -589,6 +592,8 @@ impl Globe {
             },
         )?;
         let boundaries = overlays::Boundaries::start(&runtime)?;
+        // The app may have ended on another world and begin anew in the same process.
+        globecraft_core::body::show(globecraft_core::body::Body::Earth);
         let planes = planes::Planes::new(&runtime);
         let lang = LanguagePreference::System.resolve(language);
         globecraft_data::map_names::set_language(lang);
@@ -660,6 +665,7 @@ impl Globe {
             metered: true,
             location: None,
             pin: None,
+            worlds: worlds::Worlds::default(),
             places: Vec::new(),
             my_places,
             app_dir,
@@ -923,9 +929,9 @@ impl Globe {
     }
 
     pub fn set_relief(&mut self, on: bool) {
-        self.set_layers(Layers {
+        self.set_earth_layers(Layers {
             relief: on,
-            ..self.layers
+            ..self.earth_layers()
         });
     }
 
@@ -935,9 +941,9 @@ impl Globe {
         else {
             return false;
         };
-        self.set_layers(Layers {
+        self.set_earth_layers(Layers {
             basemap,
-            ..self.layers
+            ..self.earth_layers()
         });
         true
     }
@@ -954,6 +960,9 @@ impl Globe {
 
     /// The credits of what the globe shows, one source per line.
     pub fn credits(&self) -> String {
+        if let Some(credits) = self.world_credits() {
+            return credits;
+        }
         let mut lines = vec![self.layers.basemap.source().attribution.clone()];
         if self.layers.relief {
             lines.push(Provider::TerrainDem.source().attribution.clone());
@@ -1048,21 +1057,22 @@ impl Globe {
     }
 
     fn config(&self, width: usize, height: usize, lod_scale: f32, unix: f64) -> RenderCfg {
-        let (lat, lon) = subsolar(unix);
+        let (lat, lon) = self.subsolar(unix);
         let date = globecraft_core::time::date_utc(unix);
+        let on_earth = self.away().is_none();
         RenderCfg {
             sky: None,
             provider: self.layers.basemap,
             terrain: self.layers.relief.then(|| {
                 TerrainCfg::new(
                     self.exaggeration,
-                    globecraft_render::relief_fade(self.cam.alt, true),
+                    globecraft_render::relief_fade(self.relief_altitude_km(), true),
                 )
             }),
             rel: self.release(),
             grid: self.grid,
             grid_step: globecraft_render::grid_step(self.cam.alt, width, height),
-            atmo: self.atmosphere,
+            atmo: self.atmosphere && on_earth,
             sun: self.layers.sunlight.then(|| ll_to_v3(lat, lon)),
             lod_scale,
             level_blend: true,
@@ -1071,11 +1081,7 @@ impl Globe {
                 .layers
                 .night_lights
                 .then(|| Provider::NightLights.source().edition_for(&date)),
-            stars: self
-                .layers
-                .stars
-                .then(|| globecraft_core::celestial::CelestialFrame::at_unix(unix).ok())
-                .flatten(),
+            stars: self.layers.stars.then(|| self.stars_over(unix)).flatten(),
             // Sky pixels carry the air's glow over transparency, drawn over the hosts'
             // black (Android's surface, iOS's `backgroundColor`): the same picture,
             // but the GPU draws it. Without, the CPU drew every sky pixel after the
@@ -1087,25 +1093,23 @@ impl Globe {
                 .layers
                 .sunlight
                 .then(|| {
-                    self.extras
-                        .is_on("glint")
-                        .then(|| self.maps.water().cloned())
+                    (on_earth && self.extras.is_on("glint")).then(|| self.maps.water().cloned())
                 })
                 .flatten()
                 .flatten(),
             aurora: self
                 .extras
                 .aurora()
+                .filter(|_| on_earth)
                 .map(|grid| globecraft_render::aurora::AuroraCfg { grid, opacity: 1.0 }),
             // Earth Yesterday's caps: the same day's MODIS past the Mercator limit.
-            polar_day: self
-                .extras
-                .is_on(&format!("lib:{YESTERDAY_PRESET}"))
-                .then(|| {
+            polar_day: (on_earth && self.extras.is_on(&format!("lib:{YESTERDAY_PRESET}"))).then(
+                || {
                     globecraft_data::tiles::source::daily_edition(
                         unix - globecraft_core::time::DAY_SECS,
                     )
-                }),
+                },
+            ),
             map_texel_px: self.scale,
             ..RenderCfg::plain(self.layers.basemap)
         }
@@ -1120,6 +1124,9 @@ impl Globe {
     ) -> Vec<globecraft_render::screen_raster::RasterJob> {
         use globecraft_render::screen_raster::{RasterData, RasterJob};
         let mut jobs = Vec::new();
+        if self.away().is_some() {
+            return jobs;
+        }
         // The weather's colours, the library's web maps, then the radar.
         for (data, sample) in self.extras.weather() {
             jobs.push(RasterJob {
@@ -1183,7 +1190,9 @@ impl Globe {
     /// The imagery release drawn: Wayback's chosen one (by its index), else the
     /// newest.
     fn release(&self) -> u16 {
-        if self.layers.basemap == Provider::Wayback {
+        if let Some(world) = self.world() {
+            world.index()
+        } else if self.layers.basemap == Provider::Wayback {
             self.wayback_index.min(u16::MAX as usize) as u16
         } else {
             0
@@ -1197,7 +1206,7 @@ impl Globe {
             return None;
         }
         let light = if self.layers.sunlight {
-            let (lat, lon) = subsolar(unix);
+            let (lat, lon) = self.subsolar(unix);
             CloudLight::Sun(ll_to_v3(lat, lon))
         } else {
             CloudLight::Even
@@ -1230,7 +1239,7 @@ impl Globe {
         if !(layers.borders || layers.labels) {
             return None;
         }
-        let sun = subsolar(unix);
+        let sun = self.subsolar(unix);
         Some(OverlayInput {
             view: OverlayView {
                 basis,
@@ -1347,7 +1356,7 @@ impl Globe {
                 shown: self.layers.radar,
                 time: offset.then(|| self.scene_unix()),
             },
-            self.extras.is_on("glint") && self.layers.sunlight,
+            self.away().is_none() && self.extras.is_on("glint") && self.layers.sunlight,
             || {},
         );
         let generation = self.maps.generation();
@@ -1569,7 +1578,7 @@ impl Globe {
 
     /// Whether anything shown moves or loads by itself: the hosts look again on a timer.
     pub fn live(&self) -> bool {
-        self.extras.live()
+        self.away().is_none() && self.extras.live()
     }
 
     /// Moves the wind's particles on (the host asks some thirty times a second while
@@ -1644,7 +1653,7 @@ impl Globe {
 
     /// Whether the wind's layer is on (the host then asks for strokes on a timer).
     pub fn wind_on(&self) -> bool {
-        self.extras.is_on("wind")
+        self.away().is_none() && self.extras.is_on("wind")
     }
 
     /// Collects background answers into `messages`.
@@ -1774,11 +1783,13 @@ impl Globe {
             self.changed = true;
         }
         self.update_clouds();
-        let date = globecraft_data::user_data::day_before(self.scene_unix());
-        let unix = self.scene_unix();
-        self.extras
-            .update(&self.runtime, &self.cam, unix, &date, self.metered);
-        self.extras.update_ship(&self.runtime);
+        if self.away().is_none() {
+            let unix = self.scene_unix();
+            let date = globecraft_data::user_data::day_before(unix);
+            self.extras
+                .update(&self.runtime, &self.cam, unix, &date, self.metered);
+            self.extras.update_ship(&self.runtime);
+        }
         self.update_picked_flight();
         let revision = self.extras.frame_revision();
         if revision != self.extras_revision {
@@ -1790,8 +1801,13 @@ impl Globe {
         if self.station.take_arrival() {
             self.changed = true;
         }
-        self.overview.pump(&self.cache, self.metered);
-        self.tend_areas();
+        if self.away().is_none() {
+            self.overview.pump(&self.cache, self.metered);
+            self.tend_areas();
+        }
+        if self.shape().is_some() {
+            return self.tick_shape();
+        }
         let settled = self.motion_frame && !self.moving(now);
         if self.changed || settled || self.tiles_arrived.swap(false, Ordering::AcqRel) {
             if self.scene_is_old() {
@@ -1841,7 +1857,7 @@ impl Globe {
     /// wanted, tiles or data are still downloading, or a flight is under way.
     pub fn busy(&self) -> bool {
         self.changed
-            || (!self.metered && self.extras.ships_loading())
+            || (!self.metered && self.away().is_none() && self.extras.ships_loading())
             || self.motion_frame
             || self.flight.is_some()
             || self.levelling()

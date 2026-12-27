@@ -59,6 +59,7 @@ internal fun MainActivity.quickChoices(): List<Quick> {
         extra("lib:light_pollution", R.string.light_pollution, QuickIcon(DOME, "M2.500 19a9.500 9.500 0 0 1 19 0z")),
         extra("ships", R.string.ships, QuickIcon(SHIP, SHIP)),
         Quick("measure", getString(R.string.measure), QuickIcon(Icons.RULER)) { startMeasure() },
+        Quick("worlds", getString(R.string.other_worlds), QuickIcon(Icons.WORLD)) { openWorlds() },
     )
 }
 
@@ -67,7 +68,7 @@ private fun MainActivity.quickIds() =
 
 /** The chosen ones, read anew as the layers change. */
 internal fun MainActivity.refreshQuick() {
-    val all = quickChoices().associateBy { it.id }
+    val all = (ui.away?.let(::quickThere) ?: quickChoices()).associateBy { it.id }
     ui.quick = quickIds().map { all[it] }
 }
 

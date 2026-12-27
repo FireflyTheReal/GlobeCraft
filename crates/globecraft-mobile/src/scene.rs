@@ -24,6 +24,8 @@ use globecraft_render::{
 };
 use std::sync::Arc;
 
+pub(crate) mod world;
+
 pub(crate) const KM_PER_FOOT: f64 = crate::flights::KM_PER_FOOT;
 /// Farther out than this the relief moves nothing by a point.
 pub(crate) const RELIEF_MATTERS_BELOW_KM: f64 = 2_000.0;
@@ -185,6 +187,8 @@ pub(crate) struct Scene {
     pub(crate) places: Vec<Named>,
     pub(crate) ruler: Vec<(f64, f64)>,
     pub(crate) profile_mark: Option<(f64, f64)>,
+    /// Another world instead of the Earth: then nothing else is drawn.
+    pub(crate) world: Option<world::Seen>,
 }
 
 /// What stands at a point of the frame, by its index in the scene's list.
@@ -198,6 +202,8 @@ pub(crate) enum Hit {
     Station,
     Mark(usize),
     Place(usize),
+    /// A place of another world.
+    There(usize),
     Pin,
     Me,
 }
@@ -211,6 +217,13 @@ pub enum Hand {
     Picked(f32),
     /// Centred on its place.
     Centred,
+    /// A place of another world, over its middle: seas and plains slanted, `larger` from 0
+    /// to 1 with its size on the screen.
+    There {
+        plain: bool,
+        larger: f32,
+        picked: bool,
+    },
 }
 
 pub struct Name {
@@ -351,6 +364,10 @@ pub(crate) fn draw(
             ..Drawn::default()
         },
     };
+    if let Some(world) = &scene.world {
+        painter.world(world);
+        return painter.out;
+    }
     painter.zones();
     if let Some(borders) = borders {
         painter.borders(borders);
@@ -764,9 +781,13 @@ impl Painter<'_> {
             self.out.mesh.disc(at, 6.5, opaque(BLUE));
             self.out.hits.push((at, Hit::Me));
         }
-        if let Some((lat, lon)) = scene.pin
-            && let Some(at) = self.on.seen(self.on.on_ground(lat, lon))
-        {
+        if let Some((lat, lon)) = scene.pin {
+            self.pin(lat, lon);
+        }
+    }
+
+    fn pin(&mut self, lat: f64, lon: f64) {
+        if let Some(at) = self.on.seen(self.on.on_ground(lat, lon)) {
             for (grow, colour) in [(1.0, INK), (0.0, AMBER)] {
                 self.out.mesh.fill(&pin(at, grow), colour);
             }

@@ -36,7 +36,7 @@ fun halfArcmin(body: Int, km: Float) = Math.toDegrees(asin((RADII_KM[body] / km)
 fun planetOf(moon: Int) = when { moon < 4 -> JUPITER; moon < 11 -> SATURN; moon < 16 -> 7; moon == 16 -> NEPTUNE; moon < 19 -> 4; else -> SATURN }
 
 /** How far each moon of the table gets from its planet at most, minutes of arc. */
-val MOON_REACH = floatArrayOf(2.3f, 3.7f, 6f, 10.5f, 0.5f, 0.6f, 0.75f, 1f, 1.4f, 3.3f, 9.6f, 0.17f, 0.25f, 0.34f, 0.56f, 0.75f, 0.28f, 0.58f, 1.45f, 4.5f, 41f)
+val MOON_REACH = floatArrayOf(2.3f, 3.7f, 6f, 10.5f, 0.5f, 0.6f, 0.75f, 1f, 1.4f, 3.3f, 9.6f, 0.17f, 0.25f, 0.34f, 0.56f, 0.75f, 0.28f, 0.58f, 1.45f, 4.5f, 41f, 0.36f, 0.37f, 0.37f, 0.38f, 0.39f, 0.41f, 0.41f, 0.8f, 0.8f, 1.02f)
 
 /** A body's disc, north up, and its moons, as they were [at] (Unix seconds). */
 class Disc(told: IntArray, val at: Double) {

@@ -216,6 +216,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     }
 
     internal fun goTo(lat: Double, lon: Double, km: Double) {
+        leaveWorld()
         globe.call("fly_to", "lat" to lat, "lon" to lon, "alt" to km)
         following = null
         wake()
@@ -274,7 +275,15 @@ class MainActivity : ComponentActivity(), ChromeHost {
     /** The place's name at the top, and under it what loads, saves or is wrong. */
     internal fun tellNote() {
         val view = globe.call("view")?.let { JSONObject(it) } ?: return
-        ui.place = if (view.optBoolean("earth")) getString(R.string.earth) else view.words("name") ?: ""
+        ui.whole = view.optBoolean("earth")
+        ui.place = if (ui.whole) getString(R.string.earth) else view.words("name") ?: ""
+        // A link may have led to another world, or My Location back from it.
+        val world = view.words("world")
+        if (world != ui.away?.id) {
+            ui.away = world?.let { Away(it, view.optDouble("scale", 1.0)) }
+            readCamera()
+            layersChanged()
+        }
         val saving = globe.call("download_status")?.let { JSONObject(it) }
         ui.download = saving?.let { Download(it.optInt("done"), it.optInt("total"), it.optBoolean("metered")) }
         val download = ui.download
@@ -315,12 +324,16 @@ class MainActivity : ComponentActivity(), ChromeHost {
         val results = answer.optJSONArray("results") ?: JSONArray()
         ui.found = (0 until results.length()).map { n ->
             val r = results.getJSONObject(n)
-            Found(r.getString("name"), r.getDouble("lat"), r.getDouble("lon"), r.getDouble("alt"))
+            Found(
+                r.getString("name"), r.getDouble("lat"), r.getDouble("lon"), r.getDouble("alt"),
+                if (r.has("place")) r.getInt("place") else null,
+            )
         }
     }
 
     /** A place found: flown to, and picked. */
     override fun show(found: Found) {
+        found.there?.let { return pickThere(it, fly = true) }
         letGo()
         goTo(found.lat, found.lon, found.alt)
         val about = found.name.substringAfter(',', "").trim().ifEmpty { null }
@@ -333,20 +346,35 @@ class MainActivity : ComponentActivity(), ChromeHost {
         Command(getString(R.string.share_picture)) { sharePicture() },
         Command(getString(R.string.share_log)) { shareLog() },
         Command(getString(R.string.language)) { open(languages()) },
-    )
+    ) + worldCommands()
 
-    override fun tools() = listOf(
+    override fun tools() = ui.away?.let { toolsThere(it) } ?: listOf(
         Act(getString(R.string.measure), Icons.RULER) { startMeasure() },
         Act(getString(R.string.offline_download), Icons.DOWN) { savedAreas()?.let { open(it) } ?: chooseArea() },
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
         Act(getString(R.string.mountains), Icons.MOUNTAINS) { mountains.begin() },
         Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin() },
+        Act(getString(R.string.other_worlds), Icons.WORLD) { openWorlds() },
         Act(getString(R.string.passes_button), Icons.ORBIT) { askPasses() },
         Act(getString(R.string.open_kml), Icons.FILE) { pickKml() },
-        Act(getString(R.string.share_view), Icons.SHARE) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } },
+        shareView(),
         Act(getString(R.string.settings), Icons.SETTINGS) { showSettings() },
     )
+
+    private fun shareView() = Act(getString(R.string.share_view), Icons.SHARE) { globe.call("share_text")?.let { shareText(it, "GlobeCraft") } }
+
+    private fun toolsThere(away: Away) = listOfNotNull(
+        Act(getString(R.string.other_worlds), Icons.WORLD) { openWorlds() },
+        if (away.small) null else Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
+        shareView(),
+        Act(getString(R.string.share_picture), Icons.CAMERA) { sharePicture() },
+        Act(getString(R.string.settings), Icons.SETTINGS) { showSettings() },
+    )
+
+    override fun openWorlds() = open(worldsPage())
+
+    override fun backToEarth() = leaveWorld()
 
     override fun showCredits() = open(credits())
 
@@ -392,6 +420,10 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal fun keepLiveMoving(layers: JSONObject) {
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
+        if (ui.away != null) {
+            windy = false
+            return overlay.updateWind(null)
+        }
         val live = globe.call("live")?.let { JSONObject(it) }
         val craft = layers.optBoolean("aircraft") || layers.optBoolean("station") || live?.optBoolean("craft") == true
         liveRefreshMs = if (craft) CRAFT_REFRESH_MS else FEED_REFRESH_MS
@@ -415,6 +447,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         when {
             card == null -> {}
             card.id == "viewshed" -> globe.call("clear_viewshed")
+            card.id.startsWith(PLACE_CARD) -> globe.call("world_place")
             card.id.startsWith("ship:") -> globe.call("select_ship", "mmsi" to "")
             card.id.startsWith("plane:") -> globe.call("select_plane", "hex" to "")
             card.id.startsWith("sat:") -> globe.call("select_satellite", "norad" to "")
@@ -629,7 +662,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
 
     internal fun sharePicture() {
         val file = File(ShareProvider.shareFolder(this), "globecraft.png")
-        val saved = globe.call("save_frame", "path" to file.absolutePath)?.let { JSONObject(it).optBoolean("ok") } == true
+        var saved = globe.call("save_frame", "path" to file.absolutePath)?.let { JSONObject(it).optBoolean("ok") } == true
+        ui.away?.let { saved = saveWorldPicture(file, overlay, if (it.small) null else readPicture(file)) }
         if (!saved) return
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"

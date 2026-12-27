@@ -1,0 +1,184 @@
+package app.globecraft.mobile
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.view.HapticFeedbackConstants
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/*
+ * The Moon, Mars and the others instead of the Earth (crates/globecraft-mobile/src/worlds.rs):
+ * the list of them, their cards and places, and what of the controls they have.
+ */
+
+/** What is shown instead of the Earth; a small world, in its true shape, has no places and layers. */
+class Away(val id: String, /** How long a km of what is drawn is there, km. */ val scale: Double) {
+    val small get() = id.startsWith("shape:")
+}
+
+private const val EARTH = "earth"
+/** The card of a world, and of one of its places by its number. */
+private const val WORLD_CARD = "world"
+internal const val PLACE_CARD = "there:"
+private const val WORLDS_PAGE = "worlds"
+private const val ARTICLE_ASK_MS = 300L
+/** An article is waited for this many times. */
+private const val ARTICLE_TRIES = 40
+
+internal fun MainActivity.goToWorld(id: String) {
+    if (id != (ui.away?.id ?: EARTH)) {
+        letGo()
+        if (ui.measured != null) endMeasure()
+        if (ui.area != null) setArea(null)
+        if (ui.playing) setPlaying(false)
+        setLookAround(false)
+        following = null
+        globe.call("stop_fling")
+        globe.call("world", "id" to id)
+        tellNote()
+    }
+    ui.rest()
+    if (ui.away != null) showWorld()
+    wake()
+}
+
+internal fun MainActivity.leaveWorld() { if (ui.away != null) goToWorld(EARTH) }
+
+private class WorldGroup(val title: String, val worlds: List<Pair<String, String>>)
+
+/** Every world in its group: its id and its name. */
+private fun MainActivity.worldList(): List<WorldGroup> {
+    val groups = JSONObject(globe.call("worlds") ?: "{}").optJSONArray("groups") ?: JSONArray()
+    return (0 until groups.length()).map { n ->
+        val group = groups.getJSONObject(n)
+        val worlds = group.getJSONArray("worlds")
+        WorldGroup(group.getString("title"), (0 until worlds.length()).map { worlds.getJSONObject(it).run { getString("id") to getString("name") } })
+    }
+}
+
+internal fun MainActivity.worldsPage(): Page {
+    val now = ui.away?.id ?: EARTH
+    return Page(WORLDS_PAGE, getString(R.string.other_worlds), worldList().flatMap { group ->
+        listOf(
+            Line.Heading(group.title),
+            Line.Several(group.worlds.map { (id, name) -> Act(name) { goToWorld(id) } }, group.worlds.indexOfFirst { it.first == now }),
+        )
+    })
+}
+
+/** Every world by its name, for search. */
+internal fun MainActivity.worldCommands(): List<Command> = worldList().flatMap { it.worlds }.map { (id, name) ->
+    Command(name, kind = getString(R.string.world)) { goToWorld(id) }
+}
+
+// --- What a world shows -------------------------------------------------------------
+
+private fun MainActivity.worldLayersNow() = JSONObject(globe.call("world_layers") ?: "{}")
+
+/** Sets one layer of all worlds, kept for next time. */
+private fun MainActivity.setWorldLayer(key: String, on: Boolean) {
+    globe.call("world_layers", key to on)?.let { prefs().edit().putString("world_layers", it).apply() }
+    layersChanged()
+}
+
+internal fun MainActivity.restoreWorldLayers() {
+    prefs().getString("world_layers", null)?.let { GlobeNative.call(globe.handle, "world_layers", it) }
+}
+
+internal fun MainActivity.worldLayers(away: Away): List<LayerGroup> {
+    val now = worldLayersNow()
+    fun layer(id: String, key: String, name: Int, help: Int? = null) =
+        Layer(id, getString(name), help?.let(::getString), now.optBoolean(key)) { setWorldLayer(key, it) }
+    return listOf(LayerGroup("globe", ui.place, listOfNotNull(
+        if (now.optBoolean("has_relief")) layer("relief", "relief", R.string.relief) else null,
+        layer("sunlight", "sunlight", R.string.day_and_night, R.string.day_and_night_help),
+        if (now.optBoolean("has_names")) layer("labels", "names", R.string.names) else null,
+        if (now.optBoolean("has_landings")) layer("landings", "landings", R.string.landing_sites) else null,
+        if (away.small) null else layer("stars", "stars", R.string.stars_only),
+    )))
+}
+
+/** The quick buttons that mean something there. */
+internal fun MainActivity.quickThere(away: Away): List<Quick> {
+    val now = worldLayersNow()
+    fun flip(quick: Quick, key: String): Quick {
+        val on = now.optBoolean(key)
+        return Quick(quick.id, quick.name, quick.icon, on) { setWorldLayer(key, !on) }
+    }
+    return quickChoices().mapNotNull { quick ->
+        when (quick.id) {
+            "worlds" -> quick
+            "look" -> quick.takeUnless { away.small }
+            "light" -> flip(quick, "sunlight")
+            "relief" -> if (now.optBoolean("has_relief")) flip(quick, "relief") else null
+            "names" -> if (now.optBoolean("has_names")) flip(quick, "names") else null
+            "stars" -> if (away.small) null else flip(quick, "stars")
+            else -> null
+        }
+    }
+}
+
+// --- Cards ----------------------------------------------------------------------------
+
+/** What is known of the world shown. */
+private fun MainActivity.showWorld() {
+    val world = globe.call("world_card")?.let { JSONObject(it) } ?: return
+    val card = Card(WORLD_CARD, world.optString("title"), world.words("sub"), world.optJSONArray("lines").lines(), main = null)
+    pick(card)
+    readUp(card, world.words("article"))
+}
+
+/** A place there by its number: its card, and flown to if [fly]. */
+internal fun MainActivity.pickThere(index: Int, fly: Boolean) {
+    letGo()
+    val place = globe.call("world_place", "index" to index, "fly" to fly)?.let { JSONObject(it) } ?: return
+    val card = Card(
+        "$PLACE_CARD$index", place.optString("title"), place.words("sub"), place.optJSONArray("lines").lines(),
+        main = Act(getString(R.string.closer)) { globe.call("world_place", "index" to index); wake() },
+    )
+    pick(card)
+    readUp(card, place.words("article"))
+    refreshMarkers()
+    wake()
+}
+
+/** A finger held on another world: the place it is in, or the bare ground. */
+internal fun MainActivity.holdThere(spot: JSONObject) {
+    if (!spot.isNull("place")) return pickThere(spot.getInt("place"), fly = false)
+    val (lat, lon) = spot.getDouble("lat") to spot.getDouble("lon")
+    val metres = if (spot.isNull("elevation_m")) null else "%,d m".format(spot.getDouble("elevation_m").roundToInt())
+    letGo()
+    globe.call("set_pin", "lat" to lat, "lon" to lon)
+    pick(Card("place", getString(R.string.place), metres ?: ui.place, listOf(String.format(Locale.ROOT, "%.4f, %.4f", lat, lon)), main = null))
+    refreshMarkers()
+}
+
+/** Adds the beginning of the Wikipedia article [title] to [card] once it is there, if the card still is. */
+private fun MainActivity.readUp(card: Card, title: String?, tries: Int = ARTICLE_TRIES) {
+    if (title == null || tries == 0 || ui.card?.id != card.id) return
+    val answer = globe.call("article", "title" to title)?.let { JSONObject(it) }
+        ?: return later(ARTICLE_ASK_MS) { readUp(card, title, tries - 1) }
+    ui.card = Card(
+        card.id, card.title, card.sub, card.lines + listOfNotNull(answer.words("text")), card.main,
+        // The words are Wikipedia's (CC BY-SA 4.0): its name leads to the article.
+        acts = listOfNotNull(link(answer.words("url"), "Wikipedia, CC BY-SA 4.0")),
+    )
+}
+
+/** The picture of another world with what lies over it: a small world is nothing but that. */
+internal fun saveWorldPicture(file: File, overlay: OverlayView, globe: Bitmap?): Boolean {
+    if (overlay.width == 0 || overlay.height == 0) return false
+    val picture = Bitmap.createBitmap(overlay.width, overlay.height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(picture)
+    canvas.drawColor(android.graphics.Color.BLACK)
+    globe?.let { canvas.drawBitmap(it, null, Rect(0, 0, overlay.width, overlay.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
+    overlay.draw(canvas)
+    return file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+}
+
+internal fun readPicture(file: File): Bitmap? = BitmapFactory.decodeFile(file.absolutePath)

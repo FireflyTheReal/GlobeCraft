@@ -163,6 +163,14 @@
         <item>W</item>
     </string-array>
     <string name="night_sky">Night sky</string>
+    <string name="other_worlds">Other worlds</string>
+    <string name="back_to_earth">Back to the Earth</string>
+    <string name="world">World</string>
+    <string name="landing_sites">Landing sites</string>
+    <string name="day_and_night">Day and night</string>
+    <string name="day_and_night_help">The Sun lights it as it does at the time shown; otherwise all of it is light.</string>
+    <string name="search_world">Find a crater, sea or landing site</string>
+    <string name="stars_only">Stars</string>
     <string name="stars_seen">%s stars visible</string>
     <string name="no_stars">Too bright for stars</string>
     <!-- %1$s: one of sky_kinds; %2$d: the class of the Bortle scale. -->
@@ -307,6 +315,16 @@
         <item>Deimos</item>
         <item>Hyperion</item>
         <item>Phoebe</item>
+        <item>Pan</item>
+        <item>Daphnis</item>
+        <item>Atlas</item>
+        <item>Prometheus</item>
+        <item>Pandora</item>
+        <item>Epimetheus</item>
+        <item>Janus</item>
+        <item>Telesto</item>
+        <item>Calypso</item>
+        <item>Helene</item>
     </string-array>
     <string-array name="moon_articles">
         <item>Io (moon)</item>
@@ -330,5 +348,15 @@
         <item>Deimos (moon)</item>
         <item>Hyperion (moon)</item>
         <item>Phoebe (moon)</item>
+        <item>Pan (moon)</item>
+        <item>Daphnis (moon)</item>
+        <item>Atlas (moon)</item>
+        <item>Prometheus (moon)</item>
+        <item>Pandora (moon)</item>
+        <item>Epimetheus (moon)</item>
+        <item>Janus (moon)</item>
+        <item>Telesto (moon)</item>
+        <item>Calypso (moon)</item>
+        <item>Helene (moon)</item>
     </string-array>
 </resources>
