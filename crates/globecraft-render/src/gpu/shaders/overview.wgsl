@@ -446,8 +446,6 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     let size = view.limits.y;
     let priority = bitcast<u32>(distance);
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
-    // The limit is data: as a constant, Direct3D's compiler knew the loop's length, and
-    // its software device was lost at the first frame (CI, 2026-12-27).
     for (var probe = 0u; probe < view.need_looks.x; probe++) {
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
@@ -581,25 +579,28 @@ fn lobes(dust: vec4<f32>, nu: f32) -> f32 {
     return (dust.x*lobe(dust.z,nu) + dust.y*lobe(dust.w,nu) + (1.0 - dust.x - dust.y)) / (4.0*PI);
 }
 // `atmosphere::Tables::drawn`: a dusty air's bright light keeps its hue.
+// One way out of it, as of `need`'s loop: with an early return, copied into the sky's
+// branches, Windows' software device (WARP) was lost at the first frame (CI, 2026-12-27).
 fn air_drawn(light: vec3<f32>) -> vec3<f32> {
-    if view.air_look.w <= 0.0 { return light; }
     let exposed = light * AIR_EXPOSURE;
     let most = max(max(exposed.x, exposed.y), exposed.z);
-    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    var kept = 0.0;
+    if view.air_look.w > 0.0 { kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING)); }
     return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
 }
 // The scattered light of a table entry (`atmosphere::radiance`): air in rgb, haze from
 // its red in w.
 fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
-    if view.air_look.w > 0.0 {
-        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
     let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
     let both = 1.0 + nu*nu;
     var haze = vec3<f32>(0.0);
     if entry.x > 0.0 { let ratio = entry.w/entry.x; haze = vec3<f32>(entry.w,entry.y*ratio*HAZE_GREEN,entry.z*ratio*HAZE_BLUE); }
-    return entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    var light = entry.xyz*(AIR_PHASE*both) + haze*(HAZE_PHASE*both/(spread*sqrt(spread)));
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        light = entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+    return light;
 }
 // The camera inside the air (`atmosphere::Frame::ground`), sum for sum.
 fn distance_to_top(r: f32, mu: f32) -> f32 {
@@ -791,31 +792,34 @@ fn inside_ground(dir: vec3<f32>, distance_km: f32, sunlit: bool) -> InsideAir {
 fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
     let sunlit = view.effects.x != 0u;
     let sun = view.sun.xyz;
-    var scattered = vec3<f32>(0.0);
+    var entry = vec4<f32>(0.0);
+    var nu = 0.0;
+    var adapt = vec3<f32>(1.0);
     var through = vec3<f32>(1.0);
     var air = false;
     if view.effects.y != 0u {
         let r = view.sky.y;
         let sun_cosine = view.sky.z;
         if view.air_frame.w > 0.0 {
-            var nu = mu * sun_cosine;
+            nu = mu * sun_cosine;
             if sunlit { nu = dot(dir, sun); }
             let way = inside_way_out(r, mu);
-            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+            entry = inside_scattered(way, false, nu);
+            adapt = view.air_adapt.rgb;
             through = inside_crossed(way).rgb;
             air = true;
         } else {
             let reach = r * r * (mu * mu - 1.0) + air_top() * air_top();
             if mu < 0.0 && reach >= 0.0 {
-                let entry = -r * mu - sqrt(reach);
-                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
+                let start = -r * mu - sqrt(reach);
+                let mu_top = clamp((r * mu + start) / air_top(), -1.0, 1.0);
                 var mu_s = sun_cosine;
-                var nu = mu_top * sun_cosine;
+                nu = mu_top * sun_cosine;
                 if sunlit {
                     nu = dot(dir, sun);
-                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
+                    mu_s = clamp((r * sun_cosine + start * nu) / air_top(), -1.0, 1.0);
                 }
-                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+                entry = air_scattering_at(air_top(), mu_top, mu_s, nu, false);
                 through = air_to_top(air_top(), mu_top).rgb;
                 air = true;
             }
@@ -823,7 +827,7 @@ fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
     }
     var glow = vec4<f32>(0.0);
     if air {
-        let light = scattered * AIR_EXPOSURE;
+        let light = air_drawn(air_radiance(entry, nu) * adapt) * AIR_EXPOSURE;
         let toned = light / (vec3<f32>(1.0) + light);
         let dark = 1.0 - max(max(toned.x, toned.y), toned.z);
         glow = vec4<f32>(sqrt(toned), 1.0 - sqrt((through.x + through.y + through.z) / 3.0) * dark * dark);
