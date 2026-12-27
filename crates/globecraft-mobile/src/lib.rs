@@ -291,6 +291,8 @@ pub struct Globe {
     motion_scale: f32,
     /// A still relief frame's sides relative to the screen's when the GPU draws.
     still_gpu_scale: f32,
+    /// The CPU draws other worlds, whatever draws the Earth (`draw_worlds_on_cpu`).
+    worlds_on_cpu: Arc<AtomicBool>,
     presentation: u64,
     frame: Frame,
     shown: Option<Shown>,
@@ -450,10 +452,19 @@ impl Globe {
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
+        let mut without_gpu = FrameRenderer::new(BackendPreference::Cpu);
+        let worlds_on_cpu = Arc::new(AtomicBool::new(false));
+        let keep_to_cpu = worlds_on_cpu.clone();
         let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
-                let mut view = backend.render(request, &render_cache, buffer);
+                let there = request.cfg.provider == Provider::Worlds;
+                let drawing = if there && keep_to_cpu.load(Ordering::Relaxed) {
+                    &mut without_gpu
+                } else {
+                    &mut backend
+                };
+                let mut view = drawing.render(request, &render_cache, buffer);
                 let (width, height) = (request.width, request.height);
                 // The stars behind the frame, then the clouds over it: the desktop
                 // draws both in its own layers; the phones get them in the frame.
@@ -623,6 +634,7 @@ impl Globe {
             motion_step: 0,
             motion_scale: MOTION_SCALE_DEFAULT,
             still_gpu_scale: 1.0,
+            worlds_on_cpu,
             presentation: 0,
             frame: Frame::default(),
             shown: None,
@@ -1218,13 +1230,29 @@ impl Globe {
         })
     }
 
+    /// Whether the GPU draws what is shown.
+    fn gpu_draws(&self) -> bool {
+        let there = self.layers.basemap == Provider::Worlds;
+        globecraft_render::backend::status().adapter.is_some()
+            && !(there && self.worlds_on_cpu.load(Ordering::Relaxed))
+    }
+
+    /// Lets the CPU draw other worlds from now on. The app asks for it after an end in
+    /// native code: on a Pixel 10 Pro (PowerVR DXT-48-1536, driver 26.1) sessions on
+    /// other worlds broke off without a word, which no test without that chip shows
+    /// (2026-12-27).
+    pub(crate) fn draw_worlds_on_cpu(&mut self) {
+        globecraft_data::log_line!("Other worlds are drawn by the CPU: the app crashed lately");
+        self.worlds_on_cpu.store(true, Ordering::Relaxed);
+    }
+
     /// A still frame's size relative to the screen's pixels: all of them when the GPU
     /// draws without relief; with relief as many as keep a still frame under half a
     /// second; at most `MAX_CPU_FRAME_PIXELS` when the CPU draws.
     fn still_scale(&self) -> f32 {
         let pixels = (self.width * self.height) as f32;
         let cpu_cap = (MAX_CPU_FRAME_PIXELS / pixels).sqrt().min(1.0);
-        if globecraft_render::backend::status().adapter.is_none() {
+        if !self.gpu_draws() {
             return cpu_cap;
         }
         if self.layers.relief {
@@ -1824,7 +1852,7 @@ impl Globe {
         let relief_frame = self.layers.relief && done.request.cfg.terrain.is_some();
         if relief_frame && was_motion {
             self.motion_step = next_motion_step(self.motion_step, took);
-        } else if relief_frame && globecraft_render::backend::status().adapter.is_some() {
+        } else if relief_frame && self.gpu_draws() {
             // A still relief frame: as sharp as the phone draws it in under half a second.
             if took > STILL_SHRINK_ABOVE {
                 self.still_gpu_scale = (self.still_gpu_scale * STILL_STEP).max(0.3);

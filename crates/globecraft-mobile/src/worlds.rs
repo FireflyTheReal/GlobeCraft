@@ -308,6 +308,7 @@ impl Globe {
             return true;
         }
         let name = |away: Option<Away>| away.map_or_else(|| "earth".to_owned(), Away::id);
+        globecraft_data::log_line!("World: {}", name(to));
         // What was picked, measured or followed stays behind.
         self.flight = None;
         self.momentum = None;

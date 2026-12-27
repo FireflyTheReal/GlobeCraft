@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
             return
         }
         globe = Globe(handle)
+        keepErrors()
+        if (crashedInNativeCode()) globe.call("worlds_on_cpu")
         restoreLayers()
         sensors = Sensors(this)
         mountains = MountainsMode(this, sensors)
@@ -674,7 +676,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         startActivity(Intent.createChooser(send, getString(R.string.share_picture)))
     }
 
-    internal fun shareLog() = shareText(GlobeNative.log() ?: "No log.", "GlobeCraft log")
+    internal fun shareLog() = shareText("${lastExits()}\n\n${GlobeNative.log() ?: "No log."}", "GlobeCraft log")
 
     private fun pickKml() {
         val open = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {

@@ -86,11 +86,12 @@ unsafe fn string(env: *mut JNIEnv, s: jstring) -> Option<String> {
     }
 }
 
-/// Sends Rust panics to logcat as well: the default hook writes to stderr, which Android
-/// drops, so a panicking background task would otherwise fail without a trace.
+/// Sends Rust panics to the run log and to logcat: the default hook writes to stderr,
+/// which Android drops, so a panicking background task would fail without a trace.
 fn log_panics() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        globecraft_data::run_log::install_panic_hook();
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             log(&format!("panic: {info}"));

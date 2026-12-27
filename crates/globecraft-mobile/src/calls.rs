@@ -184,6 +184,10 @@ impl Globe {
                 self.stop_looking();
                 return None;
             }
+            "worlds_on_cpu" => {
+                self.draw_worlds_on_cpu();
+                return None;
+            }
             "motion_quality" => {
                 self.set_motion_quality(number(&args, "share").unwrap_or(0.5) as f32);
                 return None;
