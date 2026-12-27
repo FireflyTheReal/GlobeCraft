@@ -86,6 +86,8 @@ pub(crate) const AERIAL_FADE_KM: [f32; 2] = [15.0, 30.0];
 /// How bright scattered sunlight is drawn: radiance for a sun of irradiance one, times
 /// this, then compressed to the screen's range (`tone`).
 pub(crate) const EXPOSURE: f32 = 18.0;
+/// Light of a dusty air this bright, as exposed, has lost half its hue (`Tables::drawn`).
+pub(crate) const DAZZLING: f32 = 5.0;
 /// How much of the air between the eye and the ground is drawn when looking straight
 /// down from space. The imagery was photographed through the air and corrected for
 /// it, so the full physical haze would wash it out; toward the limb the share rises
@@ -692,6 +694,20 @@ impl Tables {
         lerp(layer(height), layer(height + 1), height_step)
     }
 
+    /// The air's light on its way to `tone`, which takes each colour for itself and so
+    /// bleaches bright ones (the Earth's glow round the sun). A dusty air's keep the
+    /// shares of the brightest, so that Mars' sunset stays blue; only one as dazzling as
+    /// round the high sun (`DAZZLING`) still goes white.
+    fn drawn(&self, light: Vec4) -> Vec4 {
+        if self.medium.dust.is_none() {
+            return light;
+        }
+        let exposed = light.truncate() * EXPOSURE;
+        let most = exposed.max_element();
+        let kept = 1.0 / (1.0 + (most / DAZZLING) * (most / DAZZLING));
+        (light.truncate() / (Vec3::ONE + (Vec3::splat(most) - exposed) * kept)).extend(light.w)
+    }
+
     /// The colour of sunlight that crossed the air with `transmitted` left of it,
     /// against the same under the highest sun (so that noon imagery is unchanged):
     /// green and blue relative to red, as factors on the screen's colours.
@@ -784,7 +800,7 @@ impl Tables {
             None => Vec4::ONE,
         };
         Air {
-            scattered: self.radiance(entry, nu),
+            scattered: self.drawn(self.radiance(entry, nu)),
             transmitted,
             sunlight,
         }
@@ -1047,7 +1063,9 @@ impl Frame {
             let nu = self.phase(direction, mu);
             let way = inside.way_out(self.tables, r, mu);
             return Some(Air {
-                scattered: self.tables.radiance(inside.scattered(way, false, nu), nu) * self.adapt,
+                scattered: self
+                    .tables
+                    .drawn(self.tables.radiance(inside.scattered(way, false, nu), nu) * self.adapt),
                 transmitted: inside.crossed(way),
                 sunlight: Vec4::ONE,
             });
@@ -1070,10 +1088,12 @@ impl Frame {
             None => (self.sun_cosine, mu_top * self.sun_cosine),
         };
         Some(Air {
-            scattered: self.tables.radiance(
-                self.tables
-                    .scattering(self.tables.top, mu_top, mu_s, nu, false),
-                nu,
+            scattered: self.tables.drawn(
+                self.tables.radiance(
+                    self.tables
+                        .scattering(self.tables.top, mu_top, mu_s, nu, false),
+                    nu,
+                ),
             ),
             transmitted: self.tables.to_top(self.tables.top, mu_top),
             sunlight: Vec4::ONE,
@@ -1113,7 +1133,7 @@ impl Frame {
         {
             let (r_d, _, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
             return Air {
-                scattered: light * self.adapt,
+                scattered: tables.drawn(light * self.adapt),
                 transmitted: crossed,
                 sunlight: tables.sunlight(tables.to_top(r_d, mu_s_d.max(0.0))),
             };
@@ -1154,7 +1174,7 @@ impl Frame {
             None => (tables.radiance(near, nu), transmitted),
         };
         Air {
-            scattered: scattered * self.adapt,
+            scattered: tables.drawn(scattered * self.adapt),
             transmitted,
             sunlight: match self.sun {
                 Some(_) => tables.sunlight(tables.to_top(r_d, mu_s_d.max(0.0))),

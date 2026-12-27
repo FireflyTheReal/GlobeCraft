@@ -646,7 +646,7 @@ working queue, not a promise.
 **13. Later: other worlds and bigger ideas**
 
 47. 13.3 planets and moons streamed (Moon, Mars, Vesta Trek tiles, section 5), with their relief
-47a. 🟡 Air on other worlds (2026-12-27): Mars with its blue sunset, Venus, Titan and Pluto through the Earth's own scattering tables, one `atmosphere::medium::Medium` each, on the CPU and the GPU (`gpu_close_overview_matches_cpu` draws Mars and Titan too). Mars' dust is DLR's (CosmoScout VR, CC0), Titan's and Pluto's from what Huygens and New Horizons measured, Venus' an approximation, a tenth as deep as it is. `world.sunset` goes to the next sunset in the middle of the view. Left out: Triton (its haze is too thin to see) and the giants (no ground)
+47a. 🟡 Air on other worlds (2026-12-27): Mars with its blue sunset, Venus, Titan and Pluto through the Earth's own scattering tables, one `atmosphere::medium::Medium` each, on the CPU and the GPU (`gpu_close_overview_matches_cpu` draws Mars and Titan too). Mars' dust is DLR's (CosmoScout VR, CC0), Titan's and Pluto's from what Huygens and New Horizons measured, Venus' an approximation, a twentieth as deep as it is, Titan's half as deep. `world.sunset` goes to the next sunset in the middle of the view. Left out: Triton (its haze is too thin to see) and the giants (no ground)
 48. 3.6 per-country worldview for disputed borders (needs another source)
 49. Section 11: follow mode, sky mode, time machine, eclipse paths, story maps, archaeology showcase, field notebook, classroom kit, audio globe, ambient sound, collaborative view
 
