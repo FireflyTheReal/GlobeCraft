@@ -32,7 +32,19 @@ MOONS = {
     402: ("Deimos", "Mars", 1.262441, 6.2, 12.89),
     607: ("Hyperion", "Saturn", 21.2766, 135.0, 4.63),
     609: ("Phoebe", "Saturn", -550.31, 106.5, 6.89),
+    618: ("Pan", "Saturn", 0.5750, 14.0, 9.0),
+    635: ("Daphnis", "Saturn", 0.5940798, 3.8, 11.8),
+    615: ("Atlas", "Saturn", 0.6019, 14.9, 8.4),
+    616: ("Prometheus", "Saturn", 0.612986, 42.8, 6.4),
+    617: ("Pandora", "Saturn", 0.628804, 40.0, 6.4),
+    611: ("Epimetheus", "Saturn", 0.694335, 58.3, 5.4),
+    610: ("Janus", "Saturn", 0.694590, 89.0, 4.4),
+    613: ("Telesto", "Saturn", 1.887802, 12.3, 8.9),
+    614: ("Calypso", "Saturn", 1.887803, 9.5, 9.1),
+    612: ("Helene", "Saturn", 2.736915, 18.1, 8.4),
 }
+# Horizons knows this one's way only so long.
+UNTIL = {635: ("2018-01-16", "787 m")}
 AGENT = "GlobeCraft data build (https://github.com/FireflyTheReal/GlobeCraft)"
 FOLDER = sys.argv[1]
 
@@ -40,10 +52,11 @@ FOLDER = sys.argv[1]
 def places(moon):
     path = os.path.join(FOLDER, f"v{moon}.txt")
     if not os.path.exists(path):
+        until, step = UNTIL.get(moon, ("2045-01-01", "2413 m"))
         asked = {
             "format": "text", "OBJ_DATA": "'NO'", "MAKE_EPHEM": "'YES'", "COMMAND": f"'{moon}'",
             "EPHEM_TYPE": "'VECTORS'", "CENTER": f"'500@{moon // 100}99'", "START_TIME": "'2005-01-01'",
-            "STOP_TIME": "'2045-01-01'", "STEP_SIZE": "'2413 m'", "VEC_TABLE": "'1'", "REF_PLANE": "'FRAME'",
+            "STOP_TIME": f"'{until}'", "STEP_SIZE": f"'{step}'", "VEC_TABLE": "'1'", "REF_PLANE": "'FRAME'",
             "REF_SYSTEM": "'ICRF'", "CSV_FORMAT": "'YES'", "OUT_UNITS": "'KM-S'", "TIME_TYPE": "'TDB'",
         }
         address = "https://ssd.jpl.nasa.gov/api/horizons.api?" + urllib.parse.urlencode(asked)

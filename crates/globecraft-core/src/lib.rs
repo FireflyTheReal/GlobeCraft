@@ -19,6 +19,7 @@ pub mod language;
 pub mod layers;
 mod localization;
 pub mod math;
+pub mod numbers;
 pub mod orbit;
 pub mod orbits;
 pub mod placemark;
@@ -34,6 +35,7 @@ pub mod tour;
 pub mod units;
 pub mod view_link;
 pub mod web_address;
+pub mod world_facts;
 
 /// Mean Earth radius used by the globe model, in kilometers.
 pub const EARTH_RADIUS_KM: f64 = 6371.0088;

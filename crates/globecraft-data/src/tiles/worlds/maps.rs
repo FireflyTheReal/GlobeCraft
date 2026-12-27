@@ -44,15 +44,15 @@ pub(super) enum Colours {
 }
 
 /// How finer maps are laid over the map of the whole.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Laid {
     /// They tell only what is finer than the map under them: from picture to picture they
     /// are not equally bright.
     Even,
     /// As bright on the whole as the map under them has it at this level, but for what is
     /// finer than that they stand alone: the two were taken under other Suns, and their
-    /// shadows do not fit.
-    EvenFrom(u8),
+    /// shadows do not fit. Their own light and shadow are drawn so many times as strong.
+    EvenFrom(u8, f32),
 }
 
 /// What is known of a world's surface.
@@ -171,7 +171,7 @@ pub(super) static WORLDS: [World; 29] = [
             8
         )],
         details: maps![map(trek!("Moon", "CE2_GRAS_DOM_07m", "jpg"), 11)],
-        laid: Laid::EvenFrom(2),
+        laid: Laid::EvenFrom(2, 1.0),
         own: Some(picture(
             include_bytes!("../../../../globecraft-render/assets/planets/moon.webp"),
             2,
@@ -199,6 +199,9 @@ pub(super) static WORLDS: [World; 29] = [
                 12,
             )
         }],
+        // The coarser map's Sun stands low: its shadows, enlarged, lay over the finer one
+        // as dark blurs.
+        laid: Laid::EvenFrom(1, 1.6),
         own: Some(picture(
             include_bytes!("../../../../globecraft-render/assets/planets/mars.webp"),
             2,

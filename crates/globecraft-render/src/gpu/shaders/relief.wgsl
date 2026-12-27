@@ -349,7 +349,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         let at = spot(p, dir);
         if at.past_limit { result.unknown = true; return result; }
         let zoom = log2(2.0 * PI * EARTH_RADIUS_M * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / (DEM_TEXELS * max(t * EARTH_RADIUS_M * angle, 0.01) * PIXELS_PER_TEXEL));
-        let wanted = clamp(i32(floor(zoom)), 0, MAX_ZOOM);
+        let wanted = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
         if wanted >= COARSE_COORDINATE_LEVEL && !is_near(wanted, d) { result.unknown = true; return result; }
         // The tiles under the point, looked up once a step.
         var level = wanted;
@@ -374,7 +374,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         let fraction = zoom - f32(level);
         let blends = !fallback && relief.march.w > 0.5 && level > 0 && fraction < BLEND_LEVELS;
         let weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0), blends);
-        var finer = !fallback && safe && level < MAX_ZOOM && fraction > 1.0 - LEVEL_EDGE;
+        var finer = !fallback && safe && level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
         let coarser = !fallback && level > 0 && ((safe && fraction < LEVEL_EDGE) || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + select(0.0, LEVEL_EDGE, safe)));
         var clearance = margin + FALLBACK_CLEARANCE_M * to_world * f32(wanted - level);
         let texels = DEM_TEXELS * exp2(f32(level));
@@ -633,7 +633,7 @@ fn hit_slope(dir: vec3<f32>, t: f32) -> vec2<f32> {
     if abs(p.z) / length(p) > MERCATOR_MAX_SINE { return vec2<f32>(NO_SLOPE); }
     let at = spot(p, dir);
     let zoom = log2(2.0 * PI * EARTH_RADIUS_M * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
-    let level = clamp(i32(floor(zoom)), 0, MAX_ZOOM);
+    let level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
     if level >= COARSE_COORDINATE_LEVEL && !is_near(level, d) { return vec2<f32>(NO_SLOPE); }
     var looked = Looked(vec3<u32>(0xffffffffu), -1);
     let own = locate(level, d, at.uv, &looked);
@@ -729,10 +729,10 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
         let at = spot(p, dir);
         if at.past_limit || at.latitude_cosine < MIN_LATITUDE_COSINE { return t; }
         let zoom = log2(2.0 * PI * EARTH_RADIUS_M * at.latitude_cosine / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
-        let level = clamp(i32(floor(zoom)), 0, MAX_ZOOM);
+        let level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
         if level >= COARSE_COORDINATE_LEVEL && !is_near(level, d) { return t; }
         let fraction = zoom - f32(level);
-        let finer = level < MAX_ZOOM && fraction > 1.0 - LEVEL_EDGE;
+        let finer = level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
         let coarser = level > 0 && (fraction < LEVEL_EDGE || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + LEVEL_EDGE));
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
@@ -839,7 +839,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     // As the CPU's march: the Seafloor's deep floor where the ray meets it, else the
     // sea's surface.
     var floor_hit = span(camera, dir, relief.axes.xyz + vec3<f32>(relief.q.w));
-    if floor_hit.x > floor_hit.y { floor_hit = span(camera, dir, relief.axes.xyz); }
+    if floor_hit.x > floor_hit.y && relief.q.w >= 0.0 { floor_hit = span(camera, dir, relief.axes.xyz); }
     let floor_met = floor_hit.x <= floor_hit.y && floor_hit.x > 0.0;
     if floor_met { end = min(end, floor_hit.x); }
     // Where the block's cone ended (`cone`), every ray of the block is over the maxima.

@@ -13,8 +13,8 @@ mod sky_painter;
 
 use super::App;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Vec2};
-pub(super) use facts::{decimal, whole};
 use globecraft_core::commands::SkyCommand;
+pub(super) use globecraft_core::numbers::{decimal, whole};
 use globecraft_data::{light_pollution, settings::workspace::PaneTab};
 use globecraft_render::night_sky::{Direction, Wanted, Watcher, whereabouts};
 use globecraft_render::sky_view::{Look, SkyView, angles};

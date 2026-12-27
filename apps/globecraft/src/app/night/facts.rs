@@ -4,6 +4,7 @@ use super::names::{BODIES, InSky, MOON, body_index, planet_of};
 use super::reckon::{LAND_STEPS, Reckoner, Sky};
 use crate::app::time::format_zoned;
 use globecraft_core::language::Lang;
+use globecraft_core::numbers::{decimal, whole};
 use globecraft_core::planets::MOONS;
 use globecraft_data::deep_sky::{DeepObject, OBJECTS, ObjectKind};
 use globecraft_data::night_sky::{CONSTELLATIONS, Kind, STARS, constellation};
@@ -22,7 +23,7 @@ const RINGS_REACH: f64 = 2.27;
 /// How far each moon of `MOONS` gets from its planet at most, minutes of arc.
 const MOON_REACH_ARCMIN: [f64; MOONS.len()] = [
     2.3, 3.7, 6.0, 10.5, 0.5, 0.6, 0.75, 1.0, 1.4, 3.3, 9.6, 0.17, 0.25, 0.34, 0.56, 0.75, 0.28,
-    0.58, 1.45, 4.5, 41.0,
+    0.58, 1.45, 4.5, 41.0, 0.36, 0.37, 0.37, 0.38, 0.39, 0.41, 0.41, 0.8, 0.8, 1.02,
 ];
 const LEAST_ARCMIN: f32 = 0.2;
 const OUR_MOON_ARCMIN: f32 = 31.0;
@@ -69,38 +70,6 @@ pub(super) fn way(lang: Lang, bearing: f32) -> String {
     let first = if (3..=5).contains(&eighth) { 2 } else { 0 };
     let second = if eighth < 4 { 1 } else { 3 };
     format!("{}{}", point(first), point(second))
-}
-
-/// What a language puts between thousands, and before tenths.
-fn marks(lang: Lang) -> (&'static str, &'static str) {
-    match lang {
-        Lang::En | Lang::Ja => (",", "."),
-        Lang::Fr => ("\u{202f}", ","),
-        _ => (".", ","),
-    }
-}
-
-/// A whole number with its thousands apart.
-pub(in crate::app) fn whole(value: f64, lang: Lang) -> String {
-    let digits = format!("{:.0}", value.abs());
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push_str(marks(lang).0);
-        }
-        text.push(digit);
-    }
-    if value < -0.5 {
-        format!("−{text}")
-    } else {
-        text
-    }
-}
-
-pub(in crate::app) fn decimal(value: f64, places: usize, lang: Lang) -> String {
-    format!("{value:.places$}")
-        .replace('-', "−")
-        .replace('.', marks(lang).1)
 }
 
 /// Two or three figures are enough: 548, 4.2, 88,000, 0.017.

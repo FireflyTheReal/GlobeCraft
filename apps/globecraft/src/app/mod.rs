@@ -891,6 +891,7 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(ui::theme::Tokens::get(ui).canvas))
             .show(ui, |ui| {
+                self.timeline.follow_sky(self.night.open);
                 if self.flat_earth.open {
                     let ctx = ui.ctx().clone();
                     self.flat_earth_view(ui, &ctx);

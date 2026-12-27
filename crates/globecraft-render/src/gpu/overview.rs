@@ -90,7 +90,8 @@ struct View {
     near_frac: [f32; 4],
     near_derivatives: [[f32; 4]; 6],
     near_cubic: [[f32; 4]; 5],
-    /// The relief: on (1), its fade and exaggeration.
+    /// The relief: on (1), its fade and exaggeration, and whether what the walk met no
+    /// ground on is empty space (1).
     relief: [f32; 4],
     /// The sky: drawn by the GPU (1: behind the frame, `RenderCfg::sky_behind`, and no
     /// clouds seen from below), the camera's distance from the centre (km) and the
@@ -534,7 +535,15 @@ impl Overview {
             near_derivatives: near.derivatives,
             near_cubic: near.cubic,
             relief: request.cfg.terrain.map_or([0.0; 4], |relief| {
-                [1.0, relief.fade, relief.exaggeration() as f32, 0.0]
+                // Without air what the walk met no ground on is empty space, also where
+                // the zero level's surface lies behind.
+                let empty = relief.below_sea() && !request.cfg.atmo;
+                [
+                    1.0,
+                    relief.fade,
+                    relief.exaggeration() as f32,
+                    if empty { 1.0 } else { 0.0 },
+                ]
             }),
             sky: {
                 let (radius_km, sun_cosine) =
@@ -863,9 +872,19 @@ pub(super) fn supported_zoom(request: &RenderRequest) -> Option<u8> {
         || request.height == 0
         || count > MAX_RASTER_PIXELS.min(DEVICE_PIXELS.load(std::sync::atomic::Ordering::Relaxed))
         || !eye_km.is_finite()
-        || eye_km <= 0.0
         || request.cfg.grid
     {
+        return None;
+    }
+    // Over another world's deep plains the eye may be under the zero level, and the
+    // ground far nearer than that: the levels go as far as there are any.
+    if request.cfg.provider == globecraft_data::tiles::Provider::Worlds
+        && request.cfg.terrain.is_some_and(|relief| relief.below_sea())
+    {
+        let max_zoom = request.cfg.provider.max_zoom();
+        return (max_zoom <= MAX_TRACKED_ZOOM).then_some(max_zoom);
+    }
+    if eye_km <= 0.0 {
         return None;
     }
     // No ground lies nearer than the eye's height.

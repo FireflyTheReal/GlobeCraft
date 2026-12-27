@@ -29,6 +29,26 @@ pub(super) struct TimelineState {
     /// is away from it (Unix seconds; `None`: at the real time).
     pub(super) range_days: f64,
     pub(super) track_end: Option<f64>,
+    /// While the night sky is open: whether its bar was open before.
+    pub(super) of_sky: Option<bool>,
+}
+
+impl TimelineState {
+    /// The night sky comes with the timeline, for it turns with the time (Julien, 26 Dec
+    /// 2026); left again, the bar is as it was.
+    pub(super) fn follow_sky(&mut self, sky_open: bool) {
+        match (sky_open, self.of_sky) {
+            (true, None) => {
+                self.of_sky = Some(self.open);
+                self.open = true;
+            }
+            (false, Some(before)) => {
+                self.of_sky = None;
+                self.open &= before;
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Default for TimelineState {
@@ -37,7 +57,8 @@ impl Default for TimelineState {
             open: false,
             speed: HOUR_SECS,
             imagery: (0.0, std::time::Instant::now()),
-            range_days: 7.0,
+            range_days: 1.0,
+            of_sky: None,
             track_end: None,
         }
     }
@@ -307,5 +328,29 @@ mod zone_tests {
             format_zoned(WALL, 5.5 * 3600.0),
             "2026-11-04 15:08 UTC+5:30"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sky_brings_the_timeline_and_leaves_it_as_it_was() {
+        let mut timeline = TimelineState::default();
+        timeline.follow_sky(true);
+        assert!(timeline.open && timeline.range_days == 1.0);
+        timeline.follow_sky(true);
+        timeline.follow_sky(false);
+        assert!(!timeline.open);
+        // Open before, it stays; closed over the sky, it stays closed.
+        timeline.open = true;
+        timeline.follow_sky(true);
+        timeline.follow_sky(false);
+        assert!(timeline.open);
+        timeline.follow_sky(true);
+        timeline.open = false;
+        timeline.follow_sky(true);
+        assert!(!timeline.open);
     }
 }

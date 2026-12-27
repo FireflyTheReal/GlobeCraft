@@ -9,11 +9,21 @@ static PACKED: &[u8] = include_bytes!("shapes.bin");
 
 /// Those there are, by the names of moons and the designations of small bodies, the
 /// better known ones first.
-pub const NAMES: [&str; 18] = [
+pub const NAMES: [&str; 28] = [
     "phobos",
     "deimos",
     "hyperion",
     "phoebe",
+    "janus",
+    "epimetheus",
+    "prometheus",
+    "pandora",
+    "helene",
+    "atlas",
+    "pan",
+    "telesto",
+    "calypso",
+    "daphnis",
     "433",
     "101955",
     "67P",
@@ -133,6 +143,8 @@ mod tests {
         // What JPL gives: 133 and 106.6 km.
         assert!((of("hyperion").unwrap().radius_km - 133.0).abs() < 8.0);
         assert!((of("phoebe").unwrap().radius_km - 106.6).abs() < 1.1);
+        assert!((of("janus").unwrap().radius_km - 89.0).abs() < 1.0);
+        assert!((of("pan").unwrap().radius_km - 14.0).abs() < 0.5);
         // Eros is twice as long as it is wide.
         let eros = of("433").unwrap();
         let widest = |axis: usize| {

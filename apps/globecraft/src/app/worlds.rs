@@ -12,13 +12,12 @@ use globecraft_core::commands::WorldCommand;
 use globecraft_core::language::Lang;
 use globecraft_core::layers::MapLayer;
 use globecraft_core::ruler::Ruler;
+use globecraft_core::world_facts::{self, FIRST_ALTITUDE_KM};
 use globecraft_data::settings::workspace::PaneTab;
 use globecraft_data::world_names::{self, Kind, Place};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// A world is first seen whole, from this high over a globe of the Earth's size, km.
-const FIRST_ALTITUDE_KM: f64 = 14_000.0;
 /// A place found fills this much of the view.
 const FILLS: f64 = 0.55;
 /// A landing site is seen from this high, km there.
@@ -60,29 +59,6 @@ pub(super) fn shows(layer: MapLayer) -> bool {
     )
 }
 
-/// The middle of the side of a world seen first: the side with the best known places.
-fn first_look(world: Body) -> (f64, f64) {
-    match world {
-        Body::Moon => (-4.0, 2.0),
-        // Valles Marineris and the volcanoes of Tharsis.
-        Body::Mars => (4.0, -88.0),
-        Body::Mercury => (20.0, 150.0),
-        Body::Venus => (15.0, 20.0),
-        Body::Ceres => (12.0, -120.0),
-        Body::Vesta => (-10.0, 60.0),
-        // The Great Red Spot.
-        Body::Jupiter => (-10.0, -20.0),
-        Body::Europa => (0.0, 180.0),
-        Body::Mimas => (0.0, -104.0),
-        // Where Voyager 2 saw them, and the heart of Pluto.
-        Body::Miranda | Body::Ariel | Body::Umbriel | Body::Titania | Body::Oberon => (-55.0, 0.0),
-        Body::Triton => (-25.0, 0.0),
-        Body::Pluto => (22.0, 178.0),
-        Body::Charon => (25.0, 0.0),
-        _ => (10.0, 0.0),
-    }
-}
-
 impl App {
     /// The world shown, if it is not the Earth or a picture of one's own.
     pub(super) fn world(&self) -> Option<Body> {
@@ -109,7 +85,7 @@ impl App {
 
     /// The name of a world in the app's language.
     pub(super) fn world_name(&self, body: Body) -> String {
-        world_name(self.lang, body)
+        world_facts::name(self.lang, body)
     }
 
     /// Shows another world, or the Earth again, where one left it.
@@ -135,7 +111,7 @@ impl App {
         self.pointer.menu_pick = None;
         self.pointer.cursor = None;
         let first = {
-            let (lat, lon) = first_look(body);
+            let (lat, lon) = world_facts::first_look(body);
             let camera = Cam {
                 lat,
                 lon,
@@ -271,29 +247,6 @@ pub(super) fn icon(body: Body) -> &'static str {
         Body::Moon => "moon",
         _ => "planet",
     }
-}
-
-/// The name of a world.
-pub(super) fn world_name(lang: Lang, body: Body) -> String {
-    let key = match body {
-        Body::Earth => "top-earth".to_owned(),
-        Body::Custom => "top-custom-planet".to_owned(),
-        Body::Ceres => "world-ceres".to_owned(),
-        Body::Vesta => "world-vesta".to_owned(),
-        Body::Pluto => "world-pluto".to_owned(),
-        Body::Charon => "world-charon".to_owned(),
-        _ => match moon_index(body) {
-            Some(index) => format!("night-moon-name-{index}"),
-            None => format!("night-body-{}", body.code()),
-        },
-    };
-    lang.text(&key).to_owned()
-}
-
-/// A planet's moon's place in the table of moons, which its texts are named by.
-fn moon_index(body: Body) -> Option<usize> {
-    let mut moons = globecraft_core::planets::MOONS.iter();
-    moons.position(|moon| moon.name.eq_ignore_ascii_case(body.code()))
 }
 
 /// A sort of place in words.

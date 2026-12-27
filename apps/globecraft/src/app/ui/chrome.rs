@@ -377,7 +377,7 @@ impl App {
                         &[(
                             "distance",
                             (self.distance_units())
-                                .altitude(self.eye_height_km() * self.world_scale())
+                                .altitude(self.told_height_km())
                                 .into(),
                         )],
                     );
@@ -399,7 +399,7 @@ impl App {
                     self.units_menu(&altitude_response);
                     if altitude_response.clicked() {
                         self.windows.altitude_editor = Some(super::altitude::AltitudeEditor::new(
-                            self.eye_height_km() * self.world_scale(),
+                            self.told_height_km(),
                             self.distance_units(),
                             altitude_response.rect.left_top(),
                         ));

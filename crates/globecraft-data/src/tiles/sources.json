@@ -622,7 +622,7 @@
         "type": "worlds"
       },
       "max_zoom": 14,
-      "cache_dir": "worlds-2",
+      "cache_dir": "worlds-3",
       "attribution": "NASA Solar System Treks",
       "prefetch": "allowed",
       "max_parallel": 6,

@@ -103,7 +103,7 @@ fn hits(app: &App, query: &str) -> Vec<Hit> {
         }
     }
     for body in Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]) {
-        let label = crate::app::worlds::world_name(lang, body);
+        let label = globecraft_core::world_facts::name(lang, body);
         if matches(&[&label, body.code()]) {
             out.push(Hit {
                 id: "world.body",

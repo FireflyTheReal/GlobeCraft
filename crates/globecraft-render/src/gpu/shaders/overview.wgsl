@@ -923,7 +923,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         // The sky, where the walk surely met no ground.
         if slope.x <= SKY_MISS {
             let disc = bb * bb - a * height_term;
-            if view.sky.x > 0.0 && (bb >= 0.0 || disc < -SKY_MARGIN) {
+            if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
                 put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
             } else { output[i] = UNDRAWN; }
             return;

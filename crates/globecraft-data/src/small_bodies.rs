@@ -84,6 +84,25 @@ impl SmallBody {
         (!title.is_empty()).then_some(title)
     }
 
+    /// What sort of thing it is, by JPL's sort of its orbit: the key of its words.
+    pub fn sort(&self) -> &'static str {
+        const DWARF_PLANETS: [&str; 5] = ["1", "134340", "136199", "136108", "136472"];
+        if DWARF_PLANETS.contains(&self.designation.as_str()) {
+            return "space-dwarf-planet";
+        }
+        if self.orbit.eccentricity > 1.1 {
+            return "space-interstellar";
+        }
+        match self.class.as_str() {
+            _ if self.comet => "space-comet",
+            "APO" | "ATE" | "AMO" | "IEO" => "space-near-earth",
+            "TJN" => "space-trojan",
+            "TNO" | "CEN" => "space-far-out",
+            "MBA" | "IMB" | "OMB" => "space-main-belt",
+            _ => "space-asteroid",
+        }
+    }
+
     /// Its magnitude so far from the Sun and from the Earth, au; an asteroid's as if full.
     pub fn magnitude(&self, from_sun: f64, from_earth: f64) -> Option<f64> {
         let (first, second) = self.brightness?;

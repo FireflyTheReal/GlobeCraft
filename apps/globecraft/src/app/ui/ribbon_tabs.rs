@@ -382,7 +382,7 @@ impl App {
             |ui, app| {
                 let worlds = Body::WORLDS_BY_NEARNESS.into_iter().chain([Body::Custom]);
                 let worlds: Vec<(Body, String)> = worlds
-                    .map(|body| (body, crate::app::worlds::world_name(lang, body)))
+                    .map(|body| (body, globecraft_core::world_facts::name(lang, body)))
                     .collect();
                 let choices: Vec<Choice> = (worlds.iter())
                     .map(|(body, name)| Choice {
@@ -396,7 +396,7 @@ impl App {
                 col(ui, |ui| {
                     for (code, icon) in [("moon", "moon"), ("mars", "planet"), ("earth", "earth")] {
                         let body = Body::from_code(code).unwrap_or_default();
-                        let name = crate::app::worlds::world_name(lang, body);
+                        let name = globecraft_core::world_facts::name(lang, body);
                         let look = Look {
                             icon: Some(icon),
                             label: Some(&name),

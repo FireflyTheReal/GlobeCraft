@@ -31,6 +31,12 @@ pub fn has_heights(body: Body) -> bool {
     find(body).is_some_and(|world| world.heights.is_some())
 }
 
+/// The finest level of a world's elevation tiles; `None` for the Earth and for worlds
+/// without heights.
+pub fn finest_heights(body: Body) -> Option<u8> {
+    find(body)?.heights.as_ref().map(|map| map.max_level + 1)
+}
+
 /// How fine a world's finest imagery is: its pixels' size at the equator, km.
 pub fn pixel_km(body: Body) -> Option<f64> {
     let map = find(body)?.finest();
@@ -60,6 +66,18 @@ pub(super) fn of_key(key: TileKey) -> Option<Body> {
     world.then(|| Body::from_index(release)).flatten()
 }
 
+/// Map tiles that failed: not asked for again for a while.
+static FAILED: LazyLock<moka::sync::Cache<String, ()>> = LazyLock::new(|| {
+    (moka::sync::Cache::builder().max_capacity(4_000))
+        .time_to_live(std::time::Duration::from_secs(120))
+        .build()
+});
+
+/// Whether the server said no, so that asking at once again is of no use.
+fn answered(error: &crate::Error) -> bool {
+    matches!(error, crate::Error::Http(error) if error.status().is_some())
+}
+
 /// A decoded tile of a map: colours or heights.
 enum Source {
     Colours(image::RgbImage),
@@ -73,9 +91,12 @@ static KEPT: LazyLock<Kept> = LazyLock::new(|| moka::sync::Cache::new(MOST_KEPT)
 /// Of 200 kB (colours) or 1 MB (heights) each.
 const MOST_KEPT: u64 = 160;
 const MAX_MAP_TILE_BYTES: u64 = 4_000_000;
+/// A map tile is asked for this often, waiting a little longer each time.
+const MOST_TRIES: u32 = 3;
+const TRIED_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
 /// A polar tile would need every column of the maps' first row at their finest level:
 /// the maps' level is lowered until it needs no more tiles than this.
-const MOST_MAP_TILES: usize = 40;
+const MOST_MAP_TILES: usize = 60;
 /// Polar tiles are drawn only this near the poles, degrees from the equator; outside
 /// they are left black.
 const POLAR_FROM_DEG: f64 = 82.0;
@@ -111,8 +132,23 @@ impl EqMap {
                 }
                 From::Address(_) => {
                     let client = crate::http::client(crate::http::Policy::Tile)?;
-                    let asked = crate::http::body(client.get(&name), MAX_MAP_TILE_BYTES);
-                    or_none(asked.await)?
+                    if FAILED.contains_key(&name) {
+                        return Err(crate::Error::msg("a map tile that failed lately"));
+                    }
+                    let mut tries = 1;
+                    loop {
+                        let asked = crate::http::body(client.get(&name), MAX_MAP_TILE_BYTES);
+                        match or_none(asked.await) {
+                            Ok(answer) => break answer,
+                            Err(error) if tries == MOST_TRIES || answered(&error) => {
+                                FAILED.insert(name, ());
+                                return Err(error);
+                            }
+                            // A line that broke: many tiles would wait for this one.
+                            Err(_) => tokio::time::sleep(TRIED_AGAIN_AFTER * tries).await,
+                        }
+                        tries += 1;
+                    }
                 }
                 From::Archive(address) => match archive(address).await? {
                     Some(archive) => archive.tile(z + 1, x, y).await?,
@@ -293,6 +329,8 @@ struct Read {
     /// The map's values stand on its grid's crossings.
     crossings: bool,
     tiles: std::collections::HashMap<(u32, u32), Arc<Source>>,
+    /// Every tile there is was had; else the picture is made anew another time.
+    whole: bool,
 }
 
 impl Read {
@@ -301,16 +339,38 @@ impl Read {
         Self::to_level(map, places, map.max_level).await
     }
 
+    /// The same, and where tiles could not be had, coarser ones: Esri's server fails on
+    /// some for hours. Without heights the ground would stand at the zero level,
+    /// kilometres off, without its picture as a patch of another map.
+    async fn all(map: &EqMap, places: &Places) -> Result<Vec<Self>, crate::Error> {
+        let mut reads = Vec::new();
+        let mut failed = None;
+        for level in (map.min_level..=map.fitting(places)).rev() {
+            match Self::to_level(map, places, level).await {
+                Ok(Some(read)) => {
+                    let whole = read.whole;
+                    reads.push(read);
+                    if whole {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => failed = Some(error),
+            }
+        }
+        match failed {
+            Some(error) if reads.is_empty() => Err(error),
+            _ => Ok(reads),
+        }
+    }
+
     /// The same from a level no finer than `finest`.
     async fn to_level(
         map: &EqMap,
         places: &Places,
         finest: u8,
     ) -> Result<Option<Self>, crate::Error> {
-        let across = 360.0 / places.pixel_deg;
-        // A hair coarser is as sharp: tiles of the two schemes line up exactly there.
-        let fits = (across / (2 * map.side) as f64).log2() - 0.01;
-        let mut level = (fits.ceil().max(0.0) as u8).min(finest).max(map.min_level);
+        let mut level = map.fitting(places).min(finest).max(map.min_level);
         let wanted = loop {
             let wanted = map.tiles_under(places, level);
             if wanted.len() <= MOST_MAP_TILES {
@@ -325,15 +385,29 @@ impl Read {
             return Ok(None);
         }
         let asked = wanted.iter().map(|(x, y)| map.tile((level, *x, *y)));
-        let answers = futures_util::future::try_join_all(asked).await?;
-        let tiles: std::collections::HashMap<_, _> = (wanted.into_iter().zip(answers))
-            .filter_map(|(at, tile)| Some((at, tile?)))
-            .collect();
-        Ok((!tiles.is_empty()).then_some(Self {
+        let answers = futures_util::future::join_all(asked).await;
+        // One tile a server cannot give does not take the others with it (Esri's CTX map
+        // of Mars has some it always fails on, and the ground round them stayed blurred).
+        let mut failed = None;
+        let mut tiles = std::collections::HashMap::new();
+        for (at, answer) in wanted.into_iter().zip(answers) {
+            match answer {
+                Ok(Some(tile)) => {
+                    tiles.insert(at, tile);
+                }
+                Ok(None) => {}
+                Err(error) => failed = Some(error),
+            }
+        }
+        if tiles.is_empty() {
+            return failed.map_or(Ok(None), Err);
+        }
+        Ok(Some(Self {
             level,
             side: map.side,
             crossings: map.crossings,
             tiles,
+            whole: failed.is_none(),
         }))
     }
 
@@ -402,6 +476,14 @@ impl Read {
 }
 
 impl EqMap {
+    /// The level as fine as `places`.
+    fn fitting(&self, places: &Places) -> u8 {
+        let across = 360.0 / places.pixel_deg;
+        // A hair coarser is as sharp: tiles of the two schemes line up exactly there.
+        let fits = (across / (2 * self.side) as f64).log2() - 0.01;
+        (fits.ceil().max(0.0) as u8).clamp(self.min_level, self.max_level)
+    }
+
     /// The columns and rows of the tiles that hold what is round `places`.
     fn tiles_under(&self, places: &Places, level: u8) -> HashSet<(u32, u32)> {
         let read = Read {
@@ -409,6 +491,7 @@ impl EqMap {
             side: self.side,
             crossings: self.crossings,
             tiles: Default::default(),
+            whole: true,
         };
         let side = self.side as i64;
         let (columns, rows) = (2_i64 << level, 1_i64 << level);
@@ -508,19 +591,30 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
         (None, _) => return Err(failed.map_or(Missing::Never, Missing::Now)),
     };
     if places.pixel_deg < over.pixel_deg() * 0.99 {
-        details = Fine::all(world, over, &places).await?;
+        let (all, had) = Fine::all(world, over, &places).await?;
+        details = all;
+        standing_in |= !had;
         // Finer than any of the maps there, the coarser tile stands in.
         if details.is_empty() && provider == Provider::Worlds {
             return Err(Missing::Never);
         }
     }
+    standing_in |= base.as_ref().is_some_and(|base| !base.whole);
     // Finer, the colours of a map put together from pictures in three lights part at every
     // slope: they are taken from a coarse level, and drawn towards the world's own tone.
     let hue = match world.colours {
         Colours::Coarse(_) if standing_in => Read::to_level(over, &places, HUE_LEVEL).await?,
         _ => None,
     };
+    let afar = match own {
+        Some(_) => Read::to_level(over, &places, HUE_LEVEL)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
     let picture = Picture {
+        afar,
         base,
         own,
         details,
@@ -540,41 +634,63 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
 const HUE_LEVEL: u8 = 2;
 /// How far they go from the world's own tone.
 const HUE_SHARE: f32 = 0.35;
+/// The same where only the light of a finer map is laid over.
+const EVEN_HUE_SHARE: f32 = 0.65;
 /// As dark as this a map has a gap.
 const GAP: f32 = 2.0;
 
 /// A finer map laid over a coarser one.
 struct Fine {
-    read: Read,
+    /// The finest first; the others stand in where it has holes.
+    reads: Vec<Read>,
     /// The same map as coarse as the one it is laid over: what is finer than that is taken
     /// from it, how bright the ground is on the whole from the other.
     coarse: Option<Read>,
     /// The map it is laid over as coarse as that, if it is not as it is there.
     under: Option<Arc<Read>>,
+    /// How many times as strong its own lights and shadows are drawn.
+    strength: f32,
 }
 
 impl Fine {
     /// The finer maps of a world, as many as it takes to have no gaps.
-    async fn all(world: &World, over: &EqMap, places: &Places) -> Result<Vec<Self>, crate::Error> {
+    /// And whether every tile of them was had.
+    async fn all(
+        world: &World,
+        over: &EqMap,
+        places: &Places,
+    ) -> Result<(Vec<Self>, bool), crate::Error> {
         let mut all: Vec<Self> = Vec::new();
+        let mut had = true;
+        let strength = match world.laid {
+            Laid::Even => 1.0,
+            Laid::EvenFrom(_, strength) => strength,
+        };
         let (level, under) = match world.laid {
             Laid::Even => (over.max_level, None),
-            Laid::EvenFrom(level) => {
+            Laid::EvenFrom(level, _) => {
                 let under = Read::to_level(over, places, level).await?;
                 (level, under.map(Arc::new))
             }
         };
         for map in world.details {
-            let Some(read) = Read::of(map, places).await? else {
-                continue;
+            let reads = match Read::all(map, places).await {
+                Ok(reads) if reads.is_empty() => continue,
+                Ok(reads) => reads,
+                Err(_) => {
+                    had = false;
+                    continue;
+                }
             };
+            had &= reads.len() == 1 && reads[0].whole;
             let finer = map.side.ilog2() as i32 - over.side.ilog2() as i32;
             let level = (i32::from(level) - finer).clamp(0, i32::from(map.max_level));
             let coarse = Read::to_level(map, places, level as u8).await?;
             all.push(Self {
-                read,
+                reads,
                 coarse,
                 under: under.clone(),
+                strength,
             });
             // Every so many pixels are looked at: gaps are wider.
             let mut looked = places.at.iter().flatten().step_by(37);
@@ -582,12 +698,12 @@ impl Fine {
                 break;
             }
         }
-        Ok(all)
+        Ok((all, had))
     }
 
     fn light(&self, place: (f64, f64)) -> Option<f32> {
-        let light = self.read.colour(place).map(brightness);
-        light.filter(|light| *light > GAP)
+        let mut lights = (self.reads.iter()).filter_map(|read| read.colour(place).map(brightness));
+        lights.find(|light| *light > GAP)
     }
 
     /// How bright a place is, where the coarser map has it at `light`.
@@ -607,7 +723,7 @@ impl Fine {
         };
         let light = under.map_or(light, brightness);
         Some(match whole.filter(|whole| *whole > DARK) {
-            Some(whole) => light * (own / whole).clamp(least, most),
+            Some(whole) => light * (own / whole).powf(self.strength).clamp(least, most),
             None => light,
         })
     }
@@ -619,15 +735,23 @@ struct Picture {
     own: Option<Read>,
     details: Vec<Fine>,
     hue: Option<Read>,
+    /// The base seen from afar, to tell its shadows from its gaps.
+    afar: Option<Read>,
     colours: &'static Colours,
 }
 
 impl Picture {
     fn colour(&self, place: (f64, f64)) -> Option<[f32; 3]> {
         let own = || self.own.as_ref()?.colour(place);
+        // Black where the same map shows ground from afar, it is a shadow and no gap:
+        // patches of the coarse picture lay in the shadows of Mars' craters.
+        let shadow = || {
+            let afar = self.afar.as_ref().and_then(|afar| afar.colour(place));
+            afar.is_some_and(|afar| brightness(afar) > 4.0 * GAP)
+        };
         let base = (self.base.as_ref())
             .and_then(|base| base.colour(place))
-            .filter(|colour| brightness(*colour) > GAP || self.own.is_none());
+            .filter(|colour| brightness(*colour) > GAP || self.own.is_none() || shadow());
         // The picture that comes with the app has its colours already.
         let base = base.or_else(own)?;
         self.lit(place, base)
@@ -637,14 +761,22 @@ impl Picture {
     /// tell and in the world's colours.
     fn lit(&self, place: (f64, f64), base: [f32; 3]) -> Option<[f32; 3]> {
         let own = || self.own.as_ref()?.colour(place);
-        let mut light = brightness(base);
-        if let Some(over) = (self.details.iter()).find_map(|fine| fine.over(place, light)) {
-            light = over;
-        }
         let toned = |tone: &[u8; 3]| lit_as(tone.map(f32::from), 128.0);
         let mixed = |from: [f32; 3], to: [f32; 3], share: f32| {
             std::array::from_fn(|channel| from[channel] + (to[channel] - from[channel]) * share)
         };
+        let mut light = brightness(base);
+        let mut hue = base;
+        let over = (self.details.iter()).find_map(|fine| Some((fine, fine.over(place, light)?)));
+        if let Some((fine, over)) = over {
+            light = over;
+            // Lit from another side its shadows lie elsewhere: their colours are left out.
+            let even = fine.under.as_ref().and_then(|under| under.colour(place));
+            hue = even.map_or(base, |even| match self.colours {
+                Colours::Coarse(tone) => mixed(toned(tone), lit_as(even, 128.0), EVEN_HUE_SHARE),
+                _ => even,
+            });
+        }
         let colour = match self.colours {
             Colours::Map(share) => mixed([brightness(base); 3], base, *share),
             Colours::Tone(tone) => toned(tone),
@@ -664,7 +796,7 @@ impl Picture {
                     let hue = lit_as(hue.colour(place).unwrap_or(base), 128.0);
                     mixed(toned(tone), hue, HUE_SHARE)
                 }
-                None => base,
+                None => hue,
             },
         };
         Some(lit_as(colour, light))
@@ -695,17 +827,29 @@ const HEIGHTS_MAGIC: &[u8; 4] = b"GCH1";
 
 async fn make_heights(world: &'static World, at: (u8, u32, u32)) -> Result<Made, Missing> {
     let map = world.heights.as_ref().ok_or(Missing::Never)?;
-    if at.0 > map.max_level + 1 {
+    if finest_heights(world.body).is_none_or(|finest| at.0 > finest) {
         return Err(Missing::Never);
     }
     let places = Places::mercator(at, super::regional::SIDE);
-    let read = Read::of(map, &places).await?.ok_or(Missing::Never)?;
+    let reads = Read::all(map, &places).await?;
+    if reads.is_empty() {
+        return Err(Missing::Never);
+    }
     let made = crate::cpu::run(crate::cpu::Service::Tiles, move || {
-        let height = |place: &Option<(f64, f64)>| place.and_then(|place| read.height(place));
+        let height = |place: &Option<(f64, f64)>| {
+            let place = (*place)?;
+            reads.iter().find_map(|read| read.height(place))
+        };
+        let holes = || crate::Error::msg("heights with a hole");
         let heights: Vec<f32> = (places.at.iter())
-            .map(|place| height(place).unwrap_or_default())
-            .collect();
-        let bytes = pack(&heights)?;
+            .map(|place| height(place).ok_or_else(holes))
+            .collect::<Result<_, _>>()?;
+        let bytes = if reads.len() == 1 && reads[0].whole {
+            pack(&heights)?
+        } else {
+            // Asked for again another time.
+            Vec::new()
+        };
         Ok(Made {
             tile: elevation(world.body, heights),
             bytes,
@@ -815,6 +959,7 @@ mod tests {
             side: map.side,
             crossings: false,
             tiles: tiles.collect(),
+            whole: true,
         }
     }
 
@@ -937,7 +1082,17 @@ mod tests {
             let key = super::super::make_key(Provider::Worlds, z, x, y, body.index());
             let file = std::path::Path::new(&folder).join(name.replace('/', "-") + ".jpg");
             match make(key).await {
-                Ok(made) => std::fs::write(file, made.bytes).expect("written"),
+                Ok(made) => {
+                    // Without bytes to keep something is still missing in it.
+                    println!("{name}: {} bytes", made.bytes.len());
+                    let (width, height, pixels) = made.tile.rgba();
+                    let picture = image::RgbaImage::from_fn(width as u32, height as u32, |x, y| {
+                        let at = (y as usize * width + x as usize) * 4;
+                        image::Rgba([pixels[at], pixels[at + 1], pixels[at + 2], 255])
+                    });
+                    let picture = image::DynamicImage::from(picture).into_rgb8();
+                    picture.save(file).expect("written");
+                }
                 Err(Missing::Never) => println!("{name}: nothing"),
                 Err(Missing::Now(error)) => println!("{name}: {error}"),
             }
