@@ -31,6 +31,15 @@ fn gpu_call<T>(operation: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 
+/// Sends the GPU's frames from now on in small pieces, each waited for (or whole again):
+/// for a device that is not trusted with a whole one. Nothing without a GPU.
+pub fn draw_in_bands(on: bool) {
+    #[cfg(feature = "gpu")]
+    crate::gpu::draw_in_bands(on);
+    #[cfg(not(feature = "gpu"))]
+    let _ = on;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackendPreference {
     Auto,

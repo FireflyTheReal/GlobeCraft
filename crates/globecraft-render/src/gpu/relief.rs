@@ -358,6 +358,7 @@ fn source() -> String {
         source = source.replace(&format!("__{name}__"), &format!("{:?}", value as f32));
     }
     let source = source.replace("__MAX_ZOOM__", &terrain::DEM_MAX_ZOOM.to_string());
+    let source = source.replace("__BAND_UNIT__", &format!("{}u", super::BAND_UNIT));
     #[cfg(test)]
     let source = SHADER_PATCH
         .lock()
@@ -737,13 +738,33 @@ impl ReliefMarch {
             let timestamp_writes = timing.as_ref().map(|timing| timing.writes(index));
             #[cfg(not(test))]
             let (timestamp_writes, _) = (None, index);
+            let walked = !(kept_view && index < SUN_PASSES_FROM);
+            if let Some(bands) = super::bands(down) {
+                for (first, rows) in bands.filter(|_| walked) {
+                    let mut raster = view.raster;
+                    raster[0] |= first;
+                    let at = std::mem::offset_of!(View, raster) as u64;
+                    queue.write_buffer(&self.uniform, at, bytemuck::cast_slice(&raster));
+                    let mut encoder = device.create_command_encoder(&Default::default());
+                    {
+                        let mut pass = encoder.begin_compute_pass(&Default::default());
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, &group, &[]);
+                        pass.dispatch_workgroups(across.div_ceil(side), rows.div_ceil(side), 1);
+                    }
+                    queue.submit(Some(encoder.finish()));
+                    super::wait_for_device(device, super::BAND_WAIT_LIMIT)
+                        .map_err(|error| format!("{DEVICE_NOT_FINISHED}: a band: {error}"))?;
+                }
+                continue;
+            }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("GlobeCraft relief march"),
                 timestamp_writes,
             });
             // A kept view walks only the sun's passes (its own stay empty, timed at
             // nothing).
-            if kept_view && index < SUN_PASSES_FROM {
+            if !walked {
                 continue;
             }
             pass.set_pipeline(pipeline);

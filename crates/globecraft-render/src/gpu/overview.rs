@@ -706,10 +706,30 @@ impl Overview {
                 },
             ],
         });
+        let bands = super::bands(request.height as u32);
+        let in_bands = bands.is_some();
+        for (first, rows) in bands.into_iter().flatten() {
+            let mut raster = view.raster;
+            raster[0] |= first;
+            let at = std::mem::offset_of!(View, raster) as u64;
+            queue.write_buffer(&self.uniform, at, bytemuck::cast_slice(&raster));
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &group, &[]);
+                let pixels = rows * request.width as u32;
+                pass.dispatch_workgroups(pixels.div_ceil(WORKGROUP_SIZE), 1, 1);
+            }
+            queue.submit(Some(encoder.finish()));
+            if let Err(error) = super::wait_for_device(device, super::BAND_WAIT_LIMIT) {
+                return Err((format!("GPU band not finished: {error}"), pixels, true));
+            }
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("GlobeCraft GPU overview"),
         });
-        {
+        if !in_bands {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("GlobeCraft overview rays and shading"),
                 timestamp_writes: None,

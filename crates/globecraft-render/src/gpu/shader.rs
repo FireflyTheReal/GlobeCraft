@@ -9,6 +9,7 @@ const POLAR_CAP_MARGIN_DEG: f64 = 0.01;
 pub(super) fn source() -> String {
     let color = |v: glam::Vec4| format!("vec3<f32>({:?}, {:?}, {:?})", v.x, v.y, v.z);
     let mut source = include_str!("shaders/overview.wgsl")
+        .replace("__BAND_UNIT__", &format!("{}u", super::BAND_UNIT))
         .replace("__MISSING__", &color(tuning::MISSING_TILE_COLOR))
         .replace("__LIGHTS_TAG__", &super::overview::LIGHTS_TAG.to_string());
     use crate::atmosphere as air;

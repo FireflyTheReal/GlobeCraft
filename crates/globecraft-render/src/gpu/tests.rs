@@ -2035,3 +2035,16 @@ fn the_overview_shader_compiles() {
     let error = pollster::block_on(scope.pop());
     assert!(error.is_none(), "{error:?}");
 }
+
+/// A frame sent to the device in pieces is the frame sent as a whole.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn gpu_relief_view_in_bands_matches_cpu() {
+    super::draw_in_bands(true);
+    let bands: Vec<_> = super::bands(300).unwrap().collect();
+    assert_eq!(bands, [(0, 128), (8 << 16, 128), (16 << 16, 44)]);
+    gpu_relief_view_matches_cpu();
+    gpu_overview_matches_cpu();
+    super::draw_in_bands(false);
+    assert!(super::bands(300).is_none());
+}

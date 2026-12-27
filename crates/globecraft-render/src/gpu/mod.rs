@@ -58,6 +58,30 @@ pub(super) fn wait_for_device(
         }
     }
 }
+/// Whether frames go to the device in small pieces, each waited for by itself.
+static IN_BANDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A band's rows of a pass, a multiple of `BAND_UNIT` (which the shaders count in).
+const BAND_ROWS: u32 = 128;
+const BAND_UNIT: u32 = 16;
+/// How long one band may take before the device counts as failed: nothing more is given to
+/// a device that hangs.
+const BAND_WAIT_LIMIT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 60_000 } else { 700 });
+
+/// Sends the frames from now on to the device in small pieces, or whole again. Slower, but
+/// a phone's screen is drawn between them, and what hangs is given up after the first.
+pub fn draw_in_bands(on: bool) {
+    IN_BANDS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The bands of a pass `rows` high, if frames are drawn in them: each its first row as the
+/// shaders have it (over the width's 16 bits) and its rows.
+fn bands(rows: u32) -> Option<impl Iterator<Item = (u32, u32)>> {
+    let on = IN_BANDS.load(std::sync::atomic::Ordering::Relaxed);
+    let firsts = (0..rows).step_by(BAND_ROWS as usize);
+    on.then(|| firsts.map(move |first| ((first / BAND_UNIT) << 16, BAND_ROWS.min(rows - first))))
+}
+
 /// The pause before waiting again after a wait the driver ended early.
 const EARLY_TIMEOUT_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
 

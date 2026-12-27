@@ -220,6 +220,7 @@ jobs:
           gpu::tests::gpu_relief_march_keeps_the_cpu_picture
           gpu::tests::gpu_close_overview_matches_cpu
           gpu::tests::gpu_relief_view_matches_cpu
+          gpu::tests::gpu_relief_view_in_bands_matches_cpu
           gpu::tests::a_level_not_held_yet_is_stood_in_for_over_the_open_air
           gpu::tests::a_kept_view_walks_toward_the_sun_as_a_whole_walk_does
 
