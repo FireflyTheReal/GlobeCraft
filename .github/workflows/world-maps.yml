@@ -8,7 +8,7 @@ on:
       names:
         description: 'Which, as a JSON list'
         type: string
-        default: '["heights-mercury","heights-venus","heights-ceres","heights-vesta","heights-enceladus","heights-pluto","heights-charon","map-pluto","map-charon","map-triton","map-titan","map-jupiter","map-mars"]'
+        default: '["heights-mercury","heights-venus","heights-mars","heights-ceres","heights-vesta","heights-enceladus","heights-pluto","heights-charon","map-pluto","map-charon","map-triton","map-titan","map-jupiter","map-mars"]'
       publish:
         description: 'Publish the files into the map-data release'
         type: boolean

@@ -5,13 +5,14 @@ use globecraft_core::body::Body;
 /// 90° north.
 pub(super) struct EqMap {
     pub from: From,
-    /// The coarsest level it is served in.
-    pub min_level: u8,
     pub max_level: u8,
     /// Pixels a tile's side.
     pub side: usize,
     /// Its values stand on its grid's crossings (heights), not in its cells (colours).
     pub crossings: bool,
+    /// Its server answers for some tiles with another place's: each is held against the
+    /// coarser ones over it.
+    pub mixed_up: bool,
     /// Where it has nothing, degrees from the equator: it is not asked there.
     pub within_deg: f64,
 }
@@ -67,8 +68,6 @@ pub(super) struct World {
     pub own: Option<EqMap>,
     pub colours: Colours,
     pub heights: Option<EqMap>,
-    /// Asked while `heights` is not published, and never kept on disk.
-    pub other_heights: Option<EqMap>,
     pub credit: &'static str,
 }
 
@@ -118,10 +117,10 @@ macro_rules! maps {
 pub(super) const fn map(template: &'static str, max_level: u8) -> EqMap {
     EqMap {
         from: From::Address(template),
-        min_level: 0,
         max_level,
         side: 256,
         crossings: false,
+        mixed_up: false,
         within_deg: 90.0,
     }
 }
@@ -138,10 +137,10 @@ const fn archived(address: &'static str, max_level: u8) -> EqMap {
 const fn heights(from: From, max_level: u8) -> EqMap {
     EqMap {
         from,
-        min_level: 0,
         max_level,
         side: 512,
         crossings: true,
+        mixed_up: false,
         within_deg: 90.0,
     }
 }
@@ -162,7 +161,6 @@ const fn bare(body: Body, credit: &'static str) -> World {
         own: None,
         colours: Colours::Map(1.0),
         heights: None,
-        other_heights: None,
         credit,
     }
 }
@@ -196,6 +194,8 @@ pub(super) static WORLDS: [World; 29] = [
         ],
         details: maps![EqMap {
             side: 512,
+            // Some one in fifteen, looked at on 27 Dec 2026.
+            mixed_up: true,
             within_deg: 88.0,
             ..map(
                 "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/{z}/{y}/{x}",
@@ -211,17 +211,6 @@ pub(super) static WORLDS: [World; 29] = [
         )),
         colours: Colours::Coarse([172, 122, 94]),
         heights: Some(heights(From::Archive(ours!("heights-mars")), 6)),
-        // Esri's server fails on many tiles of these, and answers one in twenty with that of
-        // another place: walls kilometres high stood in the plains.
-        other_heights: Some(EqMap {
-            min_level: 3,
-            ..heights(
-                From::Address(
-                    "https://astro.arcgis.com/arcgis/rest/services/OnMars/MDEM200M/ImageServer/tile/{z}/{y}/{x}",
-                ),
-                7,
-            )
-        }),
         ..bare(
             Body::Mars,
             "CNSA/CLEP/NAOC (Tianwen-1), CDS · NASA/JPL/MSSS/The Murray Lab (CTX) · Relief: NASA MOLA, ESA HRSC, USGS",

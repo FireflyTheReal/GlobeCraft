@@ -81,6 +81,18 @@ static FAILED: LazyLock<moka::sync::Cache<String, ()>> = LazyLock::new(|| {
         .build()
 });
 
+/// Whether a tile of a map that mixes them up was of another place, by its address.
+static JUDGED: LazyLock<moka::sync::Cache<String, bool>> =
+    LazyLock::new(|| moka::sync::Cache::new(20_000));
+
+/// What a map has for a tile.
+enum Answer {
+    Tile(Arc<Source>),
+    Nothing,
+    /// The server mixed it up with another's: as good as nothing, but there is a coarser.
+    AnotherPlace,
+}
+
 /// Whether the server said no, so that asking at once again is of no use.
 fn answered(error: &crate::Error) -> bool {
     matches!(error, crate::Error::Http(error) if error.status().is_some())
@@ -120,15 +132,71 @@ impl EqMap {
         self.max_level + if self.side == 512 { 2 } else { 1 }
     }
 
-    async fn tile(&self, (z, x, y): (u8, u32, u32)) -> Result<Option<Arc<Source>>, crate::Error> {
-        let name = match self.from {
+    async fn tile(&self, at: (u8, u32, u32)) -> Result<Answer, crate::Error> {
+        let Some(tile) = self.asked(at).await? else {
+            return Ok(Answer::Nothing);
+        };
+        if self.mixed_up && self.is_of_another_place(&tile, at).await {
+            return Ok(Answer::AnotherPlace);
+        }
+        Ok(Answer::Tile(tile))
+    }
+
+    /// Whether a tile is outvoted: it looks like none of the coarser ones over it, and two
+    /// of those are alike. One against one tells nothing: either may be the wrong one.
+    async fn is_of_another_place(&self, tile: &Arc<Source>, (z, x, y): (u8, u32, u32)) -> bool {
+        /// So many levels above are asked, the nearest first.
+        const MOST_ABOVE: u8 = 4;
+        let name = self.name((z, x, y));
+        if let Some(judged) = JUDGED.get(&name) {
+            return judged;
+        }
+        let same = async |fine: &Arc<Source>, coarse: &Arc<Source>, up: u8, at: (u32, u32)| {
+            let (fine, coarse) = (Arc::clone(fine), Arc::clone(coarse));
+            let compare = move || Ok(alike(&fine, &coarse, up, at));
+            crate::cpu::run(crate::cpu::Service::Tiles, compare)
+                .await
+                .unwrap_or(None)
+        };
+        let mut against: Vec<(u8, Arc<Source>)> = Vec::new();
+        for up in 1..=z.min(MOST_ABOVE) {
+            let Ok(Some(coarse)) = self.asked((z - up, x >> up, y >> up)).await else {
+                continue;
+            };
+            match same(tile, &coarse, up, (x, y)).await {
+                Some(true) => {
+                    JUDGED.insert(name, false);
+                    return false;
+                }
+                Some(false) => {}
+                None => continue,
+            }
+            for (below, finer) in &against {
+                let at = (x >> below, y >> below);
+                if same(finer, &coarse, up - below, at).await == Some(true) {
+                    JUDGED.insert(name, true);
+                    return true;
+                }
+            }
+            against.push((up, coarse));
+        }
+        false
+    }
+
+    fn name(&self, (z, x, y): (u8, u32, u32)) -> String {
+        match self.from {
             From::Address(template) => template
                 .replace("{z}", &z.to_string())
                 .replace("{x}", &x.to_string())
                 .replace("{y}", &y.to_string()),
             From::Archive(address) => format!("{address}#{z}/{x}/{y}"),
             From::Picture(bytes) => format!("{:p}#{z}/{x}/{y}", bytes.as_ptr()),
-        };
+        }
+    }
+
+    /// A tile as the server has it.
+    async fn asked(&self, (z, x, y): (u8, u32, u32)) -> Result<Option<Arc<Source>>, crate::Error> {
+        let name = self.name((z, x, y));
         let cell = KEPT.get_with(name.clone(), Arc::default);
         let side = self.side;
         let read = cell.get_or_try_init(|| async move {
@@ -172,6 +240,62 @@ impl EqMap {
         });
         read.await.cloned()
     }
+}
+
+/// Whether a tile shows what the part of a coarser one over it does, `up` levels above.
+/// `None`: too little can be seen to tell.
+fn alike(fine: &Source, coarse: &Source, up: u8, (x, y): (u32, u32)) -> Option<bool> {
+    /// They are compared in so many squares a side.
+    const SQUARES: u32 = 32;
+    /// Squares that both have something in.
+    const LEAST_SEEN: usize = 300;
+    /// Under this spread of brightness a tile is plain.
+    const LEAST_SPREAD: f64 = 2.0;
+    /// Two of one place are above 0.6 (103 of 111 pairs), of two places below 0.25.
+    const LEAST_ALIKE: f64 = 0.4;
+    let (Source::Colours(fine), Source::Colours(coarse)) = (fine, coarse) else {
+        return None;
+    };
+    let mean = |image: &image::RgbImage, left: u32, top: u32, size: u32| {
+        let mut sum = 0.0;
+        for row in top..top + size {
+            for column in left..left + size {
+                let light = f32::from(image.get_pixel(column, row).0[1]);
+                if light <= GAP {
+                    return None;
+                }
+                sum += f64::from(light);
+            }
+        }
+        Some(sum / f64::from(size * size))
+    };
+    let part = coarse.width() >> up;
+    let mask = (1 << up) - 1;
+    let (left, top) = ((x & mask) * part, (y & mask) * part);
+    let (own, theirs) = (fine.width() / SQUARES, part / SQUARES);
+    if own == 0 || theirs == 0 {
+        return None;
+    }
+    let pairs: Vec<(f64, f64)> = (0..SQUARES * SQUARES)
+        .filter_map(|square| {
+            let (i, j) = (square % SQUARES, square / SQUARES);
+            let over = mean(coarse, left + i * theirs, top + j * theirs, theirs)?;
+            Some((mean(fine, i * own, j * own, own)?, over))
+        })
+        .collect();
+    if pairs.len() < LEAST_SEEN {
+        return None;
+    }
+    let count = pairs.len() as f64;
+    let sum = |of: fn(&(f64, f64)) -> f64| pairs.iter().map(of).sum::<f64>() / count;
+    let (a, b) = (sum(|pair| pair.0), sum(|pair| pair.1));
+    let spread_a = (sum(|pair| pair.0 * pair.0) - a * a).max(0.0).sqrt();
+    let spread_b = (sum(|pair| pair.1 * pair.1) - b * b).max(0.0).sqrt();
+    if spread_a < LEAST_SPREAD || spread_b < LEAST_SPREAD {
+        return None;
+    }
+    let together = sum(|pair| pair.0 * pair.1) - a * b;
+    Some(together / (spread_a * spread_b) > LEAST_ALIKE)
 }
 
 /// A tile of a picture of a whole world.
@@ -247,9 +371,6 @@ async fn archive(address: &'static str) -> Result<Option<Arc<Archive>>, crate::E
 }
 
 fn decode(bytes: &[u8], side: usize) -> Result<Source, crate::Error> {
-    if bytes.starts_with(b"Lerc") || bytes.starts_with(b"CntZImage") {
-        return read_lerc(bytes, side).map(Source::Heights);
-    }
     if bytes.starts_with(HEIGHTS_MAGIC) {
         return unpack(bytes)
             .map(Source::Heights)
@@ -260,28 +381,6 @@ fn decode(bytes: &[u8], side: usize) -> Result<Source, crate::Error> {
         return Err(crate::Error::msg("a map tile of an odd size"));
     }
     Ok(Source::Colours(image))
-}
-
-/// A LERC tile's heights, `side` × `side`: Esri's are a row and a column larger.
-fn read_lerc(bytes: &[u8], side: usize) -> Result<Vec<f32>, crate::Error> {
-    let bad = |what: String| crate::Error::msg(format!("LERC heights: {what}"));
-    let known = lerc::decode_info(bytes).map_err(|error| bad(error.to_string()))?;
-    let (width, height) = (known.width as usize, known.height as usize);
-    if !(side..=side + 1).contains(&width) || !(side..=side + 1).contains(&height) {
-        return Err(bad(format!("{width} by {height}")));
-    }
-    // The size is known to be small. Esri's planetary tiles are of the older format, which
-    // only this way reads.
-    let image = lerc::decode(bytes).map_err(|error| bad(error.to_string()))?;
-    let values = match image.data {
-        lerc::SampleData::F32(values) if values.len() == width * height => values,
-        _ => return Err(bad("not one height each".into())),
-    };
-    let mut heights = Vec::with_capacity(side * side);
-    for row in 0..side {
-        heights.extend_from_slice(&values[row * width..][..side]);
-    }
-    Ok(heights)
 }
 
 /// Where a tile's pixels are on the ground: latitude and longitude, row by row.
@@ -339,6 +438,8 @@ struct Read {
     tiles: std::collections::HashMap<(u32, u32), Arc<Source>>,
     /// Every tile there is was had; else the picture is made anew another time.
     whole: bool,
+    /// Some were of another place: a coarser level stands in.
+    mixed_up: bool,
 }
 
 impl Read {
@@ -353,12 +454,12 @@ impl Read {
     async fn all(map: &EqMap, places: &Places) -> Result<Vec<Self>, crate::Error> {
         let mut reads = Vec::new();
         let mut failed = None;
-        for level in (map.min_level..=map.fitting(places)).rev() {
+        for level in (0..=map.fitting(places)).rev() {
             match Self::to_level(map, places, level).await {
                 Ok(Some(read)) => {
-                    let whole = read.whole;
+                    let enough = read.whole && !read.mixed_up;
                     reads.push(read);
-                    if whole {
+                    if enough {
                         break;
                     }
                 }
@@ -378,13 +479,13 @@ impl Read {
         places: &Places,
         finest: u8,
     ) -> Result<Option<Self>, crate::Error> {
-        let mut level = map.fitting(places).min(finest).max(map.min_level);
+        let mut level = map.fitting(places).min(finest);
         let wanted = loop {
             let wanted = map.tiles_under(places, level);
             if wanted.len() <= MOST_MAP_TILES {
                 break wanted;
             }
-            if level == map.min_level {
+            if level == 0 {
                 return Ok(None);
             }
             level -= 1;
@@ -397,17 +498,19 @@ impl Read {
         // One tile a server cannot give does not take the others with it (Esri's CTX map
         // of Mars has some it always fails on, and the ground round them stayed blurred).
         let mut failed = None;
+        let mut mixed_up = false;
         let mut tiles = std::collections::HashMap::new();
         for (at, answer) in wanted.into_iter().zip(answers) {
             match answer {
-                Ok(Some(tile)) => {
+                Ok(Answer::Tile(tile)) => {
                     tiles.insert(at, tile);
                 }
-                Ok(None) => {}
+                Ok(Answer::Nothing) => {}
+                Ok(Answer::AnotherPlace) => mixed_up = true,
                 Err(error) => failed = Some(error),
             }
         }
-        if tiles.is_empty() {
+        if tiles.is_empty() && !mixed_up {
             return failed.map_or(Ok(None), Err);
         }
         Ok(Some(Self {
@@ -416,6 +519,7 @@ impl Read {
             crossings: map.crossings,
             tiles,
             whole: failed.is_none(),
+            mixed_up,
         }))
     }
 
@@ -489,7 +593,7 @@ impl EqMap {
         let across = 360.0 / places.pixel_deg;
         // A hair coarser is as sharp: tiles of the two schemes line up exactly there.
         let fits = (across / (2 * self.side) as f64).log2() - 0.01;
-        (fits.ceil().max(0.0) as u8).clamp(self.min_level, self.max_level)
+        (fits.ceil().max(0.0) as u8).min(self.max_level)
     }
 
     /// The columns and rows of the tiles that hold what is round `places`.
@@ -500,6 +604,7 @@ impl EqMap {
             crossings: self.crossings,
             tiles: Default::default(),
             whole: true,
+            mixed_up: false,
         };
         let side = self.side as i64;
         let (columns, rows) = (2_i64 << level, 1_i64 << level);
@@ -690,7 +795,7 @@ impl Fine {
                     continue;
                 }
             };
-            had &= reads.len() == 1 && reads[0].whole;
+            had &= reads.iter().all(|read| read.whole);
             let finer = map.side.ilog2() as i32 - over.side.ilog2() as i32;
             let level = (i32::from(level) - finer).clamp(0, i32::from(map.max_level));
             let coarse = Read::to_level(map, places, level as u8).await?;
@@ -839,11 +944,7 @@ async fn make_heights(world: &'static World, at: (u8, u32, u32)) -> Result<Made,
         return Err(Missing::Never);
     }
     let places = Places::mercator(at, super::regional::SIDE);
-    let mut reads = Read::all(map, &places).await?;
-    let own = !reads.is_empty();
-    if let Some(other) = world.other_heights.as_ref().filter(|_| !own) {
-        reads = Read::all(other, &places).await?;
-    }
+    let reads = Read::all(map, &places).await?;
     if reads.is_empty() {
         return Err(Missing::Never);
     }
@@ -856,7 +957,7 @@ async fn make_heights(world: &'static World, at: (u8, u32, u32)) -> Result<Made,
         let heights: Vec<f32> = (places.at.iter())
             .map(|place| height(place).ok_or_else(holes))
             .collect::<Result<_, _>>()?;
-        let bytes = if own && reads.len() == 1 && reads[0].whole {
+        let bytes = if reads.iter().all(|read| read.whole) {
             pack(&heights)?
         } else {
             // Asked for again another time.
@@ -972,6 +1073,7 @@ mod tests {
             crossings: false,
             tiles: tiles.collect(),
             whole: true,
+            mixed_up: false,
         }
     }
 
@@ -1115,5 +1217,33 @@ mod tests {
     fn grey_detail_takes_the_colour_under_it() {
         let red = lit_as([200.0, 100.0, 50.0], 60.0);
         assert!((brightness(red) - 60.0).abs() < 0.01 && red[0] > red[1]);
+    }
+
+    /// Ground of hills with a period of its own, from (`left`, `top`) on, `step` a pixel.
+    fn ground(seed: f32, (left, top): (f32, f32), step: f32) -> Source {
+        Source::Colours(image::RgbImage::from_fn(256, 256, |x, y| {
+            let (x, y) = (left + x as f32 * step, top + y as f32 * step);
+            let light = 120.0
+                + 40.0 * ((x * 0.031 + seed).sin() * (y * 0.043 - seed * 2.0).cos())
+                + 25.0 * ((x * 0.011 - y * 0.017) * seed).sin();
+            image::Rgb([light as u8; 3])
+        }))
+    }
+
+    #[test]
+    fn a_tile_of_another_place_is_told_from_the_coarser_ones() {
+        let coarse = ground(1.0, (0.0, 0.0), 4.0);
+        let coarser = ground(1.0, (0.0, 0.0), 8.0);
+        // The tile right and below in the coarse one, the second of each in the coarser.
+        let fine = ground(1.0, (512.0, 512.0), 2.0);
+        assert_eq!(alike(&fine, &coarse, 1, (1, 1)), Some(true));
+        assert_eq!(alike(&fine, &coarser, 2, (1, 1)), Some(true));
+        assert_eq!(alike(&fine, &coarse, 1, (0, 1)), Some(false));
+        assert_eq!(
+            alike(&ground(2.7, (0.0, 0.0), 2.0), &coarse, 1, (1, 1)),
+            Some(false)
+        );
+        let plain = Source::Colours(image::RgbImage::from_pixel(256, 256, image::Rgb([90; 3])));
+        assert_eq!(alike(&plain, &coarse, 1, (1, 1)), None);
     }
 }
