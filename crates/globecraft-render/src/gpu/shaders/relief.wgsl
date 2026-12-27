@@ -14,7 +14,7 @@ struct Relief {
     q: vec4<f32>, // 1 / the surface's semi-axes squared
     axes: vec4<f32>, // the semi-axes (Earth radii); w: the highest summit (world)
     march: vec4<f32>, // world units per metre, view angle per pixel, height margin (world), heights blend (1) or not (0)
-    raster: vec4<u32>, // width, height, tile table mask, most steps
+    raster: vec4<u32>, // width (and above its 16 bits `band_start`), height, tile table mask, most steps
     sun: vec4<f32>, // toward the sun (unit); w: 1 with a sun
     shade: vec4<f32>, // the relief's fade; x: unused
     // Near the camera, where an f32 map coordinate is too coarse for the finest levels:
@@ -789,11 +789,16 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
     return t;
 }
 
+// The first row of the band of a pass being walked (`super::band_rows`), in the pass's own
+// rows; 0 where a pass is walked as a whole.
+fn band_start() -> u32 { return (relief.raster.x >> 16u) * __BAND_UNIT__; }
+
 // One cone a block of `CONE_SIDE` pixels across: where its rays' own walks start
 // (after the pixels' planes; 0 where it does not help).
 @compute @workgroup_size(8, 8)
-fn cone(@builtin(global_invocation_id) id: vec3<u32>) {
-    let width = relief.raster.x; let height = relief.raster.y;
+fn cone(@builtin(global_invocation_id) at: vec3<u32>) {
+    let id = at + vec3<u32>(0u, band_start(), 0u);
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     let across = (width + CONE_SIDE - 1u) / CONE_SIDE;
     if id.x >= across || id.y * CONE_SIDE >= height { return; }
     let slot = PLANES * width * height + id.y * across + id.x;
@@ -821,8 +826,9 @@ fn cone(@builtin(global_invocation_id) id: vec3<u32>) {
 // The view's rays (`starts`, hits and trust); the sun's share comes in a pass of its
 // own (`sun`): the two walks in one kernel kept fewer pixels in flight.
 @compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let width = relief.raster.x; let height = relief.raster.y;
+fn main(@builtin(global_invocation_id) at: vec3<u32>) {
+    let id = at + vec3<u32>(0u, band_start(), 0u);
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     if id.x >= width || id.y >= height { return; }
     let i = id.y * width + id.x;
     let count = width * height;
@@ -878,8 +884,9 @@ fn sun_at(i: u32, width: u32, height: u32) {
 // last odd column or row); `sun_rows` then the rest of the even columns, from above
 // and below, and `sun_shared` the odd columns, from left and right.
 @compute @workgroup_size(8, 8)
-fn sun(@builtin(global_invocation_id) id: vec3<u32>) {
-    let width = relief.raster.x; let height = relief.raster.y;
+fn sun(@builtin(global_invocation_id) at: vec3<u32>) {
+    let id = at + vec3<u32>(0u, band_start(), 0u);
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     if id.x >= (width + 1u) / 2u || id.y >= (height + 1u) / 2u || relief.sun.w < 0.5 { return; }
     let x = id.x * 2u; let y = id.y * 2u;
     let last_column = x + 2u == width;
@@ -925,10 +932,11 @@ fn walk_pending(local: u32, width: u32, height: u32) {
 }
 // The even columns' odd rows (and a last odd column's), from the rows above and below.
 @compute @workgroup_size(16, 16)
-fn sun_rows(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+fn sun_rows(@builtin(global_invocation_id) at: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    let id = at + vec3<u32>(0u, band_start(), 0u);
     if local == 0u { atomicStore(&pending_count, 0u); }
     workgroupBarrier();
-    let width = relief.raster.x; let height = relief.raster.y;
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     let count = width * height;
     let x = id.x;
     let y = id.y * 2u + 1u;
@@ -941,10 +949,11 @@ fn sun_rows(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocat
 }
 // The odd columns, from the columns on either side.
 @compute @workgroup_size(16, 16)
-fn sun_shared(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+fn sun_shared(@builtin(global_invocation_id) at: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    let id = at + vec3<u32>(0u, band_start(), 0u);
     if local == 0u { atomicStore(&pending_count, 0u); }
     workgroupBarrier();
-    let width = relief.raster.x; let height = relief.raster.y;
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     let count = width * height;
     let x = id.x * 2u + 1u;
     if relief.sun.w > 0.5 && id.y < height && x + 1u < width {

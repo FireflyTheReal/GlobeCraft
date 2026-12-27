@@ -7,7 +7,7 @@ struct View {
     sun: vec4<f32>, // toward the sun; w: the glint on (1) or off (0)
     shape: vec4<f32>, // 1 / the surface's semi-axes squared; the camera in that metric, squared
     figure: vec4<f32>, // semi-major axis (m), eccentricity squared, the eye's twilight adaptation (`atmosphere::eye_weight`), aurora opacity (0: off)
-    raster: vec4<u32>, // width, height, imagery, provider max zoom
+    raster: vec4<u32>, // width (above its 16 bits a band's first row), height, imagery, provider max zoom
     effects: vec4<u32>, // sunlight, atmosphere, level-of-detail raster height, colour matching (1)
     limits: vec4<u32>, // tracked max zoom, the needs' set size (a power of two), table mask, water map width
     lights: vec4<u32>, // night lights shown, their max zoom, unused, tracked max zoom
@@ -934,8 +934,9 @@ fn lidar_colour(height_m: f32) -> vec3<f32> {
 // million pixels (a 6K display) were refused.
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
-    let i = id.y * groups.x * 256u + id.x;
-    let width = view.raster.x; let height = view.raster.y;
+    let width = view.raster.x & 0xffffu; let height = view.raster.y;
+    // Drawn band by band, `raster.x` holds the band's first row above the width.
+    let i = id.y * groups.x * 256u + id.x + (view.raster.x >> 16u) * __BAND_UNIT__ * width;
     if i >= width * height { return; }
     let x = i % width; let y = i / width;
     let nx = (f32(x)+0.5) / f32(width) * 2.0 - 1.0;
