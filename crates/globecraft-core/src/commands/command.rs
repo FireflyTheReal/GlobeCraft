@@ -147,6 +147,7 @@ pub enum WorldCommand {
     Find(FindOnWorld),
     Select(SelectOnWorld),
     Show(ShowOnWorld),
+    Sunset,
     Explorer,
 }
 
@@ -483,6 +484,7 @@ command_table! {
     "world.find" => Worlds(WorldCommand::Find(FindOnWorld)),
     "world.select" => Worlds(WorldCommand::Select(SelectOnWorld)),
     "world.show" => Worlds(WorldCommand::Show(ShowOnWorld)),
+    "world.sunset" => Worlds(WorldCommand::Sunset),
     "ui.explorer" => Worlds(WorldCommand::Explorer),
     "world.solarSystem" => Space(SpaceCommand::Open(Switch)),
     "space.find" => Space(SpaceCommand::Find(FindInSpace)),

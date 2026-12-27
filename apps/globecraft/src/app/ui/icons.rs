@@ -810,6 +810,29 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.line(&gust(2.0, 13.5, (18.0, 3.0), true), 2.0, SKY);
             p.line(&gust(4.0, 18.0, (13.0, 2.5), false), 1.8, ink);
         }
+        "sunset" => {
+            // Half a sun on the horizon, its rays, and the ground.
+            for i in 0..5 {
+                let a = (180.0 + i as f32 * 45.0).to_radians();
+                p.line(
+                    &[
+                        (12.0 + 7.5 * a.cos(), 15.0 + 7.5 * a.sin()),
+                        (12.0 + 10.5 * a.cos(), 15.0 + 10.5 * a.sin()),
+                    ],
+                    2.0,
+                    AMBER,
+                );
+            }
+            let half: Vec<_> = (0..=12)
+                .map(|i| {
+                    let a = (180.0 + i as f32 * 15.0).to_radians();
+                    (12.0 + 5.0 * a.cos(), 15.0 + 5.0 * a.sin())
+                })
+                .collect();
+            p.line(&half, 2.0, AMBER);
+            p.line(&[(2.0, 15.5), (22.0, 15.5)], 2.0, ink);
+            p.line(&[(6.0, 20.0), (18.0, 20.0)], 1.8, ink);
+        }
         "sun" => {
             for i in 0..8 {
                 let a = (i as f32 * 45.0).to_radians();

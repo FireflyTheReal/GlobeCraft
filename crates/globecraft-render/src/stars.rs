@@ -97,10 +97,12 @@ impl AirLight {
         let radius = crate::rays::RayCaster::new(1, 1, basis)
             .camera_len_squared
             .sqrt();
-        let air = crate::atmosphere::Frame::new(basis.c, radius, self.sun, self.night);
+        let air = crate::atmosphere::Frame::shown(basis.c, radius, self.sun, self.night);
         let up = basis.c.normalize();
         move |direction| {
-            let Some(air) = air.sky(direction, direction.dot(up) as f32) else {
+            let seen =
+                |air: &crate::atmosphere::Frame| air.sky(direction, direction.dot(up) as f32);
+            let Some(air) = air.as_ref().and_then(seen) else {
                 return 1.0;
             };
             let [from, to] = SKY_HIDES_STARS;

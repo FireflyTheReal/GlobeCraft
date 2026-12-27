@@ -1,4 +1,4 @@
-//! The air (roadmap 8.3): sunlight scattered by air molecules (Rayleigh) and haze
+//! The air (roadmap 8.3), of the Earth and of other worlds (`medium`): sunlight scattered by air molecules (Rayleigh) and haze
 //! (Mie) and absorbed by ozone, so the limb is blue by day, red at the terminator and
 //! dark at night, and distant ground fades into haze.
 //!
@@ -15,16 +15,17 @@
 //! sun angle (`multiple`). It keeps the twilight sky deep blue, lights the air in the
 //! Earth's shadow, and is folded into the scattering table, so the GPU reads it too.
 pub(crate) mod aerial;
+pub(crate) mod medium;
 
-use glam::Vec4;
-use globecraft_core::EARTH_RADIUS_KM;
-use std::sync::LazyLock;
+use glam::{Vec3, Vec4};
+use globecraft_core::{EARTH_RADIUS_KM, body::Body};
+use medium::Medium;
+use std::sync::{LazyLock, OnceLock};
 
-/// The ground and the top of the air, from the Earth's centre. The air is taken as a
+/// The ground and the top of the Earth's air, from its centre. The air is taken as a
 /// shell around a sphere; its last traces above 100 km scatter nothing visible.
 pub(crate) const GROUND_KM: f32 = EARTH_RADIUS_KM as f32;
-pub(crate) const HEIGHT_KM: f32 = 100.0;
-pub(crate) const TOP_KM: f32 = GROUND_KM + HEIGHT_KM;
+const HEIGHT_KM: f32 = 100.0;
 /// The height at which air (8 km) and haze (1.2 km) have thinned to 1/e.
 const RAYLEIGH_SCALE_HEIGHT_KM: f32 = 8.0;
 const MIE_SCALE_HEIGHT_KM: f32 = 1.2;
@@ -97,10 +98,6 @@ pub(crate) const UNLIT_SUN_COSINE: f32 = 0.8;
 /// a sun straight below, that is not at all.
 pub(crate) const NIGHT_SUN_COSINE: f32 = -1.0;
 
-fn horizon_km() -> f32 {
-    (TOP_KM * TOP_KM - GROUND_KM * GROUND_KM).sqrt()
-}
-
 /// The light of a ray through the air: sunlight scattered toward the eye (radiance
 /// for a sun of irradiance one, before `EXPOSURE`) and the share of the light behind
 /// it that arrives.
@@ -150,17 +147,25 @@ fn tone(light: Vec4) -> Vec4 {
     light / (Vec4::ONE + light)
 }
 
-/// The share of the air drawn over ground seen from space at this view angle (the
-/// cosine between the view and the vertical there): `NADIR_HAZE_SHARE` straight
-/// down, all of it at the limb.
-pub(crate) fn ground_share(view_cosine: f32) -> f32 {
-    let grazing = 1.0 - view_cosine;
-    let grazing = grazing * grazing;
-    NADIR_HAZE_SHARE + (1.0 - NADIR_HAZE_SHARE) * grazing * grazing
+/// The Earth's tables, computed on first use (a fraction of a second).
+pub(crate) static TABLES: LazyLock<Tables> = LazyLock::new(|| Tables::compute(&medium::EARTH));
+
+/// The tables of `body`'s air, if it has one that shows, computed on first use.
+pub(crate) fn tables_of(body: Body) -> Option<&'static Tables> {
+    static OTHERS: [OnceLock<Tables>; Body::Custom as usize] =
+        [const { OnceLock::new() }; Body::Custom as usize];
+    let medium = medium::of(body)?;
+    Some(match body {
+        Body::Earth => &TABLES,
+        _ => OTHERS[body as usize].get_or_init(|| Tables::compute(medium)),
+    })
 }
 
-/// The tables, computed on first use (a fraction of a second).
-pub(crate) static TABLES: LazyLock<Tables> = LazyLock::new(Tables::compute);
+/// The colour of the sky's light on the ground of the world shown, at dusk and by day:
+/// white where there is no air.
+pub(crate) fn sky_light() -> [[f32; 3]; 2] {
+    medium::of(globecraft_core::body::shown()).map_or([[1.0; 3]; 2], |air| air.sky_light)
+}
 
 /// `f` over `0..count`, in order, on plain threads. Not on rayon's: the tables are
 /// made inside `TABLES`' lock, and a rayon thread waiting there on its own parallel
@@ -198,6 +203,12 @@ pub(crate) fn ground_sunlight(sun_cosine: f32) -> Vec4 {
 }
 
 pub(crate) struct Tables {
+    /// What the air is made of, how high it reaches and its top from the centre (km).
+    pub(crate) medium: &'static Medium,
+    pub(crate) height: f32,
+    pub(crate) top: f32,
+    /// The colour of the light from many bounces against its red (dusty airs).
+    pub(crate) many: Vec4,
     /// The distance from the top of the air to its horizon: √(top² − ground²).
     pub(crate) horizon: f32,
     /// `sun_coordinate`'s measure of the lowest sun the scattering table holds.
@@ -208,14 +219,16 @@ pub(crate) struct Tables {
     /// a ray that does not meet the ground (columns, by its length).
     transmittance: Vec<Vec4>,
     /// Sunlight scattered toward the eye along a ray, before the phase functions:
-    /// air in the first three channels, haze (its red) in the fourth.
+    /// air in the first three channels, haze (its red) in the fourth. In a dusty air:
+    /// the dust's in the first three, the light from many bounces (its red, drawn
+    /// without a phase function) in the fourth.
     scattering: Vec<Vec4>,
     /// Light reaching a point after two or more bounces, per unit of scattering, by
     /// height (rows) and sun cosine (columns); only while the tables are computed.
     multiple: Vec<Vec4>,
 }
 
-/// Air and haze density (relative to sea level) and ozone (relative to its layer's
+/// The Earth's: air and haze density (relative to sea level) and ozone (relative to its layer's
 /// centre) at a height.
 fn densities(height_km: f32) -> (f32, f32, f32) {
     (
@@ -226,8 +239,8 @@ fn densities(height_km: f32) -> (f32, f32, f32) {
 }
 
 /// How far a ray from radius `r` at view cosine `mu` runs to the top of the air.
-fn distance_to_top(r: f32, mu: f32) -> f32 {
-    (-r * mu + (r * r * (mu * mu - 1.0) + TOP_KM * TOP_KM).max(0.0).sqrt()).max(0.0)
+fn distance_to_top(r: f32, mu: f32, top: f32) -> f32 {
+    (-r * mu + (r * r * (mu * mu - 1.0) + top * top).max(0.0).sqrt()).max(0.0)
 }
 
 /// How far it runs to the ground, when it meets it.
@@ -245,10 +258,10 @@ pub(crate) fn meets_ground(r: f32, mu: f32) -> bool {
 }
 
 /// The radius and the view and sun cosines `d` further along a ray.
-fn along(r: f32, mu: f32, mu_s: f32, nu: f32, d: f32) -> (f32, f32, f32) {
+fn along(r: f32, mu: f32, mu_s: f32, nu: f32, d: f32, top: f32) -> (f32, f32, f32) {
     let r_d = (d * d + 2.0 * r * mu * d + r * r)
         .sqrt()
-        .clamp(GROUND_KM, TOP_KM);
+        .clamp(GROUND_KM, top);
     (
         r_d,
         ((r * mu + d) / r_d).clamp(-1.0, 1.0),
@@ -276,24 +289,6 @@ fn phases(nu: f32) -> (f32, f32) {
     )
 }
 
-/// The scattered light of a table entry: air in rgb, haze from its red in `w` (haze
-/// scatters all colours alike, so its green and blue follow the air's).
-pub(crate) fn radiance(entry: Vec4, nu: f32) -> Vec4 {
-    let (air, haze) = phases(nu);
-    let haze_light = if entry.x > 0.0 {
-        let ratio = entry.w / entry.x;
-        Vec4::new(
-            entry.w,
-            entry.y * ratio * HAZE_GREEN,
-            entry.z * ratio * HAZE_BLUE,
-            0.0,
-        )
-    } else {
-        Vec4::ZERO
-    };
-    Vec4::new(entry.x, entry.y, entry.z, 0.0) * air + haze_light * haze
-}
-
 fn lerp(a: Vec4, b: Vec4, t: f32) -> Vec4 {
     a + (b - a) * t
 }
@@ -307,12 +302,42 @@ fn cell(position: f32, cells: usize) -> (usize, f32) {
 }
 
 impl Tables {
-    fn compute() -> Self {
-        let horizon = horizon_km();
+    /// The scattered light of a table entry: air in rgb, haze from its red in `w` (haze
+    /// scatters all colours alike, so its green and blue follow the air's). In a dusty
+    /// air: the dust's in rgb, each colour its own way, and in `w` the light from many
+    /// bounces.
+    pub(crate) fn radiance(&self, entry: Vec4, nu: f32) -> Vec4 {
+        if let Some(dust) = &self.medium.dust {
+            let [red, green, blue] = dust.map(|lobes| lobes.at(nu));
+            return Vec4::new(entry.x * red, entry.y * green, entry.z * blue, 0.0)
+                + self.many * entry.w;
+        }
+        let (air, haze) = phases(nu);
+        let haze_light = if entry.x > 0.0 {
+            let ratio = entry.w / entry.x;
+            Vec4::new(
+                entry.w,
+                entry.y * ratio * HAZE_GREEN,
+                entry.z * ratio * HAZE_BLUE,
+                0.0,
+            )
+        } else {
+            Vec4::ZERO
+        };
+        Vec4::new(entry.x, entry.y, entry.z, 0.0) * air + haze_light * haze
+    }
+
+    fn compute(medium: &'static Medium) -> Self {
+        let (height_km, top) = (medium.height_km, GROUND_KM + medium.height_km);
+        let horizon = (top * top - GROUND_KM * GROUND_KM).sqrt();
         let mut tables = Self {
+            medium,
+            height: height_km,
+            top,
+            many: Vec4::ONE,
             horizon,
-            lowest_sun: (distance_to_top(GROUND_KM, MIN_SUN_COSINE) - HEIGHT_KM)
-                / (horizon - HEIGHT_KM),
+            lowest_sun: (distance_to_top(GROUND_KM, MIN_SUN_COSINE, top) - height_km)
+                / (horizon - height_km),
             noon: [1.0; 2],
             transmittance: Vec::new(),
             scattering: Vec::new(),
@@ -322,7 +347,7 @@ impl Tables {
             let rho = horizon * (index / TRANSMITTANCE_ANGLES) as f32
                 / (TRANSMITTANCE_HEIGHTS - 1) as f32;
             let r = (rho * rho + GROUND_KM * GROUND_KM).sqrt();
-            let (d_min, d_max) = (TOP_KM - r, rho + horizon);
+            let (d_min, d_max) = (top - r, rho + horizon);
             let d = d_min
                 + (d_max - d_min) * (index % TRANSMITTANCE_ANGLES) as f32
                     / (TRANSMITTANCE_ANGLES - 1) as f32;
@@ -331,15 +356,20 @@ impl Tables {
             } else {
                 ((horizon * horizon - rho * rho - d * d) / (2.0 * r * d)).clamp(-1.0, 1.0)
             };
-            optical_depth_to_top(r, mu)
+            optical_depth_to_top(medium, r, mu)
         });
         let noon = tables.transmittance[0];
         tables.noon = [noon.x / noon.y, noon.x / noon.z];
         tables.multiple = spread(MULTIPLE_HEIGHTS * MULTIPLE_SUNS, |index| {
-            let height = HEIGHT_KM * (index / MULTIPLE_SUNS) as f32 / (MULTIPLE_HEIGHTS - 1) as f32;
+            let height = height_km * (index / MULTIPLE_SUNS) as f32 / (MULTIPLE_HEIGHTS - 1) as f32;
             let mu_s = 2.0 * (index % MULTIPLE_SUNS) as f32 / (MULTIPLE_SUNS - 1) as f32 - 1.0;
             tables.multiple_at(GROUND_KM + height, mu_s)
         });
+        if medium.dust.is_some() {
+            // As halfway up the sky's own light, under a sun 30° high.
+            let light = tables.multiple(GROUND_KM, 0.5) * Vec3::from(medium.haze).extend(0.0);
+            tables.many = (light / light.x).truncate().extend(0.0);
+        }
         let views = SCATTERING_VIEWS / 2;
         tables.scattering = spread(
             SCATTERING_HEIGHTS * SCATTERING_VIEWS * SCATTERING_SUNS,
@@ -362,7 +392,7 @@ impl Tables {
                     };
                     (mu, true)
                 } else {
-                    let (d_min, d_max) = (TOP_KM - r, rho + horizon);
+                    let (d_min, d_max) = (top - r, rho + horizon);
                     let d = d_min + (d_max - d_min) * (view - views) as f32 / (views - 1) as f32;
                     let mu = if d == 0.0 {
                         1.0
@@ -395,7 +425,8 @@ impl Tables {
     /// Where the sun's cosine falls in the scattering table (0 to 1): finer toward the
     /// horizon, down to `MIN_SUN_COSINE`.
     fn sun_coordinate(&self, mu_s: f32) -> f32 {
-        let a = (distance_to_top(GROUND_KM, mu_s) - HEIGHT_KM) / (self.horizon - HEIGHT_KM);
+        let a = (distance_to_top(GROUND_KM, mu_s, self.top) - self.height)
+            / (self.horizon - self.height);
         (1.0 - a / self.lowest_sun).max(0.0) / (1.0 + a)
     }
 
@@ -403,7 +434,7 @@ impl Tables {
     fn sun_cosine(&self, coordinate: f32) -> f32 {
         let limit = self.lowest_sun;
         let a = (limit - coordinate * limit) / (1.0 + coordinate * limit);
-        let d = HEIGHT_KM + a.min(limit) * (self.horizon - HEIGHT_KM);
+        let d = self.height + a.min(limit) * (self.horizon - self.height);
         if d == 0.0 {
             1.0
         } else {
@@ -417,17 +448,20 @@ impl Tables {
         let length = if to_ground {
             distance_to_ground(r, mu)
         } else {
-            distance_to_top(r, mu)
+            distance_to_top(r, mu, self.top)
         };
         let step = length / SCATTERING_STEPS as f32;
         let (mut air, mut haze, mut multiple) = (Vec4::ZERO, 0.0, Vec4::ZERO);
-        let rayleigh = Vec4::from((glam::Vec3::from(RAYLEIGH_SCATTERING_PER_KM), 0.0));
+        let medium = self.medium;
+        let rayleigh = Vec4::from((Vec3::from(medium.air), 0.0));
+        let haze_scattering = Vec4::from((Vec3::from(medium.haze), 0.0));
+        let mut dust = Vec4::ZERO;
         for index in 0..=SCATTERING_STEPS {
             let d = step * index as f32;
-            let (r_d, _, mu_s_d) = along(r, mu, mu_s, nu, d);
+            let (r_d, _, mu_s_d) = along(r, mu, mu_s, nu, d, self.top);
             let crossed = self.between(r, mu, d, to_ground);
             let light = crossed * self.to_sun(r_d, mu_s_d);
-            let (air_density, haze_density, _) = densities(r_d - GROUND_KM);
+            let (air_density, haze_density, _) = (self.medium.densities)(r_d - GROUND_KM);
             let weight = if index == 0 || index == SCATTERING_STEPS {
                 0.5
             } else {
@@ -435,13 +469,19 @@ impl Tables {
             };
             air += light * (air_density * weight);
             haze += light.x * haze_density * weight;
+            dust += light * (haze_density * weight);
             if !self.multiple.is_empty() {
-                let scattering =
-                    rayleigh * air_density + Vec4::splat(MIE_SCATTERING_PER_KM * haze_density);
+                let scattering = rayleigh * air_density + haze_scattering * haze_density;
                 multiple += crossed * scattering * self.multiple(r_d, mu_s_d) * weight;
             }
         }
-        let [red, green, blue] = RAYLEIGH_SCATTERING_PER_KM;
+        if medium.dust.is_some() {
+            let step = step * medium.light;
+            return (dust * haze_scattering * step)
+                .truncate()
+                .extend(multiple.x * step);
+        }
+        let [red, green, blue] = medium.air;
         // Light from many bounces comes from all around: the table's entries are
         // drawn with the air's phase function (`radiance`), which this undoes.
         let (air_phase, _) = phases(nu);
@@ -450,7 +490,7 @@ impl Tables {
             air.x * red * step + multiple.x,
             air.y * green * step + multiple.y,
             air.z * blue * step + multiple.z,
-            haze * MIE_SCATTERING_PER_KM * step,
+            haze * medium.haze[0] * step,
         )
     }
 
@@ -459,6 +499,7 @@ impl Tables {
     /// order from all around, through an isotropic phase, divided by 1 − f_ms, the
     /// share each further order keeps.
     fn multiple_at(&self, r: f32, mu_s: f32) -> Vec4 {
+        let medium = self.medium;
         let isotropic = 1.0 / (4.0 * std::f32::consts::PI);
         let sun = glam::Vec3::new((1.0 - mu_s * mu_s).max(0.0).sqrt(), 0.0, mu_s);
         let (mut second, mut kept) = (Vec4::ZERO, Vec4::ZERO);
@@ -473,30 +514,30 @@ impl Tables {
             let length = if to_ground {
                 distance_to_ground(r, mu)
             } else {
-                distance_to_top(r, mu)
+                distance_to_top(r, mu, self.top)
             };
             let step = length / MULTIPLE_STEPS as f32;
             let mut depth = Vec4::ZERO;
             for index in 0..MULTIPLE_STEPS {
                 let d = step * (index as f32 + 0.5);
-                let (r_d, _, mu_s_d) = along(r, mu, mu_s, nu, d);
-                let (air, haze, ozone) = densities(r_d - GROUND_KM);
+                let (r_d, _, mu_s_d) = along(r, mu, mu_s, nu, d, self.top);
+                let (air, haze, ozone) = (self.medium.densities)(r_d - GROUND_KM);
                 let scattering = Vec4::new(
-                    RAYLEIGH_SCATTERING_PER_KM[0] * air + MIE_SCATTERING_PER_KM * haze,
-                    RAYLEIGH_SCATTERING_PER_KM[1] * air + MIE_SCATTERING_PER_KM * haze,
-                    RAYLEIGH_SCATTERING_PER_KM[2] * air + MIE_SCATTERING_PER_KM * haze,
+                    medium.air[0] * air + medium.haze[0] * haze,
+                    medium.air[1] * air + medium.haze[1] * haze,
+                    medium.air[2] * air + medium.haze[2] * haze,
                     0.0,
                 );
                 let extinction = Vec4::new(
-                    RAYLEIGH_SCATTERING_PER_KM[0] * air
-                        + MIE_EXTINCTION_PER_KM * haze
-                        + OZONE_ABSORPTION_PER_KM[0] * ozone,
-                    RAYLEIGH_SCATTERING_PER_KM[1] * air
-                        + MIE_EXTINCTION_PER_KM * haze
-                        + OZONE_ABSORPTION_PER_KM[1] * ozone,
-                    RAYLEIGH_SCATTERING_PER_KM[2] * air
-                        + MIE_EXTINCTION_PER_KM * haze
-                        + OZONE_ABSORPTION_PER_KM[2] * ozone,
+                    medium.air[0] * air
+                        + medium.haze_extinction[0] * haze
+                        + medium.layer[0] * ozone,
+                    medium.air[1] * air
+                        + medium.haze_extinction[1] * haze
+                        + medium.layer[1] * ozone,
+                    medium.air[2] * air
+                        + medium.haze_extinction[2] * haze
+                        + medium.layer[2] * ozone,
                     0.0,
                 );
                 let middle = depth + extinction * (0.5 * step);
@@ -508,10 +549,11 @@ impl Tables {
             }
             if to_ground {
                 let crossed = Vec4::new((-depth.x).exp(), (-depth.y).exp(), (-depth.z).exp(), 0.0);
-                let (_, _, mu_s_g) = along(r, mu, mu_s, nu, length);
+                let (_, _, mu_s_g) = along(r, mu, mu_s, nu, length, self.top);
                 second += crossed
                     * self.to_sun(GROUND_KM, mu_s_g)
-                    * (mu_s_g.max(0.0) * GROUND_ALBEDO / std::f32::consts::PI);
+                    * Vec3::from(medium.ground).extend(0.0)
+                    * (mu_s_g.max(0.0) / std::f32::consts::PI);
             }
         }
         // The means over the sphere, each direction weighed by the isotropic phase.
@@ -524,7 +566,7 @@ impl Tables {
     /// The multiple-scattering table's entry at radius `r` and sun cosine `mu_s`.
     fn multiple(&self, r: f32, mu_s: f32) -> Vec4 {
         let (height, height_step) = cell(
-            (r - GROUND_KM) / HEIGHT_KM * (MULTIPLE_HEIGHTS - 1) as f32,
+            (r - GROUND_KM) / self.height * (MULTIPLE_HEIGHTS - 1) as f32,
             MULTIPLE_HEIGHTS,
         );
         let (sun, sun_step) = cell(
@@ -544,9 +586,10 @@ impl Tables {
     pub(crate) fn to_top(&self, r: f32, mu: f32) -> Vec4 {
         let horizon = self.horizon;
         let rho = (r * r - GROUND_KM * GROUND_KM).max(0.0).sqrt();
-        let (d_min, d_max) = (TOP_KM - r, rho + horizon);
+        let (d_min, d_max) = (self.top - r, rho + horizon);
         let (column, across) = cell(
-            (distance_to_top(r, mu) - d_min) / (d_max - d_min) * (TRANSMITTANCE_ANGLES - 1) as f32,
+            (distance_to_top(r, mu, self.top) - d_min) / (d_max - d_min)
+                * (TRANSMITTANCE_ANGLES - 1) as f32,
             TRANSMITTANCE_ANGLES,
         );
         let (row, up) = cell(
@@ -565,7 +608,7 @@ impl Tables {
     /// The share of light that crosses the first `d` km of a ray from radius `r` at
     /// view cosine `mu`.
     fn between(&self, r: f32, mu: f32, d: f32, to_ground: bool) -> Vec4 {
-        let (r_d, mu_d, _) = along(r, mu, 0.0, 0.0, d);
+        let (r_d, mu_d, _) = along(r, mu, 0.0, 0.0, d, self.top);
         // Light passes the same either way: a ray going down is measured upward.
         let (whole, rest) = if to_ground {
             (self.to_top(r_d, -mu_d), self.to_top(r, -mu))
@@ -600,9 +643,9 @@ impl Tables {
             };
             cell((views - 1) as f32 * (1.0 - way), views)
         } else {
-            let (d_min, d_max) = (TOP_KM - r, rho + horizon);
+            let (d_min, d_max) = (self.top - r, rho + horizon);
             let (view, step) = cell(
-                (views - 1) as f32 * (distance_to_top(r, mu) - d_min) / (d_max - d_min),
+                (views - 1) as f32 * (distance_to_top(r, mu, self.top) - d_min) / (d_max - d_min),
                 views,
             );
             (view + views, step)
@@ -681,7 +724,7 @@ impl Tables {
             / (GROUND_KM * view_cosine
                 + (GROUND_KM * GROUND_KM * view_cosine * view_cosine + horizon * horizon).sqrt());
         // 0 straight down, 1 along the horizon.
-        let way = ((d - HEIGHT_KM) / (horizon - HEIGHT_KM)).clamp(0.0, 1.0);
+        let way = ((d - self.height) / (horizon - self.height)).clamp(0.0, 1.0);
         let (column, across) = cell(
             way * (TRANSMITTANCE_ANGLES - 1) as f32,
             TRANSMITTANCE_ANGLES,
@@ -693,7 +736,10 @@ impl Tables {
         );
         let (mu_s, nu) = match sun {
             // The sun's cosine where the ray enters the air.
-            Some((mu_s, nu)) => (((GROUND_KM * mu_s - d * nu) / TOP_KM).clamp(-1.0, 1.0), nu),
+            Some((mu_s, nu)) => (
+                ((GROUND_KM * mu_s - d * nu) / self.top).clamp(-1.0, 1.0),
+                nu,
+            ),
             None => (unlit, -view_cosine * unlit),
         };
         let views = SCATTERING_VIEWS / 2;
@@ -725,7 +771,7 @@ impl Tables {
                         + (GROUND_KM * GROUND_KM * ground_sun * ground_sun + horizon * horizon)
                             .sqrt());
                 let (column, across) = cell(
-                    ((d - HEIGHT_KM) / (horizon - HEIGHT_KM)).clamp(0.0, 1.0)
+                    ((d - self.height) / (horizon - self.height)).clamp(0.0, 1.0)
                         * (TRANSMITTANCE_ANGLES - 1) as f32,
                     TRANSMITTANCE_ANGLES,
                 );
@@ -738,7 +784,7 @@ impl Tables {
             None => Vec4::ONE,
         };
         Air {
-            scattered: radiance(entry, nu),
+            scattered: self.radiance(entry, nu),
             transmitted,
             sunlight,
         }
@@ -766,13 +812,13 @@ impl Tables {
 
 /// The share of light that reaches the top of the air from radius `r` at view cosine
 /// `mu`, by stepping along the ray (a transmittance table entry).
-fn optical_depth_to_top(r: f32, mu: f32) -> Vec4 {
-    let step = distance_to_top(r, mu) / TRANSMITTANCE_STEPS as f32;
+fn optical_depth_to_top(medium: &Medium, r: f32, mu: f32) -> Vec4 {
+    let step = distance_to_top(r, mu, GROUND_KM + medium.height_km) / TRANSMITTANCE_STEPS as f32;
     let (mut air, mut haze, mut ozone) = (0.0, 0.0, 0.0);
     for index in 0..=TRANSMITTANCE_STEPS {
         let d = step * index as f32;
         let height = (d * d + 2.0 * r * mu * d + r * r).sqrt() - GROUND_KM;
-        let (air_density, haze_density, ozone_density) = densities(height);
+        let (air_density, haze_density, ozone_density) = (medium.densities)(height);
         let weight = if index == 0 || index == TRANSMITTANCE_STEPS {
             0.5
         } else {
@@ -783,9 +829,9 @@ fn optical_depth_to_top(r: f32, mu: f32) -> Vec4 {
         ozone += ozone_density * weight;
     }
     let depth = |channel: usize| {
-        step * (RAYLEIGH_SCATTERING_PER_KM[channel] * air
-            + MIE_EXTINCTION_PER_KM * haze
-            + OZONE_ABSORPTION_PER_KM[channel] * ozone)
+        step * (medium.air[channel] * air
+            + medium.haze_extinction[channel] * haze
+            + medium.layer[channel] * ozone)
     };
     Vec4::new((-depth(0)).exp(), (-depth(1)).exp(), (-depth(2)).exp(), 1.0)
 }
@@ -832,9 +878,10 @@ pub(crate) fn smoothstep(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The factor on the air's light for an adaptation `share`: brighter and bluer.
-fn adaptation(share: f32) -> Vec4 {
-    let tint = Vec4::ONE.lerp(Vec4::from((glam::Vec3::from(BLUE_HOUR), 1.0)), share);
+/// The factor on the air's light for an adaptation `share`: brighter, and by the Earth's
+/// blue hour bluer (`Medium::twilight`).
+fn adaptation(twilight: [f32; 3], share: f32) -> Vec4 {
+    let tint = Vec4::ONE.lerp(Vec4::from((Vec3::from(twilight), 1.0)), share);
     tint * MAX_ADAPTATION.powf(share)
 }
 
@@ -855,14 +902,35 @@ pub(crate) const SEA_LEVEL_SLACK_KM: f32 = 0.01;
 impl Frame {
     /// `radius` is the camera's distance from the centre in Earth radii, in the
     /// surface's own measure (so that it is right over an ellipsoid's poles too).
-    /// Without a `sun`, `night` leaves the air unlit instead of evenly lit.
+    /// Without a `sun`, `night` leaves the air unlit instead of evenly lit. The Earth's
+    /// air.
     pub(crate) fn new(
         camera: glam::DVec3,
         radius: f64,
         sun: Option<glam::DVec3>,
         night: bool,
     ) -> Self {
-        let tables: &'static Tables = &TABLES;
+        Self::within(&TABLES, camera, radius, sun, night)
+    }
+
+    /// [`Self::new`] in the air of the world shown; `None` where it has none.
+    pub(crate) fn shown(
+        camera: glam::DVec3,
+        radius: f64,
+        sun: Option<glam::DVec3>,
+        night: bool,
+    ) -> Option<Self> {
+        let tables = tables_of(globecraft_core::body::shown())?;
+        Some(Self::within(tables, camera, radius, sun, night))
+    }
+
+    pub(crate) fn within(
+        tables: &'static Tables,
+        camera: glam::DVec3,
+        radius: f64,
+        sun: Option<glam::DVec3>,
+        night: bool,
+    ) -> Self {
         let radius_km = (radius as f32 * GROUND_KM).max(GROUND_KM);
         let up = camera.normalize_or_zero();
         let unlit = if night {
@@ -871,7 +939,7 @@ impl Frame {
             UNLIT_SUN_COSINE
         };
         let sun_cosine = sun.map_or(unlit, |sun| up.dot(sun) as f32);
-        let inside = (radius_km < TOP_KM).then(|| {
+        let inside = (radius_km < tables.top).then(|| {
             let rho = (radius_km * radius_km - GROUND_KM * GROUND_KM)
                 .max(0.0)
                 .sqrt();
@@ -921,7 +989,10 @@ impl Frame {
             }
         });
         let adapt = match (&inside, sun) {
-            (Some(_), Some(_)) => adaptation(adaptation_share(radius_km - GROUND_KM, sun_cosine)),
+            (Some(_), Some(_)) => adaptation(
+                tables.medium.twilight,
+                adaptation_share(radius_km - GROUND_KM, sun_cosine),
+            ),
             _ => Vec4::ONE,
         };
         let aerial =
@@ -937,6 +1008,22 @@ impl Frame {
             adapt,
             aerial,
         }
+    }
+
+    /// The share of the air drawn over ground seen from space at this view angle (the
+    /// cosine between the view and the vertical there): `Medium::nadir_share` straight
+    /// down, all of it at the limb.
+    pub(crate) fn ground_share(&self, view_cosine: f32) -> f32 {
+        let least = self.tables.medium.nadir_share;
+        let grazing = 1.0 - view_cosine;
+        let grazing = grazing * grazing;
+        least + (1.0 - least) * grazing * grazing
+    }
+
+    /// The tables of this frame's air.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn tables(&self) -> &'static Tables {
+        self.tables
     }
 
     /// The camera's distance from the centre (km) and the sun's cosine there, as the
@@ -960,31 +1047,35 @@ impl Frame {
             let nu = self.phase(direction, mu);
             let way = inside.way_out(self.tables, r, mu);
             return Some(Air {
-                scattered: radiance(inside.scattered(way, false, nu), nu) * self.adapt,
+                scattered: self.tables.radiance(inside.scattered(way, false, nu), nu) * self.adapt,
                 transmitted: inside.crossed(way),
                 sunlight: Vec4::ONE,
             });
         }
         // From space: where the ray enters the air, if it does.
-        let reach = r * r * (mu * mu - 1.0) + TOP_KM * TOP_KM;
+        let reach = r * r * (mu * mu - 1.0) + self.tables.top * self.tables.top;
         if mu >= 0.0 || reach < 0.0 {
             return None;
         }
         let entry = -r * mu - reach.sqrt();
-        let mu_top = ((r * mu + entry) / TOP_KM).clamp(-1.0, 1.0);
+        let mu_top = ((r * mu + entry) / self.tables.top).clamp(-1.0, 1.0);
         let (mu_s, nu) = match self.sun {
             Some(sun) => {
                 let nu = direction.dot(sun) as f32;
                 (
-                    ((r * self.sun_cosine + entry * nu) / TOP_KM).clamp(-1.0, 1.0),
+                    ((r * self.sun_cosine + entry * nu) / self.tables.top).clamp(-1.0, 1.0),
                     nu,
                 )
             }
             None => (self.sun_cosine, mu_top * self.sun_cosine),
         };
         Some(Air {
-            scattered: radiance(self.tables.scattering(TOP_KM, mu_top, mu_s, nu, false), nu),
-            transmitted: self.tables.to_top(TOP_KM, mu_top),
+            scattered: self.tables.radiance(
+                self.tables
+                    .scattering(self.tables.top, mu_top, mu_s, nu, false),
+                nu,
+            ),
+            transmitted: self.tables.to_top(self.tables.top, mu_top),
             sunlight: Vec4::ONE,
         })
     }
@@ -1020,7 +1111,7 @@ impl Frame {
         if let Some(((light, crossed), share)) = aerial
             && share >= 1.0
         {
-            let (r_d, _, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km);
+            let (r_d, _, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
             return Air {
                 scattered: light * self.adapt,
                 transmitted: crossed,
@@ -1028,7 +1119,7 @@ impl Frame {
             };
         }
         let to_ground = meets_ground(r, mu);
-        let (r_d, mu_d, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km);
+        let (r_d, mu_d, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
         // Light passes the same either way: a ray going down is measured upward.
         let (whole, rest) = if to_ground {
             (
@@ -1057,10 +1148,10 @@ impl Frame {
         }
         let (scattered, transmitted) = match aerial {
             Some(((light, crossed), share)) => (
-                radiance(near, nu).lerp(light, share),
+                tables.radiance(near, nu).lerp(light, share),
                 transmitted.lerp(crossed, share),
             ),
-            None => (radiance(near, nu), transmitted),
+            None => (tables.radiance(near, nu), transmitted),
         };
         Air {
             scattered: scattered * self.adapt,
@@ -1109,8 +1200,8 @@ impl Inside {
     /// How far along the transmittance row and the upper half of the views a ray
     /// that leaves the air lies (0 straight up, 1 along the horizon).
     fn way_out(&self, tables: &Tables, r: f32, mu: f32) -> f32 {
-        let (d_min, d_max) = (TOP_KM - r, self.rho + tables.horizon);
-        (distance_to_top(r, mu) - d_min) / (d_max - d_min)
+        let (d_min, d_max) = (tables.top - r, self.rho + tables.horizon);
+        (distance_to_top(r, mu, tables.top) - d_min) / (d_max - d_min)
     }
 
     /// The same for a ray that reaches the ground (0 straight down, 1 the horizon).
@@ -1305,7 +1396,7 @@ mod tests {
         for sun_cosine in [0.9, 0.3, -0.05] {
             let (inside, outside) = (frame(99.9, sun_cosine), frame(100.1, sun_cosine));
             // The limb: a ray that passes 30 km above the ground.
-            let mu = -f64::from(1.0 - ((GROUND_KM + 30.0) / TOP_KM).powi(2)).sqrt();
+            let mu = -f64::from(1.0 - ((GROUND_KM + 30.0) / TABLES.top).powi(2)).sqrt();
             let (a, b) = (
                 inside.sky(toward_sun(mu), mu as f32).unwrap(),
                 outside.sky(toward_sun(mu), mu as f32).unwrap(),
@@ -1458,6 +1549,154 @@ mod tests {
             image::RgbaImage::from_raw(w as u32, h as u32, pixels)
                 .unwrap()
                 .save(shots.join(format!("{name}.png")))
+                .unwrap();
+        }
+    }
+
+    /// Pictures of Mars' air, to look at: from its ground with the sun ever lower, and
+    /// from above. `GLOBECRAFT_SHOTS=<folder>`.
+    /// The sky of `body` seen from its ground, `beside` degrees from a sun that stands
+    /// `sun_deg` high, to the side at the same height.
+    fn beside_the_sun(body: Body, sun_deg: f64, beside: f64) -> Vec3 {
+        let tables = tables_of(body).unwrap();
+        let radius = 1.0 + 0.005 / f64::from(GROUND_KM);
+        let (sin, cos) = sun_deg.to_radians().sin_cos();
+        let at = |turn: f64| {
+            let (s, c) = turn.to_radians().sin_cos();
+            DVec3::new(cos * c, cos * s, sin)
+        };
+        let frame = Frame::within(tables, DVec3::Z * radius, radius, Some(at(0.0)), false);
+        frame
+            .sky(at(beside), sin as f32)
+            .unwrap()
+            .scattered
+            .truncate()
+    }
+
+    #[test]
+    fn mars_has_a_butter_sky_by_day_and_a_blue_glow_round_the_setting_sun() {
+        let day = beside_the_sun(Body::Mars, 45.0, 90.0);
+        assert!(day.x > day.y && day.y > day.z, "{day}");
+        let glow = beside_the_sun(Body::Mars, 2.0, 1.5);
+        assert!(glow.z > glow.y && glow.y > glow.x, "{glow}");
+        let aside = beside_the_sun(Body::Mars, 2.0, 40.0);
+        assert!(aside.x > aside.z && aside.x < glow.x, "{aside}");
+        // The Earth's, the other way round.
+        let day = beside_the_sun(Body::Earth, 45.0, 90.0);
+        assert!(day.z > day.x, "{day}");
+        let glow = beside_the_sun(Body::Earth, 2.0, 1.5);
+        assert!(glow.x > glow.z, "{glow}");
+    }
+
+    #[test]
+    fn the_other_airs_have_their_colours_and_the_rest_none() {
+        for (body, warm) in [
+            (Body::Venus, true),
+            (Body::Titan, true),
+            (Body::Pluto, false),
+        ] {
+            let day = beside_the_sun(body, 45.0, 60.0);
+            assert_eq!(day.x > day.z, warm, "{body:?} {day}");
+        }
+        for body in Body::WORLDS {
+            let Some(tables) = tables_of(body) else {
+                continue;
+            };
+            let finite = |entry: &Vec4| entry.is_finite() && entry.min_element() >= 0.0;
+            assert!(tables.scattering.iter().all(finite), "{body:?}");
+            assert!(tables.transmittance.iter().all(finite), "{body:?}");
+        }
+        for body in Body::WORLDS {
+            assert_eq!(tables_of(body).is_some(), body.has_air(), "{body:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "writes pictures"]
+    fn world_air_stills() {
+        let folder = std::env::var("GLOBECRAFT_SHOTS").expect("GLOBECRAFT_SHOTS");
+        for (body, name, ground) in [
+            (Body::Mars, "mars", Vec3::new(0.72, 0.45, 0.30)),
+            (Body::Venus, "venus", Vec3::new(0.70, 0.55, 0.35)),
+            (Body::Titan, "titan", Vec3::new(0.55, 0.50, 0.42)),
+            (Body::Pluto, "pluto", Vec3::new(0.70, 0.62, 0.52)),
+        ] {
+            globecraft_core::body::show(body);
+            stills_of(&folder, body, name, ground);
+        }
+        globecraft_core::body::show(Body::Earth);
+    }
+
+    fn stills_of(folder: &str, body: Body, world: &str, ground: Vec3) {
+        let tables = tables_of(body).unwrap();
+        println!(
+            "{world}: straight up {:?}, many {:?}",
+            tables.to_top(GROUND_KM, 1.0),
+            tables.many
+        );
+        const W: u32 = 480;
+        const H: u32 = 300;
+        let half = |fov: f64| (fov / 2.0).to_radians().tan();
+        for (name, height_km, sun_deg, pitch_deg, fov) in [
+            ("ground-60", 0.005, 60.0, 20.0, 80.0),
+            ("ground-20", 0.005, 10.0, 10.0, 60.0),
+            ("ground-05", 0.005, 5.0, 8.0, 45.0),
+            ("ground-01", 0.005, 1.5, 6.0, 45.0),
+            ("ground-m3", 0.005, -3.0, 8.0, 50.0),
+            ("away-05", 0.005, 5.0, 10.0, -60.0),
+            ("high-10", 20.0, 10.0, -5.0, 60.0),
+            ("orbit-30", 600.0, 30.0, -28.0, 60.0),
+            ("orbit-m8", 600.0, -8.0, -24.0, 50.0),
+        ] {
+            let radius = 1.0 + height_km / f64::from(GROUND_KM);
+            let sun_at = f64::to_radians(sun_deg);
+            let sun = DVec3::new(sun_at.cos(), 0.0, sun_at.sin());
+            let camera = DVec3::new(0.0, 0.0, radius);
+            let frame = Frame::within(tables, camera, radius, Some(sun), false);
+            let (toward, fov) = (f64::signum(fov), f64::abs(fov));
+            let pitch = f64::to_radians(pitch_deg);
+            let forward = DVec3::new(toward * pitch.cos(), 0.0, pitch.sin());
+            let right = DVec3::new(0.0, -toward, 0.0);
+            let up = right.cross(forward);
+            let picture = image::RgbImage::from_fn(W, H, |x, y| {
+                let across = (f64::from(x) + 0.5) / f64::from(W) * 2.0 - 1.0;
+                let down = (f64::from(y) + 0.5) / f64::from(H) * 2.0 - 1.0;
+                let ray = (forward + right * (across * half(fov) * f64::from(W) / f64::from(H))
+                    - up * (down * half(fov)))
+                .normalize();
+                let b = camera.dot(ray);
+                let reach = b * b - (radius * radius - 1.0);
+                let colour = if b < 0.0 && reach > 0.0 {
+                    let distance = -b - reach.sqrt();
+                    let normal = (camera + ray * distance).normalize();
+                    let view = -ray.dot(normal);
+                    let air = frame.ground(
+                        ray,
+                        (distance * EARTH_RADIUS_KM) as f32,
+                        normal,
+                        view as f32,
+                    );
+                    let light =
+                        crate::pixel::Daylight::at(normal.dot(sun), eye_weight(height_km as f32));
+                    let ground = ground.extend(0.0)
+                        * light.light(air.sunlight, normal.dot(sun) as f32, 1.0, 1.0);
+                    air.over(ground, frame.ground_share(view as f32))
+                } else {
+                    let air = frame.sky(ray, (b / radius) as f32);
+                    let through = air.map_or(Vec3::ONE, |air| air.transmitted.truncate());
+                    let disc = crate::sun::sun_in_sky(ray, sun, through);
+                    let glow = air.map_or(Vec4::ZERO, |air| air.over_sky(Vec4::ZERO));
+                    glow.max(disc.extend(0.0))
+                };
+                image::Rgb(
+                    colour
+                        .truncate()
+                        .to_array()
+                        .map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8),
+                )
+            });
+            picture
+                .save(format!("{folder}/{world}-{name}.png"))
                 .unwrap();
         }
     }

@@ -269,7 +269,7 @@ impl App {
             return self.worlds.sunlit;
         }
         Self::offers(layer)
-            && (self.explorer.world().is_none() || worlds::shows(layer))
+            && (self.explorer.world()).is_none_or(|world| worlds::shows(world, layer))
             && self.settings.layer_visible(layer)
             && layer
                 .parent()

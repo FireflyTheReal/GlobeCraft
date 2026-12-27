@@ -6,10 +6,7 @@
 //! that skim the horizon: distant ground there showed a bright band with streaks
 //! through it, strongest at twilight (Julien's screenshots of 2026-11-22, Mt Odake and
 //! the Alps).
-use super::{
-    GROUND_KM, MIE_EXTINCTION_PER_KM, MIE_SCATTERING_PER_KM, OZONE_ABSORPTION_PER_KM,
-    RAYLEIGH_SCATTERING_PER_KM, Tables, along, densities, phases,
-};
+use super::{GROUND_KM, Tables, along, phases};
 use glam::{Vec3, Vec4};
 use rayon::prelude::*;
 use std::sync::{Arc, Mutex};
@@ -34,6 +31,8 @@ pub(crate) struct Aerial {
     sun_cosine: f32,
     horizon: f32,
     reach_km: f32,
+    /// The top of the air it is of (`Tables::top`), which tells the worlds' apart.
+    top: f32,
     cells: Vec<(Vec4, Vec4)>,
 }
 
@@ -59,6 +58,7 @@ impl Aerial {
                 (table.radius_km - radius_km).abs()
                     < (height * SAME_HEIGHT_SHARE).max(SAME_HEIGHT_KM)
                     && (table.sun_cosine - sun_cosine).abs() < SAME_SUN_COSINE
+                    && table.top == tables.top
             })
             .map(Arc::clone);
         if let Some(table) = kept {
@@ -82,10 +82,13 @@ impl Aerial {
             sun_cosine,
             horizon,
             reach_km,
+            top: tables.top,
             cells: Vec::new(),
         };
-        let rayleigh = Vec3::from(RAYLEIGH_SCATTERING_PER_KM);
-        let ozone = Vec3::from(OZONE_ABSORPTION_PER_KM);
+        let medium = tables.medium;
+        let rayleigh = Vec3::from(medium.air);
+        let ozone = Vec3::from(medium.layer);
+        let (haze_kept, haze_taken) = (Vec3::from(medium.haze), Vec3::from(medium.haze_extinction));
         let sun_across = (1.0 - sun_cosine * sun_cosine).max(0.0).sqrt();
         table.cells = (0..VIEWS * AZIMUTHS)
             .into_par_iter()
@@ -94,6 +97,9 @@ impl Aerial {
                 let azimuth = azimuth_of(ray % AZIMUTHS).cos();
                 let nu = mu * sun_cosine + (1.0 - mu * mu).max(0.0).sqrt() * sun_across * azimuth;
                 let (air_phase, haze_phase) = phases(nu);
+                let haze_phase = medium.dust.map_or(Vec3::splat(haze_phase), |dust| {
+                    Vec3::from(dust.map(|lobes| lobes.at(nu)))
+                });
                 let (mut light, mut crossed) = (Vec3::ZERO, Vec3::ONE);
                 let mut cells = Vec::with_capacity(DISTANCES);
                 cells.push((Vec4::ZERO, Vec4::ONE));
@@ -102,23 +108,20 @@ impl Aerial {
                     let step = (to - from) / SUBSTEPS as f32;
                     for sub in 0..SUBSTEPS {
                         let d = from + (sub as f32 + 0.5) * step;
-                        let (r_d, _, mu_s_d) = along(r, mu, sun_cosine, nu, d);
-                        let (air, haze, ozone_density) = densities(r_d - GROUND_KM);
+                        let (r_d, _, mu_s_d) = along(r, mu, sun_cosine, nu, d, tables.top);
+                        let (air, haze, ozone_density) = (medium.densities)(r_d - GROUND_KM);
                         let air_scattering = rayleigh * air;
-                        let haze_scattering = MIE_SCATTERING_PER_KM * haze;
-                        let extinction = air_scattering
-                            + Vec3::splat(MIE_EXTINCTION_PER_KM * haze)
-                            + ozone * ozone_density;
+                        let haze_scattering = haze_kept * haze;
+                        let extinction = air_scattering + haze_taken * haze + ozone * ozone_density;
                         let sun = tables.to_sun(r_d, mu_s_d).truncate();
                         let multiple = tables.multiple(r_d, mu_s_d).truncate();
-                        let source = (air_scattering * air_phase
-                            + Vec3::splat(haze_scattering * haze_phase))
+                        let source = (air_scattering * air_phase + haze_scattering * haze_phase)
                             * sun
-                            + (air_scattering + Vec3::splat(haze_scattering)) * multiple;
+                            + (air_scattering + haze_scattering) * multiple;
                         // The step's light integrated exactly over its extinction.
                         let through = (-extinction * step).exp();
                         let kept = (Vec3::ONE - through) / extinction.max(Vec3::splat(1e-9));
-                        light += crossed * source * kept;
+                        light += crossed * source * kept * medium.light;
                         crossed *= through;
                     }
                     cells.push((Vec4::from((light, 0.0)), Vec4::from((crossed, 1.0))));
@@ -228,6 +231,7 @@ mod tests {
             sun_cosine: 0.1,
             horizon: -(1.0 - (GROUND_KM / (GROUND_KM + 2.0)).powi(2)).sqrt(),
             reach_km: 400.0,
+            top: GROUND_KM + 100.0,
             cells: Vec::new(),
         };
         for row in 0..VIEWS {

@@ -417,6 +417,7 @@ impl App {
                         "poi",
                         "world-show-landings",
                     );
+                    small(ui, app, "world.sunset", Value::Null);
                 });
             },
         );

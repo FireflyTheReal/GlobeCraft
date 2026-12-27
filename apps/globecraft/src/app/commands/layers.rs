@@ -241,6 +241,7 @@ impl App {
             | WorldCommand::Show(_)) => {
                 return self.run_place_of_world(find_or_select);
             }
+            WorldCommand::Sunset => return self.go_to_sunset(),
             WorldCommand::Explorer => {
                 self.settings.workspace.toggle_right(PaneTab::Explorer);
                 json!({})

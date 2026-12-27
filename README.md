@@ -55,7 +55,8 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
   1,581 galaxies, nebulae and clusters, the Moon, the planets and their moons up close,
   passes of the ISS, the land's outline and the place's light pollution
 - 29 other worlds as full globes, from the Moon at 10 m and Mars at 5 m to Pluto and
-  Charon: relief on nine of them, 15,800 names and every landing site
+  Charon: relief on nine of them, 15,800 names and every landing site, and air on Venus,
+  Titan, Pluto and Mars with its blue sunset
 - The solar system from the Sun to Pluto at any time: planets and their moons, 11,500
   asteroids, comets as bright as they are now, asteroids passing the Earth, and the true
   shapes of Phobos, Bennu, Eros, comet 67P and twelve more

@@ -420,7 +420,10 @@ impl App {
             // The sky layer draws space at full resolution behind the frame.
             sky_behind: true,
             clouds: self.frame_clouds(),
-            glint: sun.and_then(|_| self.live.maps.water_map()),
+            // The Earth's seas: other worlds have none of them.
+            glint: sun
+                .filter(|_| self.explorer.on_earth())
+                .and_then(|_| self.live.maps.water_map()),
             aurora: self.frame_aurora(),
             polar_day: self.polar_day(),
             map_texel_px: self.ctx.pixels_per_point(),

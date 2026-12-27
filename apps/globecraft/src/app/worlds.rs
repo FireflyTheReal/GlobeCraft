@@ -27,6 +27,11 @@ const LEAST_PIXELS: f64 = 260.0;
 /// Nothing is flown to nearer than this, km there.
 const LEAST_ALTITUDE_KM: f64 = 5.0;
 
+/// How far from the ground in the middle of the view a sunset is seen, and how far the
+/// view leans to it: the horizon in the upper half.
+const SUNSET_DISTANCE_KM: f64 = 4.0;
+const SUNSET_TILT_DEG: f64 = 82.0;
+
 /// What is kept of the worlds beside the one shown.
 #[derive(Default)]
 pub(super) struct Worlds {
@@ -50,13 +55,14 @@ impl Worlds {
     }
 }
 
-/// Whether a layer of the map belongs to every world, not to the Earth alone.
-pub(super) fn shows(layer: MapLayer) -> bool {
+/// Whether a layer of the map belongs to `world` too, not to the Earth alone.
+pub(super) fn shows(world: Body, layer: MapLayer) -> bool {
     use MapLayer::*;
-    matches!(
-        layer,
-        Terrain | Grid | GridLabels | Sunlight | Stars | MilkyWay
-    )
+    match layer {
+        Terrain | Grid | GridLabels | Sunlight | Stars | MilkyWay => true,
+        Atmosphere => world.has_air(),
+        _ => false,
+    }
 }
 
 impl App {
@@ -140,6 +146,35 @@ impl App {
             self.settings.workspace.close_right(PaneTab::World);
         }
         self.touch_by_user();
+    }
+
+    /// Runs `world.sunset`: the next sunset in the middle of the view, seen from near the
+    /// ground there.
+    pub(super) fn go_to_sunset(&mut self) -> Result<Value, String> {
+        let (lat, lon) = (self.cam.lat, self.cam.lon);
+        let from = self.scene_unix();
+        let sunset =
+            globecraft_core::sunset::next_sunset(lat, lon, from, |unix| self.subsolar(unix))
+                .ok_or_else(|| self.lang.text("world-sunset-none").to_owned())?;
+        self.flat_earth.open = false;
+        self.night.close();
+        self.space.close();
+        if self.world().is_some() {
+            self.worlds.sunlit = true;
+        } else {
+            (self.settings).set_layer_visible(MapLayer::Sunlight, true);
+        }
+        (self.settings).set_layer_visible(MapLayer::Atmosphere, true);
+        self.time
+            .set(sunset.unix, globecraft_core::math::now_unix());
+        self.motion.fly = None;
+        self.motion.glide = None;
+        self.cam.alt = SUNSET_DISTANCE_KM;
+        self.cam.heading = globecraft_core::math::wrap_lon(sunset.heading_deg);
+        self.cam.look_up = 0.0;
+        self.cam.set_tilt(SUNSET_TILT_DEG);
+        self.touch_by_user();
+        Ok(json!({"lat": lat, "lon": lon, "time": sunset.unix, "heading_deg": sunset.heading_deg}))
     }
 
     /// Runs `world.find` and `world.select`.

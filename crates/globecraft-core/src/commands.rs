@@ -952,6 +952,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"what":{"type":"string","enum":["names","landings"],"description":"The names of the places of other worlds than the Earth, or where spacecraft landed"},"on":{"type":"boolean","description":"Omit to toggle"}},"required":["what"]}"#
     ),
     command!(
+        "world.sunset",
+        "world-sunset",
+        "sunset",
+        Space,
+        View,
+        NO_PARAMS
+    ),
+    command!(
         "world.solarSystem",
         "world-solar-system",
         "orbit",

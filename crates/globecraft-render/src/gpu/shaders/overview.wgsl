@@ -48,6 +48,19 @@ struct View {
     lidar: vec4<f32>,
     // The global height map for the LiDAR view from afar (`far_heights`): 1 when held.
     far: vec4<f32>,
+    // The world's air (`atmosphere::Tables`): its top from the centre, its height and
+    // its horizon's distance (km), and the lowest sun its tables hold.
+    air_shell: vec4<f32>,
+    // Red against green and blue in sunlight from overhead, the share of the air drawn
+    // straight below (`Medium::nadir_share`), and 1 in a dusty air.
+    air_look: vec4<f32>,
+    // A dusty air's scattering for red, green and blue (`medium::Lobes`), and the colour
+    // of the light from many bounces (`Tables::many`).
+    dust_red: vec4<f32>, dust_green: vec4<f32>, dust_blue: vec4<f32>,
+    dust_many: vec4<f32>,
+    // The colour of the sky's light on the ground, at dusk and by day
+    // (`atmosphere::sky_light`).
+    dusk_sky: vec4<f32>, day_sky: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read_write> output: array<u32>;
@@ -254,15 +267,13 @@ const DIRECT_RISE: f32 = __DIRECT_RISE__;
 const EYE_TWILIGHT: f32 = __EYE_TWILIGHT__;
 const LUMINANCE: vec3<f32> = __LUMINANCE__;
 const SKY_DAY: f32 = __SKY_DAY__;
-const TWILIGHT_SKY: vec3<f32> = __TWILIGHT_SKY__;
-const DAY_SKY: vec3<f32> = __DAY_SKY__;
 const AIR_GROUND: f32 = __AIR_GROUND__;
-const AIR_TOP: f32 = __AIR_TOP__;
-const AIR_HEIGHT: f32 = __AIR_HEIGHT__;
-const AIR_HORIZON: f32 = __AIR_HORIZON__;
-const AIR_LOWEST_SUN: f32 = __AIR_LOWEST_SUN__;
-const AIR_NOON_GREEN: f32 = __AIR_NOON_GREEN__;
-const AIR_NOON_BLUE: f32 = __AIR_NOON_BLUE__;
+fn air_top() -> f32 { return view.air_shell.x; }
+fn air_height() -> f32 { return view.air_shell.y; }
+fn air_horizon() -> f32 { return view.air_shell.z; }
+fn air_lowest_sun() -> f32 { return view.air_shell.w; }
+fn air_noon_green() -> f32 { return view.air_look.x; }
+fn air_noon_blue() -> f32 { return view.air_look.y; }
 const AIR_ANGLES: u32 = __AIR_ANGLES__u;
 const AIR_VIEWS: u32 = __AIR_VIEWS__u;
 const AIR_SUNS: u32 = __AIR_SUNS__u;
@@ -274,7 +285,7 @@ const HAZE_FORWARD: f32 = __HAZE_FORWARD__;
 const HAZE_GREEN: f32 = __HAZE_GREEN__;
 const HAZE_BLUE: f32 = __HAZE_BLUE__;
 const AIR_EXPOSURE: f32 = __AIR_EXPOSURE__;
-const AIR_NADIR_SHARE: f32 = __AIR_NADIR_SHARE__;
+fn air_nadir_share() -> f32 { return view.air_look.z; }
 const AIR_UNLIT_SUN: f32 = __AIR_UNLIT_SUN__;
 const AIR_NIGHT_SUN: f32 = __AIR_NIGHT_SUN__;
 const AIR_TINY: f32 = 1.1754944e-38;
@@ -412,6 +423,10 @@ fn stride_at(zz: i32, base: i32, frac: f32) -> f32 {
     return exp2(exponent);
 }
 fn overflow() { atomicStore(&needs[2u * view.limits.y], 1u); }
+// Looks for one tile's slot at most, and after how many a pixel asks whether the frame
+// is the CPU's already.
+const MAX_NEED_PROBES: u32 = __MAX_NEED_PROBES__u;
+const MANY_NEED_PROBES: u32 = 32u;
 // A need's key: the source (top bit), the zoom (5 bits) and the tile's offset from the
 // camera's tile at that zoom (13 bits each, signed; x round the globe); 0xffffffff
 // (empty) is never one, the zoom being at most 20.
@@ -432,13 +447,14 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     let size = view.limits.y;
     let priority = bitcast<u32>(distance);
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
-    for (var probe = 0u; probe < size; probe++) {
+    for (var probe = 0u; probe < min(size, MAX_NEED_PROBES); probe++) {
+        if probe == MANY_NEED_PROBES && atomicLoad(&needs[2u * size]) == 1u { return; }
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
             let swap = atomicCompareExchangeWeak(&needs[index], 0xffffffffu, key);
             held = swap.old_value;
-            // Lost to a spurious failure: the slot is still empty, try it again.
-            if !swap.exchanged && held == 0xffffffffu { probe--; continue; }
+            // Lost to a spurious failure: the slot is still empty, the next look tries it again.
+            if !swap.exchanged && held == 0xffffffffu { continue; }
             if swap.exchanged { held = key; }
         }
         if held == key {
@@ -528,11 +544,11 @@ fn air_cell(position: f32, cells: u32) -> vec2<f32> {
 fn air_lerp(a: vec4<f32>, b: vec4<f32>, t: f32) -> vec4<f32> { return a + (b - a) * t; }
 // From the ground to the top of the air along a ray at this cosine to the vertical.
 fn air_up(cosine: f32) -> f32 {
-    return AIR_HORIZON*AIR_HORIZON / (AIR_GROUND*cosine + sqrt(AIR_GROUND*AIR_GROUND*cosine*cosine + AIR_HORIZON*AIR_HORIZON));
+    return air_horizon()*air_horizon() / (AIR_GROUND*cosine + sqrt(AIR_GROUND*AIR_GROUND*cosine*cosine + air_horizon()*air_horizon()));
 }
 // The share of light that crosses the air along a ray of that length from the ground.
 fn air_crossed(up: f32) -> vec4<f32> {
-    let c = air_cell(clamp((up-AIR_HEIGHT)/(AIR_HORIZON-AIR_HEIGHT),0.0,1.0)*f32(AIR_ANGLES-1u),AIR_ANGLES);
+    let c = air_cell(clamp((up-air_height())/(air_horizon()-air_height()),0.0,1.0)*f32(AIR_ANGLES-1u),AIR_ANGLES);
     let i = u32(c.x);
     return air_lerp(air_tables[i],air_tables[i+1u],c.y);
 }
@@ -542,12 +558,12 @@ fn air_entry(view: u32, sun: u32, phase: vec2<f32>) -> vec4<f32> {
 }
 // Sunlight scattered toward the eye in front of ground seen from space.
 fn air_scattered(up: f32, mu_s: f32, nu: f32) -> vec3<f32> {
-    let way = clamp((up-AIR_HEIGHT)/(AIR_HORIZON-AIR_HEIGHT),0.0,1.0);
+    let way = clamp((up-air_height())/(air_horizon()-air_height()),0.0,1.0);
     let views = AIR_VIEWS/2u;
     let view = air_cell(f32(views-1u)*(1.0-way),views);
-    let to_top = max(-AIR_GROUND*mu_s + sqrt(max(AIR_GROUND*AIR_GROUND*(mu_s*mu_s-1.0) + AIR_TOP*AIR_TOP,0.0)),0.0);
-    let a = (to_top-AIR_HEIGHT)/(AIR_HORIZON-AIR_HEIGHT);
-    let sun = air_cell(max(1.0-a/AIR_LOWEST_SUN,0.0)/(1.0+a)*f32(AIR_SUNS-1u),AIR_SUNS);
+    let to_top = max(-AIR_GROUND*mu_s + sqrt(max(AIR_GROUND*AIR_GROUND*(mu_s*mu_s-1.0) + air_top()*air_top(),0.0)),0.0);
+    let a = (to_top-air_height())/(air_horizon()-air_height());
+    let sun = air_cell(max(1.0-a/air_lowest_sun(),0.0)/(1.0+a)*f32(AIR_SUNS-1u),AIR_SUNS);
     let phase = air_cell((nu+1.0)*0.5*f32(AIR_PHASES-1u),AIR_PHASES);
     let v = u32(view.x); let s = u32(sun.x);
     let entry = air_lerp(
@@ -558,7 +574,19 @@ fn air_scattered(up: f32, mu_s: f32, nu: f32) -> vec3<f32> {
 }
 // The scattered light of a table entry (`atmosphere::radiance`): air in rgb, haze from
 // its red in w.
+// One colour's scattering by dust (`medium::Lobes::at`).
+fn lobe(forward: f32, nu: f32) -> f32 {
+    let spread = max(1.0 + forward*forward - 2.0*forward*nu, 1e-6);
+    return (1.0 - forward*forward) / (spread*sqrt(spread));
+}
+fn lobes(dust: vec4<f32>, nu: f32) -> f32 {
+    return (dust.x*lobe(dust.z,nu) + dust.y*lobe(dust.w,nu) + (1.0 - dust.x - dust.y)) / (4.0*PI);
+}
 fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
+    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
     let spread = HAZE_SPREAD - HAZE_FORWARD*nu;
     let both = 1.0 + nu*nu;
     var haze = vec3<f32>(0.0);
@@ -567,7 +595,7 @@ fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
 }
 // The camera inside the air (`atmosphere::Frame::ground`), sum for sum.
 fn distance_to_top(r: f32, mu: f32) -> f32 {
-    return max(-r * mu + sqrt(max(r * r * (mu * mu - 1.0) + AIR_TOP * AIR_TOP, 0.0)), 0.0);
+    return max(-r * mu + sqrt(max(r * r * (mu * mu - 1.0) + air_top() * air_top(), 0.0)), 0.0);
 }
 fn distance_to_ground(r: f32, mu: f32) -> f32 {
     return max(-r * mu - sqrt(max(r * r * (mu * mu - 1.0) + AIR_GROUND * AIR_GROUND, 0.0)), 0.0);
@@ -577,19 +605,19 @@ fn meets_ground(r: f32, mu: f32) -> bool {
 }
 // The radius and the view and sun cosines `d` further along a ray.
 fn air_along(r: f32, mu: f32, mu_s: f32, nu: f32, d: f32) -> vec3<f32> {
-    let r_d = clamp(sqrt(d * d + 2.0 * r * mu * d + r * r), AIR_GROUND, AIR_TOP);
+    let r_d = clamp(sqrt(d * d + 2.0 * r * mu * d + r * r), AIR_GROUND, air_top());
     return vec3<f32>(r_d, clamp((r * mu + d) / r_d, -1.0, 1.0), clamp((r * mu_s + d * nu) / r_d, -1.0, 1.0));
 }
 fn sun_coordinate(mu_s: f32) -> f32 {
-    let a = (distance_to_top(AIR_GROUND, mu_s) - AIR_HEIGHT) / (AIR_HORIZON - AIR_HEIGHT);
-    return max(1.0 - a / AIR_LOWEST_SUN, 0.0) / (1.0 + a);
+    let a = (distance_to_top(AIR_GROUND, mu_s) - air_height()) / (air_horizon() - air_height());
+    return max(1.0 - a / air_lowest_sun(), 0.0) / (1.0 + a);
 }
 // The share of light that reaches the top of the air from radius `r` along `mu`.
 fn air_to_top(r: f32, mu: f32) -> vec4<f32> {
     let rho = sqrt(max(r * r - AIR_GROUND * AIR_GROUND, 0.0));
-    let d_min = AIR_TOP - r; let d_max = rho + AIR_HORIZON;
+    let d_min = air_top() - r; let d_max = rho + air_horizon();
     let column = air_cell((distance_to_top(r, mu) - d_min) / (d_max - d_min) * f32(AIR_ANGLES - 1u), AIR_ANGLES);
-    let row = air_cell(rho / AIR_HORIZON * f32(AIR_TRANSMITTANCE_HEIGHTS - 1u), AIR_TRANSMITTANCE_HEIGHTS);
+    let row = air_cell(rho / air_horizon() * f32(AIR_TRANSMITTANCE_HEIGHTS - 1u), AIR_TRANSMITTANCE_HEIGHTS);
     let c = u32(column.x); let w = u32(row.x) * AIR_ANGLES;
     return air_lerp(
         air_lerp(air_tables[w + c], air_tables[w + c + 1u], column.y),
@@ -607,11 +635,11 @@ fn air_scattering_at(r: f32, mu: f32, mu_s: f32, nu: f32, to_ground: bool) -> ve
         if d_max != d_min { way = (distance_to_ground(r, mu) - d_min) / (d_max - d_min); }
         view = air_cell(f32(views - 1u) * (1.0 - way), views);
     } else {
-        let d_min = AIR_TOP - r; let d_max = rho + AIR_HORIZON;
+        let d_min = air_top() - r; let d_max = rho + air_horizon();
         view = air_cell(f32(views - 1u) * (distance_to_top(r, mu) - d_min) / (d_max - d_min), views);
         view.x += f32(views);
     }
-    let height = air_cell(rho / AIR_HORIZON * f32(AIR_SCATTERING_HEIGHTS - 1u), AIR_SCATTERING_HEIGHTS);
+    let height = air_cell(rho / air_horizon() * f32(AIR_SCATTERING_HEIGHTS - 1u), AIR_SCATTERING_HEIGHTS);
     let sun = air_cell(sun_coordinate(mu_s) * f32(AIR_SUNS - 1u), AIR_SUNS);
     let phase = air_cell((nu + 1.0) * 0.5 * f32(AIR_PHASES - 1u), AIR_PHASES);
     // The eight corners around the entry (height, view, sun), each weighted, in a
@@ -640,12 +668,12 @@ fn air_at(height: u32, view: u32, sun: u32, phase: vec2<f32>) -> vec4<f32> {
 // The sunlight's colour after crossing the air (`Tables::sunlight`).
 fn air_sunlight(transmitted: vec4<f32>) -> vec3<f32> {
     let red = max(transmitted.x, AIR_TINY);
-    return sqrt(min(vec3<f32>(1.0, transmitted.y / red * AIR_NOON_GREEN, transmitted.z / red * AIR_NOON_BLUE), vec3<f32>(1.0)));
+    return sqrt(min(vec3<f32>(1.0, transmitted.y / red * air_noon_green(), transmitted.z / red * air_noon_blue()), vec3<f32>(1.0)));
 }
 // `Inside`: how far along its half of the views a ray that leaves the air lies, and
 // one that reaches the ground.
 fn inside_way_out(r: f32, mu: f32) -> f32 {
-    let d_min = AIR_TOP - r; let d_max = view.air_frame.z + AIR_HORIZON;
+    let d_min = air_top() - r; let d_max = view.air_frame.z + air_horizon();
     return (distance_to_top(r, mu) - d_min) / (d_max - d_min);
 }
 fn inside_way_down(r: f32, mu: f32) -> f32 {
@@ -769,18 +797,18 @@ fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
             through = inside_crossed(way).rgb;
             air = true;
         } else {
-            let reach = r * r * (mu * mu - 1.0) + AIR_TOP * AIR_TOP;
+            let reach = r * r * (mu * mu - 1.0) + air_top() * air_top();
             if mu < 0.0 && reach >= 0.0 {
                 let entry = -r * mu - sqrt(reach);
-                let mu_top = clamp((r * mu + entry) / AIR_TOP, -1.0, 1.0);
+                let mu_top = clamp((r * mu + entry) / air_top(), -1.0, 1.0);
                 var mu_s = sun_cosine;
                 var nu = mu_top * sun_cosine;
                 if sunlit {
                     nu = dot(dir, sun);
-                    mu_s = clamp((r * sun_cosine + entry * nu) / AIR_TOP, -1.0, 1.0);
+                    mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
                 }
-                scattered = air_radiance(air_scattering_at(AIR_TOP, mu_top, mu_s, nu, false), nu);
-                through = air_to_top(AIR_TOP, mu_top).rgb;
+                scattered = air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu);
+                through = air_to_top(air_top(), mu_top).rgb;
                 air = true;
             }
         }
@@ -831,7 +859,7 @@ fn day(e: f32, dip: f32) -> Day {
     }
     let risen = smooth01((over-SUN_RISE_START)/(SUN_RISE_FULL-SUN_RISE_START));
     let facing = risen*(DIRECT_RISE+(1.0-SHADE_DAY-DIRECT_RISE)*smooth01(e/SKY_DAY));
-    let colour = mix(TWILIGHT_SKY,DAY_SKY,smooth01(e/SKY_DAY));
+    let colour = mix(view.dusk_sky.rgb,view.day_sky.rgb,smooth01(e/SKY_DAY));
     return Day(colour/dot(colour,LUMINANCE)*shaded, facing);
 }
 // `terrain::Slope::chart_light`: the slope (unfaded) under a fixed light, faded.
@@ -1024,7 +1052,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     let all_night = !sunlit && view.lights.x != 0u;
     if all_night {
         shade = NIGHT_BRIGHTNESS; night = NIGHT_BLUE; darkness = 1.0;
-        sky = TWILIGHT_SKY/dot(TWILIGHT_SKY,LUMINANCE)*NIGHT_BRIGHTNESS;
+        sky = view.dusk_sky.rgb/dot(view.dusk_sky.rgb,LUMINANCE)*NIGHT_BRIGHTNESS;
     }
     // As the CPU's `night_lights` and `finish_surface`: the lights glow where it is dark.
     var lights = vec4<f32>(0.0);
@@ -1053,10 +1081,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         if sunlit {
             let ground_sun = dot(normal,view.sun.xyz);
             nu = dot(dir,view.sun.xyz);
-            mu_s = clamp((AIR_GROUND*ground_sun - up*nu)/AIR_TOP,-1.0,1.0);
+            mu_s = clamp((AIR_GROUND*ground_sun - up*nu)/air_top(),-1.0,1.0);
             let lit = air_crossed(air_up(max(ground_sun,0.0)));
             let red = max(lit.x,AIR_TINY);
-            let tint = vec3<f32>(1.0,sqrt(min(lit.y/red*AIR_NOON_GREEN,1.0)),sqrt(min(lit.z/red*AIR_NOON_BLUE,1.0)));
+            let tint = vec3<f32>(1.0,sqrt(min(lit.y/red*air_noon_green(),1.0)),sqrt(min(lit.z/red*air_noon_blue(),1.0)));
             sunlight = vec3<f32>(1.0) + (tint - vec3<f32>(1.0))*(1.0-darkness);
             sun_tint = tint;
         }
@@ -1106,7 +1134,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     if lights.w > 0.0 { color += lights.rgb*darkness; }
     if airy {
         let grazing = (1.0-incidence)*(1.0-incidence);
-        let share = AIR_NADIR_SHARE + (1.0-AIR_NADIR_SHARE)*grazing*grazing;
+        let share = air_nadir_share() + (1.0-air_nadir_share())*grazing*grazing;
         let through = vec3<f32>(1.0) + (crossed - vec3<f32>(1.0))*share;
         let light = glow*(AIR_EXPOSURE*share);
         color = sqrt(color*color*through + light/(vec3<f32>(1.0)+light));

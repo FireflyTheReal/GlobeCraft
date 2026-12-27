@@ -158,6 +158,16 @@ impl Body {
         all.into_iter().find(|body| body.code() == code)
     }
 
+    /// Whether it has air that is drawn (`globecraft-render` `atmosphere::medium`): a glow
+    /// round it and a sky on its ground. The thin gases of the others do not show, and the
+    /// giants are all air, without a ground to stand on.
+    pub fn has_air(self) -> bool {
+        matches!(
+            self,
+            Self::Earth | Self::Venus | Self::Mars | Self::Titan | Self::Pluto
+        )
+    }
+
     /// Its mean radius (km), as its maps are made for.
     pub fn radius_km(self) -> f64 {
         match self {

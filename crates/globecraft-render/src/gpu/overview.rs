@@ -15,6 +15,10 @@ const TILE_TABLE_SIZE: usize = 2048;
 /// Slots of the set of tiles a frame sampled or missed (`need` in the shader): a few
 /// thousand at most even in a wide view; more fall back to the CPU.
 const NEEDS_SET_SIZE: usize = 16_384;
+/// Slots looked at for one tile of that set before the frame falls back to the CPU. In a
+/// full set every pixel would look through all of it for every level, which can keep a
+/// GPU busy so long that the whole screen stands still.
+pub(super) const MAX_NEED_PROBES: usize = 512;
 /// The zoom the needs' origin is counted at (`need_key`).
 const ORIGIN_ZOOM: u32 = MAX_TRACKED_ZOOM as u32;
 /// The inside air's entries (`atmosphere::InsideAir`).
@@ -102,6 +106,18 @@ struct View {
     lidar: [f32; 4],
     /// The global height map for the LiDAR view from afar (`terrain::far`): held (1).
     far: [f32; 4],
+    /// The world's air (`atmosphere::Tables`): its top from the centre, its height and its
+    /// horizon's distance (km), and the lowest sun its tables hold.
+    air_shell: [f32; 4],
+    /// Red against green and blue in sunlight from overhead, the share of the air drawn
+    /// straight below, and 1 in a dusty air.
+    air_look: [f32; 4],
+    /// A dusty air's scattering for red, green and blue (`medium::Lobes`), and the colour
+    /// of the light from many bounces.
+    dust: [[f32; 4]; 3],
+    dust_many: [f32; 4],
+    /// The colour of the sky's light on the ground, at dusk and by day.
+    sky_light: [[f32; 4]; 2],
 }
 pub(super) struct Context<'a> {
     pub device: &'a wgpu::Device,
@@ -146,6 +162,8 @@ pub(super) struct Overview {
     aurora: wgpu::Buffer,
     aurora_for: Option<std::sync::Arc<globecraft_data::aurora::AuroraGrid>>,
     aerial_for: Option<std::sync::Arc<crate::atmosphere::aerial::Aerial>>,
+    /// Whose air's tables the buffer holds.
+    air_for: &'static crate::atmosphere::Tables,
     /// Bound for the walk without the relief.
     no_walk: wgpu::Buffer,
     /// The global height map's grid (`terrain::far`, whole metres), once it is on
@@ -194,17 +212,21 @@ fn far_texture(
     (texture, view)
 }
 /// A read-only table for the shader.
-/// The air buffer (`Overview::air`), its tables in place.
-fn air(device: &wgpu::Device) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt;
-    let tables = &crate::atmosphere::TABLES;
-    let mut entries: Vec<[f32; 4]> = tables
+/// An air's tables as they lie at the start of the air buffer (`Overview::air`).
+fn air_entries(tables: &crate::atmosphere::Tables) -> Vec<[f32; 4]> {
+    let entries: Vec<[f32; 4]> = tables
         .transmittance_table()
         .iter()
         .chain(tables.scattering_table())
         .map(|entry| entry.to_array())
         .collect();
     assert_eq!(entries.len(), AIR_INSIDE_AT, "the air tables' sizes");
+    entries
+}
+/// The air buffer, the Earth's tables in place.
+fn air(device: &wgpu::Device) -> wgpu::Buffer {
+    use wgpu::util::DeviceExt;
+    let mut entries = air_entries(&crate::atmosphere::TABLES);
     entries.resize(AIR_ENTRIES, [0.0; 4]);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("GlobeCraft air"),
@@ -246,6 +268,7 @@ impl Overview {
             output: buffer(device, "GlobeCraft overview pixels", 4, storage),
             needs: buffer(device, "GlobeCraft overview dependencies", 8, storage),
             air: air(device),
+            air_for: &crate::atmosphere::TABLES,
             water: buffer(device, "GlobeCraft water", 4, wgpu::BufferUsages::STORAGE),
             water_for: None,
             aurora: buffer(device, "GlobeCraft aurora", 4, wgpu::BufferUsages::STORAGE),
@@ -410,6 +433,13 @@ impl Overview {
         // The air with the camera inside it, as the CPU's frame has it.
         let rays = crate::rays::RayCaster::new(request.width, request.height, &request.basis);
         let air = crate::frame_air(&rays, &request.cfg);
+        let tables = air
+            .as_ref()
+            .map_or(self.air_for, crate::atmosphere::Frame::tables);
+        if !std::ptr::eq(self.air_for, tables) {
+            queue.write_buffer(&self.air, 0, bytemuck::cast_slice(&air_entries(tables)));
+            self.air_for = tables;
+        }
         let inside = air.as_ref().and_then(crate::atmosphere::Frame::inside_air);
         if let Some(inside) = &inside {
             let entries: Vec<[f32; 4]> = inside
@@ -481,7 +511,7 @@ impl Overview {
             ],
             effects: [
                 u32::from(request.cfg.sun.is_some()),
-                u32::from(request.cfg.atmo),
+                u32::from(air.is_some()),
                 lod_height(request),
                 // Esri's imagery changes its source between levels 11 and 12.
                 u32::from(matches!(
@@ -537,7 +567,7 @@ impl Overview {
             relief: request.cfg.terrain.map_or([0.0; 4], |relief| {
                 // Without air what the walk met no ground on is empty space, also where
                 // the zero level's surface lies behind.
-                let empty = relief.below_sea() && !request.cfg.atmo;
+                let empty = relief.below_sea() && air.is_none();
                 [
                     1.0,
                     relief.fade,
@@ -576,6 +606,25 @@ impl Overview {
                 0.0,
                 0.0,
             ],
+            air_shell: [tables.top, tables.height, tables.horizon, tables.lowest_sun],
+            air_look: [
+                tables.noon[0],
+                tables.noon[1],
+                tables.medium.nadir_share,
+                f32::from(u8::from(tables.medium.dust.is_some())),
+            ],
+            dust: tables.medium.dust.map_or([[0.0; 4]; 3], |dust| {
+                dust.map(|lobes| {
+                    [
+                        lobes.near,
+                        lobes.wide,
+                        lobes.near_forward,
+                        lobes.wide_forward,
+                    ]
+                })
+            }),
+            dust_many: tables.many.to_array(),
+            sky_light: crate::atmosphere::sky_light().map(|[r, g, b]| [r, g, b, 0.0]),
         };
         let mut table = vec![[u32::MAX; 4]; TILE_TABLE_SIZE];
         for (&key, &layer) in slots {
@@ -943,7 +992,7 @@ mod tests {
             .filter(|(_, global)| matches!(global.space, naga::AddressSpace::Storage { .. }))
             .count();
         assert!(storage <= 8, "{storage} storage buffers");
-        assert_eq!(std::mem::size_of::<View>(), 528);
+        assert_eq!(std::mem::size_of::<View>(), 656);
         assert_eq!(std::mem::offset_of!(View, lidar), 496);
         assert_eq!(std::mem::offset_of!(View, lights), 160);
         assert_eq!(std::mem::offset_of!(View, origin), 176);
@@ -986,6 +1035,37 @@ mod tests {
         (dx.abs() < 4096 && dy.abs() < 4096).then_some(
             (source << 31) | (z << 26) | ((dx as u32 & 0x1fff) << 13) | (dy as u32 & 0x1fff),
         )
+    }
+
+    /// The set holds half its size of tiles, from many levels round the camera and two
+    /// sources, with far fewer looks for each than `MAX_NEED_PROBES`.
+    #[test]
+    fn a_need_finds_its_slot_long_before_the_limit() {
+        const LEVELS: std::ops::Range<u32> = 8..18;
+        let origin = (300_000, 180_000);
+        let mut set = vec![None; NEEDS_SET_SIZE];
+        let mut held = 0;
+        let mut longest = 0;
+        for (source, z) in (0..2).flat_map(|source| LEVELS.map(move |z| (source, z))) {
+            let camera = (origin.0 >> (ORIGIN_ZOOM - z), origin.1 >> (ORIGIN_ZOOM - z));
+            for (dx, dy) in (0..20).flat_map(|dx| (0..20).map(move |dy| (dx, dy))) {
+                let tile = (camera.0 + dx - 10, camera.1 + dy - 10);
+                let key = need_key(source, z, tile, origin).unwrap();
+                // As `need` in the shader.
+                let mut index = (key.wrapping_mul(2_654_435_761) >> 12) as usize;
+                let mut looks = 1;
+                while set[index % NEEDS_SET_SIZE].is_some_and(|other| other != key) {
+                    index += 1;
+                    looks += 1;
+                }
+                set[index % NEEDS_SET_SIZE] = Some(key);
+                held += 1;
+                longest = longest.max(looks);
+            }
+        }
+        assert!(held * 2 > NEEDS_SET_SIZE * 9 / 10, "{held}");
+        println!("{held} tiles, at most {longest} looks");
+        assert!(longest * 2 < MAX_NEED_PROBES, "{longest}");
     }
 
     /// The near map's place for a point within its range (as the shader works it out
