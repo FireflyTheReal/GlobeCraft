@@ -1,9 +1,11 @@
 //! Tours (E2): recording one from the user's moves, playing one back with the app's
 //! time riding along (so the sun and the dated layers follow), kept in Places.
 use super::App;
+use eframe::egui;
+use globecraft_core::body::Body;
 use globecraft_core::camera::Cam;
 use globecraft_core::placemark::{PlaceItem, PlaceNode};
-use globecraft_core::tour::{Tour, TourPlayer, TourRecorder};
+use globecraft_core::tour::{Scene, Shown, Tour, TourPlayer, TourRecorder, TourStop};
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -107,18 +109,19 @@ impl App {
     /// its last stop already shows it.
     fn start_recording(&mut self, id: u64) {
         self.stop_tour();
-        let (cam, time) = self.view_now();
+        let (view, time) = self.view_now();
         if let Some(tour) = self.tour_mut(id) {
             match tour.stops.last() {
-                None => tour.stops.push(TourRecorder::first_stop(cam, time)),
-                Some(last) if last.cam == cam && last.time == time => {}
+                None => (tour.stops).push(TourRecorder::first_stop(view.clone(), time)),
+                Some(last) if (last.cam, &last.scene) == (view.0, &view.1) && last.time == time => {
+                }
                 Some(_) => {
-                    tour.add_stop(None, cam, time);
+                    tour.add_stop(None, view.clone(), time);
                 }
             }
         }
         self.places.selection = Some(id);
-        self.places.recording = Some((id, TourRecorder::new(cam, time)));
+        self.places.recording = Some((id, TourRecorder::new(view, time)));
     }
 
     fn tour_mut(&mut self, id: u64) -> Option<&mut Tour> {
@@ -173,9 +176,70 @@ impl App {
         Ok(done)
     }
 
+    /// The view now, on its world or in the solar system.
+    pub(super) fn viewed(&self) -> (Cam, Scene) {
+        let scene = match self.space.cam() {
+            Some(cam) => Scene::Space(cam),
+            None => Scene::World(self.world().unwrap_or(Body::Earth)),
+        };
+        (self.cam, scene)
+    }
+
     /// The view now and the time shown, unless it is live: what a stop keeps.
-    fn view_now(&self) -> (Cam, Option<f64>) {
-        (self.cam, (!self.time.is_live()).then(|| self.scene_unix()))
+    fn view_now(&self) -> ((Cam, Scene), Option<f64>) {
+        let time = (!self.time.is_live()).then(|| self.scene_unix());
+        (self.viewed(), time)
+    }
+
+    /// Where a stop is, in words: its world if it is not the Earth, the place and the
+    /// height; or what it looks at in the solar system.
+    pub(super) fn stop_words(&self, stop: &TourStop) -> String {
+        let world = match &stop.scene {
+            Scene::World(world) => *world,
+            Scene::Space(cam) => {
+                let solar = self.lang.text("cmd-world-solar-system");
+                return format!("{solar} · {}", self.space.name_of(&cam.center, self.lang));
+            }
+        };
+        let place = (self.settings.coordinate_display)
+            .format(stop.cam.lat, stop.cam.lon)
+            .unwrap_or_default();
+        let height = (self.distance_units()).altitude(stop.cam.alt * world.scale());
+        if world == Body::Earth {
+            return format!("{place} · {height}");
+        }
+        let world = globecraft_core::world_facts::name(self.lang, world);
+        format!("{world} · {place} · {height}")
+    }
+
+    /// The dark a tour goes through from one world to another.
+    pub(super) fn paint_tour_dark(&self, painter: &egui::Painter, rect: egui::Rect) {
+        if self.places.dark > 0.0 {
+            let dark = egui::Color32::BLACK.gamma_multiply(self.places.dark);
+            painter.rect_filled(rect, 0.0, dark);
+        }
+    }
+
+    /// Shows what a tour shows now.
+    pub(super) fn show_of_tour(&mut self, shown: Shown) {
+        match shown.scene {
+            Scene::World(body) => {
+                self.night.close();
+                self.flat_earth.open = false;
+                self.space.close();
+                self.switch_world(body);
+                self.cam = shown.cam;
+            }
+            Scene::Space(cam) => {
+                self.night.close();
+                self.flat_earth.open = false;
+                self.space.show_view(&cam, shown.leaving);
+            }
+        }
+        self.places.dark = shown.dark;
+        if (shown.time - self.scene_unix()).abs() > SAME_TIME_SECS {
+            self.time.set(shown.time, globecraft_core::math::now_unix());
+        }
     }
 
     /// `tour.addStop`: the view now, after stop `after` (none: last).
@@ -184,18 +248,18 @@ impl App {
         name: Option<&str>,
         after: Option<u64>,
     ) -> Result<Value, String> {
-        let (cam, time) = self.view_now();
+        let (view, time) = self.view_now();
         self.edit_tour(name, |tour| {
-            let number = tour.add_stop(after.map(stop_number), cam, time);
+            let number = tour.add_stop(after.map(stop_number), view, time);
             Ok(json!({"added": number, "stops": tour.stops.len()}))
         })
     }
 
     /// `tour.updateStop`: stop `stop` shows the view now.
     pub(super) fn update_stop(&mut self, name: Option<&str>, stop: u64) -> Result<Value, String> {
-        let (cam, time) = self.view_now();
+        let (view, time) = self.view_now();
         self.edit_tour(name, |tour| {
-            tour.set_view(stop_number(stop), cam, time)
+            tour.set_view(stop_number(stop), view, time)
                 .map(|()| json!({"updated": stop}))
         })
     }
@@ -203,9 +267,21 @@ impl App {
     /// `tour.goToStop`: flies to stop `stop` and sets its time.
     pub(super) fn go_to_stop(&mut self, name: Option<&str>, stop: u64) -> Result<Value, String> {
         let (id, tour) = self.tour_named(name)?;
-        let to = *tour.stop(stop_number(stop))?;
+        let to = tour.stop(stop_number(stop))?.clone();
         self.stop_tour();
         self.places.selection = Some(id);
+        // Another world, or the solar system, is there at once.
+        if to.scene != self.viewed().1 {
+            self.show_of_tour(Shown {
+                cam: to.cam,
+                scene: to.scene,
+                time: to.time.unwrap_or_else(|| self.scene_unix()),
+                leaving: None,
+                dark: 0.0,
+            });
+            self.touch_by_user();
+            return Ok(json!({"showing": stop}));
+        }
         self.fly_to_with_orientation(
             to.cam.lat,
             to.cam.lon,
@@ -243,7 +319,7 @@ impl App {
             None => 0,
         };
         let (name, seconds) = (tour.name.clone(), tour.duration_secs());
-        let player = TourPlayer::from_stop(tour, self.active_earth_model(), first);
+        let player = TourPlayer::from_stop(tour, self.settings.earth_model, first);
         self.places.recording = None;
         self.places.resume = None;
         self.motion.fly = None;
@@ -282,6 +358,7 @@ impl App {
             return false;
         };
         let stops = self.tour_mut(playing.id).map_or(0, |tour| tour.stops.len());
+        self.places.dark = 0.0;
         let next = playing.player.stop_index();
         self.places.resume = (next < stops).then_some((playing.id, next));
         true
@@ -291,10 +368,11 @@ impl App {
     /// whether the view rested at a new stop and adds it to its tour.
     pub(super) fn step_tour(&mut self, dt: f64) {
         let scene = self.scene_unix();
+        let view = self.viewed();
         if let Some((id, recorder)) = &mut self.places.recording {
             let id = *id;
             let time = (!self.time.is_live()).then_some(scene);
-            let kept = recorder.step(dt, self.cam, time);
+            let kept = recorder.step(dt, view.clone(), time);
             self.ctx.request_repaint();
             match self.tour_mut(id) {
                 // The tour went (deleted): the recording ends with it.
@@ -316,12 +394,9 @@ impl App {
             self.stop_tour();
             return;
         }
-        match playing.player.advance(dt, self.cam, scene) {
-            Some((cam, time)) => {
-                self.cam = cam;
-                if (time - scene).abs() > SAME_TIME_SECS {
-                    self.time.set(time, globecraft_core::math::now_unix());
-                }
+        match playing.player.advance(dt, view, scene) {
+            Some(shown) => {
+                self.show_of_tour(shown);
                 self.touch();
                 if let Some(playing) = &mut self.places.playing {
                     playing.moved = Instant::now();
@@ -331,6 +406,7 @@ impl App {
             None => {
                 self.places.playing = None;
                 self.places.resume = None;
+                self.places.dark = 0.0;
             }
         }
     }

@@ -290,13 +290,19 @@ params! {
     }
 
     /// `places.style`: a path's look; colours as `#rrggbb` or `#rrggbbaa`; a picture
-    /// on the ground's opacity (0 … 1).
+    /// on the ground's opacity (0 … 1); a placemark's `color`, `scale`, `icon` (a file
+    /// or an address, empty for a dot), `label` colour and `label_scale`.
     pub struct PlaceStyle {
         pub name: Option<String>,
         pub line: Option<String>,
         pub width: Option<f64>,
         pub fill: Option<String>,
         pub opacity: Option<f64>,
+        pub color: Option<String>,
+        pub scale: Option<f64>,
+        pub icon: Option<String>,
+        pub label: Option<String>,
+        pub label_scale: Option<f64>,
     }
 
     /// `places.transformOverlay`: a picture on the ground moved (its centre to `lat`,
@@ -411,6 +417,12 @@ params! {
 
     /// `data.search`
     pub struct DataSearch {
+        pub query: Option<String>,
+    }
+
+    /// `data.services`
+    pub struct LookAtService {
+        pub address: Option<String>,
         pub query: Option<String>,
     }
 
@@ -631,6 +643,22 @@ params! {
     /// `sky.lightPollution`
     pub struct SkyLight {
         pub bortle: u64,
+    }
+
+    /// `info.data`
+    pub struct DataInView {
+        pub layer: Option<String>,
+        pub limit: Option<u64>,
+    }
+
+    /// `assistant.resume`
+    pub struct ChatId {
+        pub id: u64,
+    }
+
+    /// `assistant.forget`
+    pub struct SomeChat {
+        pub id: Option<u64>,
     }
 
     /// `ui.pane.assistant`

@@ -2,6 +2,7 @@
 use super::position;
 use crate::app::App;
 use globecraft_core::{
+    body::Body,
     commands::InfoCommand,
     earth_model::EarthModel,
     language::Lang,
@@ -16,7 +17,7 @@ impl App {
         Ok(match command {
             InfoCommand::View => self.view_json(),
             InfoCommand::Places => {
-                let model = self.active_earth_model();
+                let model = self.settings.earth_model;
                 let mut places = Vec::new();
                 self.places
                     .items
@@ -28,6 +29,7 @@ impl App {
                 let (lat, lon) = position(p.lat, p.lon)?;
                 self.here_json(lat, lon)
             }
+            InfoCommand::Data(p) => self.data_in_view(p.layer.as_deref(), p.limit),
             InfoCommand::ShowHere(p) => {
                 let (lat, lon) = position(p.lat, p.lon)?;
                 self.close_other_cards(crate::app::here::Card::Here);
@@ -115,6 +117,13 @@ impl App {
 }
 
 fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
+    // Another world is measured on a sphere of its size.
+    let scale = node.world.scale();
+    let model = if node.world == Body::Earth {
+        model
+    } else {
+        EarthModel::PerfectSphere
+    };
     match &node.item {
         PlaceItem::Folder {
             name, description, ..
@@ -122,20 +131,21 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
             "visible": node.visible, "depth": depth}),
         PlaceItem::Marker(pm) => json!({"type": "placemark", "name": pm.name,
             "description": pm.desc, "lat": pm.lat, "lon": pm.lon,
-            "visible": node.visible, "depth": depth}),
+            "visible": node.visible, "world": node.world.code(), "depth": depth}),
         PlaceItem::Path(path) => json!({
             "type": if path.is_polygon() { "polygon" } else { "path" },
             "name": path.name, "description": path.desc,
             "points": path.points.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
-            "length_km": path.length_km(model), "area_km2": path.area_km2(model),
-            "visible": node.visible, "depth": depth}),
+            "length_km": path.length_km(model) * scale,
+            "area_km2": path.area_km2(model).map(|km2| km2 * scale * scale),
+            "visible": node.visible, "world": node.world.code(), "depth": depth}),
         PlaceItem::Tour(tour) => json!({"type": "tour", "name": tour.name,
             "description": tour.desc, "stops": tour.stops.len(),
             "seconds": tour.duration_secs(), "depth": depth}),
         PlaceItem::Overlay(overlay) => json!({"type": "overlay", "name": overlay.name,
             "description": overlay.desc, "picture": overlay.href,
             "corners": overlay.corners.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
-            "opacity": overlay.opacity, "visible": node.visible, "depth": depth}),
+            "opacity": overlay.opacity, "visible": node.visible, "world": node.world.code(), "depth": depth}),
     }
 }
 

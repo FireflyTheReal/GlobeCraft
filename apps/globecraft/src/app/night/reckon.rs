@@ -9,11 +9,12 @@ use globecraft_data::deep_sky::{IMAGES, OBJECTS};
 use globecraft_data::night_sky::STARS;
 use globecraft_data::runtime::ServiceRuntime;
 use globecraft_data::satellites::Satellite;
+use globecraft_data::small_bodies::{self, SmallBody};
 use globecraft_data::tiles::TileCache;
 use globecraft_render::close_up::{CloseUp, MoonSeen, close_up};
 use globecraft_render::horizon::{self, Skyline};
 use globecraft_render::night_sky::{
-    Body, Direction, PICTURE_COLUMNS, Watcher, faint_stars_about, night_sky, star_colour,
+    Body, CraftSky, Direction, PICTURE_COLUMNS, Watcher, faint_stars_about, night_sky, star_colour,
 };
 use globecraft_render::sky_craft::{Craft, CraftPass, craft_over, next_pass};
 use globecraft_render::sky_view::{Look, SkyView, angles, vector};
@@ -70,12 +71,56 @@ pub(super) struct DrawnBody {
     pub body: Body,
 }
 
+/// An asteroid or a comet.
+pub(super) struct DrawnWanderer {
+    pub designation: String,
+    pub name: String,
+    pub comet: bool,
+    pub at: DVec3,
+    pub away: DVec3,
+    pub over: f32,
+    pub magnitude: f64,
+}
+
+/// Asteroids and comets are looked at down to this magnitude, however large the glass:
+/// their names and their list are for those that can be found.
+const WANDERERS_TO: f64 = 12.0;
+
+/// The asteroids and comets `watcher` sees, the brightest first.
+fn wanderers(watcher: &Watcher) -> Vec<DrawnWanderer> {
+    let Ok(sky) = CraftSky::over(watcher) else {
+        return Vec::new();
+    };
+    let last = small_bodies::last_comets();
+    let anew = |body: &&SmallBody| last.iter().all(|one| one.designation != body.designation);
+    let own = small_bodies::bodies().iter().filter(anew);
+    let mut seen: Vec<_> = (last.iter().chain(own))
+        .filter_map(|body| {
+            let seen = sky.wanderer(body)?;
+            let over = (seen.over_faintest + watcher.gain) as f32;
+            let up = seen.at.up >= 0.0 || watcher.through_ground;
+            (up && over > -0.4 && seen.magnitude < WANDERERS_TO).then(|| DrawnWanderer {
+                designation: body.designation.clone(),
+                name: body.title().to_owned(),
+                comet: body.comet,
+                at: vector(seen.at),
+                away: vector(seen.away),
+                over,
+                magnitude: seen.magnitude,
+            })
+        })
+        .collect();
+    seen.sort_by(|a, b| a.magnitude.total_cmp(&b.magnitude));
+    seen
+}
+
 /// The sky as it stood at one moment.
 pub(super) struct Sky {
     pub of: Watcher,
     pub stars: Vec<DrawnStar>,
     pub objects: Vec<DrawnObject>,
     pub bodies: Vec<DrawnBody>,
+    pub wanderers: Vec<DrawnWanderer>,
     pub lines: Vec<(usize, [DVec3; 2])>,
     pub names: Vec<DVec3>,
     pub darkness: f64,
@@ -111,6 +156,7 @@ impl Sky {
         let gain = watcher.gain as f32;
         Some(Self {
             of: watcher,
+            wanderers: wanderers(&watcher),
             low: Color32::from_rgb(mean(0), mean(1), mean(2)),
             air: Arc::new(air),
             seen: (sky.stars.iter())
@@ -225,6 +271,9 @@ pub(super) struct Reckoner {
     craft_at: f64,
     pass: Option<Pass>,
     pass_job: Job<Pass>,
+    /// The comets of these weeks were asked for.
+    comets_asked: bool,
+    comets_job: Job<bool>,
 }
 
 impl Reckoner {
@@ -238,6 +287,7 @@ impl Reckoner {
         picked: Option<&InSky>,
     ) {
         self.update_place(tools, watcher);
+        self.update_comets(tools, watcher);
         self.update_sky(tools, watcher);
         self.update_faint(tools, watcher, look, view);
         self.update_pictures(tools, watcher);
@@ -287,6 +337,28 @@ impl Reckoner {
                     move |skyline| done((skyline, whole)),
                 );
             }
+        }
+    }
+
+    /// Asks JPL once for the comets near the Sun, and shows them in the sky when they come.
+    fn update_comets(&mut self, tools: &Tools<'_>, watcher: &Watcher) {
+        if self.comets_job.take() == Some(true) {
+            // Reckoned anew with them.
+            if let Some(sky) = &mut self.sky {
+                sky.of.unix = f64::NEG_INFINITY;
+            }
+        }
+        if !self.comets_asked && small_bodies::last_comets().is_empty() {
+            self.comets_asked = true;
+            let done = self.comets_job.begin(tools.ctx);
+            let unix = watcher.unix;
+            tools.runtime.spawn(async move {
+                let answer = small_bodies::comets(unix).await;
+                if let Err(error) = &answer {
+                    globecraft_data::log_line!("comets in the sky: {error}");
+                }
+                done(answer.is_ok());
+            });
         }
     }
 

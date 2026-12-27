@@ -23,6 +23,8 @@ pub(super) struct PlacesState {
     pub(super) quit: QuitAsk,
     /// The pictures of the pictures on the ground shown (E5).
     pub(super) pictures: super::ground_overlays::OverlayPictures,
+    /// The icons of the placemarks shown.
+    pub(super) icons: super::place_icons::PlaceIcons,
     /// The viewshed shown from a placemark (E8).
     pub(super) viewshed: Option<super::sight::ViewshedState>,
     /// The shown network links' clocks and the Network Link dialog (E6).
@@ -46,6 +48,8 @@ pub(super) struct PlacesState {
     /// `tour.resume`.
     pub(super) resume: Option<(u64, usize)>,
     pub(super) playing: Option<super::tours::Playing>,
+    /// How dark the view is while a tour goes from one world to another.
+    pub(super) dark: f32,
     /// Deleted and moved places Undo can put back, newest last, each with how many
     /// steps the ruler's own history held then: the one history the user sees runs
     /// through both.
@@ -166,6 +170,7 @@ impl Default for PlacesState {
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,
             pictures: Default::default(),
+            icons: Default::default(),
             overlay_drag: None,
             links: Default::default(),
             viewshed: None,
@@ -177,6 +182,7 @@ impl Default for PlacesState {
             recording: None,
             resume: None,
             playing: None,
+            dark: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -194,7 +200,7 @@ mod tests {
             desc: String::new(),
             lat: 50.98,
             lon: 11.03,
-            time: None,
+            ..Default::default()
         }
     }
 

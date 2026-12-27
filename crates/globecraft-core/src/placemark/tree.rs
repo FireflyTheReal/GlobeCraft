@@ -1,5 +1,6 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
 use super::{GroundOverlay, NetworkLink, PlacePath, Placemark};
+use crate::body::Body;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -28,6 +29,8 @@ pub enum PlaceItem {
 pub struct PlaceNode {
     id: u64,
     pub visible: bool,
+    /// The world a placemark, a path or a picture lies on; a folder holds any.
+    pub world: Body,
     pub item: PlaceItem,
 }
 impl PlaceNode {
@@ -66,8 +69,13 @@ impl PlaceNode {
         Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             visible: true,
+            world: Body::Earth,
             item,
         }
+    }
+    pub fn on(mut self, world: Body) -> Self {
+        self.world = world;
+        self
     }
     pub fn id(&self) -> u64 {
         self.id
@@ -161,6 +169,30 @@ impl Places {
                 PlaceItem::Overlay(overlay) => Some((node.id, overlay)),
                 _ => None,
             })
+    }
+    /// The placemarks shown on a world, with their node ids.
+    pub fn markers_on(&self, world: Body) -> impl Iterator<Item = (u64, &Placemark)> {
+        self.shown_on(world).filter_map(|node| match &node.item {
+            PlaceItem::Marker(marker) => Some((node.id, marker)),
+            _ => None,
+        })
+    }
+    /// The paths and polygons shown on a world, with their node ids.
+    pub fn paths_on(&self, world: Body) -> impl Iterator<Item = (u64, &PlacePath)> {
+        self.shown_on(world).filter_map(|node| match &node.item {
+            PlaceItem::Path(path) => Some((node.id, path)),
+            _ => None,
+        })
+    }
+    /// The pictures on the ground shown on a world, with their node ids.
+    pub fn overlays_on(&self, world: Body) -> impl Iterator<Item = (u64, &GroundOverlay)> {
+        self.shown_on(world).filter_map(|node| match &node.item {
+            PlaceItem::Overlay(overlay) => Some((node.id, overlay)),
+            _ => None,
+        })
+    }
+    fn shown_on(&self, world: Body) -> impl Iterator<Item = &PlaceNode> {
+        (self.leaves(true)).filter(move |node| node.world == world)
     }
     /// The nodes that are not folders, in tree order; with `visible_only`, those shown
     /// (a hidden folder hides what it holds).
@@ -336,10 +368,9 @@ mod tests {
     fn visibility_moves_and_ids_preserve_hierarchy() {
         let mark = PlaceNode::marker(Placemark {
             name: "Peak".into(),
-            desc: String::new(),
             lat: 27.0,
             lon: 86.0,
-            time: None,
+            ..Default::default()
         });
         let mark_id = mark.id();
         let nested = PlaceNode::folder("Asia".into(), String::new(), false, vec![mark]);
@@ -354,6 +385,9 @@ mod tests {
         assert_eq!(places.len(), 1);
         assert!(places.move_into(mark_id, None));
         assert_eq!(places.markers(true).next().unwrap().name, "Peak");
+        places.find_mut(mark_id).unwrap().world = Body::Mars;
+        assert_eq!(places.markers_on(Body::Earth).count(), 0);
+        assert_eq!(places.markers_on(Body::Mars).count(), 1);
         assert_eq!(places.roots[1].id(), mark_id);
         assert_eq!(places.clone().roots[0].id(), root_id);
         assert_eq!(
@@ -376,10 +410,7 @@ mod tests {
         let marker = |name: &str| {
             PlaceNode::marker(Placemark {
                 name: name.into(),
-                desc: String::new(),
-                lat: 0.0,
-                lon: 0.0,
-                time: None,
+                ..Default::default()
             })
         };
         let folder = PlaceNode::folder(

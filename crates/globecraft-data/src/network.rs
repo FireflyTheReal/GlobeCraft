@@ -183,7 +183,7 @@ pub static SERVICES: &[Service] = &[
         name_key: None,
         category: Category::Live,
         // The comets near the Sun and the asteroids passing the Earth, while the solar
-        // system is shown.
+        // system or the night sky is shown.
         hosts: &["ssd-api.jpl.nasa.gov"],
         user_agent: Some(TILE_USER_AGENT),
         limit: RequestLimit::Every(6 * 3_600),
@@ -313,16 +313,6 @@ pub static SERVICES: &[Service] = &[
         // Tiles of the world every 2 min and of the view every 30 s, 400 a minute at most
         // (600 allowed).
         limit: RequestLimit::Parallel(16),
-    },
-    Service {
-        id: "aisstream",
-        name: "AISStream.io",
-        name_key: None,
-        category: Category::Live,
-        hosts: &["stream.aisstream.io"],
-        user_agent: None,
-        // One WebSocket, kept open while the ships show and Open Waters fails.
-        limit: RequestLimit::Parallel(1),
     },
     Service {
         id: "digitraffic",

@@ -13,11 +13,13 @@ use std::{
 
 /// The CelesTrak groups shown, by their GP query names. A satellite in several keeps
 /// the first.
-const GROUPS: [(SatelliteGroup, &str); 4] = [
+const GROUPS: [(SatelliteGroup, &str); 5] = [
     (SatelliteGroup::Station, "STATIONS"),
     (SatelliteGroup::Navigation, "GNSS"),
     (SatelliteGroup::Weather, "WEATHER"),
     (SatelliteGroup::Bright, "VISUAL"),
+    // Of these only the trains are kept (`trains`).
+    (SatelliteGroup::Train, "last-30-days"),
 ];
 const REFRESH: Duration = Duration::from_secs(6 * 3600);
 /// The largest group is under a megabyte.
@@ -43,10 +45,18 @@ pub enum SatelliteGroup {
     Weather,
     /// The brightest satellites, easy to see by eye.
     Bright,
+    /// Starlink satellites just launched, still one behind the other.
+    Train,
 }
 
 impl SatelliteGroup {
-    pub const ALL: [Self; 4] = [Self::Station, Self::Navigation, Self::Weather, Self::Bright];
+    pub const ALL: [Self; 5] = [
+        Self::Station,
+        Self::Navigation,
+        Self::Weather,
+        Self::Bright,
+        Self::Train,
+    ];
     /// Its name in the interface.
     pub fn label_key(self) -> &'static str {
         match self {
@@ -54,6 +64,7 @@ impl SatelliteGroup {
             Self::Navigation => "satellite-group-navigation",
             Self::Weather => "satellite-group-weather",
             Self::Bright => "satellite-group-bright",
+            Self::Train => "satellite-group-train",
         }
     }
 }
@@ -189,8 +200,24 @@ pub struct Satellite {
     pub orbit: globecraft_core::orbit::OrbitalElements,
     /// SGP4, when the element set allows it.
     pub sgp4: Option<Arc<Sgp4Orbit>>,
+    /// The train it flies in.
+    pub train: Option<Train>,
 }
+
+/// Satellites of one launch that still fly one behind the other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Train {
+    /// The catalogue number of the one in its middle, which stands for it.
+    pub middle: Arc<str>,
+    pub count: usize,
+}
+
 impl Satellite {
+    /// Whether it stands for itself: not one of a train but its middle one.
+    pub fn stands_alone(&self) -> bool {
+        (self.train.as_ref()).is_none_or(|train| *train.middle == *self.norad)
+    }
+
     /// Where it is at `unix`, by SGP4 (else a two-body estimate at its mean
     /// altitude); `None` for element sets more than 14 days from `unix`.
     pub fn position(&self, unix: f64) -> Option<SatellitePosition> {
@@ -277,7 +304,7 @@ impl LiveSatellites {
             GROUPS
                 .iter()
                 .filter_map(|(group, _)| answers.iter().find(|(g, _)| g == group))
-                .map(|(group, json)| parse_omm(json, now, *group)),
+                .map(|(group, json)| read_group(json, now, *group)),
         );
         self.loaded = Some(Instant::now());
         self.fetch.loaded();
@@ -345,7 +372,7 @@ async fn download() -> Result<Arc<[Satellite]>, crate::Error> {
         jobs.spawn(async move {
             let v = elements(&client, name).await?;
             let satellites = crate::cpu::run(crate::cpu::Service::Features, move || {
-                Ok(parse_omm(&v, now_unix(), group))
+                Ok(read_group(&v, now_unix(), group))
             })
             .await?;
             Ok::<_, crate::Error>((order, satellites))
@@ -373,6 +400,83 @@ async fn download() -> Result<Arc<[Satellite]>, crate::Error> {
         Ok(all)
     })
     .await
+}
+
+/// Members of a train are over the ground within this much of a circle from its middle.
+const TRAIN_REACH_DEG: f64 = 12.0;
+/// Fewer are no train.
+const LEAST_IN_TRAIN: usize = 8;
+/// Higher than this they have parted for their places in the shells.
+const TRAIN_BELOW_KM: f64 = 420.0;
+
+fn read_group(sets: &serde_json::Value, now: f64, group: SatelliteGroup) -> Vec<Satellite> {
+    let read = parse_omm(sets, now, group);
+    if group == SatelliteGroup::Train {
+        trains(read, &decode::launches(sets), now)
+    } else {
+        read
+    }
+}
+
+/// The trains of Starlink satellites among those launched lately: of each launch those
+/// that are still close behind each other.
+fn trains(
+    launched: Vec<Satellite>,
+    launches: &std::collections::HashMap<String, String>,
+    now: f64,
+) -> Vec<Satellite> {
+    use globecraft_core::math::ll_to_v3;
+    let mut by_launch: std::collections::BTreeMap<&str, Vec<(Satellite, glam::DVec3)>> =
+        std::collections::BTreeMap::new();
+    for satellite in launched {
+        let Some(launch) = launches.get(&satellite.norad) else {
+            continue;
+        };
+        let at = satellite.position(now);
+        let Some(at) = at.filter(|at| at.altitude_km < TRAIN_BELOW_KM) else {
+            continue;
+        };
+        if satellite.name.starts_with("STARLINK") {
+            let there = ll_to_v3(at.lat, at.lon);
+            by_launch
+                .entry(launch)
+                .or_default()
+                .push((satellite, there));
+        }
+    }
+    let least = TRAIN_REACH_DEG.to_radians().cos();
+    let mut trains = Vec::new();
+    for members in by_launch.into_values() {
+        // The middle is the one with the most of them near it, and nearest to them.
+        let near = |middle: glam::DVec3| {
+            let cosines = members.iter().map(|(_, at)| at.dot(middle));
+            let near = cosines.filter(|cosine| *cosine > least);
+            near.fold((0, 0.0), |(count, sum), cosine| (count + 1, sum + cosine))
+        };
+        let middle = (members.iter()).max_by(|(_, a), (_, b)| {
+            let (a, b) = (near(*a), near(*b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+        let Some((middle, at)) = middle.map(|(one, at)| (one.norad.clone(), *at)) else {
+            continue;
+        };
+        let (count, _) = near(at);
+        if count < LEAST_IN_TRAIN {
+            continue;
+        }
+        let train = Train {
+            middle: middle.into(),
+            count,
+        };
+        let members = members
+            .into_iter()
+            .filter(|(_, there)| there.dot(at) > least);
+        trains.extend(members.map(|(satellite, _)| Satellite {
+            train: Some(train.clone()),
+            ..satellite
+        }));
+    }
+    trains
 }
 
 /// The groups' satellites, each once: of one listed in several groups, the first
@@ -406,6 +510,39 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_launch_still_in_line_is_a_train_and_a_spread_one_is_not() {
+        let now = 1_704_110_400.0;
+        let one = |number: u32, launch: &str, motion: f64, anomaly: f64| {
+            serde_json::json!({
+                "OBJECT_NAME": format!("STARLINK-{number}"), "OBJECT_ID": format!("{launch}A"),
+                "EPOCH": "2024-01-01T12:00:00.000000", "MEAN_MOTION": motion,
+                "ECCENTRICITY": 0.0003, "INCLINATION": 53.0, "RA_OF_ASC_NODE": 100.0,
+                "ARG_OF_PERICENTER": 0.0, "MEAN_ANOMALY": anomaly, "EPHEMERIS_TYPE": 0,
+                "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": 60_000 + number,
+                "ELEMENT_SET_NO": 999, "REV_AT_EPOCH": 43, "BSTAR": 0.0002,
+                "MEAN_MOTION_DOT": 0.0001, "MEAN_MOTION_DDOT": 0
+            })
+        };
+        // 300 km up: 21 half a degree apart and one far off; as many all round; and as
+        // many in line at their height of 550 km.
+        let mut sets: Vec<_> = (0..21)
+            .map(|n| one(n, "2023-200", 15.9, f64::from(n) * 0.5))
+            .collect();
+        sets.push(one(50, "2023-200", 15.9, 180.0));
+        sets.extend((100..121).map(|n| one(n, "2023-190", 15.9, f64::from(n) * 17.0)));
+        sets.extend((200..221).map(|n| one(n, "2023-180", 15.06, f64::from(n) * 0.5)));
+        let found = read_group(&serde_json::Value::Array(sets), now, SatelliteGroup::Train);
+        assert_eq!(found.len(), 21);
+        let middle = found.iter().find(|one| one.stands_alone()).unwrap();
+        assert_eq!(middle.name, "STARLINK-10");
+        assert!(
+            found
+                .iter()
+                .all(|one| one.train.as_ref().is_some_and(|train| train.count == 21))
+        );
+    }
 
     /// An ISS element set (CelesTrak OMM JSON) propagated by Vallado's SGP4 in Python
     /// (`sgp4` 2.x, WGS 72 constants) and turned Earth-fixed by its sidereal time:

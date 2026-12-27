@@ -384,7 +384,7 @@ state membership are unchanged.
 Changes: 0.02° search cells instead of 0.05°, neighbours' segments that already have a
 class are not searched again, and rings are classified in parallel on the feature pool
 (2 threads). Every class came out identical except one Italian segment that the old
-search missed (longitude padding, see ROADMAP 14.9). The assembled layer is identical.
+search missed (longitude padding, see the roadmap's history, 14.9). The assembled layer is identical.
 
 Assembling a published area (10–45 ms for 2,000–15,000 rings) now runs on the feature
 pool from a snapshot instead of under the store lock that the UI thread takes every
@@ -399,7 +399,7 @@ GLOBECRAFT_MUNICIPAL_CHECK=<dir> GLOBECRAFT_MUNICIPAL_COUNTRIES=CZE,POL,AUT,SVK,
 
 Assembling Czechia, Poland, Austria, Slovakia and Italy in one 4.5° area (21,000 runs,
 a much larger area than a view publishes) took 105 ms before and 161 ms after the
-border rules of ROADMAP 13.15 (land test, other-side fallback, joined runs, contested
+border rules of the roadmap's history, 13.15 (land test, other-side fallback, joined runs, contested
 check). It runs on the feature pool since 14.10, so frames do not wait for it. The land
 index (Natural Earth outlines by 0.05° latitude row) is built once per detail level,
 with the border index.

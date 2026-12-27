@@ -652,6 +652,21 @@ impl super::App {
                 self.windows.add_data = Some(super::ui::add_data::AddDataDialog::atlas(&query));
                 json!({"query": query, "results": "shown in the Data Sources window, each with its terms"})
             }
+            DataCommand::Services(p) => {
+                use globecraft_data::user_data::services::CATALOGUES;
+                let address = p.address.unwrap_or_default();
+                // One of the listed by its name, too.
+                let listed = CATALOGUES.iter().find(|(name, _)| {
+                    !address.trim().is_empty()
+                        && name.to_lowercase().contains(&address.trim().to_lowercase())
+                });
+                let address = listed.map_or(address, |(_, known)| (*known).to_owned());
+                let words = p.query.unwrap_or_default();
+                let dialog = super::ui::add_data::AddDataDialog::services(&address, &words);
+                self.windows.add_data = Some(dialog);
+                json!({"address": address, "query": words,
+                       "results": "shown in the Data Sources window"})
+            }
             DataCommand::Add(p) if p.kind.as_deref() == Some("arcgis") => {
                 self.add_arcgis_layer(&p)?
             }

@@ -723,3 +723,54 @@ fn wait_for_tiles(h: &mut egui_kittest::Harness<'static, App>) {
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
 }
+
+/// The Services tab: a portal's data sets, a WMTS's layers found by their words, one of
+/// each added; and the window in high contrast. Manual (network).
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn services_screenshots() {
+    use super::night::{run, wait};
+    use egui_kittest::kittest::Queryable;
+    let Ok(dir) = std::env::var("GLOBECRAFT_SHOTS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("create the pictures' folder");
+    let mut h = harness(ThemePreference::Light);
+    settle(&mut h, 2.0);
+    let look = |address: &str, query: &str| json!({"address": address, "query": query});
+    run(&mut h, "data.services", look("Humanitarian", "earthquake"));
+    wait(&mut h, 8.0);
+    save(&mut h, &dir, "services-portal");
+    run(&mut h, "data.services", look("NASA GIBS", "snow cover"));
+    wait(&mut h, 12.0);
+    save(&mut h, &dir, "services-wmts");
+    h.get_all_by_label("Add")
+        .next()
+        .expect("a layer to add")
+        .click();
+    settle(&mut h, 1.0);
+    assert_eq!(h.state().settings.user_layers.len(), 1);
+    let quakes = "https://sampleserver6.arcgisonline.com/arcgis/rest/services/Earthquakes_Since1970/FeatureServer";
+    run(&mut h, "data.services", look(quakes, ""));
+    wait(&mut h, 5.0);
+    h.get_all_by_label("Add")
+        .next()
+        .expect("a layer to add")
+        .click();
+    settle(&mut h, 1.0);
+    h.state_mut().windows.add_data = None;
+    h.state_mut().settings.appearance.high_contrast = true;
+    wait(&mut h, 12.0);
+    save(&mut h, &dir, "services-layers-high-contrast");
+    let seen = run(
+        &mut h,
+        "info.data",
+        json!({"layer": "Earthquakes", "limit": 3}),
+    );
+    println!("{seen}");
+    let quakes = &seen["layers"][0];
+    assert!(quakes["in_view"].as_u64().is_some_and(|count| count > 50));
+    let first = |n: usize| quakes["first"][n]["value"].as_f64().unwrap_or_default();
+    assert!(first(0) >= first(1) && first(1) >= first(2) && first(2) > 6.0);
+}

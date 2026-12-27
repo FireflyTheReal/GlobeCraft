@@ -207,7 +207,7 @@ fn pictures_on_the_ground() {
 #[test]
 #[ignore = "manual: runs the app offscreen; see the module documentation"]
 fn places_are_picked_on_the_globe() {
-    use globecraft_core::placemark::{PathStyle, PlaceNode, PlacePath};
+    use globecraft_core::placemark::{PlaceNode, PlacePath};
     let dir = std::path::PathBuf::from(
         std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
     )
@@ -235,7 +235,7 @@ fn places_are_picked_on_the_globe() {
         desc: String::new(),
         points: vec![(44.0, -4.0), (52.0, -4.0)],
         closed: false,
-        style: PathStyle::default(),
+        ..Default::default()
     });
     let path_id = path.id();
     app.places.items.insert(None, path);

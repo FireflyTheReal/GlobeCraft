@@ -33,6 +33,10 @@ pub struct Manifest {
     pub frames: Vec<u32>,
     /// Per picture, the view it shows.
     pub views: Vec<FrameView>,
+    /// Per picture, the world or the place in the solar system it shows
+    /// (`Scene::code`).
+    #[serde(default)]
+    pub scenes: Vec<String>,
     /// The video's frame size (pixels).
     #[serde(default)]
     pub width: u32,

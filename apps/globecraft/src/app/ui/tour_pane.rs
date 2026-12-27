@@ -135,7 +135,6 @@ impl App {
     /// The stops of tour `id`, the one played or recorded marked.
     fn tour_stops(&mut self, ui: &mut egui::Ui, id: u64, stops: &[TourStop]) {
         let lang = self.lang;
-        let units = self.distance_units();
         let mut run: Option<(&str, Value)> = None;
         let current = match (&self.places.playing, &self.places.recording) {
             (Some(playing), _) if playing.id == id => Some(playing.stop_index()),
@@ -146,12 +145,8 @@ impl App {
             let last = stops.len();
             for (index, stop) in stops.iter().enumerate() {
                 let number = index + 1;
-                let mut place = self
-                    .settings
-                    .coordinate_display
-                    .format(stop.cam.lat, stop.cam.lon)
-                    .unwrap_or_default();
-                place = format!("{number}. {place} · {}", units.altitude(stop.cam.alt));
+                let place = self.stop_words(stop);
+                let mut place = format!("{number}. {place}");
                 if let Some(time) = stop.time {
                     place = format!("{place} · {}", globecraft_core::time::format_utc(time));
                 }

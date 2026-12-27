@@ -140,9 +140,6 @@ impl App {
     /// The pictures over the globe in `rect`, bottom to top, as finely as the frame
     /// last asked for (`FrameState::raster_scale`).
     pub(super) fn raster_jobs(&mut self, rect: Rect, pixels_per_point: f32) -> Vec<RasterJob> {
-        if !self.explorer.on_earth() || self.flat_earth.open {
-            return Vec::new();
-        }
         let (width, height) = raster_size(rect, pixels_per_point, self.frame.raster_scale);
         let job = |name, data, sample| RasterJob {
             name,
@@ -153,6 +150,16 @@ impl App {
             sample,
         };
         let mut jobs = Vec::new();
+        if self.flat_earth.open {
+            return jobs;
+        }
+        self.ask_for_place_icons();
+        // Of all these only the user's own pictures lie on other worlds.
+        if !self.explorer.on_earth() {
+            let own = self.ground_overlay_sample();
+            jobs.extend(own.map(|(data, sample)| job("ground-overlays", data, sample)));
+            return jobs;
+        }
         let opacity = self.settings.layers.opacity;
         if self.layer(MapLayer::Radar)
             && let Some(radar) = self.live.maps.radar()

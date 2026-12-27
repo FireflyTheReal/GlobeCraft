@@ -6,6 +6,7 @@ use serde_json::Value;
 
 mod camera;
 mod files;
+mod in_view;
 mod info;
 mod interface;
 mod layers;

@@ -687,6 +687,75 @@ impl CraftSky {
     }
 }
 
+/// An asteroid or a comet as it is seen.
+#[derive(Clone, Copy, Debug)]
+pub struct SeenWanderer {
+    pub at: Direction,
+    /// A degree further from the Sun: where a comet's tail points.
+    pub away: Direction,
+    /// Its direction on the stars' axes.
+    pub direction: DVec3,
+    pub from_earth_au: f64,
+    pub from_sun_au: f64,
+    pub magnitude: f64,
+    pub over_faintest: f64,
+}
+
+/// Where an asteroid or a comet stands among the stars at `unix`, seen from the Earth's
+/// middle: its direction on their axes, where the Sun is, and its places from the Sun and
+/// from the Earth, au.
+fn wanderer_place(
+    frame: &CelestialFrame,
+    unix: f64,
+    orbit: &globecraft_core::orbits::Conic,
+) -> Option<(DVec3, DVec3, DVec3)> {
+    use globecraft_core::orbits::{day_of_unix, ecliptic_from_celestial};
+    /// Light takes so many days for an au: it is seen where it was then.
+    const LIGHT_DAYS_PER_AU: f64 = 0.005_775_518;
+    const KM_PER_AU: f64 = 149_597_870.7;
+    let to_celestial = ecliptic_from_celestial().transpose();
+    let sun = frame.sun_km()? / KM_PER_AU;
+    let day = day_of_unix(unix);
+    let late = (sun + to_celestial * orbit.position_au(day)).length() * LIGHT_DAYS_PER_AU;
+    let from_sun = to_celestial * orbit.position_au(day - late);
+    Some((sun, from_sun, sun + from_sun))
+}
+
+/// The direction of an asteroid or a comet on the stars' axes at `unix`.
+pub fn wanderer_direction(orbit: &globecraft_core::orbits::Conic, unix: f64) -> Option<DVec3> {
+    let frame = CelestialFrame::at_unix(unix).ok()?;
+    let (.., to) = wanderer_place(&frame, unix, orbit)?;
+    to.try_normalize()
+}
+
+impl CraftSky {
+    /// How an asteroid or a comet looks; `None` where its brightness is not known.
+    pub fn wanderer(
+        &self,
+        body: &globecraft_data::small_bodies::SmallBody,
+    ) -> Option<SeenWanderer> {
+        let Self(sky, unix) = self;
+        let (sun, from_sun, to) = wanderer_place(&sky.frame, *unix, &body.orbit)?;
+        let (from_sun_au, from_earth_au) = (from_sun.length(), to.length());
+        let magnitude =
+            body.seen_magnitude(from_sun_au, from_earth_au, from_sun.angle_between(to))?;
+        let direction = to.try_normalize()?;
+        let see = |direction: DVec3| sky.level.seen(sky.frame.earth_fixed(direction));
+        let round = sun.cross(direction).normalize_or(DVec3::Z);
+        let away = glam::DQuat::from_axis_angle(round, 1.0_f64.to_radians()) * direction;
+        let at = see(direction);
+        Some(SeenWanderer {
+            at,
+            away: see(away),
+            direction,
+            from_earth_au,
+            from_sun_au,
+            magnitude,
+            over_faintest: sky.brightness.over_faintest(magnitude, at),
+        })
+    }
+}
+
 /// The sky `watcher` sees.
 pub fn night_sky(watcher: &Watcher) -> Result<NightSky, CelestialTimeError> {
     let Moment {
@@ -1073,5 +1142,42 @@ mod tests {
         assert!(middle(&city).x > 4.0 * middle(&dark).x);
         // Low down it glows more than overhead.
         assert!(city.air[3 * AIR_BEARINGS].x > city.air[11 * AIR_BEARINGS].x);
+    }
+}
+
+#[cfg(test)]
+mod wanderer_tests {
+    use super::*;
+
+    /// Vesta on 10 December 2026 as JPL's Horizons has it: 1 h 0 min 34.59 s, −3° 0′ 42″,
+    /// magnitude 7.50, 1.9325 au away.
+    #[test]
+    fn vesta_stands_where_jpl_has_it() {
+        let vesta = globecraft_data::small_bodies::known("4").unwrap();
+        let sky = CraftSky::over(&Watcher {
+            lat: 50.0,
+            lon: 10.0,
+            height_m: 0.0,
+            unix: 1_796_860_800.0,
+            city_mcd: 0.0,
+            gain: 0.0,
+            through_ground: true,
+        })
+        .unwrap();
+        let seen = sky.wanderer(&vesta).unwrap();
+        let (dec, ra): (f64, f64) = (-3.011_75_f64.to_radians(), 15.144_125_f64.to_radians());
+        let there = DVec3::new(dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin());
+        let aside = seen.direction.angle_between(there).to_degrees() * 60.0;
+        assert!(
+            aside < 10.0,
+            "{aside} arc minutes aside, {:?}",
+            seen.direction
+        );
+        assert!(
+            (seen.from_earth_au - 1.9325).abs() < 0.003,
+            "{}",
+            seen.from_earth_au
+        );
+        assert!((seen.magnitude - 7.50).abs() < 0.25, "{}", seen.magnitude);
     }
 }

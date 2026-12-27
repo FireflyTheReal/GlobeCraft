@@ -53,6 +53,12 @@ fn box_at(lat: f64, lon: f64, width_km: f64, aspect: f64) -> [(f64, f64); 4] {
     )
 }
 
+/// A picture's file chosen in a dialog.
+pub(super) fn pick_picture() -> Option<String> {
+    let dialog = rfd::FileDialog::new().add_filter("PNG, JPEG, WebP", &PICTURE_EXTENSIONS);
+    Some(dialog.pick_file()?.to_string_lossy().into_owned())
+}
+
 impl App {
     /// The shown overlays with their pictures read, bottom first, as a screen
     /// picture's data and sample; the pictures not read yet are asked for.
@@ -60,7 +66,7 @@ impl App {
         let shown: Vec<GroundOverlay> = self
             .places
             .items
-            .overlays(true)
+            .overlays_on(self.explorer.active)
             .map(|(_, overlay)| overlay.clone())
             .collect();
         let pictures = &mut self.places.pictures.by_href;
@@ -160,11 +166,8 @@ impl App {
     pub(super) fn add_overlay(&mut self, p: AddOverlay) -> Result<Value, String> {
         let href = match p.path.filter(|path| !path.trim().is_empty()) {
             Some(path) => path.trim().to_owned(),
-            None => match rfd::FileDialog::new()
-                .add_filter("PNG, JPEG, WebP", &PICTURE_EXTENSIONS)
-                .pick_file()
-            {
-                Some(path) => path.to_string_lossy().into_owned(),
+            None => match pick_picture() {
+                Some(path) => path,
                 None => return Ok(json!({"added": false})),
             },
         };
@@ -184,7 +187,8 @@ impl App {
             href,
             corners: box_at(self.cam.lat, self.cam.lon, width_km, 1.0),
             opacity: 1.0,
-        });
+        })
+        .on(self.explorer.active);
         let parent = self.places.selection.filter(|id| {
             self.places
                 .items

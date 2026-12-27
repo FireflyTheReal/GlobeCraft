@@ -113,7 +113,8 @@ impl App {
             ring(painter, place, scale, &on_screen_at);
         }
         let map_scale = self.settings.map_scale;
-        let mut taken: Vec<Rect> = Vec::new();
+        // Clear of the credits and the scale bar.
+        let mut taken = self.frame.margins.rects().to_vec();
         let mut shapes = Vec::new();
         // What is picked keeps its name; landing sites come first in the table.
         let order = picked

@@ -149,11 +149,16 @@ impl Tokens {
 
     /// These tokens with the system's accent colour and Increase Contrast.
     fn with(self, look: Look) -> Self {
-        let tokens = match look.accent {
-            Some(accent) => self.with_accent(accent),
-            None => self,
+        let tokens = if look.high_contrast {
+            self.high_contrast()
+        } else {
+            self
         };
-        if look.increase_contrast {
+        let tokens = match look.accent {
+            Some(accent) => tokens.with_accent(accent),
+            None => tokens,
+        };
+        if look.increase_contrast || look.high_contrast {
             tokens.increased_contrast()
         } else {
             tokens
@@ -197,6 +202,31 @@ impl Tokens {
         }
     }
 
+    /// For the High contrast setting: every surface black or white, text the other, and
+    /// what cannot be used still readable.
+    fn high_contrast(self) -> Self {
+        let (ground, ink) = if self.dark {
+            (Color32::BLACK, Color32::WHITE)
+        } else {
+            (Color32::WHITE, Color32::BLACK)
+        };
+        Tokens {
+            header: ground,
+            ribbon: ground,
+            tab_strip: ground,
+            pane: ground,
+            pane_header: ground,
+            status_bar: ground,
+            menu: ground,
+            input: ground,
+            text: ink,
+            icon: ink,
+            text_dim: towards(ground, ink, 0.8),
+            text_disabled: towards(ground, ink, 0.55),
+            ..self
+        }
+    }
+
     /// For Increase Contrast: secondary text as strong as primary text, and borders at
     /// least 3:1 (HIG: Color, an increased contrast variant for each colour).
     fn increased_contrast(self) -> Self {
@@ -218,6 +248,8 @@ const EGUI_ANIMATION_SECS: f32 = 0.2;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::app) struct Look {
     pub increase_contrast: bool,
+    /// GlobeCraft's own setting, stronger than the system's.
+    pub high_contrast: bool,
     pub reduce_motion: bool,
     pub accent: Option<Color32>,
 }
@@ -372,8 +404,9 @@ mod tests {
             rgb.map(|rgb: u32| Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8))
         });
         let looks = accents.into_iter().flat_map(|accent| {
-            [false, true].map(|increase_contrast| Look {
-                increase_contrast,
+            [(false, false), (true, false), (false, true)].map(|(increase, high)| Look {
+                increase_contrast: increase,
+                high_contrast: high,
                 reduce_motion: false,
                 accent,
             })

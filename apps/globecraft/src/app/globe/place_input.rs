@@ -45,7 +45,7 @@ impl App {
         rect: Rect,
         aspect: f64,
     ) -> bool {
-        if !self.explorer.on_earth() {
+        if self.flat_earth.open {
             self.places.dragging = None;
             return false;
         }
@@ -123,7 +123,7 @@ impl App {
         let wall = globecraft_core::math::now_unix();
         self.places
             .items
-            .marker_nodes(true)
+            .markers_on(self.explorer.active)
             .filter(|(_, pm)| pm.time.is_none_or(|when| self.time.shows_place(when, wall)))
             .filter_map(|(id, pm)| {
                 let screen = basis.project(
@@ -154,7 +154,7 @@ impl App {
         };
         self.places
             .items
-            .paths(true)
+            .paths_on(self.explorer.active)
             .filter(|(id, _)| self.places.editing != Some(*id))
             .filter(|(_, path)| {
                 let points = &path.points;
@@ -184,6 +184,11 @@ impl App {
                             .map(|&p| on_screen(p))
                             .collect::<Option<Vec<_>>>()
                             .is_some_and(|corners| inside(&corners, at))
+                        && !path.holes.iter().any(|hole| {
+                            let corners: Option<Vec<_>> =
+                                hole.iter().map(|&p| on_screen(p)).collect();
+                            corners.is_some_and(|corners| inside(&corners, at))
+                        })
             })
             .map(|(id, _)| id)
             .last()
@@ -222,7 +227,7 @@ impl App {
         };
         if ui.egui_wants_keyboard_input()
             || !ui.input(|i| i.key_pressed(Key::Backspace) || i.key_pressed(Key::Delete))
-            || !self.explorer.on_earth()
+            || self.flat_earth.open
         {
             return;
         }

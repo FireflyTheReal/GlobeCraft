@@ -94,14 +94,27 @@ impl App {
         world_facts::name(self.lang, body)
     }
 
-    /// Shows another world, or the Earth again, where one left it.
+    /// Shows another world, or the Earth again, where one left it, with its tab.
     pub(super) fn go_to_world(&mut self, body: Body) {
-        let from = self.explorer.active;
         self.flat_earth.open = false;
         self.night.close();
         self.space.close();
-        if from == body {
+        if !self.switch_world(body) {
             return;
+        }
+        if self.world().is_some() {
+            self.settings.workspace.open_right(PaneTab::World);
+        } else {
+            self.settings.workspace.close_right(PaneTab::World);
+        }
+        self.touch_by_user();
+    }
+
+    /// The globe is another world's from now on; whether it was not already.
+    pub(super) fn switch_world(&mut self, body: Body) -> bool {
+        let from = self.explorer.active;
+        if from == body {
+            return false;
         }
         self.motion.fly = None;
         self.motion.glide = None;
@@ -140,12 +153,7 @@ impl App {
         // The frame of the world left is not faded into this one's.
         self.frame.texture = None;
         self.frame.fade_from = None;
-        if self.world().is_some() {
-            self.settings.workspace.open_right(PaneTab::World);
-        } else {
-            self.settings.workspace.close_right(PaneTab::World);
-        }
-        self.touch_by_user();
+        true
     }
 
     /// Runs `world.sunset`: the next sunset in the middle of the view, seen from near the

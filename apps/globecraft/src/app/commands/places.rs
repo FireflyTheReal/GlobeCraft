@@ -2,12 +2,15 @@
 use super::position;
 use crate::app::App;
 use crate::app::tours::stop_number;
+use globecraft_core::body::Body;
 use globecraft_core::commands::PlacesCommand;
 use globecraft_core::placemark::{PlaceItem, PlaceNode, Placemark};
 use serde_json::{Value, json};
 
 /// Altitude a placemark is shown from, as in the Places tree.
 const PLACE_FLY_ALTITUDE_KM: f64 = 3.0;
+/// ... and on other worlds, whose maps are coarser.
+const WORLD_PLACE_FLY_ALTITUDE_KM: f64 = 60.0;
 
 impl App {
     /// Runs a `places.*` command.
@@ -53,8 +56,9 @@ impl App {
                     desc: p.description.unwrap_or_default(),
                     lat,
                     lon,
-                    time: None,
-                });
+                    ..Default::default()
+                })
+                .on(self.explorer.active);
                 self.places.selection = Some(node.id());
                 self.places.items.insert(parent, node);
                 json!({"added": name})
@@ -68,27 +72,9 @@ impl App {
                 json!({})
             }
             PlacesCommand::FlyTo(p) => {
-                let name = &p.name;
-                let node = self
-                    .places
-                    .items
-                    .find_by_name(name)
-                    .ok_or_else(|| format!("no place named '{name}'"))?;
-                let (lat, lon, altitude) = match &node.item {
-                    PlaceItem::Marker(pm) => (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM),
-                    PlaceItem::Path(path) => crate::app::place_paths::path_view(path)
-                        .ok_or_else(|| format!("'{name}' has no points"))?,
-                    PlaceItem::Tour(tour) => tour
-                        .stops
-                        .first()
-                        .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt))
-                        .ok_or_else(|| format!("'{name}' has no stops"))?,
-                    PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay)
-                        .ok_or_else(|| format!("'{name}' has no corners"))?,
-                    PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
-                };
-                self.fly_to(lat, lon, altitude);
-                json!({"flying_to": {"lat": lat, "lon": lon}})
+                let node = self.places.items.find_by_name(&p.name);
+                let id = node.ok_or_else(|| format!("no place named '{}'", p.name))?.id();
+                self.fly_to_place(id, None)?
             }
             PlacesCommand::Remove(p) => {
                 let id = match p.name.as_deref().filter(|name| !name.is_empty()) {
@@ -204,5 +190,32 @@ impl App {
                     .map(|stop| json!({"stop": p.stop, "fly_secs": stop.fly_secs, "wait_secs": stop.wait_secs}))
             })?,
         })
+    }
+
+    /// Flies to a place, on its world: a placemark from near, a path and a picture from
+    /// above their larger side, a tour to its first stop; or all from `altitude_km`.
+    pub(in crate::app) fn fly_to_place(
+        &mut self,
+        id: u64,
+        altitude_km: Option<f64>,
+    ) -> Result<Value, String> {
+        let node = self.places.items.find(id).ok_or("the place is gone")?;
+        let (world, name) = (node.world, node.name().to_owned());
+        let (lat, lon, altitude) = match &node.item {
+            PlaceItem::Marker(pm) if world == Body::Earth => {
+                (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM)
+            }
+            PlaceItem::Marker(pm) => (pm.lat, pm.lon, WORLD_PLACE_FLY_ALTITUDE_KM / world.scale()),
+            PlaceItem::Path(path) => crate::app::place_paths::path_view(path)
+                .ok_or_else(|| format!("'{name}' has no points"))?,
+            PlaceItem::Tour(_) => return self.go_to_stop(Some(&name), 1),
+            PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay)
+                .ok_or_else(|| format!("'{name}' has no corners"))?,
+            PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
+        };
+        self.go_to_world(world);
+        let altitude = altitude_km.map_or(altitude, |km| km / world.scale());
+        self.fly_to(lat, lon, altitude);
+        Ok(json!({"flying_to": {"lat": lat, "lon": lon}, "world": world.code()}))
     }
 }

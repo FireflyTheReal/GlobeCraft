@@ -5,6 +5,7 @@ use super::surface::{Surface, Width};
 use crate::app::App;
 use crate::app::cache::cache_size_text;
 use eframe::egui::{self, RichText, Ui};
+use globecraft_core::body::Body;
 use globecraft_core::commands::OfflineCommand;
 use globecraft_data::tiles::packs::{self, PackInfo, PackState, RADIUS_KM, Region, packs};
 use serde_json::{Value, json};
@@ -38,7 +39,8 @@ impl App {
     fn view_region(&self, radius_km: Option<f64>, buildings: bool, models: bool) -> Region {
         let radius_km = radius_km.unwrap_or_else(|| {
             // Straight down the screen shows this much either side of its middle.
-            let shown = self.cam.alt * globecraft_core::fov::half_tan() * 1.5;
+            let altitude_km = self.cam.alt * self.world_scale();
+            let shown = altitude_km * globecraft_core::fov::half_tan() * 1.5;
             shown.clamp(2.0, FIRST_RADIUS_MAX_KM)
         });
         Region {
@@ -48,6 +50,7 @@ impl App {
             across_km: None,
             buildings,
             models,
+            world: self.explorer.active,
         }
     }
 
@@ -99,7 +102,7 @@ impl App {
                     .iter()
                     .map(|pack| {
                         json!({"id": pack.id, "name": pack.name, "lat": pack.region.lat,
-                               "lon": pack.region.lon, "radius_km": pack.region.radius_km,
+                               "lon": pack.region.lon, "world": pack.region.world.code(), "radius_km": pack.region.radius_km,
                                "state": format!("{:?}", pack.state).to_lowercase(),
                                "tiles": pack.tiles, "done": pack.done, "bytes": pack.bytes})
                     })
@@ -112,8 +115,12 @@ impl App {
                     .into_iter()
                     .find(|pack| pack.id == p.id)
                     .ok_or_else(|| format!("there is no offline region {}", p.id))?;
+                let world = pack.region.world;
+                self.go_to_world(world);
                 // What the region holds: the open imagery, over the terrain.
-                self.run("layer.basemap", json!({"basemap": "sentinel2"}))?;
+                if world == Body::Earth {
+                    self.run("layer.basemap", json!({"basemap": "sentinel2"}))?;
+                }
                 self.run("layer.show", json!({"layer": "terrain", "visible": true}))?;
                 let Region {
                     lat,
@@ -121,7 +128,7 @@ impl App {
                     radius_km,
                     ..
                 } = pack.region;
-                self.fly_to(lat, lon, radius_km * SHOWN_ALTITUDE_RADII);
+                self.fly_to(lat, lon, radius_km * SHOWN_ALTITUDE_RADII / world.scale());
                 json!({"id": pack.id, "name": pack.name})
             }
             OfflineCommand::Stop(p) => {
@@ -153,7 +160,11 @@ impl App {
             Width::Medium,
         )
         .show(ctx, lang, |ui| {
-            ui.weak(lang.text("offline-intro"));
+            ui.weak(lang.text(if self.explorer.on_earth() {
+                "offline-intro"
+            } else {
+                "offline-intro-world"
+            }));
             ui.add_space(8.0);
             self.offline_form(ui, &mut dialog);
             ui.separator();
@@ -201,9 +212,11 @@ impl App {
                 )
                 .labelled_by(label.id);
                 ui.end_row();
-                ui.label("");
-                ui.checkbox(&mut dialog.buildings, lang.text("offline-buildings"));
-                ui.end_row();
+                if self.explorer.on_earth() {
+                    ui.label("");
+                    ui.checkbox(&mut dialog.buildings, lang.text("offline-buildings"));
+                    ui.end_row();
+                }
                 // Offered where a country has them.
                 let models = self
                     .view_region(Some(dialog.radius_km), dialog.buildings, true)
@@ -247,7 +260,7 @@ impl App {
             .size(SMALL_PRINT_POINTS)
             .weak(),
         );
-        if dialog.buildings && !plan.has_buildings() {
+        if region.world == Body::Earth && dialog.buildings && !plan.has_buildings() {
             ui.label(
                 RichText::new(lang.text("offline-buildings-wide"))
                     .size(SMALL_PRINT_POINTS)
@@ -277,6 +290,10 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.strong(&pack.name);
+            if pack.region.world != Body::Earth {
+                let world = globecraft_core::world_facts::name(lang, pack.region.world);
+                ui.label(world.to_string());
+            }
             ui.label(
                 RichText::new(lang.format(
                     "offline-size",

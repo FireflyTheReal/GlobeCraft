@@ -37,9 +37,15 @@ pub fn finest_heights(body: Body) -> Option<u8> {
     find(body)?.heights.as_ref().map(|map| map.max_level + 1)
 }
 
+/// The finest level of a world's imagery tiles made of maps that may be kept; `None` for
+/// the Earth and for worlds without a map.
+pub fn finest_kept(body: Body) -> Option<u8> {
+    Some(find(body)?.finest(true).finest_zoom())
+}
+
 /// How fine a world's finest imagery is: its pixels' size at the equator, km.
 pub fn pixel_km(body: Body) -> Option<f64> {
-    let map = find(body)?.finest();
+    let map = find(body)?.finest(false);
     let across = ((2 * map.side) << map.max_level) as f64;
     Some(std::f64::consts::TAU * body.radius_km() / across)
 }
@@ -653,8 +659,9 @@ impl std::convert::From<crate::Error> for Missing {
     }
 }
 
-/// Makes a world's tile from its maps.
-pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
+/// Makes a world's tile from its maps; one `to_keep` in an offline region only from those
+/// whose owners allow it.
+pub(super) async fn make(key: TileKey, to_keep: bool) -> Result<Made, Missing> {
     let (provider, z, x, y, _) = unkey(key);
     let world = of_key(key).and_then(find).ok_or(Missing::Never)?;
     if provider == Provider::TerrainDem {
@@ -667,7 +674,7 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
         _ => Places::mercator((z, x, y), side),
     };
     // Level by level the maps end: past them the last one is enlarged by the renderer.
-    if provider == Provider::Worlds && z > world.finest().finest_zoom() {
+    if provider == Provider::Worlds && z > world.finest(to_keep).finest_zoom() {
         return Err(Missing::Never);
     }
     let own = match &world.own {
@@ -704,7 +711,7 @@ pub(super) async fn make(key: TileKey) -> Result<Made, Missing> {
         (None, _) => return Err(failed.map_or(Missing::Never, Missing::Now)),
     };
     if places.pixel_deg < over.pixel_deg() * 0.99 {
-        let (all, had) = Fine::all(world, over, &places).await?;
+        let (all, had) = Fine::all(world, over, &places, to_keep).await?;
         details = all;
         standing_in |= !had;
         // Finer than any of the maps there, the coarser tile stands in.
@@ -772,6 +779,7 @@ impl Fine {
         world: &World,
         over: &EqMap,
         places: &Places,
+        to_keep: bool,
     ) -> Result<(Vec<Self>, bool), crate::Error> {
         let mut all: Vec<Self> = Vec::new();
         let mut had = true;
@@ -786,7 +794,7 @@ impl Fine {
                 (level, under.map(Arc::new))
             }
         };
-        for map in world.details {
+        for map in world.details.iter().filter(|map| map.copies || !to_keep) {
             let reads = match Read::all(map, places).await {
                 Ok(reads) if reads.is_empty() => continue,
                 Ok(reads) => reads,
@@ -1164,10 +1172,12 @@ mod tests {
             let release = body.index();
             let key = (Provider::TerrainDem, level, x as u32, y as u32, release);
             let key = super::super::make_key(key.0, key.1, key.2, key.3, key.4);
-            let made = make(key).await.unwrap_or_else(|missing| match missing {
-                Missing::Never => panic!("{body:?}: nothing"),
-                Missing::Now(error) => panic!("{body:?}: {error}"),
-            });
+            let made = make(key, false)
+                .await
+                .unwrap_or_else(|missing| match missing {
+                    Missing::Never => panic!("{body:?}: nothing"),
+                    Missing::Now(error) => panic!("{body:?}: {error}"),
+                });
             let elevation = made.tile.elevation().unwrap();
             let heights = unpack(&made.bytes).unwrap();
             let side = elevation.size();
@@ -1195,7 +1205,7 @@ mod tests {
             let (z, x, y) = (number(1) as u8, number(2), number(3));
             let key = super::super::make_key(Provider::Worlds, z, x, y, body.index());
             let file = std::path::Path::new(&folder).join(name.replace('/', "-") + ".jpg");
-            match make(key).await {
+            match make(key, false).await {
                 Ok(made) => {
                     // Without bytes to keep something is still missing in it.
                     println!("{name}: {} bytes", made.bytes.len());

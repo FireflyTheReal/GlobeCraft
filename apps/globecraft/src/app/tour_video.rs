@@ -10,8 +10,9 @@
 use super::App;
 use super::tours::SAME_TIME_SECS;
 use eframe::egui;
+use globecraft_core::body::Body;
 use globecraft_core::camera::Cam;
-use globecraft_core::tour::{Tour, TourPlayer};
+use globecraft_core::tour::{Scene, Shown, Tour, TourPlayer};
 use globecraft_data::tour_frames::{
     self, FrameReader, FrameView, FrameWriter, Manifest, Picture, Target,
 };
@@ -31,6 +32,8 @@ const MAX_LOOP_MOVIE_SECS: f64 = 600.0;
 /// A frame waits at most this long for its tiles and still frame; then it is kept as
 /// it shows.
 const FRAME_WAIT: Duration = Duration::from_secs(10);
+/// A view of the solar system has been painted after this.
+const SPACE_SETTLES: Duration = Duration::from_millis(30);
 
 enum Phase {
     /// The view is set; its tiles and still frame are awaited since then.
@@ -54,16 +57,16 @@ pub(super) enum Drive {
 }
 
 impl Drive {
-    fn advance(&mut self, dt: f64, cam: Cam, time: f64) -> Option<(Cam, f64)> {
+    fn advance(&mut self, dt: f64, view: (Cam, Scene), time: f64) -> Option<Shown> {
         match self {
-            Drive::Tour(player) => player.advance(dt, cam, time),
+            Drive::Tour(player) => player.advance(dt, view, time),
             Drive::Loop {
                 cam: view,
                 step,
                 frames,
             } => {
                 *frames = frames.checked_sub(1)?;
-                Some((*view, time + *step))
+                Some(still(*view, time + *step))
             }
         }
     }
@@ -85,7 +88,7 @@ pub(super) struct Prerender {
     total: usize,
     /// The view set for the picture being made and when, and the frames still to
     /// repeat it (the first stop's pause).
-    view: (Cam, f64),
+    view: Shown,
     view_set: Instant,
     hold: usize,
     phase: Phase,
@@ -111,23 +114,35 @@ fn prerender_fps(fps: Option<f64>) -> f64 {
 }
 
 /// A view and time as stored (`FrameView`), and back.
-fn stored(view: (Cam, f64)) -> FrameView {
-    let (cam, time) = view;
-    [cam.lat, cam.lon, cam.alt, cam.heading, cam.tilt, time]
+fn stored(view: &Shown) -> FrameView {
+    let cam = view.cam;
+    [cam.lat, cam.lon, cam.alt, cam.heading, cam.tilt, view.time]
 }
-fn view_of(stored: &FrameView) -> (Cam, f64) {
+fn view_of(stored: &FrameView, scene: Option<&String>) -> Shown {
     let [lat, lon, alt, heading, tilt, time] = *stored;
-    (
-        Cam {
-            lat,
-            lon,
-            alt,
-            heading,
-            tilt,
-            look_up: 0.0,
-        },
+    let cam = Cam {
+        lat,
+        lon,
+        alt,
+        heading,
+        tilt,
+        look_up: 0.0,
+    };
+    Shown {
+        scene: (scene.and_then(|code| Scene::from_code(code))).unwrap_or_default(),
+        ..still(cam, time)
+    }
+}
+
+/// A view of the Earth's globe at a time.
+fn still(cam: Cam, time: f64) -> Shown {
+    Shown {
+        cam,
+        scene: Scene::World(Body::Earth),
         time,
-    )
+        leaving: None,
+        dark: 0.0,
+    }
 }
 
 impl App {
@@ -206,7 +221,7 @@ impl App {
     ) -> Result<Value, String> {
         let fps = prerender_fps(fps);
         let (id, tour) = self.tour_named(name)?;
-        let Some(first) = tour.stops.first().copied() else {
+        let Some(first) = tour.stops.first().cloned() else {
             return Err(format!("'{}' has no stops", tour.name));
         };
         let tour = tour.clone();
@@ -224,13 +239,16 @@ impl App {
             movie,
             drive: Drive::Tour(Box::new(TourPlayer::from_stop(
                 &tour,
-                self.active_earth_model(),
+                self.settings.earth_model,
                 1,
             ))),
             fps,
             manifest: Manifest::default(),
             total,
-            view: (first.cam, time),
+            view: Shown {
+                scene: first.scene,
+                ..still(first.cam, time)
+            },
             view_set: Instant::now(),
             hold: (first.wait_secs * fps).round() as usize,
             phase: Phase::Waiting(Instant::now()),
@@ -275,7 +293,7 @@ impl App {
             fps,
             manifest: Manifest::default(),
             total: frames,
-            view: (cam, from),
+            view: still(cam, from),
             view_set: Instant::now(),
             hold: 0,
             phase: Phase::Waiting(Instant::now()),
@@ -306,27 +324,18 @@ impl App {
         self.motion.fly = None;
         let wall = globecraft_core::math::now_unix();
         self.time.play(0.0, wall);
-        let (cam, time) = job.view;
-        self.apply_tour_view(cam, time);
+        self.show_of_tour(job.view.clone());
         job.manifest = Manifest {
             fps: job.fps,
             frames: vec![0],
-            views: vec![stored((cam, time))],
+            views: vec![stored(&job.view)],
+            scenes: vec![job.view.scene.code()],
             ..Manifest::default()
         };
         job.view_set = Instant::now();
         job.phase = Phase::Waiting(Instant::now());
         self.places.prerender = Some(job);
         self.ctx.request_repaint();
-    }
-
-    /// Sets the view and the time of a tour frame without counting as a move: the
-    /// frame is drawn still, at full size.
-    fn apply_tour_view(&mut self, cam: Cam, time: f64) {
-        self.cam = cam;
-        if (time - self.scene_unix()).abs() > SAME_TIME_SECS {
-            self.time.set(time, globecraft_core::math::now_unix());
-        }
     }
 
     /// Whether a pre-render waits for the screen (the harness hands it one).
@@ -348,6 +357,7 @@ impl App {
     /// view where the video was. Whether one ran.
     pub(super) fn stop_tour_video(&mut self) -> bool {
         if self.places.prerender.take().is_some() {
+            self.places.dark = 0.0;
             self.status = self.lang.text("tour-prerender-stopped-status").into();
             return true;
         }
@@ -357,8 +367,8 @@ impl App {
         let frame = video.shown.unwrap_or(0);
         let picture = video.manifest.frames.get(frame).copied().unwrap_or(0) as usize;
         if let Some(view) = video.manifest.views.get(picture) {
-            let (cam, time) = view_of(view);
-            self.apply_tour_view(cam, time);
+            let shown = view_of(view, video.manifest.scenes.get(picture));
+            self.show_of_tour(shown);
         }
         true
     }
@@ -377,6 +387,7 @@ impl App {
                 let movie = job.movie.clone();
                 self.places.prerender = None;
                 self.places.prerender_known = None;
+                self.places.dark = 0.0;
                 self.status = match movie {
                     Some(path) => {
                         let bytes = std::fs::metadata(&path).map_or(0, |meta| meta.len());
@@ -433,11 +444,15 @@ impl App {
         match job.phase {
             Phase::Finishing => {}
             Phase::Waiting(since) => {
-                let settled = self.tiles.cache.inflight() == 0
-                    && self.frame.renderer.is_idle()
-                    && !self.frame.renderer.waits_for_tiles()
-                    && !self.borders.loader.is_loading()
-                    && self.frame.renderer.shows_still(self.frame.view_key);
+                // The solar system is drawn at once, with the picture before it.
+                let in_space = self.space.open && since.elapsed() >= SPACE_SETTLES;
+                let settled = in_space
+                    || self.tiles.cache.inflight() == 0
+                        && self.frame.renderer.is_idle()
+                        && !self.frame.renderer.waits_for_tiles()
+                        && !self.borders.loader.is_loading()
+                        && self.frame.renderer.shows_still(self.frame.view_key)
+                        && !self.space.open;
                 if settled || since.elapsed() >= FRAME_WAIT {
                     job.phase = Phase::Asked;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
@@ -478,6 +493,7 @@ impl App {
     /// After a picture: the frames repeating it, then the next view, or the end.
     fn next_tour_frame(&mut self) {
         let scene = self.scene_unix();
+        let view = self.viewed();
         let Some(job) = &mut self.places.prerender else {
             return;
         };
@@ -489,7 +505,7 @@ impl App {
                 job.manifest.frames.push(picture);
                 continue;
             }
-            match job.drive.advance(dt, self.cam, scene) {
+            match job.drive.advance(dt, view.clone(), scene) {
                 None => {
                     job.phase = Phase::Finishing;
                     let manifest = job.manifest.clone();
@@ -500,15 +516,19 @@ impl App {
                     }
                     return;
                 }
-                Some((cam, time)) => {
-                    let (shown_cam, shown_time) = job.view;
-                    if cam == shown_cam && (time - shown_time).abs() <= SAME_TIME_SECS {
+                Some(next) => {
+                    let same = Shown {
+                        time: job.view.time,
+                        ..next.clone()
+                    } == job.view;
+                    if same && (next.time - job.view.time).abs() <= SAME_TIME_SECS {
                         job.manifest.frames.push(picture);
                         continue;
                     }
                     job.manifest.frames.push(picture + 1);
-                    job.manifest.views.push(stored((cam, time)));
-                    job.view = (cam, time);
+                    job.manifest.views.push(stored(&next));
+                    job.manifest.scenes.push(next.scene.code());
+                    job.view = next.clone();
                     job.view_set = Instant::now();
                     job.phase = Phase::Waiting(Instant::now());
                     let done = job.manifest.frames.len();
@@ -518,7 +538,7 @@ impl App {
                     } else {
                         "tour-prerender-status"
                     };
-                    self.apply_tour_view(cam, time);
+                    self.show_of_tour(next);
                     self.status = self.lang.format(
                         message,
                         &[
@@ -542,6 +562,9 @@ impl App {
         self.places.recording = None;
         self.places.resume = None;
         self.motion.fly = None;
+        // It plays in the globe's place.
+        self.space.close();
+        self.night.close();
         let ctx = self.ctx.clone();
         let seconds = manifest.frames.len() as f64 / manifest.fps;
         self.places.video = Some(Video {
@@ -623,7 +646,11 @@ impl App {
 }
 
 /// The globe's part of a screen picture, as RGB rows.
-fn globe_picture(image: &egui::ColorImage, rect: egui::Rect, pixels_per_point: f32) -> Picture {
+pub(super) fn globe_picture(
+    image: &egui::ColorImage,
+    rect: egui::Rect,
+    pixels_per_point: f32,
+) -> Picture {
     let [image_w, image_h] = image.size;
     let to =
         |value: f32, most: usize| ((value * pixels_per_point).round().max(0.0) as usize).min(most);

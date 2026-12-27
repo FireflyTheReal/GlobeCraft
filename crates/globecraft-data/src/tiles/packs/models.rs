@@ -25,7 +25,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(120);
 /// Whether `region` is to have models: small enough for buildings, in a country that
 /// has some.
 pub(super) fn wanted(region: &Region) -> bool {
-    region.buildings
+    region.world == globecraft_core::body::Body::Earth
+        && region.buildings
         && region.models
         && region.tile_count(14) <= MAX_BUILDING_TILES
         && region::any(region.place())
@@ -140,6 +141,7 @@ mod tests {
         across_km: None,
         buildings: true,
         models: true,
+        world: globecraft_core::body::Body::Earth,
     };
 
     #[test]

@@ -63,4 +63,31 @@ fn assistant_runs_commands_end_to_end() {
         (cam.lat - 48.8566).abs() < 0.5 && (cam.lon - 2.3522).abs() < 0.5,
         "{cam:?}"
     );
+    // The conversation is kept: listed in a new one, gone on with, and deleted.
+    let run = |h: &mut Harness<'static, App>, id: &str, params: Value| {
+        h.state_mut().run(id, params).expect("the command runs")
+    };
+    let kept = h
+        .state()
+        .assistant
+        .chats
+        .kept
+        .as_ref()
+        .expect("kept conversations");
+    let id = kept.first().expect("this one").id;
+    assert_eq!(kept[0].conversation.title(), "Show me Paris with a grid");
+    let seen = run(&mut h, "info.data", Value::Null);
+    assert!(seen["layers"].is_array(), "{seen}");
+    h.state_mut().assistant_clear();
+    settle(&mut h, 1.0);
+    save(&mut h, &dir, "07-assistant-kept");
+    run(&mut h, "assistant.resume", json!({"id": id}));
+    settle(&mut h, 1.0);
+    let app = h.state();
+    let agent = app.assistant.agent.as_ref().expect("agent");
+    assert!(matches!(&agent.transcript[0],
+        globecraft_assistant::Entry::User(text) if text == "Show me Paris with a grid"));
+    let gone = run(&mut h, "assistant.forget", json!({"id": id}));
+    assert_eq!(gone["deleted"], 1);
+    settle(&mut h, 1.0);
 }

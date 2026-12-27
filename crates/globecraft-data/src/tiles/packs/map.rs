@@ -366,6 +366,7 @@ mod tests {
             across_km: None,
             buildings: true,
             models: false,
+            world: globecraft_core::body::Body::Earth,
         };
         let tiles = plan(&bonn);
         assert!(has_buildings(&tiles));

@@ -12,6 +12,8 @@ const KNOWN: [(&str, &str, f64); 3] = [
 ];
 /// Any other bright satellite, most of them old rocket stages: a rough mean.
 const OTHERS_MAGNITUDE: f64 = 4.0;
+/// Starlink satellites on their way up, by observers' reports.
+const TRAIN_MAGNITUDE: f64 = 5.0;
 /// A craft's trail is this long.
 const TRAIL_SECONDS: f64 = 6.0;
 /// Passes looked through for one that can be seen, and points along the one shown.
@@ -24,6 +26,8 @@ pub struct Craft {
     pub norad: String,
     pub name: String,
     pub is_station: bool,
+    /// The one that stands for the train it flies in, by its catalogue number.
+    pub train: Option<std::sync::Arc<str>>,
     pub seen: SeenCraft,
     /// Where it was some seconds before.
     pub was: Direction,
@@ -32,6 +36,11 @@ pub struct Craft {
 impl Craft {
     pub fn shows(&self) -> bool {
         self.seen.lit && self.seen.over_faintest > 0.0 && self.seen.at.up > 0.0
+    }
+
+    /// The catalogue number of what it is picked as: itself, or its train.
+    pub fn picked_as(&self) -> &str {
+        self.train.as_deref().unwrap_or(&self.norad)
     }
 }
 
@@ -53,14 +62,19 @@ fn known(norad: &str) -> Option<&'static (&'static str, &'static str, f64)> {
 }
 
 fn standard_magnitude(satellite: &Satellite) -> f64 {
-    known(&satellite.norad).map_or(OTHERS_MAGNITUDE, |(.., magnitude)| *magnitude)
+    let usual = if satellite.train.is_some() {
+        TRAIN_MAGNITUDE
+    } else {
+        OTHERS_MAGNITUDE
+    };
+    known(&satellite.norad).map_or(usual, |(.., magnitude)| *magnitude)
 }
 
 /// The eye sees only these groups' satellites.
 pub fn is_bright(satellite: &Satellite) -> bool {
     matches!(
         satellite.group,
-        SatelliteGroup::Station | SatelliteGroup::Bright
+        SatelliteGroup::Station | SatelliteGroup::Bright | SatelliteGroup::Train
     )
 }
 
@@ -83,7 +97,7 @@ pub fn craft_over(all: &[Satellite], watcher: &Watcher) -> Vec<Craft> {
         .collect();
     let leaders = together(&positions, &norads);
     (at.iter().enumerate())
-        .filter(|(index, _)| leaders[*index] == *index)
+        .filter(|(index, (satellite, _))| satellite.train.is_some() || leaders[*index] == *index)
         .filter_map(|(_, (satellite, at))| {
             let was = satellite.position(before.unix)?;
             let magnitude = standard_magnitude(satellite);
@@ -95,6 +109,7 @@ pub fn craft_over(all: &[Satellite], watcher: &Watcher) -> Vec<Craft> {
                 name: known(&satellite.norad)
                     .map_or_else(|| satellite.name.clone(), |(_, name, _)| (*name).into()),
                 is_station: satellite.group == SatelliteGroup::Station,
+                train: satellite.train.as_ref().map(|train| train.middle.clone()),
                 seen: look(&sky, at),
                 was: look(&sky_before, &was).at,
             })

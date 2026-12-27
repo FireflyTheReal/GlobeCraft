@@ -1,4 +1,6 @@
-#[derive(Clone, Debug, PartialEq)]
+use crate::math;
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placemark {
     pub name: String,
     pub desc: String,
@@ -7,17 +9,57 @@ pub struct Placemark {
     /// When the place is (KML `TimeStamp` or `TimeSpan`): it shows on the timeline
     /// then only.
     pub time: Option<crate::time::PlaceTime>,
+    pub style: MarkerStyle,
+}
+
+/// How a placemark is drawn (KML `IconStyle` and `LabelStyle`). Colours as in
+/// [`PathStyle`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerStyle {
+    /// Its picture (as a picture on the ground's `href`); without one it is a dot.
+    pub icon: Option<String>,
+    /// The dot's colour, and what an icon's own colours are multiplied by.
+    pub color: Option<[u8; 4]>,
+    /// The size, 1 as usual.
+    pub scale: f32,
+    pub label: [u8; 4],
+    /// The name's size, 1 as usual and 0 for no name.
+    pub label_scale: f32,
+}
+
+impl Default for MarkerStyle {
+    fn default() -> Self {
+        Self {
+            icon: None,
+            color: None,
+            scale: 1.0,
+            label: [255; 4],
+            label_scale: 1.0,
+        }
+    }
+}
+
+impl MarkerStyle {
+    /// A dot's colour where the style gives none: a new path's yellow.
+    pub const DOT_RGBA: [u8; 4] = DEFAULT_LINE_RGBA;
+    /// Icons and names are never drawn larger than this, whatever a file asks.
+    pub const MAX_SCALE: f32 = 8.0;
 }
 
 /// A path or a polygon kept as a place (E4, KML `LineString` and `Polygon`): its points
 /// as (lat, lon) and how it is drawn.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacePath {
     pub name: String,
     pub desc: String,
     pub points: Vec<(f64, f64)>,
     /// A polygon: its last point joins its first, and it is filled.
     pub closed: bool,
+    /// The holes cut into a polygon, each a ring of three points or more.
+    pub holes: Vec<Vec<(f64, f64)>>,
+    /// When a recorded track was at each of its points (Unix seconds, rising); empty
+    /// for a path without times.
+    pub times: Vec<f64>,
     pub style: PathStyle,
 }
 
@@ -59,6 +101,36 @@ impl PlacePath {
         }
         legs
     }
+    /// The legs around its holes.
+    pub fn hole_legs(&self) -> Vec<[(f64, f64); 2]> {
+        let rings = self.holes.iter().filter(|_| self.is_polygon());
+        rings
+            .flat_map(|ring| {
+                let next = ring.iter().cycle().skip(1);
+                ring.iter().zip(next).map(|(&a, &b)| [a, b])
+            })
+            .collect()
+    }
+    /// Where a recorded track was at `unix`, along the great circle between its points;
+    /// `None` before, after and without times.
+    pub fn place_at(&self, unix: f64) -> Option<(f64, f64)> {
+        let (first, last) = (self.times.first()?, self.times.last()?);
+        if self.times.len() != self.points.len() || !(*first..=*last).contains(&unix) {
+            return None;
+        }
+        let after = self.times.partition_point(|time| *time <= unix);
+        let to = after.min(self.times.len() - 1);
+        let from = to.saturating_sub(1);
+        let span = self.times[to] - self.times[from];
+        let share = if span > 0.0 {
+            ((unix - self.times[from]) / span).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let [a, b] =
+            [self.points[from], self.points[to]].map(|(lat, lon)| math::ll_to_v3(lat, lon));
+        Some(math::v3_to_ll(a.lerp(b, share).normalize()))
+    }
     /// Its length along the model's surface, km (a polygon's perimeter).
     pub fn length_km(&self, model: crate::earth_model::EarthModel) -> f64 {
         self.legs()
@@ -68,8 +140,10 @@ impl PlacePath {
     }
     /// A polygon's area on the model's surface, km²; `None` for a path.
     pub fn area_km2(&self, model: crate::earth_model::EarthModel) -> Option<f64> {
-        self.is_polygon()
-            .then(|| crate::ruler::polygon_area_km2(&self.points, model))
+        self.is_polygon().then(|| {
+            let area = |ring: &Vec<_>| crate::ruler::polygon_area_km2(ring, model);
+            (area(&self.points) - self.holes.iter().map(area).sum::<f64>()).max(0.0)
+        })
     }
     /// The middle of its bounding box (longitudes unwrapped around the first point,
     /// so a path across the date line is not centred on the far side) and the box's
@@ -179,7 +253,7 @@ mod tests {
             desc: String::new(),
             points: vec![(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)],
             closed,
-            style: PathStyle::default(),
+            ..Default::default()
         }
     }
 
@@ -196,6 +270,34 @@ mod tests {
         // The ruler's one-degree square at the equator: 12,308 km² on WGS 84.
         let area = polygon.area_km2(EarthModel::Wgs84).unwrap();
         assert!((area - 12_308.8).abs() < 1.0, "{area}");
+        // A hole a tenth as wide takes a hundredth away, and has its own legs.
+        let mut hollow = polygon.clone();
+        hollow.holes = vec![vec![(0.45, 0.45), (0.45, 0.55), (0.55, 0.55), (0.55, 0.45)]];
+        let left = hollow.area_km2(EarthModel::Wgs84).unwrap() / area;
+        assert!((left - 0.99).abs() < 1e-4, "{left}");
+        assert_eq!(hollow.hole_legs().len(), 4);
+        assert_eq!(hollow.legs(), polygon.legs());
+    }
+
+    #[test]
+    fn a_track_is_where_it_was_at_a_time() {
+        let mut track = square(false);
+        track.times = vec![100.0, 200.0, 200.0, 300.0];
+        for (unix, place) in [
+            (100.0, Some((0.0, 0.0))),
+            (150.0, Some((0.0, 0.5))),
+            (300.0, Some((1.0, 0.0))),
+            (99.0, None),
+            (301.0, None),
+        ] {
+            let at = track.place_at(unix);
+            assert_eq!(at.is_some(), place.is_some(), "{unix}");
+            if let (Some(at), Some(place)) = (at, place) {
+                assert!((at.0 - place.0).abs() < 1e-9 && (at.1 - place.1).abs() < 1e-9);
+            }
+        }
+        track.times.pop();
+        assert_eq!(track.place_at(150.0), None);
     }
 
     #[test]

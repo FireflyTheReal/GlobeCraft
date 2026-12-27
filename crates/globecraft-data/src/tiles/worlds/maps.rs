@@ -13,6 +13,8 @@ pub(super) struct EqMap {
     /// Its server answers for some tiles with another place's: each is held against the
     /// coarser ones over it.
     pub mixed_up: bool,
+    /// Its owner allows copies to keep: only then is it in an offline region.
+    pub copies: bool,
     /// Where it has nothing, degrees from the equator: it is not asked there.
     pub within_deg: f64,
 }
@@ -72,10 +74,11 @@ pub(super) struct World {
 }
 
 impl World {
-    /// The finest of its maps.
-    pub fn finest(&self) -> &EqMap {
+    /// The finest of its maps; with `copies`, of those that may be kept.
+    pub fn finest(&self, copies: bool) -> &EqMap {
         let maps = self.imagery.iter().chain(self.details).chain(&self.own);
-        maps.max_by_key(|map| map.finest_zoom())
+        maps.filter(|map| map.copies || !copies)
+            .max_by_key(|map| map.finest_zoom())
             .unwrap_or(&NO_PICTURE)
     }
 }
@@ -121,6 +124,7 @@ pub(super) const fn map(template: &'static str, max_level: u8) -> EqMap {
         side: 256,
         crossings: false,
         mixed_up: false,
+        copies: true,
         within_deg: 90.0,
     }
 }
@@ -141,6 +145,7 @@ const fn heights(from: From, max_level: u8) -> EqMap {
         side: 512,
         crossings: true,
         mixed_up: false,
+        copies: true,
         within_deg: 90.0,
     }
 }
@@ -196,6 +201,8 @@ pub(super) static WORLDS: [World; 29] = [
             side: 512,
             // Some one in fifteen, looked at on 27 Dec 2026.
             mixed_up: true,
+            // Esri's: not for offline use, as World Imagery.
+            copies: false,
             within_deg: 88.0,
             ..map(
                 "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/{z}/{y}/{x}",

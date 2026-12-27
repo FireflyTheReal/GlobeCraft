@@ -1176,7 +1176,11 @@ async fn fetch_world_tile(k: TileKey, disk: &DiskCache) -> Result<FetchedTile, T
         super::global_heights::ensure();
     }
     let path = disk.path(k)?;
-    if let Some((bytes, _)) = disk.read(&path).await {
+    let kept = match disk.read(&path).await {
+        None => super::packs::packs().read(k).await,
+        found => found,
+    };
+    if let Some((bytes, _)) = kept {
         let read = crate::cpu::run(crate::cpu::Service::Tiles, move || {
             Ok(super::worlds::read_back(k, &bytes))
         });
@@ -1189,7 +1193,7 @@ async fn fetch_world_tile(k: TileKey, disk: &DiskCache) -> Result<FetchedTile, T
         }
         let _ = disk.invalidate(&path).await;
     }
-    match super::worlds::make(k).await {
+    match super::worlds::make(k, false).await {
         Ok(made) => {
             let validity = Validity {
                 fetched_secs: now_secs(),

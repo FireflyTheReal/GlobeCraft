@@ -10,7 +10,14 @@ fn center_placemark_preserves_folder_naming_coordinates_and_selects_new_marker()
         };
         let mut name = "  Favorite spot  ".to_owned();
         let center = (-23.550_519_9, -46.633_309_4);
-        add_center_placemark(&mut places, &mut selection, &mut name, center, lang);
+        add_center_placemark(
+            &mut places,
+            &mut selection,
+            &mut name,
+            center,
+            Body::Earth,
+            lang,
+        );
         assert_eq!(places.roots.len(), 1, "insert into the selected folder");
         let PlaceItem::Folder { children, .. } = &places.roots[0].item else {
             panic!("folder");
@@ -25,7 +32,14 @@ fn center_placemark_preserves_folder_naming_coordinates_and_selects_new_marker()
         assert!(name.is_empty());
 
         // A selected marker is not an insertion folder; use My Places instead.
-        add_center_placemark(&mut places, &mut selection, &mut name, (90.0, 180.0), lang);
+        add_center_placemark(
+            &mut places,
+            &mut selection,
+            &mut name,
+            (90.0, 180.0),
+            Body::Mars,
+            lang,
+        );
         assert_eq!(places.roots.len(), 2);
         assert_eq!(selection, Some(places.roots[1].id()));
         let PlaceItem::Marker(marker) = &places.roots[1].item else {
@@ -158,14 +172,14 @@ fn nested_tree_fits_default_sidebar_with_compact_rows_and_vector_icons() {
             desc: String::new(),
             lat: 34.0,
             lon: -118.0,
-            time: None,
+            ..Default::default()
         }),
         PlaceNode::marker(Placemark {
             name: "Like's Thai and Chinese Food Takeout".into(),
             desc: String::new(),
             lat: 34.0,
             lon: -118.0,
-            time: None,
+            ..Default::default()
         }),
     ];
     for name in [
@@ -244,7 +258,7 @@ fn row_selection_accepts_clicks_past_the_name() {
         desc: String::new(),
         lat: 27.0,
         lon: 86.0,
-        time: None,
+        ..Default::default()
     });
     let mut selection = None;
     let mut action = None;

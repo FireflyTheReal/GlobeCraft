@@ -33,7 +33,7 @@ fn kml_roundtrip_preserves_names_descriptions_and_coordinate_order() {
         desc: "A & B > C".into(),
         lat: -23.5,
         lon: -46.6,
-        time: None,
+        ..Default::default()
     }];
     save_kml(path.to_str().unwrap(), &places(&marks)).unwrap();
     let loaded: Vec<_> = load_kml(path.to_str().unwrap(), Lang::PtBr)
@@ -133,7 +133,7 @@ fn lines_and_polygons_are_paths_and_other_geometry_a_marker_at_its_first_point()
         (line.points, line.closed),
         (vec![(2.0, 1.0), (4.0, 3.0)], false)
     );
-    // The repeated first point of a ring is dropped; holes are not kept.
+    // The repeated first point of a ring is dropped.
     let ring = "<coordinates>1,2,0 3,4,0 5,2,0 1,2,0</coordinates>";
     for geometry in [
         format!("<LinearRing>{ring}</LinearRing>"),
@@ -153,6 +153,8 @@ fn lines_and_polygons_are_paths_and_other_geometry_a_marker_at_its_first_point()
             "{geometry}"
         );
         assert!(polygon.closed);
+        let holes = usize::from(geometry.contains("innerBoundaryIs"));
+        assert_eq!(polygon.holes.len(), holes, "{geometry}");
     }
     for geometry in [
         "<LineString><coordinates>1,2,0</coordinates></LineString>",
@@ -196,7 +198,10 @@ fn path_styles_are_read_inline_and_shared_and_written_back() {
     assert_eq!(paths[1].style.fill, [0, 0, 255, 0x7f]);
     // Inline over the defaults: the width only, and no fill.
     assert_eq!(paths[2].style.width_points, 1.5);
-    assert_eq!(paths[2].style.line, PathStyle::default().line);
+    assert_eq!(
+        paths[2].style.line,
+        globecraft_core::placemark::PathStyle::default().line
+    );
     assert_eq!(paths[2].style.fill[3], 0);
 
     let file = std::env::temp_dir().join(format!(
@@ -228,12 +233,12 @@ fn a_polygon_is_filled_on_its_side_of_the_date_line() {
         (2.0, 1.0),
         (2.0, 0.0),
     ];
-    assert_eq!(fill_triangles(&l).len(), 4);
+    assert_eq!(fill_triangles(&l, &[]).len(), 4);
     // Across the date line: two triangles covering the 2° square, not the 358° one.
     let across = [(0.0, 179.0), (0.0, -179.0), (1.0, -179.0), (1.0, 179.0)];
-    let triangles = fill_triangles(&across);
+    let triangles = fill_triangles(&across, &[]);
     assert_eq!(triangles.len(), 2);
-    assert!(fill_triangles(&across[..2]).is_empty());
+    assert!(fill_triangles(&across[..2], &[]).is_empty());
 }
 
 #[test]
@@ -294,7 +299,7 @@ fn invalid_import_and_export_coordinates_use_shared_validation() {
         desc: String::new(),
         lat: 91.0,
         lon: 0.0,
-        time: None,
+        ..Default::default()
     };
     assert!(matches!(
         save_kml(path.to_str().unwrap(), &places(&[pm])),
@@ -418,7 +423,7 @@ fn a_save_replaces_the_file_whole_and_leaves_nothing_beside_it() {
         desc: String::new(),
         lat: 1.0,
         lon: 2.0,
-        time: None,
+        ..Default::default()
     };
     save_kml(path.to_str().unwrap(), &places(&[mark("First")])).unwrap();
     save_kml(path.to_str().unwrap(), &places(&[mark("Second")])).unwrap();
@@ -484,4 +489,148 @@ fn place_times_are_read_and_written_back() {
     let again = again.unwrap();
     let again: Vec<_> = again.markers(false).map(|pm| pm.time).collect();
     assert_eq!(again, times);
+}
+
+/// Saved to a file and read again.
+fn again(places: &Places, name: &str) -> (String, Places) {
+    let file = format!("globecraft-{name}-{}.kml", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    save_kml(path.to_str().unwrap(), places).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let read = load_kml(path.to_str().unwrap(), Lang::En);
+    std::fs::remove_file(&path).unwrap();
+    (text, read.unwrap())
+}
+
+#[test]
+fn icons_and_label_colours_are_read_and_written_back() {
+    let xml = r#"<kml><Document>
+      <Style id="hut"><IconStyle><scale>1.4</scale><color>ff0000ff</color>
+        <Icon><href>https://example.org/hut.png</href></Icon></IconStyle>
+        <LabelStyle><color>8000ff00</color><scale>0</scale></LabelStyle></Style>
+      <Style id="pin"><IconStyle><Icon>
+        <href>http://maps.google.com/mapfiles/kml/pushpin/ylw-pushpin.png</href></Icon></IconStyle></Style>
+      <Placemark><name>Hut</name><styleUrl>#hut</styleUrl>
+        <Point><coordinates>1,2</coordinates></Point></Placemark>
+      <Placemark><name>Own</name><styleUrl>#hut</styleUrl>
+        <Style><LabelStyle><scale>2</scale></LabelStyle></Style>
+        <Point><coordinates>1,2</coordinates></Point></Placemark>
+      <Placemark><name>Pin</name><styleUrl>#pin</styleUrl>
+        <Point><coordinates>1,2</coordinates></Point></Placemark>
+    </Document></kml>"#;
+    let places = parse_tree(xml, Lang::En).unwrap();
+    let styles =
+        |places: &Places| -> Vec<_> { places.markers(false).map(|pm| pm.style.clone()).collect() };
+    let read = styles(&places);
+    let hut = globecraft_core::placemark::MarkerStyle {
+        icon: Some("https://example.org/hut.png".into()),
+        color: Some([255, 0, 0, 255]),
+        scale: 1.4,
+        label: [0, 255, 0, 128],
+        label_scale: 0.0,
+    };
+    let mut own = hut.clone();
+    own.label_scale = 2.0;
+    assert_eq!(read, [hut, own, Default::default()]);
+    let (text, back) = again(&places, "icons");
+    assert_eq!(styles(&back), read);
+    // A place that looks as usual says nothing of it.
+    assert_eq!(text.matches("<IconStyle>").count(), 2, "{text}");
+}
+
+#[test]
+fn several_shapes_and_holes_are_kept() {
+    let ring = |from: f64, to: f64| {
+        format!(
+            "<LinearRing><coordinates>{from},{from} {to},{from} {to},{to} {from},{to} {from},{from}</coordinates></LinearRing>"
+        )
+    };
+    let xml = format!(
+        "<kml><Document><Placemark><name>Park</name><description>Two parts</description>
+          <visibility>0</visibility><MultiGeometry>
+            <Point><coordinates>5,5</coordinates></Point>
+            <Polygon><outerBoundaryIs>{}</outerBoundaryIs><innerBoundaryIs>{}</innerBoundaryIs></Polygon>
+          </MultiGeometry></Placemark></Document></kml>",
+        ring(0.0, 10.0),
+        ring(4.0, 6.0),
+    );
+    let places = parse_tree(&xml, Lang::En).unwrap();
+    let park = places.find_by_name("Park").unwrap();
+    assert!(
+        !park.visible
+            && matches!(&park.item, PlaceItem::Folder { description, .. } if description == "Two parts")
+    );
+    let (_, back) = again(&places, "holes");
+    for places in [&places, &back] {
+        assert_eq!(places.markers(false).count(), 1);
+        let (_, area) = places.paths(false).next().unwrap();
+        assert_eq!((area.name.as_str(), area.points.len()), ("Park 2", 4));
+        assert_eq!(
+            area.holes,
+            [vec![(4.0, 4.0), (4.0, 6.0), (6.0, 6.0), (6.0, 4.0)]]
+        );
+        // The corners of the hole take part, and nothing is filled inside it.
+        let all: Vec<_> = area.points.iter().chain(&area.holes[0]).collect();
+        let triangles = fill_triangles(&area.points, &area.holes);
+        let filled: f64 = triangles
+            .iter()
+            .map(|corners| {
+                let [a, b, c] = corners.map(|corner| *all[corner]);
+                ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0
+            })
+            .sum();
+        assert!((filled - 96.0).abs() < 1e-9, "{filled}");
+    }
+}
+
+#[test]
+fn recorded_tracks_keep_their_times() {
+    let xml = r#"<kml xmlns="http://www.opengis.net/kml/2.2"
+        xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>
+      <Placemark><name>Walk</name><gx:Track>
+        <when>2026-08-01T10:00:00Z</when><when>2026-08-01T10:10:00Z</when>
+        <gx:coord>8 46 500</gx:coord><gx:coord>8.1 46 510</gx:coord></gx:Track></Placemark>
+      <Placemark><name>No times</name><gx:MultiTrack><gx:Track>
+        <gx:coord>1 2</gx:coord><gx:coord>3 4</gx:coord></gx:Track></gx:MultiTrack></Placemark>
+    </Document></kml>"#;
+    let places = parse_tree(xml, Lang::En).unwrap();
+    let (_, back) = again(&places, "track");
+    for places in [&places, &back] {
+        let paths: Vec<_> = places.paths(false).map(|(_, path)| path).collect();
+        let start = globecraft_core::time::parse_iso("2026-08-01T10:00Z").unwrap();
+        assert_eq!(paths[0].times, [start, start + 600.0]);
+        assert_eq!(paths[0].points, [(46.0, 8.0), (46.0, 8.1)]);
+        assert_eq!(paths[1].times, [0.0; 0]);
+        assert_eq!(paths[1].points, [(2.0, 1.0), (4.0, 3.0)]);
+    }
+}
+
+#[test]
+fn places_stay_on_their_world_and_their_data_are_told() {
+    use globecraft_core::body::Body;
+    // Google Earth's form: the whole file is of Mars.
+    let xml = r#"<kml hint="target=mars"><Placemark><name>Gale</name>
+      <ExtendedData><Data name="Depth"><value>5 km</value></Data>
+        <SchemaData><SimpleData name="Rover">Curiosity</SimpleData></SchemaData></ExtendedData>
+      <Point><coordinates>137.4,-4.6</coordinates></Point></Placemark></kml>"#;
+    let mut places = parse_tree(xml, Lang::En).unwrap();
+    let marker = |places: &Places, world| {
+        let found = places.markers_on(world).next();
+        found.map(|(_, pm)| pm.desc.clone())
+    };
+    assert_eq!(
+        marker(&places, Body::Mars).as_deref(),
+        Some("Depth: 5 km\nRover: Curiosity")
+    );
+    let (text, back) = again(&places, "mars");
+    assert!(text.contains(r#"hint="target=mars""#), "{text}");
+    assert!(marker(&back, Body::Mars).is_some());
+    // With a place on the Earth beside it, each says where it is.
+    places.push(Placemark {
+        name: "Home".into(),
+        ..Default::default()
+    });
+    let (text, back) = again(&places, "two-worlds");
+    assert!(!text.contains("hint="), "{text}");
+    assert!(marker(&back, Body::Mars).is_some() && marker(&back, Body::Earth).is_some());
 }

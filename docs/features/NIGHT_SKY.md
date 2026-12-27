@@ -19,6 +19,8 @@ star view has (desktop plan, step 1).
 | 1,581 galaxies, nebulae and star clusters: a soft light at first, 176 of them as pictures when looked at closer | OpenNGC; ESO, ESA/Hubble, NOIRLab |
 | The Sun, the Moon, the planets with their faces, and 17 of their moons | `core::celestial`, `core::planets`, `render::close_up` |
 | Space stations and bright satellites, and the next pass of the one picked | CelesTrak, SGP4 |
+| Trains: satellites launched together in the last 30 days that still fly in line, as one thing with their number | CelesTrak, SGP4 |
+| Comets near the Sun and the brighter asteroids (Ceres, Vesta …), as bright as they stand to the Sun and to us | NASA/JPL Small-Body Database, `data::small_bodies` |
 | The air's colours by day, in twilight and in moonlight, the light of cities, the Milky Way | `render::night_sky`, `data::light_pollution` |
 | The land's outline | the globe's elevation, `render::horizon` |
 

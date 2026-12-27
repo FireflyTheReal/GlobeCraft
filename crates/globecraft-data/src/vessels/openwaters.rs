@@ -280,9 +280,42 @@ fn position(lat: f64, lon: f64, zoom: u8) -> (f64, f64) {
     )
 }
 
+/// Areas round the view as south, west, north and east in degrees, none crossing the
+/// antimeridian: a box reaching `RADIUS_PER_ALTITUDE` times the camera's
+/// altitude from what it looks at, the whole Earth from far out,
+/// split at the antimeridian.
+fn areas(view: crate::ViewQuery) -> Vec<[f64; 4]> {
+    /// Degrees of latitude per kilometre of altitude the box reaches out.
+    const RADIUS_PER_ALTITUDE: f64 = 1.5 / 111.0;
+    const MIN_RADIUS_DEG: f64 = 1.0;
+    /// From this radius on, the whole Earth.
+    const WHOLE_EARTH_RADIUS_DEG: f64 = 60.0;
+    let radius = (view.altitude_km * RADIUS_PER_ALTITUDE).max(MIN_RADIUS_DEG);
+    if radius >= WHOLE_EARTH_RADIUS_DEG {
+        return vec![[-90.0, -180.0, 90.0, 180.0]];
+    }
+    let south = (view.latitude - radius).max(-90.0);
+    let north = (view.latitude + radius).min(90.0);
+    // Wider in longitude toward the poles, as far as a degree of it is shorter.
+    let cos = view.latitude.to_radians().cos().max(0.1);
+    let half = (radius / cos).min(180.0);
+    let (west, east) = (view.longitude - half, view.longitude + half);
+    if half >= 180.0 {
+        return vec![[south, -180.0, north, 180.0]];
+    }
+    let mut boxes = vec![[south, west.max(-180.0), north, east.min(180.0)]];
+    if west < -180.0 {
+        boxes.push([south, west + 360.0, north, 180.0]);
+    }
+    if east > 180.0 {
+        boxes.push([south, -180.0, north, east - 360.0]);
+    }
+    boxes
+}
+
 /// The view's own tiles: none while the world's are as fine as it shows.
 fn view_tiles(view: crate::ViewQuery) -> Vec<Key> {
-    let boxes = super::aisstream::Areas::round(view, 1.0).0;
+    let boxes = areas(view);
     let width: f64 = boxes.iter().map(|[_, w, _, e]| e - w).sum();
     let zoom = (TILES_ACROSS_VIEW * 360.0 / width.max(1e-6)).log2().floor();
     if zoom <= f64::from(WORLD_ZOOM) {
@@ -586,5 +619,24 @@ mod tests {
         assert!(waters.may_ask(now + Duration::from_secs(61)));
         waters.paused_until = Some(now + Duration::from_secs(90));
         assert!(!waters.may_ask(now + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn the_area_follows_the_view_and_splits_at_the_antimeridian() {
+        let view = |latitude, longitude, altitude_km| crate::ViewQuery {
+            latitude,
+            longitude,
+            altitude_km,
+            ..Default::default()
+        };
+        // From far out: the whole Earth.
+        assert_eq!(
+            areas(view(0.0, 0.0, 20_000.0)),
+            vec![[-90.0, -180.0, 90.0, 180.0]]
+        );
+        // Over Fiji: both sides of the antimeridian.
+        let fiji = areas(view(-17.0, 179.5, 300.0));
+        assert_eq!(fiji.len(), 2);
+        assert!((fiji.iter()).all(|[_, w, _, e]| (-180.0..=180.0).contains(w) && w < e));
     }
 }

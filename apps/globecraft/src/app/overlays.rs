@@ -260,11 +260,8 @@ impl App {
             globecraft_render::overlays::ground_position(basis, ground, lat, lon)
         };
         // Paths and polygons kept as places, under the ruler.
-        let earth = self.explorer.on_earth();
-        if earth {
-            self.draw_place_paths(painter, basis, rect, ground);
-            self.draw_overlay_handles(painter, basis, rect, ground);
-        }
+        self.draw_place_paths(painter, basis, rect, ground);
+        self.draw_overlay_handles(painter, basis, rect, ground);
         // ruler
         let stroke = Stroke::new(2.5_f32, Color32::from_rgb(255, 80, 80));
         for leg in globecraft_render::overlays::ruler::project_ruler(
@@ -316,8 +313,7 @@ impl App {
         // placemarks; one with a time (KML TimeStamp or TimeSpan) on the timeline
         // then only.
         let wall = globecraft_core::math::now_unix();
-        // The user's places are on the Earth.
-        for pm in (self.places.items.markers(true)).filter(|_| earth) {
+        for (_, pm) in self.places.items.markers_on(self.explorer.active) {
             if pm
                 .time
                 .is_some_and(|when| !self.time.shows_place(when, wall))
@@ -333,23 +329,7 @@ impl App {
             if let Some(s) = basis.project(on_ground(pm.lat, pm.lon), rect)
                 && rect.contains(s)
             {
-                painter.circle_filled(s, 6.0, Color32::from_rgb(255, 200, 0));
-                painter.circle_stroke(s, 6.0, Stroke::new(1.5_f32, Color32::BLACK));
-                let tp = s + Vec2::new(9.0, -9.0);
-                painter.text(
-                    tp + Vec2::new(1.0, 1.0),
-                    Align2::LEFT_BOTTOM,
-                    &pm.name,
-                    crate::app::fonts::map_font(painter.ctx(), 13.0 * ms),
-                    Color32::BLACK,
-                );
-                painter.text(
-                    tp,
-                    Align2::LEFT_BOTTOM,
-                    &pm.name,
-                    crate::app::fonts::map_font(painter.ctx(), 13.0 * ms),
-                    Color32::WHITE,
-                );
+                self.places.icons.paint(painter, s, &pm.name, &pm.style, ms);
             }
         }
     }

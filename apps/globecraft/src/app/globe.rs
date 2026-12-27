@@ -625,7 +625,12 @@ impl App {
         self.compare_split(ui, &painter, rect);
         self.lidar_split(ui, &painter, rect);
         let credits = self.map_credits(lg, &display_basis, rect);
-        self.paint_credits(&controls, above, &credits);
+        self.paint_tour_dark(&controls, viewport);
+        let credited = self.paint_credits(&controls, above, &credits);
+        self.frame.margins.replace(vec![
+            credited,
+            globecraft_render::scale_bar::room(above, self.settings.map_scale),
+        ]);
         self.paint_poster(ui, viewport);
 
         self.globe_context_menu(ui, &resp, menu_suppressed);
@@ -1026,6 +1031,7 @@ impl App {
         );
         let frame = self.overlay_frame(painter, &display_basis, rect, display_cam.alt);
         let mut taken = LabelSpace::default();
+        taken.add(&self.frame.margins);
         taken.add(self.user_layers.markers());
         if let Some(geometry) = &live_geometry {
             // Place names keep their room even when the places of interest
@@ -1140,7 +1146,9 @@ impl App {
         world: globecraft_core::body::Body,
     ) {
         let frame = self.overlay_frame(painter, &display_basis, rect, display_cam.alt);
-        self.prepare_overlays(painter, frame, &LabelSpace::default());
+        let mut taken = LabelSpace::default();
+        taken.add(&self.frame.margins);
+        self.prepare_overlays(painter, frame, &taken);
         self.paint_world(painter, &display_basis, rect, world);
         self.draw_overlays(painter, &display_basis, rect);
         self.draw_tile_diagnostics(painter, &display_basis, rect);

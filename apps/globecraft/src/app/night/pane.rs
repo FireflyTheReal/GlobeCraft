@@ -3,7 +3,7 @@
 use super::draw::{outline, words};
 use super::facts::{Card, Told};
 use super::names::{BODIES, InSky, SUN, search};
-use super::sky_painter::{CRAFT, OBJECT, PICKED};
+use super::sky_painter::{CRAFT, OBJECT, PICKED, WANDERER, comet_sign};
 use super::whole;
 use super::{FIRST_LOOK, SkyMode};
 use crate::app::App;
@@ -219,6 +219,8 @@ impl App {
                 lang.text(super::facts::kind_key(one.kind)).to_owned()
             }
             InSky::Craft(_) => lang.text("night-satellite").to_owned(),
+            InSky::Small(designation) => globecraft_data::small_bodies::known(designation)
+                .map_or_else(String::new, |body| lang.text(body.sort()).to_owned()),
         }
     }
 
@@ -359,7 +361,7 @@ impl App {
         let lang = self.lang;
         ui.strong(lang.text("night-legend"));
         type Paint = fn(&egui::Painter, Rect);
-        let signs: [(Paint, &str); 7] = [
+        let signs: [(Paint, &str); 9] = [
             (
                 |painter, place| {
                     let at = place.center();
@@ -375,6 +377,16 @@ impl App {
                     painter.circle_filled(place.center(), 2.6, CRAFT);
                 },
                 "night-legend-craft",
+            ),
+            (
+                |painter, place| {
+                    painter.circle_filled(place.center(), 2.6, WANDERER);
+                },
+                "night-legend-asteroid",
+            ),
+            (
+                |painter, place| comet_sign(painter, place.center() + vec2(-6.0, 4.0)),
+                "night-legend-comet",
             ),
             (
                 |painter, place| {
@@ -454,6 +466,14 @@ fn outstanding(night: &SkyMode, lang: Lang) -> Vec<(InSky, String)> {
     let stations = (night.reckoner.craft.iter())
         .filter(|one| one.is_station && one.shows())
         .map(|one| (InSky::Craft(one.norad.clone()), one.name.clone()));
+    // The brightest comet and asteroid, if a glass shows them.
+    let brightest = |comet: bool| {
+        sky.wanderers
+            .iter()
+            .find(|one| one.comet == comet && one.at.z > 0.0)
+    };
+    let small = [true, false].into_iter().filter_map(brightest);
+    let small = small.map(|one| (InSky::Small(one.designation.clone()), one.name.clone()));
     let stars = (sky.stars.iter())
         .filter(|one| one.over > 0.0 && one.at.z > 0.0)
         .filter_map(|one| one.index)
@@ -463,7 +483,7 @@ fn outstanding(night: &SkyMode, lang: Lang) -> Vec<(InSky, String)> {
         let name = what.name(lang, &[]);
         (what, name)
     };
-    (stations.chain(bodies.map(named)))
+    (stations.chain(small).chain(bodies.map(named)))
         .chain(stars.map(named))
         .take(STANDS_OUT)
         .collect()

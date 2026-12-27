@@ -27,6 +27,8 @@ mod antarctica;
 mod articles;
 #[cfg(feature = "assistant")]
 mod assistant;
+#[cfg(feature = "assistant")]
+mod assistant_chats;
 mod borders;
 mod buildings;
 mod cache;
@@ -70,6 +72,7 @@ mod overlay_handles;
 mod overlays;
 mod panes;
 mod picked;
+mod place_icons;
 mod place_paths;
 mod places;
 mod point_cloud_coverage;
@@ -759,6 +762,7 @@ impl eframe::App for App {
             });
         let look = ui::theme::Look {
             increase_contrast: self.chrome.access.increase_contrast,
+            high_contrast: appearance.high_contrast,
             reduce_motion: self.reduce_motion(),
             accent: own.or(self.chrome.access.accent),
         };
