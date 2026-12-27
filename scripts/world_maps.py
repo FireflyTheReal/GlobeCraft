@@ -25,6 +25,14 @@ import moon_heights
 
 os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"] = str(1 << 40)
 AGENT = "GlobeCraft-build (+https://github.com/FireflyTheReal/GlobeCraft)"
+FAR_READING = {
+    "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+    "CPL_VSIL_CURL_CHUNK_SIZE": str(16 << 20),
+    "CPL_VSIL_CURL_CACHE_SIZE": str(64 << 20),
+    "GDAL_CACHEMAX": "256",
+    "GDAL_HTTP_MAX_RETRY": "8",
+    "GDAL_HTTP_RETRY_DELAY": "3",
+}
 USGS = "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/"
 SIDE = 512
 
@@ -409,6 +417,9 @@ def main():
     about = MAPS[ask.name]
     to = f"globecraft-{ask.name}.pmtiles"
     if "far" in about:
+        # Read a row of tiles at a time, in large pieces, asked anew when one fails.
+        for key, value in FAR_READING.items():
+            os.environ.setdefault(key, value)
         sheet = Sheet("/vsicurl/" + about["far"])
     elif "hips" in about:
         sheet = Cutouts(about["hips"], about["level"], ask.keep)
