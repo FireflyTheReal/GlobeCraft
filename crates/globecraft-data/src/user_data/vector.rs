@@ -559,6 +559,75 @@ impl VectorLayer {
     }
 }
 
+/// A layer handed out in pages is read to this many.
+const MAX_PAGES: usize = 30;
+
+/// Where the next page of an answer is: a `next` link of an OGC API or a STAC service on
+/// the same host, or an ArcGIS query asked to begin after the `read` features had.
+fn next_page(address: &str, answer: &serde_json::Value, read: usize) -> Option<String> {
+    let more = [answer, &answer["properties"]];
+    if (more.iter()).any(|place| place["exceededTransferLimit"] == true) {
+        let first = address.split("&resultOffset=").next()?;
+        return Some(format!("{first}&resultOffset={read}"));
+    }
+    let here = url::Url::parse(address).ok()?;
+    let links = answer["links"].as_array()?;
+    let next = links.iter().find(|link| {
+        // STAC asks some pages with a body, which is not sent here.
+        link["rel"] == "next" && link["method"].as_str().is_none_or(|method| method == "GET")
+    })?;
+    let next = here.join(next["href"].as_str()?).ok()?;
+    let same = next.scheme() == here.scheme() && next.host() == here.host();
+    (same && next != here).then(|| next.into())
+}
+
+/// `first` with the pages that follow it, as one collection of features.
+async fn pages(
+    client: &reqwest::Client,
+    address: &str,
+    first: Vec<u8>,
+) -> Result<Vec<u8>, crate::Error> {
+    // Most files are whole, and are not read twice.
+    let hints = [&b"exceededTransferLimit"[..], &b"\"next\""[..]];
+    if !hints
+        .iter()
+        .any(|hint| first.windows(hint.len()).any(|part| part == *hint))
+    {
+        return Ok(first);
+    }
+    let Ok(mut whole) = serde_json::from_slice::<serde_json::Value>(&first) else {
+        return Ok(first);
+    };
+    let (mut address, mut size) = (address.to_owned(), first.len() as u64);
+    let mut read = whole["features"].as_array().map_or(0, Vec::len);
+    let mut next = next_page(&address, &whole, read);
+    for _ in 1..MAX_PAGES {
+        let Some(asked) = next.filter(|_| read > 0) else {
+            break;
+        };
+        address = asked;
+        let page = crate::http::body(client.get(&address), MAX_BYTES + 1).await?;
+        size += page.len() as u64;
+        let mut page: serde_json::Value = serde_json::from_slice(&page)?;
+        let more = std::mem::take(&mut page["features"]);
+        let serde_json::Value::Array(more) = more else {
+            break;
+        };
+        read += more.len();
+        next = (!more.is_empty())
+            .then(|| next_page(&address, &page, read))
+            .flatten();
+        if let Some(features) = whole["features"].as_array_mut() {
+            features.extend(more);
+        }
+        if size > MAX_BYTES {
+            crate::log_line!("a layer of features ends after {read}: it is too large");
+            break;
+        }
+    }
+    Ok(serde_json::to_vec(&whole)?)
+}
+
 /// Reads and parses a file or URL.
 pub async fn load(
     location: String,
@@ -570,9 +639,14 @@ pub async fn load(
     let bytes = if super::is_url(&location) {
         let client = crate::http::client(crate::http::Policy::UserData)?;
         let address = crate::keys::fill(&location)?;
-        crate::http::body(client.get(&address), MAX_BYTES + 1)
+        let first = crate::http::body(client.get(&address), MAX_BYTES + 1)
             .await
-            .map_err(crate::keys::redact_error)?
+            .map_err(crate::keys::redact_error)?;
+        if format == FeatureFormat::GeoJson {
+            pages(&client, &address, first).await?
+        } else {
+            first
+        }
     } else {
         crate::cpu::run(crate::cpu::Service::Files, move || {
             use std::io::Read;
@@ -599,6 +673,31 @@ pub async fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_page_is_found_on_the_same_host_only() {
+        let address = "https://a.example/items?limit=2";
+        let linked = |href: &str| {
+            serde_json::json!({"links": [{"rel": "self", "href": address},
+                {"rel": "next", "href": href}]})
+        };
+        assert_eq!(
+            next_page(address, &linked("/items?limit=2&offset=2"), 2).as_deref(),
+            Some("https://a.example/items?limit=2&offset=2")
+        );
+        assert_eq!(
+            next_page(address, &linked("https://b.example/items"), 2),
+            None
+        );
+        assert_eq!(next_page(address, &linked(address), 2), None);
+        let query = "https://a.example/FeatureServer/0/query?f=geojson&resultOffset=2000";
+        let more = serde_json::json!({"properties": {"exceededTransferLimit": true}});
+        assert_eq!(
+            next_page(query, &more, 4000).as_deref(),
+            Some("https://a.example/FeatureServer/0/query?f=geojson&resultOffset=4000")
+        );
+        assert_eq!(next_page(query, &serde_json::json!({}), 4000), None);
+    }
 
     #[test]
     fn geojson_gives_named_points_lines_and_area_outlines() {

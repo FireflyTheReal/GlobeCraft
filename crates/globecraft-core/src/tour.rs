@@ -1,7 +1,7 @@
 //! Tours (E2): views to glide between, with pauses, and the app's time riding along.
 //! Recorded from the user's own moves, kept in Places as KML `gx:Tour`, played back
 //! frame by frame (`TourPlayer::advance`), independent of UI timing and input.
-use crate::{camera::Cam, earth_model::EarthModel, flight::Flight, math::wrap_lon};
+use crate::{body::Body, camera::Cam, earth_model::EarthModel, flight::Flight, math::wrap_lon};
 use glam::DVec3;
 
 /// A recorded flight is never shorter or longer than this (seconds).
@@ -17,11 +17,70 @@ const FIRST_FLY_SECS: f64 = 2.0;
 pub const ADDED_FLY_SECS: f64 = 3.0;
 pub const ADDED_WAIT_SECS: f64 = 1.0;
 
+/// A view of the solar system from outside: what it looks at (`sun`, `mars`, `io`,
+/// `small:433`), from which side (degrees along and over the ecliptic) and how far (au).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpaceCam {
+    pub center: String,
+    pub along: f64,
+    pub over: f64,
+    pub distance_au: f64,
+}
+
+/// Where a view is: on the globe of a world, or in the solar system.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scene {
+    World(Body),
+    Space(SpaceCam),
+}
+
+impl Scene {
+    /// In one word, as kept with a pre-rendered tour and in KML: `mars`, or
+    /// `space/io/120.5/-14/0.02`.
+    pub fn code(&self) -> String {
+        match self {
+            Self::World(body) => body.code().into(),
+            Self::Space(cam) => format!(
+                "space/{}/{}/{}/{}",
+                cam.center, cam.along, cam.over, cam.distance_au
+            ),
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        let Some(space) = code.strip_prefix("space/") else {
+            return Body::from_code(code).map(Self::World);
+        };
+        // A comet's name may hold a stroke (`C/2023 A3`): the numbers are last.
+        let mut parts = space.rsplitn(4, '/');
+        let mut number = || {
+            let value: f64 = parts.next()?.parse().ok()?;
+            value.is_finite().then_some(value)
+        };
+        let (distance_au, over, along) = (number()?, number()?, number()?);
+        (distance_au > 0.0).then_some(())?;
+        Some(Self::Space(SpaceCam {
+            center: parts.next()?.to_owned(),
+            along,
+            over,
+            distance_au,
+        }))
+    }
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self::World(Body::Earth)
+    }
+}
+
 /// One stop: the view, the app's time there (`None`: the time is left as it is),
 /// the flight to it and the pause once there.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TourStop {
+    /// The view on the world's globe; in the solar system the one kept beside it.
     pub cam: Cam,
+    pub scene: Scene,
     pub time: Option<f64>,
     pub fly_secs: f64,
     pub wait_secs: f64,
@@ -66,12 +125,18 @@ impl Tour {
 
     /// Adds the view `cam` at `time` as a stop after stop `after` (0: first; `None`:
     /// last), with the default flight and pause. Its number.
-    pub fn add_stop(&mut self, after: Option<usize>, cam: Cam, time: Option<f64>) -> usize {
+    pub fn add_stop(
+        &mut self,
+        after: Option<usize>,
+        (cam, scene): (Cam, Scene),
+        time: Option<f64>,
+    ) -> usize {
         let index = after.unwrap_or(self.stops.len()).min(self.stops.len());
         self.stops.insert(
             index,
             TourStop {
                 cam,
+                scene,
                 time,
                 fly_secs: ADDED_FLY_SECS,
                 wait_secs: ADDED_WAIT_SECS,
@@ -81,9 +146,14 @@ impl Tour {
     }
 
     /// Stop `number` shows `cam` at `time` from now on; its flight and pause stay.
-    pub fn set_view(&mut self, number: usize, cam: Cam, time: Option<f64>) -> Result<(), String> {
+    pub fn set_view(
+        &mut self,
+        number: usize,
+        (cam, scene): (Cam, Scene),
+        time: Option<f64>,
+    ) -> Result<(), String> {
         let stop = self.stop_mut(number)?;
-        (stop.cam, stop.time) = (cam, time);
+        (stop.cam, stop.scene, stop.time) = (cam, scene, time);
         Ok(())
     }
 
@@ -140,7 +210,8 @@ pub fn glides(from: &Cam, to: &Cam, model: EarthModel) -> bool {
 /// then its pause. Near legs glide: straight where the view keeps its direction,
 /// along a curve where it turns, through stops without a pause at speed; far ones
 /// climb over. The time moves from where it was to each stop's time along the way, so
-/// the sun and the dated layers follow.
+/// the sun and the dated layers follow. Between two worlds the view rises, goes dark
+/// and comes down again.
 pub struct TourPlayer {
     stops: Vec<TourStop>,
     /// Per stop, the velocity it is flown through at (unit sphere per second); `None`
@@ -165,6 +236,95 @@ struct Leg {
 enum Path {
     Climb(Flight),
     Glide(Glide),
+    Space { from: SpaceCam, to: SpaceCam },
+    Change(Box<Change>),
+}
+
+/// What a tour shows in one frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub cam: Cam,
+    pub scene: Scene,
+    pub time: f64,
+    /// Between two things in the solar system: the one left, and how far the view has
+    /// come to the scene's own (0 to 1).
+    pub leaving: Option<(String, f64)>,
+    /// How dark the picture is while the world changes, 0 to 1.
+    pub dark: f32,
+}
+
+impl Shown {
+    fn at(stop: &TourStop, time: f64) -> Self {
+        Self {
+            cam: stop.cam,
+            scene: stop.scene.clone(),
+            time: stop.time.unwrap_or(time),
+            leaving: None,
+            dark: 0.0,
+        }
+    }
+}
+
+/// A leg to another world, or to or from the solar system.
+struct Change {
+    from: (Cam, Scene),
+    to: (Cam, Scene),
+}
+
+/// A globe is left for another world, and come to, from at least this far out (km): all
+/// of it is in view.
+const WHOLE_GLOBE_KM: f64 = 11_500.0;
+/// The share of the leg on either side of its middle in which the picture goes dark.
+const DARKENS_FOR: f64 = 0.14;
+/// How much nearer the solar system view comes to what it leaves, and starts from what
+/// it comes to.
+const SPACE_NEARER: f64 = 0.45;
+
+impl Change {
+    fn view(&self, s: f64) -> Shown {
+        let s = s.clamp(0.0, 1.0);
+        // Out of the first in the first half, into the second in the other.
+        let (side, near) = if s < 0.5 {
+            (&self.from, 1.0 - 2.0 * s)
+        } else {
+            (&self.to, 2.0 * s - 1.0)
+        };
+        let near = near * near * (3.0 - 2.0 * near);
+        let (mut cam, mut scene) = side.clone();
+        match &mut scene {
+            Scene::World(_) => {
+                let out = cam.alt.max(WHOLE_GLOBE_KM);
+                cam.alt = (out.ln() + (cam.alt.ln() - out.ln()) * near).exp();
+                cam.tilt *= near;
+                cam.look_up *= near;
+            }
+            Scene::Space(space) => space.distance_au *= SPACE_NEARER.powf(1.0 - near),
+        }
+        Shown {
+            cam,
+            scene,
+            time: 0.0,
+            leaving: None,
+            dark: (1.0 - (s - 0.5).abs() / DARKENS_FOR).clamp(0.0, 1.0) as f32,
+        }
+    }
+}
+
+/// The solar system view from `from` to `to`, `u` of the way.
+fn space_between(from: &SpaceCam, to: &SpaceCam, cam: Cam, u: f64) -> Shown {
+    let round = wrap_lon(to.along - from.along);
+    Shown {
+        cam,
+        scene: Scene::Space(SpaceCam {
+            center: to.center.clone(),
+            along: (from.along + round * u).rem_euclid(360.0),
+            over: from.over + (to.over - from.over) * u,
+            distance_au: from.distance_au * (to.distance_au / from.distance_au).powf(u),
+        }),
+        time: 0.0,
+        leaving: (from.center != to.center).then(|| (from.center.clone(), u)),
+        dark: 0.0,
+    }
 }
 
 /// A leg near the ground: the place along a cubic between the two places with the
@@ -262,6 +422,9 @@ impl TourPlayer {
                 };
                 let stop = &stops[k];
                 if stop.wait_secs >= PASS_THROUGH_WAIT_SECS
+                    || !matches!(stop.scene, Scene::World(_))
+                    || previous.scene != stop.scene
+                    || next.scene != stop.scene
                     || !glides(&previous.cam, &stop.cam, model)
                     || !glides(&stop.cam, &next.cam, model)
                 {
@@ -296,8 +459,24 @@ impl TourPlayer {
         }
     }
 
-    fn leg_to(&self, cam: Cam, stop: &TourStop, time: f64) -> Leg {
-        let path = if glides(&cam, &stop.cam, self.model) {
+    fn leg_to(&self, (cam, scene): (Cam, Scene), stop: &TourStop, time: f64) -> Leg {
+        let path = if scene != stop.scene {
+            match (scene, &stop.scene) {
+                (Scene::Space(from), Scene::Space(to)) => Path::Space {
+                    from,
+                    to: to.clone(),
+                },
+                (scene, to) => Path::Change(Box::new(Change {
+                    from: (cam, scene),
+                    to: (stop.cam, to.clone()),
+                })),
+            }
+        } else if let Scene::Space(to) = &stop.scene {
+            Path::Space {
+                from: to.clone(),
+                to: to.clone(),
+            }
+        } else if glides(&cam, &stop.cam, self.model) {
             let (p0, p1) = (place(&cam), place(&stop.cam));
             let chord = p1 - p0;
             let length = chord.length();
@@ -337,16 +516,16 @@ impl TourPlayer {
         }
     }
 
-    /// The view and time after `dt` more seconds, from `cam` and `time` now; `None`
-    /// once the last pause is over.
-    pub fn advance(&mut self, dt: f64, cam: Cam, time: f64) -> Option<(Cam, f64)> {
+    /// What is shown after `dt` more seconds, from `view` and `time` now; `None` once
+    /// the last pause is over.
+    pub fn advance(&mut self, dt: f64, view: (Cam, Scene), time: f64) -> Option<Shown> {
         let mut dt = dt;
         loop {
-            let stop = *self.stops.get(self.index)?;
+            let stop = self.stops.get(self.index)?.clone();
             if let Some(left) = self.waiting {
                 if left > dt {
                     self.waiting = Some(left - dt);
-                    return Some((stop.cam, stop.time.unwrap_or(time)));
+                    return Some(Shown::at(&stop, time));
                 }
                 dt -= left;
                 self.waiting = None;
@@ -357,29 +536,43 @@ impl TourPlayer {
                 // Flown through the last stop: the leg starts there, not at the frame
                 // shown before it.
                 let from = match (self.carried, self.index.checked_sub(1)) {
-                    (Some(_), Some(previous)) => self.stops[previous].cam,
-                    _ => cam,
+                    (Some(_), Some(previous)) => {
+                        let previous = &self.stops[previous];
+                        (previous.cam, previous.scene.clone())
+                    }
+                    _ => view.clone(),
                 };
                 let leg = self.leg_to(from, &stop, time);
                 self.leg = Some(leg);
             }
             let leg = self.leg.as_mut().expect("leg");
             leg.elapsed += dt;
-            let (view, progress, finished) = match &mut leg.path {
+            let on_globe = |cam| Shown {
+                cam,
+                ..Shown::at(&stop, time)
+            };
+            let part = (leg.elapsed / leg.secs).min(1.0);
+            let eased = part * part * (3.0 - 2.0 * part);
+            let ended = leg.elapsed >= leg.secs;
+            let (shown, progress, finished) = match &mut leg.path {
                 Path::Climb(flight) => {
                     let view = flight.advance(dt);
-                    (view, flight.progress(), flight.is_finished())
+                    (on_globe(view), flight.progress(), flight.is_finished())
                 }
                 Path::Glide(glide) => {
                     let u = glide.along(leg.elapsed / leg.secs);
-                    (glide.view(u), u, leg.elapsed >= leg.secs)
+                    (on_globe(glide.view(u)), u, ended)
                 }
+                Path::Space { from, to } => {
+                    (space_between(from, to, stop.cam, eased), eased, ended)
+                }
+                Path::Change(change) => (change.view(part), eased, ended),
             };
             let time = stop
                 .time
                 .map_or(time, |to| leg.from_time + (to - leg.from_time) * progress);
             if !finished {
-                return Some((view, time));
+                return Some(Shown { time, ..shown });
             }
             let leftover = (leg.elapsed - leg.secs).max(0.0);
             let glided = matches!(leg.path, Path::Glide(_));
@@ -400,7 +593,7 @@ impl TourPlayer {
             }
             // Arrived: this frame shows the stop; the pause starts with the next.
             self.waiting = Some(stop.wait_secs);
-            return Some((stop.cam, stop.time.unwrap_or(time)));
+            return Some(Shown::at(&stop, time));
         }
     }
 
@@ -415,7 +608,7 @@ impl TourPlayer {
 /// `RECORD_REST_SECS` after moving (or where the app's time was moved), with the time
 /// it took to get there and the pause before it moved on.
 pub struct TourRecorder {
-    last: (Cam, Option<f64>),
+    last: (Cam, Scene, Option<f64>),
     /// When the view last changed (seconds since the recording started).
     changed_at: f64,
     /// When it started moving after the last stop.
@@ -426,16 +619,16 @@ pub struct TourRecorder {
 }
 
 /// A stop a recording kept, and how long the view rested at the one before it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct KeptStop {
     pub wait_before_secs: f64,
     pub stop: TourStop,
 }
 
 impl TourRecorder {
-    pub fn new(cam: Cam, time: Option<f64>) -> Self {
+    pub fn new((cam, scene): (Cam, Scene), time: Option<f64>) -> Self {
         Self {
-            last: (cam, time),
+            last: (cam, scene, time),
             changed_at: 0.0,
             moving_since: None,
             kept_at: 0.0,
@@ -444,9 +637,10 @@ impl TourRecorder {
     }
 
     /// The stop a recording starts with: its view, flown to from anywhere.
-    pub fn first_stop(cam: Cam, time: Option<f64>) -> TourStop {
+    pub fn first_stop((cam, scene): (Cam, Scene), time: Option<f64>) -> TourStop {
         TourStop {
             cam,
+            scene,
             time,
             fly_secs: FIRST_FLY_SECS,
             wait_secs: 0.0,
@@ -455,10 +649,16 @@ impl TourRecorder {
 
     /// One frame `dt` seconds after the last, with the view and the app's time now
     /// (`None` while it is the real time). The stop kept, if the view came to rest.
-    pub fn step(&mut self, dt: f64, cam: Cam, time: Option<f64>) -> Option<KeptStop> {
+    pub fn step(
+        &mut self,
+        dt: f64,
+        (cam, scene): (Cam, Scene),
+        time: Option<f64>,
+    ) -> Option<KeptStop> {
         self.clock += dt;
-        if (cam, time) != self.last {
-            self.last = (cam, time);
+        let now = (cam, scene, time);
+        if now != self.last {
+            self.last = now;
             self.changed_at = self.clock;
             self.moving_since.get_or_insert(self.clock - dt);
             return None;
@@ -471,6 +671,7 @@ impl TourRecorder {
             wait_before_secs: (started - self.kept_at).clamp(0.0, MAX_WAIT_SECS),
             stop: TourStop {
                 cam,
+                scene: now.1,
                 time,
                 fly_secs: (self.changed_at - started).clamp(MIN_FLY_SECS, MAX_FLY_SECS),
                 wait_secs: 0.0,
@@ -495,22 +696,26 @@ mod tests {
             desc: String::new(),
             stops: Vec::new(),
         };
-        assert_eq!(tour.add_stop(None, cam(1.0, 0.0, 100.0), None), 1);
-        assert_eq!(tour.add_stop(None, cam(3.0, 0.0, 100.0), Some(5.0)), 2);
-        assert_eq!(tour.add_stop(Some(1), cam(2.0, 0.0, 100.0), None), 2);
-        assert_eq!(tour.add_stop(Some(0), cam(0.0, 0.0, 100.0), None), 1);
+        assert_eq!(tour.add_stop(None, earth(cam(1.0, 0.0, 100.0)), None), 1);
+        assert_eq!(
+            tour.add_stop(None, earth(cam(3.0, 0.0, 100.0)), Some(5.0)),
+            2
+        );
+        assert_eq!(tour.add_stop(Some(1), earth(cam(2.0, 0.0, 100.0)), None), 2);
+        assert_eq!(tour.add_stop(Some(0), earth(cam(0.0, 0.0, 100.0)), None), 1);
         let lats = |t: &Tour| t.stops.iter().map(|s| s.cam.lat).collect::<Vec<_>>();
         assert_eq!(lats(&tour), [0.0, 1.0, 2.0, 3.0]);
         assert_eq!(tour.stops[3].time, Some(5.0));
         assert_eq!(tour.stops[0].fly_secs, ADDED_FLY_SECS);
-        tour.set_view(2, cam(1.5, 0.0, 50.0), Some(9.0)).unwrap();
+        tour.set_view(2, earth(cam(1.5, 0.0, 50.0)), Some(9.0))
+            .unwrap();
         assert_eq!(
             (tour.stops[1].cam.lat, tour.stops[1].time),
             (1.5, Some(9.0))
         );
-        let timed = *tour.set_timing(2, Some(100.0), Some(-1.0)).unwrap();
+        let timed = tour.set_timing(2, Some(100.0), Some(-1.0)).unwrap();
         assert_eq!((timed.fly_secs, timed.wait_secs), (MAX_FLY_SECS, 0.0));
-        let timed = *tour.set_timing(2, None, Some(4.0)).unwrap();
+        let timed = tour.set_timing(2, None, Some(4.0)).unwrap();
         assert_eq!((timed.fly_secs, timed.wait_secs), (MAX_FLY_SECS, 4.0));
         assert_eq!(tour.move_stop(1, 9).unwrap(), 4);
         assert_eq!(lats(&tour), [1.5, 2.0, 3.0, 0.0]);
@@ -518,10 +723,15 @@ mod tests {
         assert_eq!(tour.remove_stop(2).unwrap().cam.lat, 1.5);
         assert_eq!(lats(&tour), [0.0, 2.0, 3.0]);
         assert!(
-            tour.remove_stop(0).is_err() && tour.set_view(4, cam(0.0, 0.0, 1.0), None).is_err()
+            tour.remove_stop(0).is_err()
+                && tour.set_view(4, earth(cam(0.0, 0.0, 1.0)), None).is_err()
         );
         assert!(tour.move_stop(5, 1).is_err());
         assert_eq!(tour.stops.len(), 3);
+    }
+
+    fn earth(cam: Cam) -> (Cam, Scene) {
+        (cam, Scene::default())
     }
 
     fn cam(lat: f64, lon: f64, alt: f64) -> Cam {
@@ -538,28 +748,29 @@ mod tests {
     #[test]
     fn a_recording_keeps_each_view_rested_at_with_its_flight_and_pause() {
         let start = cam(50.0, 11.0, 500.0);
-        let mut recorder = TourRecorder::new(start, None);
-        let mut stops = vec![TourRecorder::first_stop(start, None)];
+        let mut recorder = TourRecorder::new(earth(start), None);
+        let mut stops = vec![TourRecorder::first_stop(earth(start), None)];
         let mut keep = |kept: Option<KeptStop>| {
-            if let Some(kept) = kept {
-                stops.last_mut().unwrap().wait_secs = kept.wait_before_secs;
-                stops.push(kept.stop);
-            }
-            kept.is_some()
+            let Some(kept) = kept else {
+                return false;
+            };
+            stops.last_mut().unwrap().wait_secs = kept.wait_before_secs;
+            stops.push(kept.stop);
+            true
         };
         let frame = 0.1;
         // Rest 1 s, move for 2 s, rest 1 s.
         for _ in 0..10 {
-            assert!(!keep(recorder.step(frame, start, None)));
+            assert!(!keep(recorder.step(frame, earth(start), None)));
         }
         let mut kept = 0;
         for step in 1..=20 {
             let view = cam(50.0 + f64::from(step) * 0.1, 11.0, 500.0);
-            kept += u32::from(keep(recorder.step(frame, view, None)));
+            kept += u32::from(keep(recorder.step(frame, earth(view), None)));
         }
         let end = cam(52.0, 11.0, 500.0);
         for _ in 0..10 {
-            kept += u32::from(keep(recorder.step(frame, end, Some(1_000.0))));
+            kept += u32::from(keep(recorder.step(frame, earth(end), Some(1_000.0))));
         }
         assert_eq!(
             kept, 1,
@@ -586,6 +797,7 @@ mod tests {
                 tilt: 60.0,
                 ..cam(lat, lon, alt)
             },
+            scene: Scene::default(),
             time: None,
             fly_secs: 2.0,
             wait_secs,
@@ -602,8 +814,8 @@ mod tests {
         let mut player = TourPlayer::from_stop(&tour, EarthModel::PerfectSphere, from);
         let mut view = tour.stops[from.saturating_sub(1)].cam;
         let mut seen = Vec::new();
-        while let Some((next, _)) = player.advance(0.02, view, 0.0) {
-            view = next;
+        while let Some(next) = player.advance(0.02, earth(view), 0.0) {
+            view = next.cam;
             seen.push(view);
         }
         seen
@@ -711,12 +923,14 @@ mod tests {
             stops: vec![
                 TourStop {
                     cam: cam(50.0, 11.0, 500.0),
+                    scene: Scene::default(),
                     time: Some(0.0),
                     fly_secs: 1.0,
                     wait_secs: 1.0,
                 },
                 TourStop {
                     cam: cam(52.0, 13.0, 300.0),
+                    scene: Scene::default(),
                     time: Some(3_600.0),
                     fly_secs: 2.0,
                     wait_secs: 0.5,
@@ -728,8 +942,8 @@ mod tests {
         let (mut view, mut time) = (cam(0.0, 0.0, 10_000.0), 100.0);
         let mut seen = Vec::new();
         let mut elapsed = 0.0_f64;
-        while let Some((next, at)) = player.advance(0.05, view, time) {
-            (view, time) = (next, at);
+        while let Some(next) = player.advance(0.05, earth(view), time) {
+            (view, time) = (next.cam, next.time);
             elapsed += 0.05;
             seen.push((elapsed, player.stop_index(), time));
         }
@@ -748,5 +962,96 @@ mod tests {
             .filter(|(at, ..)| (1.1..1.9).contains(at))
             .collect();
         assert!(pause.iter().all(|(_, index, at)| *index == 0 && *at == 0.0));
+    }
+
+    #[test]
+    fn a_scene_is_told_in_one_word_and_read_back() {
+        let comet = Scene::Space(SpaceCam {
+            center: "small:C/2023 A3".into(),
+            along: 12.5,
+            over: -3.0,
+            distance_au: 2e-7,
+        });
+        for scene in [Scene::default(), Scene::World(Body::Titan), comet] {
+            assert_eq!(Scene::from_code(&scene.code()), Some(scene));
+        }
+        for wrong in [
+            "",
+            "nowhere",
+            "space/sun",
+            "space/sun/1/2/x",
+            "space/sun/1/2/0",
+        ] {
+            assert_eq!(Scene::from_code(wrong), None, "{wrong}");
+        }
+    }
+
+    /// From the Alps into the solar system, on to Mars, down to its ground and home.
+    #[test]
+    fn a_tour_goes_from_world_to_world_and_through_space() {
+        let space = |center: &str, along, distance_au| {
+            Scene::Space(SpaceCam {
+                center: center.into(),
+                along,
+                over: 10.0,
+                distance_au,
+            })
+        };
+        let at = |scene, cam| TourStop {
+            cam,
+            scene,
+            time: None,
+            fly_secs: 2.0,
+            wait_secs: 0.2,
+        };
+        let low = cam(46.0, 7.7, 5.0);
+        let tour = Tour {
+            name: "T".into(),
+            desc: String::new(),
+            stops: vec![
+                at(Scene::default(), low),
+                at(space("earth", 350.0, 0.01), low),
+                at(space("mars", 10.0, 0.0001), low),
+                at(Scene::World(Body::Mars), cam(-4.0, 137.0, 20.0)),
+                at(Scene::default(), low),
+            ],
+        };
+        let mut player = TourPlayer::from_stop(&tour, EarthModel::Wgs84, 1);
+        let mut now = earth(low);
+        let mut seen: Vec<Shown> = Vec::new();
+        while let Some(shown) = player.advance(0.02, now.clone(), 0.0) {
+            // Nothing changes its world in the light.
+            if let Some(before) = seen.last()
+                && std::mem::discriminant(&before.scene) != std::mem::discriminant(&shown.scene)
+            {
+                assert!(before.dark > 0.85 && shown.dark > 0.85, "{}", shown.dark);
+            }
+            now = (shown.cam, shown.scene.clone());
+            seen.push(shown);
+        }
+        // The camera went out before it left, and came down on Mars.
+        assert!(
+            seen.iter()
+                .any(|s| s.scene == Scene::default() && s.cam.alt > 10_000.0)
+        );
+        let on_mars: Vec<_> = (seen.iter())
+            .filter(|s| s.scene == Scene::World(Body::Mars))
+            .collect();
+        assert!(on_mars[0].cam.alt > 10_000.0);
+        assert!(
+            on_mars
+                .iter()
+                .any(|s| (s.cam.alt - 20.0).abs() < 1e-6 && s.dark == 0.0)
+        );
+        // From the Earth to Mars the shorter way round, both named on the way.
+        let between: Vec<_> = seen.iter().filter(|s| s.leaving.is_some()).collect();
+        assert!(between.len() > 80);
+        for shown in between {
+            let Scene::Space(cam) = &shown.scene else {
+                panic!()
+            };
+            assert!(cam.center == "mars" && !(20.0..340.0).contains(&cam.along));
+        }
+        assert_eq!(seen.last().unwrap().cam, low);
     }
 }

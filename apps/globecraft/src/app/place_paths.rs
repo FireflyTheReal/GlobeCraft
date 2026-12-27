@@ -5,7 +5,7 @@ use super::App;
 use eframe::egui::{self, Color32, Mesh, Painter, Rect, Stroke};
 use globecraft_core::camera::Basis;
 use globecraft_core::commands::params::PlaceStyle;
-use globecraft_core::placemark::{GroundOverlay, PathStyle, PlaceItem, PlaceNode, PlacePath};
+use globecraft_core::placemark::{GroundOverlay, MarkerStyle, PlaceItem, PlaceNode, PlacePath};
 use globecraft_render::overlays::Ground;
 use serde_json::{Value, json};
 
@@ -63,11 +63,9 @@ pub(super) fn path_view(path: &PlacePath) -> Option<(f64, f64, f64)> {
 /// polygon of its corners.
 pub(super) fn overlay_view(overlay: &GroundOverlay) -> Option<(f64, f64, f64)> {
     path_view(&PlacePath {
-        name: String::new(),
-        desc: String::new(),
         points: overlay.corners.to_vec(),
         closed: true,
-        style: Default::default(),
+        ..Default::default()
     })
 }
 
@@ -103,6 +101,7 @@ impl App {
             }) = self.places.items.find_mut(id)
         {
             path.points = drawn[0].clone();
+            path.times.clear();
             path.closed = polygon;
             if let Some(name) = name.filter(|name| !name.is_empty()) {
                 path.name = name;
@@ -144,8 +143,9 @@ impl App {
                 desc: String::new(),
                 points,
                 closed: polygon,
-                style: PathStyle::default(),
-            });
+                ..Default::default()
+            })
+            .on(self.explorer.active);
             self.places.selection = Some(node.id());
             self.places.items.insert(parent, node);
             names.push(name);
@@ -241,6 +241,9 @@ impl App {
                 }),
             ) => {
                 if points.len() >= 2 && (path.points != points || path.closed != closed) {
+                    if path.points.len() != points.len() || closed {
+                        path.times.clear();
+                    }
                     path.points = points;
                     path.closed = closed;
                 }
@@ -262,10 +265,25 @@ impl App {
         }
     }
 
-    /// `places.style`: a path's line colour and width, a polygon's fill and a picture
-    /// on the ground's opacity.
+    /// The place `places.style` is about: anything but a folder and a tour.
+    fn styled_id(&self, name: Option<&str>) -> Result<u64, String> {
+        let is_marker = |node: &PlaceNode| matches!(node.item, PlaceItem::Marker(_));
+        let node = match name.filter(|name| !name.is_empty()) {
+            Some(name) => self.places.items.find_by_name(name),
+            None => (self.places.selection).and_then(|id| self.places.items.find(id)),
+        };
+        match node.filter(|node| is_marker(node)) {
+            Some(node) => Ok(node.id()),
+            None => self.path_id(name),
+        }
+    }
+
+    /// `places.style`: a placemark's icon, colours and sizes, a path's line colour and
+    /// width, a polygon's fill and a picture on the ground's opacity.
     pub(super) fn style_path(&mut self, p: PlaceStyle) -> Result<Value, String> {
-        let id = self.path_id(p.name.as_deref())?;
+        let id = self.styled_id(p.name.as_deref())?;
+        let [color, label] = [&p.color, &p.label].map(|c| c.as_deref().map(parse_hex_rgba));
+        let (color, label) = (color.transpose()?, label.transpose()?);
         let line = p.line.as_deref().map(parse_hex_rgba).transpose()?;
         let fill = p.fill.as_deref().map(parse_hex_rgba).transpose()?;
         let path = match self.places.items.find_mut(id).map(|node| &mut node.item) {
@@ -276,7 +294,26 @@ impl App {
                 }
                 return Ok(json!({"name": overlay.name, "opacity": overlay.opacity}));
             }
-            _ => return Err("select a path or polygon in Places first".into()),
+            Some(PlaceItem::Marker(pm)) => {
+                let style = &mut pm.style;
+                style.color = color.or(style.color);
+                style.label = label.unwrap_or(style.label);
+                let size = |size: f64| (size as f32).clamp(0.0, MarkerStyle::MAX_SCALE);
+                style.scale = p.scale.map_or(style.scale, size);
+                style.label_scale = p.label_scale.map_or(style.label_scale, size);
+                if let Some(icon) = p.icon {
+                    style.icon = Some(icon.trim().to_owned()).filter(|icon| !icon.is_empty());
+                }
+                return Ok(json!({
+                    "name": pm.name,
+                    "color": style.color.map(hex_rgba),
+                    "scale": style.scale,
+                    "icon": style.icon,
+                    "label": hex_rgba(style.label),
+                    "label_scale": style.label_scale,
+                }));
+            }
+            _ => return Err("select a place in Places first".into()),
         };
         let style = &mut path.style;
         if let Some(line) = line {
@@ -312,16 +349,19 @@ impl App {
                 rect,
             )
         };
-        for (id, path) in self.places.items.paths(true) {
+        let shown = self.scene_unix();
+        for (id, path) in self.places.items.paths_on(self.explorer.active) {
             if self.places.editing == Some(id) {
                 continue;
             }
             let [r, g, b, a] = path.style.fill;
             if path.is_polygon() && a > 0 {
                 let fill = Color32::from_rgba_unmultiplied(r, g, b, a);
-                let screen: Vec<_> = path.points.iter().map(|&p| on_screen(p)).collect();
+                let screen: Vec<_> = (path.points.iter().chain(path.holes.iter().flatten()))
+                    .map(|&p| on_screen(p))
+                    .collect();
                 let mut mesh = Mesh::default();
-                for triangle in globecraft_data::kml::fill_triangles(&path.points) {
+                for triangle in globecraft_data::kml::fill_triangles(&path.points, &path.holes) {
                     let corners = triangle.map(|index| screen[index]);
                     if let [Some(a), Some(b), Some(c)] = corners {
                         let base = mesh.vertices.len() as u32;
@@ -343,12 +383,21 @@ impl App {
                 path.style.width_points,
                 Color32::from_rgba_unmultiplied(r, g, b, a),
             );
-            for leg in
-                globecraft_render::overlays::ruler::project_legs(basis, rect, &path.legs(), ground)
+            let mut legs = path.legs();
+            legs.extend(path.hole_legs());
+            for leg in globecraft_render::overlays::ruler::project_legs(basis, rect, &legs, ground)
             {
                 for segment in leg.segments {
                     painter.line_segment(segment, stroke);
                 }
+            }
+            // A recorded track's place at the time shown.
+            if let Some(at) = path.place_at(shown).and_then(on_screen) {
+                let style = MarkerStyle {
+                    color: Some([r, g, b, 255]),
+                    ..Default::default()
+                };
+                (self.places.icons).paint(painter, at, &path.name, &style, self.settings.map_scale);
             }
         }
     }
@@ -371,11 +420,8 @@ mod tests {
     #[test]
     fn a_path_is_shown_from_above_its_larger_side() {
         let path = |points: Vec<(f64, f64)>| PlacePath {
-            name: String::new(),
-            desc: String::new(),
             points,
-            closed: false,
-            style: PathStyle::default(),
+            ..Default::default()
         };
         let (lat, lon, km) = path_view(&path(vec![(0.0, 0.0), (0.0, 1.0)])).unwrap();
         assert_eq!((lat, lon), (0.0, 0.5));

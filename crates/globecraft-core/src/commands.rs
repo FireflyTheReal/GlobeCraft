@@ -395,7 +395,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "symbology",
         Explore,
         View,
-        r#"{"type":"object","properties":{"name":{"type":"string","description":"Path, polygon or picture on the ground name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"},"opacity":{"type":"number","description":"A picture on the ground's opacity, 0..1"}}}"#
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark, path, polygon or picture on the ground name (case-insensitive); omit for the selected place"},"line":{"type":"string","description":"Line colour, #rrggbb or #rrggbbaa"},"width":{"type":"number","description":"Line width in points, 0..32"},"fill":{"type":"string","description":"A polygon's fill colour, #rrggbb or #rrggbbaa"},"opacity":{"type":"number","description":"A picture on the ground's opacity, 0..1"},"color":{"type":"string","description":"A placemark's colour, #rrggbb or #rrggbbaa"},"scale":{"type":"number","description":"A placemark's size, 0..8 (1 as usual)"},"icon":{"type":"string","description":"A placemark's icon: a picture file or web address; empty for a dot"},"label":{"type":"string","description":"The colour of a placemark's name, #rrggbb or #rrggbbaa"},"label_scale":{"type":"number","description":"The size of a placemark's name, 0..8 (0 hides it)"}}}"#
     ),
     command!(
         "places.move",
@@ -746,6 +746,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         Network,
         r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to look for among ArcGIS Living Atlas's map and image services (land cover, drought, soil); English finds the most. Left out, the page opens empty"}}}"#
+    ),
+    command!(
+        "data.services",
+        "data-services",
+        "web_data",
+        Map,
+        Network,
+        r#"{"type":"object","properties":{"address":{"type":"string","description":"The https address of a WMS, WMTS, ArcGIS server, OGC API, STAC or CKAN portal; or a name of those listed (Humanitarian Data Exchange, GovData, data.gov.uk, Open Canada, NASA GIBS, swisstopo, Weather Canada, Earth Search, basemap.at). Left out, the page opens empty"},"query":{"type":"string","description":"Words its layers or data sets should be about"}}}"#
     ),
     command!(
         "data.show",
@@ -1130,6 +1138,22 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         Interface,
         NO_PARAMS
+    ),
+    command!(
+        "assistant.resume",
+        "assistant-resume",
+        "history",
+        View,
+        Interface,
+        r#"{"type":"object","properties":{"id":{"type":"integer","description":"The conversation kept"}},"required":["id"]}"#
+    ),
+    command!(
+        "assistant.forget",
+        "assistant-forget",
+        "delete",
+        View,
+        Interface,
+        r#"{"type":"object","properties":{"id":{"type":"integer","description":"The conversation to delete; omit for all of them"}}}"#
     ),
     command!(
         "ui.pane.tour",
@@ -1675,6 +1699,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         View,
         NO_PARAMS
+    ),
+    command!(
+        "info.data",
+        "info-data",
+        "identify",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"layer":{"type":"string","description":"aircraft, vessels, satellites, cyclones or a data layer's name; omit for all shown"},"limit":{"type":"integer","description":"At most this many entries a layer"}}}"#
     ),
     command!(
         "info.here",

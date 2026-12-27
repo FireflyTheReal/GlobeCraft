@@ -25,7 +25,10 @@ impl App {
                 json!({})
             }
             #[cfg(not(feature = "assistant"))]
-            InterfaceCommand::AssistantPane(_) | InterfaceCommand::StopAssistant => {
+            InterfaceCommand::AssistantPane(_)
+            | InterfaceCommand::StopAssistant
+            | InterfaceCommand::ResumeChat(_)
+            | InterfaceCommand::ForgetChat(_) => {
                 return Err("this build of GlobeCraft has no assistant".into());
             }
             #[cfg(feature = "assistant")]
@@ -39,6 +42,10 @@ impl App {
                 }
                 json!({})
             }
+            #[cfg(feature = "assistant")]
+            InterfaceCommand::ResumeChat(p) => self.resume_chat(p.id)?,
+            #[cfg(feature = "assistant")]
+            InterfaceCommand::ForgetChat(p) => self.forget_chats(p.id),
             #[cfg(feature = "assistant")]
             InterfaceCommand::StopAssistant => {
                 let running = self.assistant.busy();

@@ -7,6 +7,8 @@ use globecraft_data::files::{
 };
 pub(super) use session::KmlSession;
 use std::path::PathBuf;
+/// The first of several places opened is shown from here.
+const SEVERAL_PLACES_ALTITUDE_KM: f64 = 2_000.0;
 /// The file type offered by Export and Import Settings.
 const SETTINGS_FILTER: (&str, &[&str]) = ("GlobeCraft settings", &["json"]);
 /// A file status keeps its full path for hover while the toolbar abbreviates it.
@@ -89,6 +91,7 @@ impl App {
                     ),
                     points: points.to_vec(),
                     closed: shape,
+                    ..Default::default()
                 }
             })
             .collect();
@@ -231,6 +234,7 @@ impl App {
                     self.network_link_loaded(href, places);
                 }
                 Ok(FileOutcome::OverlayLoaded { href, picture }) => {
+                    self.place_icon_loaded(&href, &picture);
                     self.overlay_picture_loaded(href, picture);
                 }
                 Ok(FileOutcome::PlanetLoaded { planet }) => {
@@ -272,15 +276,17 @@ impl App {
                         path: path.clone(),
                     });
                     self.places.kml_path = path.to_string_lossy().into_owned();
-                    if let Some(first) = placemarks.first() {
-                        self.fly_to(
-                            first.lat,
-                            first.lon,
-                            if placemarks.len() == 1 { 3.0 } else { 2000.0 },
-                        );
-                    }
+                    // One place from near, the first of several from afar; without any
+                    // the first path.
+                    let several = placemarks.len() > 1;
+                    let marker = placemarks.marker_nodes(false).next().map(|(id, _)| id);
+                    let first = marker.or_else(|| placemarks.paths(false).next().map(|(id, _)| id));
                     self.places.saved.extend(placemarks.clone());
                     self.places.items.extend(placemarks);
+                    if let Some(first) = first {
+                        let _ =
+                            self.fly_to_place(first, several.then_some(SEVERAL_PLACES_ALTITUDE_KM));
+                    }
                 }
                 Ok(FileOutcome::SourcesSaved { path, count }) => {
                     self.status = self.lang.format(

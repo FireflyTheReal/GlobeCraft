@@ -8,7 +8,9 @@ use std::collections::VecDeque;
 
 use crate::compact;
 use crate::limits::{self, CallLimiter, Limit};
-use crate::provider::{self, Config, HttpRequest, HttpResponse, Note, ToolCall, ToolResult, Turn};
+use crate::provider::{
+    self, Config, HttpRequest, HttpResponse, Note, Picture, ToolCall, ToolResult, Turn,
+};
 use crate::tools::{self, Host};
 use crate::usage::{self, TurnUsage};
 
@@ -190,11 +192,21 @@ impl Agent {
     /// The user's message. The view context goes with it when it changed since the model last
     /// saw it.
     pub fn ask(&mut self, text: &str, host: &dyn Host) -> Step {
-        let context = host.context();
-        self.guard(|a| a.ask_unguarded(text, context))
+        self.ask_showing(text, None, host)
     }
 
-    fn ask_unguarded(&mut self, text: &str, context: String) -> Step {
+    /// The same with a picture of the view. Only the last picture stays in the conversation.
+    pub fn ask_showing(&mut self, text: &str, picture: Option<Picture>, host: &dyn Host) -> Step {
+        let context = host.context();
+        self.guard(|a| a.ask_unguarded(text, picture, context))
+    }
+
+    /// Takes the place of the turns so far (`resume`).
+    pub(crate) fn restore(&mut self, turns: Vec<Turn>) {
+        self.turns = turns;
+    }
+
+    fn ask_unguarded(&mut self, text: &str, picture: Option<Picture>, context: String) -> Step {
         let text = text.trim();
         if text.is_empty() || self.busy() {
             return Step::Done;
@@ -211,17 +223,25 @@ impl Agent {
             format!("<view>\n{ctx}\n</view>\n\n{text}")
         };
         self.last_context = ctx;
+        if picture.is_some() {
+            for turn in &mut self.turns {
+                if let Turn::User(_, shown) = turn {
+                    *shown = None;
+                }
+            }
+        }
         // After a compaction the summary waits in a user turn of its own, and after a failed
         // request the unanswered message does: this one joins it (two user turns in a row are
         // refused by some providers).
         match self.turns.last_mut() {
-            Some(Turn::User(last)) => {
+            Some(Turn::User(last, shown)) => {
                 if compact::summary_len(last) != Some(last.len()) {
                     last.push_str("\n\n");
                 }
                 last.push_str(&message);
+                *shown = picture.or(shown.take());
             }
-            _ => self.turns.push(Turn::User(message)),
+            _ => self.turns.push(Turn::User(message, picture)),
         }
         self.steps = 0;
         self.limiter.reset();
@@ -293,7 +313,7 @@ impl Agent {
         Step::Send(provider::chat_request(
             &self.config,
             compact::SUMMARY_PROMPT,
-            &[Turn::User(text)],
+            &[Turn::User(text, None)],
             &[],
         ))
     }
@@ -683,7 +703,7 @@ impl Agent {
             // The unanswered message is dropped: two user turns in a row are refused by some
             // providers. The view context goes again with the next one.
             State::Idle | State::Waiting | State::Retrying | State::Compacting { .. } => {
-                if let Some(Turn::User(last)) = self.turns.last_mut() {
+                if let Some(Turn::User(last, _)) = self.turns.last_mut() {
                     match compact::summary_len(last) {
                         Some(n) => last.truncate(n),
                         None => {

@@ -253,6 +253,7 @@ fn orbital_updates_reuse_roads_and_project_only_current_valid_subpoints() {
             group: globecraft_data::satellites::SatelliteGroup::Station,
             orbit,
             sgp4: None,
+            train: None,
         }]
         .into(),
     );
@@ -294,6 +295,7 @@ fn satellites_follow_the_apps_time() {
             group: globecraft_data::satellites::SatelliteGroup::Station,
             orbit,
             sgp4: None,
+            train: None,
         }]
         .into(),
     );

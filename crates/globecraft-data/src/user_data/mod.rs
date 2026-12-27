@@ -10,7 +10,9 @@ pub mod presets;
 mod properties;
 pub(crate) mod raster;
 mod saved;
+pub mod services;
 mod vector;
+mod wmts;
 
 pub use arcgis::{ArcgisMap, AtlasItem, arcgis_map, search_atlas, service_address};
 pub use capabilities::{WmsLayer, wms_layers};

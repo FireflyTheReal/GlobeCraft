@@ -5,7 +5,7 @@ use ::kml::types::Element;
 use globecraft_core::placemark::{GroundOverlay, KMZ_ENTRY_MARK};
 use std::path::Path;
 
-const GX_NAMESPACE: &str = "http://www.google.com/kml/ext/2.2";
+pub(super) const GX_NAMESPACE: &str = "http://www.google.com/kml/ext/2.2";
 /// The colour's alpha byte at full opacity.
 const OPAQUE_ALPHA: f32 = 255.0;
 

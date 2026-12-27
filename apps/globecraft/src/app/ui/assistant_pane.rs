@@ -10,6 +10,7 @@ use crate::app::App;
 use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use globecraft_assistant::{Entry, PRESETS, provider};
 use globecraft_core::language::Lang;
+use serde_json::json;
 
 const INPUT_HEIGHT: f32 = 44.0;
 const INPUT_MAX_HEIGHT: f32 = 160.0;
@@ -293,6 +294,10 @@ impl App {
             &mut self.settings.assistant.remember_keys,
             lang.text("assistant-remember-key"),
         );
+        ui.checkbox(
+            &mut self.settings.assistant.keep_chats,
+            lang.text("assistant-keep-chats"),
+        );
         ui.label(
             RichText::new(lang.text("assistant-privacy-note"))
                 .small()
@@ -436,6 +441,19 @@ impl App {
                         self.run_reporting("assistant.stop", serde_json::json!({}));
                     }
                 } else {
+                    let look = self.assistant.with_picture;
+                    let camera = icon_button(ui, "camera", lang.text("assistant-with-picture"));
+                    if look {
+                        ui.painter().rect_stroke(
+                            camera.rect,
+                            4.0,
+                            egui::Stroke::new(1.5, t.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if camera.clicked() {
+                        self.assistant.with_picture = !look;
+                    }
                     let can = !self.assistant.input.trim().is_empty();
                     if primary_button(ui, lang.text("assistant-send"), can, vec2(64.0, 26.0))
                         .clicked()
@@ -449,6 +467,43 @@ impl App {
             let text = self.assistant.input.clone();
             self.assistant_send(text);
             ui.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
+    /// The conversations kept, in a new one: a click goes on with one.
+    fn kept_chats(&mut self, ui: &mut Ui, t: &Tokens) {
+        let lang = self.lang;
+        let Some(kept) = self.assistant.chats.kept.as_ref() else {
+            return;
+        };
+        if kept.is_empty() {
+            return;
+        }
+        let zone = self.time_zone_secs(globecraft_core::math::now_unix());
+        let mut run = None;
+        ui.add_space(14.0);
+        ui.label(RichText::new(lang.text("assistant-kept-title")).font(semibold(12.5)));
+        for chat in kept {
+            ui.horizontal(|ui| {
+                let day = crate::app::time::format_zoned(chat.unix, zone)[..10].to_owned();
+                let id = json!({"id": chat.id});
+                if icon_button(ui, "delete", lang.text("assistant-kept-delete")).clicked() {
+                    run = Some(("assistant.forget", id.clone()));
+                }
+                ui.label(RichText::new(day).small().color(t.text_dim));
+                let title = egui::Label::new(chat.conversation.title())
+                    .truncate()
+                    .sense(egui::Sense::click());
+                let title = ui
+                    .add(title)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if title.clicked() {
+                    run = Some(("assistant.resume", id));
+                }
+            });
+        }
+        if let Some((id, params)) = run {
+            self.run_reporting(id, params);
         }
     }
 
@@ -470,6 +525,7 @@ impl App {
             if let Some(text) = chosen {
                 self.assistant_send(text);
             }
+            self.kept_chats(ui, t);
             return;
         }
         for e in &agent.transcript {

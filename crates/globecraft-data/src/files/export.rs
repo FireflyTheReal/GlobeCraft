@@ -1,6 +1,7 @@
 //! Places and ruler paths written for other programs (roadmap 9): GeoJSON for data
 //! tools and web maps, GPX for hiking apps and devices. KML stays the format places
 //! are saved in; an export is a copy and does not become the open file.
+use globecraft_core::body::Body;
 use globecraft_core::placemark::{PlaceItem, PlaceNode, Placemark, Places};
 use quick_xml::{
     Writer,
@@ -55,18 +56,21 @@ impl ExportFormat {
 }
 
 /// A ruler path: a line, or a shape when `closed` (its last point joins its first).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExportPath {
     pub name: String,
     /// Latitude, longitude; a closed shape's first point is not repeated.
     pub points: Vec<(f64, f64)>,
     pub closed: bool,
+    /// The holes in a shape (GeoJSON only; GPX has no shapes).
+    pub holes: Vec<Vec<(f64, f64)>>,
 }
 
 /// What an export holds, captured when it is asked for.
 #[derive(Clone, Debug, Default)]
 pub struct ExportContent {
-    /// The places tree; places and folders not shown (unticked) are left out.
+    /// The places tree; places and folders not shown (unticked) are left out, and
+    /// places on other worlds, which neither format knows.
     pub places: Places,
     pub paths: Vec<ExportPath>,
 }
@@ -87,7 +91,7 @@ impl ExportContent {
         ) {
             for node in nodes.iter().filter(|node| node.visible) {
                 match &node.item {
-                    PlaceItem::Marker(place) => out.push(Located {
+                    PlaceItem::Marker(place) if node.world == Body::Earth => out.push(Located {
                         folders: folders.clone(),
                         place,
                     }),
@@ -96,7 +100,10 @@ impl ExportContent {
                         walk(children, folders, out);
                         folders.pop();
                     }
-                    PlaceItem::Path(_) | PlaceItem::Tour(_) | PlaceItem::Overlay(_) => {}
+                    PlaceItem::Marker(_)
+                    | PlaceItem::Path(_)
+                    | PlaceItem::Tour(_)
+                    | PlaceItem::Overlay(_) => {}
                 }
             }
         }
@@ -109,11 +116,12 @@ impl ExportContent {
     /// (E4) in tree order, then the ruler's paths.
     fn lines(&self) -> Vec<ExportPath> {
         self.places
-            .paths(true)
+            .paths_on(Body::Earth)
             .map(|(_, path)| ExportPath {
                 name: path.name.clone(),
                 points: path.points.clone(),
                 closed: path.closed,
+                holes: path.holes.clone(),
             })
             .chain(self.paths.iter().cloned())
             .filter(|path| path.points.len() >= 2)
@@ -182,8 +190,20 @@ impl ExportContent {
                     ring.reverse();
                 }
                 ring.push(ring[0]);
-                let ring: Vec<Value> = ring.iter().map(|&(lat, lon)| position(lat, lon)).collect();
-                json!({"type": "Polygon", "coordinates": [ring]})
+                let mut rings = vec![ring];
+                // A hole is a closed ring turned the other way (RFC 7946).
+                rings.extend(path.holes.iter().map(|hole| {
+                    let mut hole = hole.clone();
+                    hole.extend(hole.first().copied());
+                    if signed_area(&hole) > 0.0 {
+                        hole.reverse();
+                    }
+                    hole
+                }));
+                let rings: Vec<Vec<Value>> = (rings.iter())
+                    .map(|ring| ring.iter().map(|&(lat, lon)| position(lat, lon)).collect())
+                    .collect();
+                json!({"type": "Polygon", "coordinates": rings})
             } else {
                 let line: Vec<Value> = ring.iter().map(|&(lat, lon)| position(lat, lon)).collect();
                 json!({"type": "LineString", "coordinates": line})
@@ -306,7 +326,7 @@ mod tests {
             desc: desc.into(),
             lat,
             lon,
-            time: None,
+            ..Default::default()
         })
     }
 
@@ -353,18 +373,21 @@ mod tests {
                     name: "Ruler path 1".into(),
                     points: vec![(46.0, 8.0), (46.5, 8.5), (47.0, 8.0)],
                     closed: false,
+                    ..Default::default()
                 },
                 // Drawn clockwise; a shape.
                 ExportPath {
                     name: "Ruler shape 2".into(),
                     points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
                     closed: true,
+                    ..Default::default()
                 },
                 // One point draws nothing.
                 ExportPath {
                     name: "Ruler path 3".into(),
                     points: vec![(5.0, 5.0)],
                     closed: false,
+                    ..Default::default()
                 },
             ],
         }
@@ -449,14 +472,14 @@ mod tests {
 
     #[test]
     fn path_places_are_exported_with_the_ruler_paths_hidden_ones_left_out() {
-        use globecraft_core::placemark::{PathStyle, PlacePath};
+        use globecraft_core::placemark::PlacePath;
         let path = |name: &str, closed: bool| {
             PlaceNode::path(PlacePath {
                 name: name.into(),
                 desc: String::new(),
                 points: vec![(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)],
                 closed,
-                style: PathStyle::default(),
+                ..Default::default()
             })
         };
         let mut hidden = path("Hidden", false);

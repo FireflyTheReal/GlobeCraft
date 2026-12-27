@@ -142,7 +142,7 @@ impl App {
     ) -> Option<u64> {
         self.places
             .items
-            .overlays(true)
+            .overlays_on(self.explorer.active)
             .filter(|(id, _)| self.places.editing != Some(*id))
             .filter(|(_, overlay)| {
                 self.overlay_handles(overlay, basis, rect, ground)
@@ -164,7 +164,7 @@ impl App {
         rect: Rect,
         aspect: f64,
     ) -> bool {
-        if !self.explorer.on_earth() {
+        if self.flat_earth.open {
             self.places.overlay_drag = None;
             return false;
         }

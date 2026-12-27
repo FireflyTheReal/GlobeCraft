@@ -506,6 +506,7 @@ mod tests {
             },
             group: SatelliteGroup::Station,
             sgp4: None,
+            train: None,
         };
         let text = satellite_tooltip(Lang::En, &satellite, None, &[], DistanceUnits::Metric);
         assert!(text.contains("Period 96.0 min"), "{text}");

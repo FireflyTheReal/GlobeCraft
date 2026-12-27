@@ -14,6 +14,7 @@ use glam::DVec3;
 use globecraft_core::body::Body;
 use globecraft_core::commands::SpaceCommand;
 use globecraft_core::math::ll_to_v3;
+use globecraft_core::tour::SpaceCam;
 use globecraft_data::settings::workspace::PaneTab;
 use globecraft_data::small_bodies::{self, Pass, SmallBody};
 use globecraft_render::space_view::{KM_PER_AU, SpaceView};
@@ -66,6 +67,8 @@ pub(super) struct Space {
     over: f64,
     distance: f64,
     flight: Option<Flight>,
+    /// A tour's way from one thing to another: what it leaves, and how far it has come.
+    leaving: Option<(Thing, f64)>,
     shows: Shows,
     query: String,
     extra: Extra,
@@ -90,6 +93,7 @@ impl Default for Space {
             over: 25.0,
             distance: 3.0,
             flight: None,
+            leaving: None,
             shows: Shows {
                 orbits: true,
                 names: true,
@@ -125,6 +129,31 @@ impl Space {
     }
 
     /// The nearest the eye may come to something, au.
+    /// What it looks at and from where, while it is open.
+    pub(super) fn cam(&self) -> Option<SpaceCam> {
+        self.open.then(|| SpaceCam {
+            center: self.focus.id(),
+            along: self.along,
+            over: self.over,
+            distance_au: self.distance,
+        })
+    }
+
+    pub(super) fn name_of(&self, id: &str, lang: globecraft_core::language::Lang) -> String {
+        Thing::from_id(id).map_or_else(|| id.to_owned(), |thing| thing.name(lang, &self.extra))
+    }
+
+    /// Opens on a tour's view, between two things as far as it has come from the one
+    /// it leaves.
+    pub(super) fn show_view(&mut self, cam: &SpaceCam, leaving: Option<(String, f64)>) {
+        self.open = true;
+        self.flight = None;
+        self.focus = Thing::from_id(&cam.center).unwrap_or(Thing::Sun);
+        (self.along, self.over) = (cam.along, cam.over);
+        self.distance = (cam.distance_au).clamp(self.nearest(&self.focus), FARTHEST_AU);
+        self.leaving = leaving.and_then(|(from, u)| Some((Thing::from_id(&from)?, u)));
+    }
+
     fn nearest(&self, thing: &Thing) -> f64 {
         let radius = thing.radius_km(&self.extra) / KM_PER_AU;
         let least = if thing.shape().is_some() { 0.0 } else { 2e-8 };
@@ -204,7 +233,14 @@ impl Space {
     fn stand(&mut self, heavens: &Heavens, reduce_motion: bool) -> (DVec3, f64) {
         let to = heavens.place(&self.focus, &self.extra);
         let Some(flight) = &self.flight else {
-            return (to, self.distance);
+            let Some((from, eased)) = &self.leaving else {
+                return (to, self.distance);
+            };
+            let from = heavens.place(from, &self.extra);
+            return (
+                from.lerp(to, *eased),
+                self.distance + draws_back(from.distance(to), *eased),
+            );
         };
         let part = (flight.began.elapsed().as_secs_f64() / FLIGHT_SECS).min(1.0);
         let turned = |eased: f64| {
@@ -229,9 +265,7 @@ impl Space {
         let from = heavens.place(&flight.from, &self.extra);
         let distance =
             flight.from_distance * (flight.to_distance / flight.from_distance).powf(eased);
-        // Between two far things the view first draws back.
-        let back = from.distance(to) * 0.7 * (std::f64::consts::PI * eased).sin().powi(2);
-        self.distance = distance + back;
+        self.distance = distance + draws_back(from.distance(to), eased);
         (from.lerp(to, eased), self.distance)
     }
 
@@ -496,7 +530,12 @@ impl App {
         let reduce_motion = self.reduce_motion();
         // Worked on beside the app, which its painting reads.
         let mut space = std::mem::take(&mut self.space);
+        let before = space.cam();
         let nearer = space.input(ui, &response);
+        let moved = space.cam() != before;
+        if moved {
+            space.leaving = None;
+        }
         space.update(ui.ctx(), &self.runtime);
         if space.heavens.as_ref().is_none_or(|(of, _)| *of != unix) {
             space.heavens = Heavens::at(unix).map(|heavens| (unix, heavens));
@@ -534,6 +573,11 @@ impl App {
                 space.distance < radius * LAND_AT_RADII
             });
         self.space = space;
+        if moved {
+            // A tour stops for the hand.
+            self.touch_by_user();
+        }
+        self.paint_tour_dark(&painter, rect);
         if response.double_clicked()
             && let Some(thing) = hit.clone()
         {
@@ -543,11 +587,13 @@ impl App {
             let id = hit.map(|thing| thing.id());
             self.run_reporting("space.select", json!({ "id": id }));
         }
-        self.space_words(ui, rect, &view, unix);
-        let under = rect.min + egui::vec2(18.0, 64.0);
-        self.view_buttons(ui, under, PaneTab::Space, "world.solarSystem");
         super::ui::surface::remember_globe_rect(ui.ctx(), rect);
-        self.timeline_bar(&ui.ctx().clone(), rect);
+        if !self.capturing_globe() {
+            self.space_words(ui, rect, &view, unix);
+            let under = rect.min + egui::vec2(18.0, 64.0);
+            self.view_buttons(ui, under, PaneTab::Space, "world.solarSystem");
+            self.timeline_bar(&ui.ctx().clone(), rect);
+        }
         if flying || self.time.speed() != 0.0 {
             ui.ctx().request_repaint();
         } else {
@@ -570,6 +616,11 @@ impl App {
 /// A world is seen from this high when one lands on it, km over a globe of the Earth's
 /// size: about as large as it was.
 const LANDED_ALTITUDE_KM: f64 = 11_500.0;
+
+/// Between two far things the view first draws back.
+fn draws_back(apart: f64, eased: f64) -> f64 {
+    apart * 0.7 * (std::f64::consts::PI * eased).sin().powi(2)
+}
 
 /// Where a view's scale bar goes, and how much it stands for.
 fn scale_of(view: &SpaceView, distance: f64, rect: Rect) -> Option<(f32, f64)> {

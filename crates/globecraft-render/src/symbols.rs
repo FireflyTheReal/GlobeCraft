@@ -152,12 +152,13 @@ pub fn satellite_rgb(group: SatelliteGroup) -> [u8; 3] {
         SatelliteGroup::Navigation => [118, 232, 140],
         SatelliteGroup::Weather => [112, 200, 255],
         SatelliteGroup::Bright => [207, 159, 255],
+        SatelliteGroup::Train => [255, 150, 120],
     }
 }
 
 /// …and its symbol, in halves of its size: a station with its solar panels, a
-/// navigation satellite's diamond, a weather satellite's disc, and a bright satellite's
-/// four-pointed star. Every corner of an outline sees its middle.
+/// navigation satellite's diamond, a weather satellite's disc, a bright satellite's
+/// four-pointed star, and a small square for each of a train. Every corner of an outline sees its middle.
 pub fn satellite(group: SatelliteGroup) -> Vec<Vec<Vec2>> {
     let ring = |corners: usize, radius: &dyn Fn(usize) -> f32| {
         (0..corners)
@@ -184,6 +185,7 @@ pub fn satellite(group: SatelliteGroup) -> Vec<Vec<Vec2>> {
         SatelliteGroup::Navigation => vec![ring(4, &|_| 1.0)],
         SatelliteGroup::Weather => vec![ring(20, &|_| 0.8)],
         SatelliteGroup::Bright => vec![ring(8, &|i| if i % 2 == 0 { 1.1 } else { 0.4 })],
+        SatelliteGroup::Train => vec![block((-0.5, 0.5), 0.5)],
     }
 }
 

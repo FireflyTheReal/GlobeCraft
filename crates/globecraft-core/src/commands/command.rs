@@ -158,6 +158,7 @@ pub enum DataCommand {
     Add(AddData),
     Search(DataSearch),
     Atlas(DataSearch),
+    Services(LookAtService),
     Source(ShowSource),
     Terrain(SwitchTerrainSource),
     Buildings(SwitchBuildingModel),
@@ -300,6 +301,7 @@ pub enum InfoCommand {
     Ruler,
     Here(Position),
     ShowHere(Position),
+    Data(DataInView),
 }
 
 /// The window, panes and the application: `ui.*`, `assistant.*`, `help.*`, `app.*`.
@@ -309,6 +311,8 @@ pub enum InterfaceCommand {
     PlacesPane,
     AssistantPane(AskAssistant),
     StopAssistant,
+    ResumeChat(ChatId),
+    ForgetChat(SomeChat),
     MeasurePane,
     TourPane,
     LeftPane,
@@ -460,6 +464,7 @@ command_table! {
     "data.buildingPhotos" => Data(DataCommand::BuildingPhotos(Switch)),
     "data.search" => Data(DataCommand::Search(DataSearch)),
     "data.atlas" => Data(DataCommand::Atlas(DataSearch)),
+    "data.services" => Data(DataCommand::Services(LookAtService)),
     "data.show" => Data(DataCommand::Show(ShowData)),
     "data.opacity" => Data(DataCommand::Opacity(DataOpacity)),
     "data.move" => Data(DataCommand::Move(MoveData)),
@@ -507,6 +512,8 @@ command_table! {
     "ui.pane.places" => Interface(InterfaceCommand::PlacesPane),
     "ui.pane.assistant" => Interface(InterfaceCommand::AssistantPane(AskAssistant)),
     "assistant.stop" => Interface(InterfaceCommand::StopAssistant),
+    "assistant.resume" => Interface(InterfaceCommand::ResumeChat(ChatId)),
+    "assistant.forget" => Interface(InterfaceCommand::ForgetChat(SomeChat)),
     "ui.pane.measure" => Interface(InterfaceCommand::MeasurePane),
     "ui.pane.tour" => Interface(InterfaceCommand::TourPane),
     "ui.leftPane" => Interface(InterfaceCommand::LeftPane),
@@ -577,6 +584,7 @@ command_table! {
     "info.places" => Info(InfoCommand::Places),
     "info.ruler" => Info(InfoCommand::Ruler),
     "info.here" => Info(InfoCommand::Here(Position)),
+    "info.data" => Info(InfoCommand::Data(DataInView)),
 }
 
 #[cfg(test)]

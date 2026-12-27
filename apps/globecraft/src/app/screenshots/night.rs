@@ -140,3 +140,70 @@ fn night_sky_in_german() {
     wait(&mut h, 10.0);
     save(&mut h, std::path::Path::new(&dir), "sky-german");
 }
+
+/// Vesta, a comet with its tail (NEOWISE in July 2020) and a Starlink train.
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn wanderers_and_trains_screenshots() {
+    use globecraft_data::satellites::SatelliteGroup;
+    let Ok(dir) = std::env::var("GLOBECRAFT_SHOTS") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("create the pictures' folder");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 2.0);
+    let here = json!({"on": true, "lat": 50.927, "lon": 11.589});
+    run(&mut h, "time.set", json!({"time": EVENING}));
+    run(&mut h, "world.sky", here);
+    run(&mut h, "sky.lightPollution", json!({"bortle": 1}));
+    wait(&mut h, 6.0);
+    let seen = &h.state().night;
+    println!("{}", seen.brightest_wanderers());
+    run(&mut h, "sky.look", json!({"field": 25}));
+    println!("{}", run(&mut h, "sky.find", json!({"name": "Vesta"})));
+    wait(&mut h, 3.0);
+    save(&mut h, &dir, "sky-vesta");
+    // 14 July 2020, 21:30 UTC, in the north-west.
+    run(&mut h, "time.set", json!({"time": 1_594_762_200.0}));
+    run(&mut h, "sky.look", json!({"field": 45}));
+    println!("{}", run(&mut h, "sky.find", json!({"name": "C/2020 F3"})));
+    wait(&mut h, 6.0);
+    println!("{}", h.state().night.brightest_wanderers());
+    save(&mut h, &dir, "sky-comet");
+    // Twenty-two satellites a little apart, 300 km up, on the first of twelve orbits
+    // from which they show here.
+    run(&mut h, "time.set", json!({"time": "now"}));
+    let epoch = globecraft_core::time::format_utc(globecraft_core::math::now_unix());
+    let one = |n: u32, node: u32| {
+        json!({
+            "OBJECT_NAME": format!("STARLINK-{}", 36_000 + n), "OBJECT_ID": "2026-300A",
+            "EPOCH": format!("{}T{}:00.000000", &epoch[..10], &epoch[11..16]),
+            "MEAN_MOTION": 15.9, "ECCENTRICITY": 0.0002, "INCLINATION": 53.0,
+            "RA_OF_ASC_NODE": f64::from(node), "ARG_OF_PERICENTER": 0.0,
+            "MEAN_ANOMALY": f64::from(n) * 0.12, "EPHEMERIS_TYPE": 0,
+            "CLASSIFICATION_TYPE": "U", "NORAD_CAT_ID": 70_000 + n, "ELEMENT_SET_NO": 9,
+            "REV_AT_EPOCH": 40, "BSTAR": 0.0002, "MEAN_MOTION_DOT": 0.0001,
+            "MEAN_MOTION_DDOT": 0
+        })
+    };
+    for node in (0..360).step_by(30) {
+        let sets = Value::Array((0..22).map(|n| one(n, node)).collect());
+        let answers = [(SatelliteGroup::Train, sets)];
+        run(&mut h, "time.set", json!({"time": "now"}));
+        run(&mut h, "sky.select", json!({}));
+        h.state_mut().live.satellites.show_recorded(&answers);
+        run(&mut h, "sky.find", json!({"name": "Starlink"}));
+        wait(&mut h, 5.0);
+        let Some((unix, up)) = h.state().night.pass_shows() else {
+            continue;
+        };
+        println!("pass from the node at {node}: {unix} {up:?}");
+        run(&mut h, "time.set", json!({"time": unix}));
+        let look = json!({"bearing": up.bearing, "up": up.up.max(25.0), "field": 60});
+        run(&mut h, "sky.look", look);
+        wait(&mut h, 3.0);
+        save(&mut h, &dir, "sky-train");
+        break;
+    }
+}

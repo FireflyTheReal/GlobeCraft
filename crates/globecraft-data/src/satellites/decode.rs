@@ -71,12 +71,22 @@ pub(crate) fn parse_omm(
                     epoch_unix_secs: epoch,
                 },
                 sgp4: Sgp4Orbit::from_omm(v, epoch).map(Arc::new),
+                train: None,
             };
             if s.orbit.mean_motion_rev_per_day > 0.0 && s.ground_position(now_unix_secs).is_some() {
                 Some(s)
             } else {
                 None
             }
+        })
+        .collect()
+}
+/// The launch of each satellite by its catalogue number: "2026-301" of "2026-301AB".
+pub(super) fn launches(value: &serde_json::Value) -> std::collections::HashMap<String, String> {
+    (value.as_array().into_iter().flatten())
+        .filter_map(|v| {
+            let number = v["NORAD_CAT_ID"].to_string().trim_matches('"').to_owned();
+            Some((number, v["OBJECT_ID"].as_str()?.get(..8)?.to_owned()))
         })
         .collect()
 }
@@ -91,6 +101,7 @@ mod tests {
             norad: "1".into(),
             group: SatelliteGroup::Station,
             sgp4: None,
+            train: None,
             orbit: globecraft_core::orbit::OrbitalElements {
                 inclination_deg: 90.0,
                 raan_deg: 0.0,

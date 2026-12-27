@@ -22,6 +22,8 @@ impl App {
             checked,
         };
         let earth = self.explorer.on_earth();
+        // A tour goes over every world and through the solar system, not through the sky.
+        let tourable = self.explorer.on_globe() && !self.night.open && !self.flat_earth.open;
         match id {
             "camera.autoRotate" => on(self.motion.auto_rotate),
             "camera.lookAround" => CommandState {
@@ -59,22 +61,21 @@ impl App {
                 checked: self.places.editing.is_some(),
             },
             "tour.record" => CommandState {
-                enabled: earth,
+                enabled: tourable,
                 checked: self.places.recording.is_some(),
             },
             "tour.new" => CommandState {
-                enabled: earth,
+                enabled: true,
                 checked: false,
             },
             "tour.resume" => CommandState {
-                enabled: earth && self.places.playing.is_none() && self.resume_stop().is_some(),
+                enabled: self.places.playing.is_none() && self.resume_stop().is_some(),
                 checked: false,
             },
             "tour.play" => CommandState {
-                enabled: earth
-                    && self
-                        .selected_tour()
-                        .is_some_and(|tour| !tour.stops.is_empty()),
+                enabled: self
+                    .selected_tour()
+                    .is_some_and(|tour| !tour.stops.is_empty()),
                 // Checked while the selected tour is the one playing.
                 checked: self
                     .places
@@ -83,8 +84,7 @@ impl App {
                     .is_some_and(|playing| Some(playing.id) == self.places.selection),
             },
             "tour.exportMovie" => CommandState {
-                enabled: earth
-                    && self.places.prerender.is_none()
+                enabled: self.places.prerender.is_none()
                     && self
                         .selected_tour()
                         .is_some_and(|tour| !tour.stops.is_empty()),

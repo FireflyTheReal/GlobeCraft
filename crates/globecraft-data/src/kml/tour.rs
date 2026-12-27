@@ -6,7 +6,7 @@ use globecraft_core::{
     camera::Cam,
     language::Lang,
     time::{iso_utc, parse_kml_time},
-    tour::{MAX_FLY_SECS, MAX_WAIT_SECS, MIN_FLY_SECS, Tour, TourStop},
+    tour::{MAX_FLY_SECS, MAX_WAIT_SECS, MIN_FLY_SECS, Scene, Tour, TourStop},
 };
 
 const GX_NAMESPACE: &str = "http://www.google.com/kml/ext/2.2";
@@ -28,9 +28,46 @@ fn parent(name: &str, children: Vec<Element>) -> Element {
     }
 }
 
+/// What the `id` of a stop's view begins with when it is not on the Earth: KML has no
+/// place for another world, and other programs pass an `id` by. The stop's number and
+/// its `Scene::code` follow.
+const SCENE_ID: &str = "globecraft.";
+
+fn scene_id(number: usize, scene: &Scene) -> Option<String> {
+    if *scene == Scene::default() {
+        return None;
+    }
+    let mut id = format!("{SCENE_ID}{number}.");
+    for byte in scene.code().bytes() {
+        // What an XML name may not hold is written as its number.
+        if byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-' {
+            id.push(byte.into());
+        } else {
+            id.push_str(&format!("_{byte:02x}"));
+        }
+    }
+    Some(id)
+}
+
+fn scene_of(id: &str) -> Option<Scene> {
+    let (_, name) = id.strip_prefix(SCENE_ID)?.split_once('.')?;
+    let mut bytes = name.bytes();
+    let mut code = Vec::new();
+    while let Some(byte) = bytes.next() {
+        code.push(match byte {
+            b'_' => {
+                let digits = [bytes.next()?, bytes.next()?];
+                u8::from_str_radix(std::str::from_utf8(&digits).ok()?, 16).ok()?
+            }
+            byte => byte,
+        });
+    }
+    Scene::from_code(std::str::from_utf8(&code).ok()?)
+}
+
 pub(super) fn encode(tour: &Tour) -> Element {
     let mut playlist = Vec::new();
-    for stop in &tour.stops {
+    for (index, stop) in tour.stops.iter().enumerate() {
         let cam = stop.cam;
         let mut look_at = vec![
             text("longitude", cam.lon.to_string()),
@@ -49,7 +86,12 @@ pub(super) fn encode(tour: &Tour) -> Element {
             vec![
                 text("gx:duration", stop.fly_secs.to_string()),
                 text("gx:flyToMode", "smooth".into()),
-                parent("LookAt", look_at),
+                Element {
+                    attrs: (scene_id(index + 1, &stop.scene).into_iter())
+                        .map(|id| ("id".into(), id))
+                        .collect(),
+                    ..parent("LookAt", look_at)
+                },
             ],
         ));
         if stop.wait_secs > 0.0 {
@@ -118,8 +160,10 @@ pub(super) fn decode(tour: &Element, lg: Lang) -> Result<Tour, crate::Error> {
                     tilt: number(view, "tilt").unwrap_or_default(),
                     look_up: 0.0,
                 };
+                let scene = view.attrs.get("id").and_then(|id| scene_of(id));
                 stops.push(TourStop {
                     cam: cam.with_tilt_clamped(),
+                    scene: scene.unwrap_or_default(),
                     time,
                     fly_secs: number(entry, "duration")
                         .unwrap_or(MIN_FLY_SECS)
@@ -154,7 +198,9 @@ pub(super) fn decode(tour: &Element, lg: Lang) -> Result<Tour, crate::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use globecraft_core::body::Body;
     use globecraft_core::placemark::{PlaceItem, PlaceNode, Places};
+    use globecraft_core::tour::SpaceCam;
 
     fn stop(lat: f64, time: Option<f64>, wait_secs: f64) -> TourStop {
         TourStop {
@@ -166,6 +212,7 @@ mod tests {
                 tilt: 45.0,
                 look_up: 0.0,
             },
+            scene: Scene::default(),
             time,
             fly_secs: 3.0,
             wait_secs,
@@ -180,6 +227,19 @@ mod tests {
             stops: vec![
                 stop(50.97, Some(1_700_000_000.0), 2.0),
                 stop(50.98, None, 0.0),
+                TourStop {
+                    scene: Scene::World(Body::Mars),
+                    ..stop(-4.6, None, 1.0)
+                },
+                TourStop {
+                    scene: Scene::Space(SpaceCam {
+                        center: "small:C/2023 A3".into(),
+                        along: 120.25,
+                        over: -14.0,
+                        distance_au: 2.5e-7,
+                    }),
+                    ..stop(-4.6, None, 1.0)
+                },
             ],
         };
         let file = std::env::temp_dir().join(format!(
@@ -211,11 +271,14 @@ mod tests {
             (read.name.as_str(), read.desc.as_str()),
             ("Erfurt", "Old town")
         );
-        assert_eq!(read.stops.len(), 2);
+        assert_eq!(read.stops.len(), 4);
+        // Only other worlds are marked.
+        assert_eq!(text.matches("<LookAt id=").count(), 2, "{text}");
         for (read, wrote) in read.stops.iter().zip(&tour.stops) {
             assert!((read.cam.lat - wrote.cam.lat).abs() < 1e-9);
             assert!((read.cam.alt - wrote.cam.alt).abs() < 1e-9);
             assert_eq!((read.cam.heading, read.cam.tilt), (30.0, 45.0));
+            assert_eq!(read.scene, wrote.scene);
             assert_eq!(
                 (read.time, read.fly_secs, read.wait_secs),
                 (wrote.time, 3.0, wrote.wait_secs)

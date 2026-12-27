@@ -4,7 +4,7 @@ use super::draw::SHADE;
 use super::facts::{long_arcmin, radius_arcmin, way};
 use super::names::{BODIES, InSky, MOON, object_rank};
 use super::reckon::{LAND_STEPS, Reckoner};
-use super::sky_painter::{CRAFT, NAME, OBJECT, PICKED, Scene, SkyPainter, named_to};
+use super::sky_painter::{CRAFT, NAME, OBJECT, PICKED, Scene, SkyPainter, WANDERER, named_to};
 use eframe::egui::{Color32, Pos2, Shape, Stroke, Vec2, vec2};
 use glam::DVec3;
 use globecraft_data::deep_sky::OBJECTS;
@@ -94,9 +94,15 @@ impl Scene<'_> {
             on.write(painter, self.lang.text(&key), at, (12.5, colour), true);
         }
         for one in &reckoner.craft {
+            // A train has its name at its middle.
+            if one.picked_as() != one.norad {
+                continue;
+            }
             let picked = self.is_picked(&InSky::Craft(one.norad.clone()));
             // The stations always, others looked at closer.
-            if !picked && !(one.shows() && (one.is_station || self.larger > 1.6)) {
+            if !picked
+                && !(one.shows() && (one.is_station || one.train.is_some() || self.larger > 1.6))
+            {
                 continue;
             }
             let at = self.view.see(vector(one.seen.at), 0.0);
@@ -104,11 +110,26 @@ impl Scene<'_> {
                 let colour = if picked { PICKED } else { CRAFT };
                 on.write(
                     painter,
-                    &one.name,
+                    if one.train.is_some() {
+                        "Starlink"
+                    } else {
+                        &one.name
+                    },
                     at + vec2(if picked { 14.0 } else { 9.0 }, 0.0),
                     (14.0, colour),
                     false,
                 );
+            }
+        }
+        for one in &sky.wanderers {
+            let picked = self.is_picked(&InSky::Small(one.designation.clone()));
+            // An asteroid only where it is one of the brighter dots; a comet always.
+            if !picked && !(self.figures && (one.over > 0.0 && one.comet || one.over > 0.8)) {
+                continue;
+            }
+            if let Some(at) = turned.see(one.at, 0.0).filter(|at| clear(*at)) {
+                let style = (13.0, if picked { PICKED } else { WANDERER });
+                on.write(painter, &one.name, at + vec2(9.0, 0.0), style, false);
             }
         }
         let per_arcmin = (self.view.points_per_degree() / 60.0) as f32;
@@ -226,7 +247,7 @@ impl Scene<'_> {
                 least.max(real + 5.0)
             }
             InSky::Moon(_) => 9.0,
-            InSky::Star(_) | InSky::Craft(_) => 10.0,
+            InSky::Star(_) | InSky::Craft(_) | InSky::Small(_) => 10.0,
         };
         if let Some(at) = at {
             self.painter

@@ -5,6 +5,14 @@ Command Search. Ask about the view or describe what to do: the assistant answers
 running GlobeCraft commands (flying, searching, layers, basemaps, placemarks, the ruler,
 worlds, units). Each call is listed in the conversation with its result.
 
+It can be asked about the data in view: `info.data` counts what each layer shows there and
+names the strongest, nearest or fastest (planes, ships, earthquakes, fires, storms, disasters,
+webcams, layers of one's own). The **camera** button beside the text field sends the picture
+of the globe along with the next question, for models that can see.
+
+Conversations are kept: a new one lists the earlier ones, to go on with or delete
+(`assistant.resume`, `assistant.forget`).
+
 ## Providers
 
 | Provider | Wire format | Key |
@@ -29,6 +37,10 @@ network.
 - Keys typed in the pane stay in memory unless you tick **Remember API keys on this
   computer**; they are then stored in `assistant-keys.json` next to `settings.json`, readable
   only by your user account on Linux, macOS and BSD. Keys are never written to `settings.json`.
+- The last conversations are kept on this computer only, one file each in `assistant-chats`
+  next to `settings.json`, readable only by your user account, without pictures and keys.
+  **Keep conversations on this computer** in the gear's settings turns that off.
+- A picture of the globe is sent only with the question it was asked for.
 - Commands that read or write files (open, save, screenshot) wait for your approval; you can
   allow them for the rest of the conversation. Adding a data layer from a web address the
   assistant chose (with Add Data or inside a view link it opens) also waits for approval (allowing it covers that host for the rest of the

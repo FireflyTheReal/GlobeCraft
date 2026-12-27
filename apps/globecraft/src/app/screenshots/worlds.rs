@@ -232,3 +232,145 @@ fn nothing_of_the_earths_map_shows_on_another_world() {
         );
     }
 }
+
+/// One tour from the Alps into the solar system, to Mars and home again: played, kept
+/// as KML and rendered to pictures.
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn a_tour_goes_over_worlds() {
+    use globecraft_core::body::Body;
+    let Some(dir) = folder() else {
+        return;
+    };
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 2.0);
+    run(&mut h, "time.set", json!({"time": 1_796_936_400.0}));
+    run(
+        &mut h,
+        "camera.set",
+        json!({"lat": 46.0, "lon": 8.0, "altitude_km": 900.0}),
+    );
+    run(&mut h, "tour.new", Value::Null);
+    run(&mut h, "world.solarSystem", json!({"on": true}));
+    run(
+        &mut h,
+        "space.look",
+        json!({"center": "sun", "along": 250, "over": 40, "distance_au": 5.2}),
+    );
+    run(&mut h, "tour.addStop", Value::Null);
+    run(&mut h, "world.body", json!({"body": "mars"}));
+    run(&mut h, "tour.addStop", Value::Null);
+    run(&mut h, "world.body", json!({"body": "earth"}));
+    run(&mut h, "tour.addStop", Value::Null);
+    let stops = (h.state().selected_tour().expect("a tour").stops).len();
+    for stop in 1..=stops {
+        run(
+            &mut h,
+            "tour.timeStop",
+            json!({"stop": stop, "fly_secs": 4.0, "wait_secs": 0.5}),
+        );
+    }
+    wait(&mut h, 1.0);
+    save(&mut h, &dir, "world-tour-0-stops");
+    run(&mut h, "tour.play", Value::Null);
+    let began = std::time::Instant::now();
+    let (mut seen, mut shot) = (Vec::new(), Vec::new());
+    while h.state().places.playing.is_some() && began.elapsed().as_secs_f64() < 90.0 {
+        h.step();
+        let dark = h.state().places.dark;
+        let scene = h.state().viewed().1.code();
+        let scene = scene.split('/').next().unwrap_or_default().to_owned();
+        if seen.last() != Some(&scene) {
+            seen.push(scene);
+        }
+        // Each world once as it fades and once in full.
+        let fades = (0.2..0.8).contains(&dark);
+        let picture = (seen.len(), fades);
+        if (fades || dark == 0.0) && !shot.contains(&picture) {
+            shot.push(picture);
+            let word = if fades { "fades" } else { "full" };
+            let (at, scene) = (seen.len(), &seen[seen.len() - 1]);
+            save(&mut h, &dir, &format!("world-tour-{at}-{scene}-{word}"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    println!("the tour showed {seen:?} in {:?}", began.elapsed());
+    assert_eq!(seen, ["earth", "space", "mars", "earth"]);
+    assert_eq!(h.state().world(), None);
+    assert_eq!(h.state().explorer.active, Body::Earth);
+    assert_eq!(h.state().places.dark, 0.0);
+    // The same as a movie, two pictures a second.
+    let path = dir.join("world-tour.mp4");
+    run(&mut h, "tour.exportMovie", json!({"path": path, "fps": 2}));
+    let began = std::time::Instant::now();
+    while h.state().places.prerender.is_some() && began.elapsed().as_secs_f64() < 240.0 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    println!("the movie took {:?}: {}", began.elapsed(), h.state().status);
+    wait(&mut h, 3.0);
+    assert!(path.is_file());
+}
+
+/// Places of the user's own on Mars, from a file as Google Earth writes it and made
+/// there, which the Earth does not show.
+#[test]
+#[ignore = "manual: needs the network and writes pictures"]
+fn own_places_on_mars_screenshots() {
+    use globecraft_core::body::Body;
+    let Some(dir) = folder() else {
+        return;
+    };
+    let mut icon = image::RgbaImage::new(32, 32);
+    for (x, y, pixel) in icon.enumerate_pixels_mut() {
+        if x.abs_diff(16) + y.abs_diff(16) < 15 {
+            *pixel = image::Rgba([90, 220, 255, 255]);
+        }
+    }
+    icon.save(dir.join("rover.png"))
+        .expect("the icon is written");
+    let file = dir.join("mars.kml");
+    let ring = |r: f64| {
+        let corner = |i: i32| {
+            let turn = f64::from(i) * std::f64::consts::TAU / 24.0;
+            format!("{:.3},{:.3}", 137.8 + r * turn.cos(), -5.4 + r * turn.sin())
+        };
+        (0..=24).map(corner).collect::<Vec<_>>().join(" ")
+    };
+    let text = format!(
+        r#"<kml hint="target=mars" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>
+        <name>Gale</name><Placemark><name>Curiosity</name><Style><IconStyle><scale>1.2</scale>
+          <Icon><href>rover.png</href></Icon></IconStyle><LabelStyle><color>ff80ffff</color>
+          <scale>1.3</scale></LabelStyle></Style>
+          <Point><coordinates>137.4417,-4.5895</coordinates></Point></Placemark>
+        <Placemark><name>Crater floor</name><Style><LineStyle><color>ff40c0ff</color><width>2</width>
+          </LineStyle><PolyStyle><color>5040c0ff</color></PolyStyle></Style>
+          <Polygon><outerBoundaryIs><LinearRing><coordinates>{}</coordinates></LinearRing></outerBoundaryIs>
+          <innerBoundaryIs><LinearRing><coordinates>{}</coordinates></LinearRing></innerBoundaryIs>
+          </Polygon></Placemark></Document></kml>"#,
+        ring(1.25),
+        ring(0.5),
+    );
+    std::fs::write(&file, text).expect("the places are written");
+    let mut h = harness(ThemePreference::Dark);
+    settle(&mut h, 2.0);
+    h.state_mut().load_kml_from(&file);
+    wait(&mut h, 2.0);
+    let found = h.state().places.items.markers_on(Body::Mars).count();
+    assert_eq!(found, 1, "{}", h.state().status);
+    run(&mut h, "places.flyTo", json!({"name": "Crater floor"}));
+    assert_eq!(h.state().world(), Some(Body::Mars));
+    wait(&mut h, 14.0);
+    run(&mut h, "places.addAtCenter", json!({"name": "Mount Sharp"}));
+    run(
+        &mut h,
+        "places.style",
+        json!({"color": "#ff4060", "scale": 1.4}),
+    );
+    wait(&mut h, 1.0);
+    save(&mut h, &dir, "mars-own-places");
+    assert_eq!(h.state().places.items.markers_on(Body::Mars).count(), 2);
+    run(&mut h, "world.body", json!({"body": "earth"}));
+    wait(&mut h, 2.0);
+    save(&mut h, &dir, "mars-own-places-from-earth");
+}

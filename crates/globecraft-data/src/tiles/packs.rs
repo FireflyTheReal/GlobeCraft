@@ -5,10 +5,12 @@
 //! its imagery offline in its own packages and software alone, OpenStreetMap's tile
 //! policy forbids bulk downloads. Regions live in the settings folder, which cache
 //! cleaners and "Clear tile cache" leave alone; the tile cache reads them for any tile
-//! it does not hold itself.
+//! it does not hold itself. On other worlds a region has the imagery and the heights made
+//! of the maps whose owners allow it (`worlds`).
 use super::cache::is_placeholder;
 use super::disk::{DiskCache, Validity, now_secs};
-use super::{Provider, TileKey, make_key, unkey};
+use super::{Provider, TileKey, make_key, unkey, worlds};
+use globecraft_core::body::Body;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -22,11 +24,16 @@ pub use models::MAX_BYTES as MAX_MODEL_BYTES;
 
 /// The most tiles a region takes; a wider one stops at a coarser level.
 const MAX_TILES: usize = 20_000;
+/// The most tiles of another world's region: each is put together from several of its
+/// maps' own.
+const MAX_WORLD_TILES: usize = 5_000;
 /// The finest terrain level taken: 512 pixels a tile, about 6 m each at 50° north.
 const FINEST_TERRAIN_ZOOM: u8 = 13;
 /// The whole world is kept to this level, so zooming out shows a globe.
 const WORLD_IMAGERY_ZOOM: u8 = 4;
 const WORLD_TERRAIN_ZOOM: u8 = 2;
+/// ... and of another world to this one, imagery and heights.
+const OTHER_WORLD_ZOOM: u8 = 3;
 /// A region's size (km from its middle to its sides).
 pub const RADIUS_KM: std::ops::RangeInclusive<f64> = 1.0..=1_000.0;
 /// Downloads at once from each of the two sources: half of what a view takes.
@@ -40,6 +47,9 @@ const PAUSED_CHECK: Duration = Duration::from_secs(1);
 /// and 100 kB over Bonn (2026-12-22); the imagery's varies the more.
 const IMAGERY_TILE_BYTES: u64 = 10_000;
 const TERRAIN_TILE_BYTES: u64 = 100_000;
+/// The same of the tiles made of other worlds' maps (Mars and the Moon, 2026-12-27).
+const WORLD_IMAGERY_TILE_BYTES: u64 = 15_000;
+const WORLD_HEIGHTS_TILE_BYTES: u64 = 450_000;
 /// A removed region's files still in use are deleted this much later, so many times.
 const DELETE_AGAIN: Duration = Duration::from_millis(500);
 const DELETE_ATTEMPTS: usize = 60;
@@ -69,13 +79,34 @@ pub struct Region {
     /// of before the afternoon of 2026-12-23 have none.
     #[serde(default)]
     pub models: bool,
+    /// The world it is on, by its code.
+    #[serde(default, with = "by_code", skip_serializing_if = "is_earth")]
+    pub world: Body,
+}
+
+fn is_earth(world: &Body) -> bool {
+    *world == Body::Earth
+}
+
+mod by_code {
+    use globecraft_core::body::Body;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(world: &Body, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_str(world.code())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Body, D::Error> {
+        let code = String::deserialize(from)?;
+        Body::from_code(&code).ok_or_else(|| D::Error::custom(format!("no world '{code}'")))
+    }
 }
 
 impl Region {
     /// How many degrees it reaches north and south, and as many of a great circle east
     /// and west.
     fn reach_deg(&self) -> (f64, f64) {
-        let degree_km = globecraft_core::METERS_PER_DEGREE / 1_000.0;
+        let degree_km = globecraft_core::METERS_PER_DEGREE / 1_000.0 * self.world.scale();
         (
             self.radius_km / degree_km,
             self.across_km.unwrap_or(self.radius_km) / degree_km,
@@ -161,6 +192,7 @@ pub struct Plan {
     map: Vec<(usize, crate::tile_grid::TileKey)>,
     pub imagery_zoom: u8,
     pub terrain_zoom: u8,
+    pub world: Body,
 }
 
 impl Plan {
@@ -171,9 +203,11 @@ impl Plan {
     pub fn estimated_bytes(&self) -> u64 {
         self.keys
             .iter()
-            .map(|&key| match unkey(key).0 {
-                Provider::TerrainDem => TERRAIN_TILE_BYTES,
-                _ => IMAGERY_TILE_BYTES,
+            .map(|&key| match (unkey(key).0, is_earth(&self.world)) {
+                (Provider::TerrainDem, true) => TERRAIN_TILE_BYTES,
+                (Provider::TerrainDem, false) => WORLD_HEIGHTS_TILE_BYTES,
+                (_, true) => IMAGERY_TILE_BYTES,
+                (_, false) => WORLD_IMAGERY_TILE_BYTES,
             })
             .sum::<u64>()
             + map::estimated_bytes(&self.map)
@@ -184,31 +218,48 @@ impl Plan {
     }
     /// The imagery's finest pixels on the ground at `lat` (metres).
     pub fn imagery_pixel_m(&self, lat: f64) -> f64 {
-        156_543.034 * lat.to_radians().cos() / f64::from(1u32 << self.imagery_zoom)
+        let widest = 156_543.034 * self.world.scale();
+        widest * lat.to_radians().cos() / f64::from(1u32 << self.imagery_zoom)
     }
 }
 
+/// The imagery and the heights a region of `world` has: each with the level to which the
+/// whole world is kept, and its finest.
+fn sources(world: Body) -> Vec<(Provider, u8, u8)> {
+    if world == Body::Earth {
+        let finest = Provider::Sentinel2.max_zoom();
+        return vec![
+            (Provider::Sentinel2, WORLD_IMAGERY_ZOOM, finest),
+            (
+                Provider::TerrainDem,
+                WORLD_TERRAIN_ZOOM,
+                FINEST_TERRAIN_ZOOM,
+            ),
+        ];
+    }
+    let levels = [
+        (Provider::Worlds, worlds::finest_kept(world)),
+        (Provider::TerrainDem, worlds::finest_heights(world)),
+    ];
+    (levels.into_iter())
+        .filter_map(|(provider, finest)| Some((provider, OTHER_WORLD_ZOOM, finest?)))
+        .collect()
+}
+
 /// The tiles of `region`, coarse levels first: every level of both sources, as fine as
-/// `MAX_TILES` allows, and the map.
+/// `MAX_TILES` allows, and the Earth's map.
 pub fn plan(region: &Region) -> Plan {
+    let earth = is_earth(&region.world);
     let mut plan = Plan {
-        map: map::plan(region),
+        map: if earth { map::plan(region) } else { Vec::new() },
+        world: region.world,
         ..Plan::default()
     };
-    let sources = [
-        (
-            Provider::Sentinel2,
-            WORLD_IMAGERY_ZOOM,
-            Provider::Sentinel2.max_zoom(),
-        ),
-        (
-            Provider::TerrainDem,
-            WORLD_TERRAIN_ZOOM,
-            FINEST_TERRAIN_ZOOM,
-        ),
-    ];
-    for zoom in 0..=Provider::Sentinel2.max_zoom() {
-        for (provider, world, finest) in sources {
+    let most = if earth { MAX_TILES } else { MAX_WORLD_TILES };
+    let sources = sources(region.world);
+    let finest = sources.iter().map(|(.., finest)| *finest).max();
+    for zoom in 0..=finest.unwrap_or(0) {
+        for &(provider, world, finest) in &sources {
             if zoom > finest {
                 continue;
             }
@@ -219,18 +270,19 @@ pub fn plan(region: &Region) -> Plan {
                 region.tiles(zoom)
             };
             let count = count(&columns, &rows);
-            if plan.keys.len() + count > MAX_TILES {
+            if plan.keys.len() + count > most {
                 return plan;
             }
             for y in rows {
                 for x in columns.iter().cloned().flatten() {
-                    plan.keys.push(make_key(provider, zoom, x, y, 0));
+                    plan.keys
+                        .push(make_key(provider, zoom, x, y, region.world.index()));
                 }
             }
-            if provider == Provider::Sentinel2 {
-                plan.imagery_zoom = zoom;
-            } else {
+            if provider == Provider::TerrainDem {
                 plan.terrain_zoom = zoom;
+            } else {
+                plan.imagery_zoom = zoom;
             }
         }
     }
@@ -374,12 +426,12 @@ impl Pack {
 
     fn holds(&self, key: TileKey) -> bool {
         let (provider, zoom, x, y, _) = unkey(key);
-        let world = match provider {
-            Provider::Sentinel2 => WORLD_IMAGERY_ZOOM,
-            Provider::TerrainDem => WORLD_TERRAIN_ZOOM,
-            _ => return false,
-        };
-        zoom <= world || self.region.holds(zoom, x, y)
+        if worlds::of_key(key).unwrap_or(Body::Earth) != self.region.world {
+            return false;
+        }
+        (sources(self.region.world).into_iter())
+            .find(|(source, ..)| *source == provider)
+            .is_some_and(|(_, world, _)| zoom <= world || self.region.holds(zoom, x, y))
     }
 }
 
@@ -590,7 +642,7 @@ async fn download(pack: Arc<Pack>, wake: Arc<dyn Fn() + Send + Sync>) {
     let map = tokio::spawn(map::download(pack.clone(), wake.clone()));
     let models = tokio::spawn(models::download(pack.clone(), wake.clone()));
     let mut workers = tokio::task::JoinSet::new();
-    for provider in [Provider::Sentinel2, Provider::TerrainDem] {
+    for (provider, ..) in sources(pack.region.world) {
         let queue: Vec<TileKey> = keys
             .iter()
             .copied()
@@ -646,6 +698,9 @@ async fn keep(pack: &Pack, key: TileKey) -> Result<(), crate::Error> {
     if pack.disk.read(&path).await.is_some() {
         return Ok(());
     }
+    if worlds::of_key(key).is_some() {
+        return keep_made(pack, key, &path).await;
+    }
     let (provider, zoom, x, y, release) = unkey(key);
     let url = provider.url(zoom, x, y, release);
     let mut attempt = 0;
@@ -697,6 +752,37 @@ async fn keep(pack: &Pack, key: TileKey) -> Result<(), crate::Error> {
     }
 }
 
+/// The same for a tile of another world, made here of its maps.
+async fn keep_made(pack: &Pack, key: TileKey, path: &std::path::Path) -> Result<(), crate::Error> {
+    let mut attempt = 0;
+    loop {
+        pack.network().await?;
+        attempt += 1;
+        let error = match worlds::make(key, true).await {
+            Ok(made) if !made.bytes.is_empty() => {
+                let length = made.bytes.len() as u64;
+                let validity = Validity {
+                    fetched_secs: now_secs(),
+                    ..Validity::default()
+                };
+                (pack.disk)
+                    .write_owned(path, made.bytes, Some(validity), pack.disk.epoch())
+                    .await?;
+                pack.bytes.fetch_add(length, Ordering::AcqRel);
+                return Ok(());
+            }
+            // Another map stood in for one that did not answer.
+            Ok(_) => crate::Error::msg("a map of this world did not answer"),
+            Err(worlds::Missing::Never) => return Ok(()),
+            Err(worlds::Missing::Now(error)) => error,
+        };
+        if attempt >= ATTEMPTS {
+            return Err(error);
+        }
+        tokio::time::sleep(RETRY_AFTER * attempt).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -708,6 +794,7 @@ mod tests {
         across_km: None,
         buildings: false,
         models: false,
+        world: Body::Earth,
     };
 
     #[test]
@@ -728,6 +815,37 @@ mod tests {
         // Coarse first, so a stopped download shows the whole region.
         let zooms: Vec<u8> = plan.keys.iter().map(|&key| unkey(key).1).collect();
         assert!(zooms.is_sorted());
+    }
+
+    #[test]
+    fn another_worlds_region_has_only_its_own_tiles_that_may_be_kept() {
+        let gale = Region {
+            lat: -4.6,
+            lon: 137.4,
+            radius_km: 50.0,
+            world: Body::Mars,
+            ..BONN
+        };
+        let plan = plan(&gale);
+        // Esri's finer mosaic of Mars stays out.
+        assert_eq!(plan.imagery_zoom, 8);
+        assert!(plan.map.is_empty() && !plan.keys.is_empty());
+        assert!(
+            plan.keys
+                .iter()
+                .all(|&key| worlds::of_key(key) == Some(Body::Mars))
+        );
+        // 100 km is nearly twice as many degrees there as here.
+        let [west, .., east, _] = gale.place();
+        assert!(((east - west) - 1.69).abs() < 0.03, "{}", east - west);
+        let text = serde_json::to_string(&gale).unwrap();
+        assert!(text.contains(r#""world":"mars""#), "{text}");
+        assert_eq!(serde_json::from_str::<Region>(&text).unwrap(), gale);
+        // Every world's plan stays within its limit.
+        for world in Body::WORLDS {
+            let region = Region { world, ..gale };
+            assert!(super::plan(&region).keys.len() <= MAX_TILES);
+        }
     }
 
     #[test]
@@ -768,6 +886,7 @@ mod tests {
             across_km: None,
             buildings: false,
             models: false,
+            world: globecraft_core::body::Body::Earth,
         };
         let (columns, _) = fiji.tiles(10);
         assert_eq!(columns.len(), 2, "{columns:?}");
@@ -839,6 +958,45 @@ mod tests {
     }
 
     /// A small region downloads, and is read back with the network off (network).
+    #[test]
+    #[ignore = "network: downloads small offline regions of other worlds"]
+    fn live_world_regions_download() {
+        let root = std::env::temp_dir().join(format!("globecraft-world-{}", std::process::id()));
+        let packs = Packs::open(root.clone());
+        let runtime = crate::runtime::ServiceRuntime::new().unwrap();
+        for (world, lat, lon) in [(Body::Mars, -4.6, 137.4), (Body::Moon, 26.1, 3.6)] {
+            let started = std::time::Instant::now();
+            let region = Region {
+                lat,
+                lon,
+                radius_km: 20.0,
+                world,
+                ..BONN
+            };
+            let id = packs.save(&runtime, world.code(), region, || {}).unwrap();
+            while packs.downloading() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let info = packs.list().into_iter().find(|pack| pack.id == id).unwrap();
+            println!("{info:?} in {:?}", started.elapsed());
+            println!("estimated {}", plan(&region).estimated_bytes());
+            assert_eq!(info.state, PackState::Complete);
+            let (mut sums, mut counts) = ([0usize; 2], [0usize; 2]);
+            for key in plan(&region).keys {
+                let found = runtime.handle().block_on(packs.read(key));
+                let kind = usize::from(unkey(key).0 == Provider::TerrainDem);
+                if let Some((bytes, _)) = found {
+                    assert!(worlds::read_back(key, &bytes).is_some());
+                    sums[kind] += bytes.len();
+                    counts[kind] += 1;
+                }
+            }
+            println!("imagery and heights: {counts:?} tiles, {sums:?} bytes");
+            assert!(counts.iter().all(|count| *count > 80), "{counts:?}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     #[ignore = "network: downloads a small offline region"]
     fn live_region_downloads() {

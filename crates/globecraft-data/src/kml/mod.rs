@@ -1,21 +1,18 @@
 //! Read and write KML/KMZ places through the shared GeoRust KML pipeline.
 use ::kml::{
     Kml, KmlReader, KmlWriter,
-    types::{
-        Coord, Element, Folder, Geometry, KmlDocument, KmlVersion, LineString, LinearRing,
-        Placemark as KmlPlacemark, Point, Polygon,
-    },
+    types::{Element, Folder, Geometry, KmlDocument, KmlVersion, Placemark as KmlPlacemark, Point},
 };
 use globecraft_core::{
+    body::Body,
     language::Lang,
-    placemark::{PathStyle, PlaceItem, PlaceNode, PlacePath, Placemark, Places},
+    placemark::{PlaceItem, PlaceNode, PlacePath, Placemark, Places},
     time::{PlaceTime, iso_utc, parse_kml_time},
 };
 use quick_xml::{
     Writer,
     events::{BytesDecl, Event},
 };
-use std::collections::HashMap;
 
 mod guard;
 mod kmz;
@@ -23,7 +20,10 @@ mod link;
 pub(crate) use kmz::entry as kmz_entry;
 pub use link::MIN_REFRESH_SECS;
 mod overlay;
+mod shape;
+mod style;
 mod tour;
+mod world;
 
 fn element(name: &str, content: &str) -> Kml<f64> {
     Kml::Element(Element {
@@ -33,35 +33,40 @@ fn element(name: &str, content: &str) -> Kml<f64> {
     })
 }
 fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
-    let visibility = element("visibility", if node.visible { "1" } else { "0" });
+    let visibility = Element {
+        name: "visibility".into(),
+        content: Some(if node.visible { "1" } else { "0" }.into()),
+        ..Default::default()
+    };
     Ok(match &node.item {
         PlaceItem::Marker(pm) => {
             globecraft_core::coordinates::validate_coordinates(pm.lat, pm.lon)?;
-            let Kml::Element(visibility) = visibility else {
-                unreachable!()
-            };
             Kml::Placemark(KmlPlacemark {
                 name: Some(pm.name.clone()),
                 description: Some(pm.desc.clone()),
                 geometry: Some(Geometry::Point(Point::new(pm.lon, pm.lat, Some(0.0)))),
                 children: std::iter::once(visibility)
                     .chain(pm.time.map(time_element))
+                    .chain(style::of_marker(&pm.style))
+                    .chain(world::encode(node.world))
                     .collect(),
                 ..Default::default()
             })
         }
         PlaceItem::Path(path) => {
-            for &(lat, lon) in &path.points {
+            for &(lat, lon) in path.points.iter().chain(path.holes.iter().flatten()) {
                 globecraft_core::coordinates::validate_coordinates(lat, lon)?;
             }
-            let Kml::Element(visibility) = visibility else {
-                unreachable!()
-            };
+            let track = shape::track(path);
             Kml::Placemark(KmlPlacemark {
                 name: Some(path.name.clone()),
                 description: Some(path.desc.clone()),
-                geometry: Some(path_geometry(path)),
-                children: vec![visibility, style_element(&path.style)],
+                geometry: track.is_none().then(|| shape::geometry(path)),
+                children: [visibility, style::of_path(&path.style)]
+                    .into_iter()
+                    .chain(world::encode(node.world))
+                    .chain(track)
+                    .collect(),
                 ..Default::default()
             })
         }
@@ -75,7 +80,9 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
             for &(lat, lon) in &picture.corners {
                 globecraft_core::coordinates::validate_coordinates(lat, lon)?;
             }
-            Kml::Element(overlay::encode(picture, node.visible))
+            let mut element = overlay::encode(picture, node.visible);
+            element.children.extend(world::encode(node.world));
+            Kml::Element(element)
         }
         PlaceItem::Folder {
             name,
@@ -97,7 +104,7 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
                     elements: [
                         element("name", name),
                         element("description", description),
-                        visibility,
+                        Kml::Element(visibility),
                     ]
                     .into_iter()
                     .chain(children)
@@ -107,245 +114,24 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
                 Kml::Folder(Folder {
                     name: Some(name.clone()),
                     description: Some(description.clone()),
-                    elements: std::iter::once(visibility).chain(children).collect(),
+                    elements: std::iter::once(Kml::Element(visibility))
+                        .chain(children)
+                        .collect(),
                     ..Default::default()
                 })
             }
         }
     })
 }
-/// A path's KML geometry: a `LineString`, or a polygon's outer ring closed by its
-/// first point again; both follow the ground (`tessellate`), as Google Earth draws them.
-fn path_geometry(path: &PlacePath) -> Geometry<f64> {
-    let coords = |points: &mut dyn Iterator<Item = &(f64, f64)>| -> Vec<Coord<f64>> {
-        points
-            .map(|&(lat, lon)| Coord {
-                x: lon,
-                y: lat,
-                z: Some(0.0),
-            })
-            .collect()
-    };
-    if path.is_polygon() {
-        Geometry::Polygon(Polygon {
-            outer: LinearRing {
-                coords: coords(&mut path.points.iter().chain(path.points.first())),
-                tessellate: true,
-                ..Default::default()
-            },
-            tessellate: true,
-            ..Default::default()
-        })
-    } else {
-        Geometry::LineString(LineString {
-            coords: coords(&mut path.points.iter()),
-            tessellate: true,
-            ..Default::default()
-        })
-    }
-}
-
-/// KML's colour text, `aabbggrr` in hexadecimal, of sRGB `rgba`.
-fn kml_color([r, g, b, a]: [u8; 4]) -> String {
-    format!("{a:02x}{b:02x}{g:02x}{r:02x}")
-}
-
-/// The sRGB `rgba` of KML colour text (`aabbggrr`, a leading `#` allowed).
-fn parse_kml_color(text: &str) -> Option<[u8; 4]> {
-    let hex = text.trim().trim_start_matches('#');
-    if hex.len() != 8 || !hex.is_ascii() {
-        return None;
-    }
-    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-    Some([byte(6)?, byte(4)?, byte(2)?, byte(0)?])
-}
-
-/// A path's inline `<Style>`: its `LineStyle` and, for the fill, its `PolyStyle`.
-fn style_element(style: &PathStyle) -> Element {
-    let text = |name: &str, content: String| Element {
-        name: name.into(),
-        content: Some(content),
-        ..Default::default()
-    };
-    let part = |name: &str, children: Vec<Element>| Element {
-        name: name.into(),
-        children,
-        ..Default::default()
-    };
-    part(
-        "Style",
-        vec![
-            part(
-                "LineStyle",
-                vec![
-                    text("color", kml_color(style.line)),
-                    text("width", format!("{}", style.width_points)),
-                ],
-            ),
-            part("PolyStyle", vec![text("color", kml_color(style.fill))]),
-        ],
-    )
-}
-
-/// What a KML `Style` says of a path's look, over `base`: its `LineStyle`'s colour and
-/// width, its `PolyStyle`'s colour (`fill` 0 clears it, `outline` 0 hides the line).
-fn read_style(style: &Element, base: PathStyle) -> PathStyle {
-    let child = |element: &'_ Element, name: &str| -> Option<String> {
-        element
-            .children
-            .iter()
-            .find(|child| child.name == name)
-            .and_then(|child| child.content.clone())
-    };
-    let mut out = base;
-    for part in &style.children {
-        match part.name.as_str() {
-            "LineStyle" => {
-                if let Some(color) = child(part, "color").as_deref().and_then(parse_kml_color) {
-                    out.line = color;
-                }
-                if let Some(width) = child(part, "width")
-                    .and_then(|width| width.trim().parse::<f32>().ok())
-                    .filter(|width| width.is_finite() && *width >= 0.0)
-                {
-                    out.width_points = width.min(MAX_LINE_WIDTH_POINTS);
-                }
-            }
-            "PolyStyle" => {
-                if let Some(color) = child(part, "color").as_deref().and_then(parse_kml_color) {
-                    out.fill = color;
-                }
-                if child(part, "fill").is_some_and(|fill| !visible(Some(&fill))) {
-                    out.fill[3] = 0;
-                }
-                if child(part, "outline").is_some_and(|outline| !visible(Some(&outline))) {
-                    out.line[3] = 0;
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Line widths read from files stop here (points), so a damaged one cannot fill the view.
-const MAX_LINE_WIDTH_POINTS: f32 = 32.0;
-
-/// The document's shared styles by id (`#id`), each as an `Element` tree the way an
-/// inline `<Style>` reads; a `StyleMap` stands for its `normal` style.
-#[derive(Default)]
-struct SharedStyles {
-    styles: HashMap<String, Element>,
-    maps: HashMap<String, String>,
-}
-
-impl SharedStyles {
-    fn collect(&mut self, kml: &Kml<f64>) {
-        match kml {
-            Kml::KmlDocument(doc) => doc.elements.iter().for_each(|e| self.collect(e)),
-            Kml::Document { elements, .. } => elements.iter().for_each(|e| self.collect(e)),
-            Kml::Folder(folder) => folder.elements.iter().for_each(|e| self.collect(e)),
-            Kml::Style(style) => {
-                if let Some(id) = &style.id {
-                    self.styles.insert(id.clone(), shared_style_element(style));
-                }
-            }
-            Kml::StyleMap(map) => {
-                if let (Some(id), Some(normal)) =
-                    (&map.id, map.pairs.iter().find(|pair| pair.key == "normal"))
-                {
-                    self.maps.insert(id.clone(), normal.style_url.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-    /// The style a `styleUrl` names in this document (`#id`, through one `StyleMap`).
-    fn get(&self, url: &str) -> Option<&Element> {
-        let id = url.trim().strip_prefix('#')?;
-        match self.maps.get(id) {
-            Some(normal) => self.styles.get(normal.trim().strip_prefix('#')?),
-            None => self.styles.get(id),
-        }
-    }
-}
-
-/// A typed shared `Style`'s line and fill, as the `Element` tree an inline one reads as.
-fn shared_style_element(style: &::kml::types::Style) -> Element {
-    let text = |name: &str, content: String| Element {
-        name: name.into(),
-        content: Some(content),
-        ..Default::default()
-    };
-    let mut children = Vec::new();
-    if let Some(line) = &style.line {
-        children.push(Element {
-            name: "LineStyle".into(),
-            children: vec![
-                text("color", line.color.clone()),
-                text("width", line.width.to_string()),
-            ],
-            ..Default::default()
-        });
-    }
-    if let Some(poly) = &style.poly {
-        children.push(Element {
-            name: "PolyStyle".into(),
-            children: vec![
-                text("color", poly.color.clone()),
-                text("fill", if poly.fill { "1" } else { "0" }.into()),
-                text("outline", if poly.outline { "1" } else { "0" }.into()),
-            ],
-            ..Default::default()
-        });
-    }
-    Element {
-        name: "Style".into(),
-        children,
-        ..Default::default()
-    }
-}
-
-/// A path read from a placemark's geometry: a `LineString` (two points or more), or a
-/// `Polygon`'s or `LinearRing`'s outer ring (three or more; the repeated first point
-/// dropped). Inner rings (holes) are not kept. The first line or polygon of a
-/// `MultiGeometry` that holds no point.
-fn geometry_path(geometry: &Geometry<f64>) -> Option<(Vec<(f64, f64)>, bool)> {
-    let points = |coords: &[Coord<f64>]| -> Vec<(f64, f64)> {
-        coords.iter().map(|coord| (coord.y, coord.x)).collect()
-    };
-    let ring = |coords: &[Coord<f64>]| {
-        let mut ring = points(coords);
-        if ring.len() > 1 && ring.first() == ring.last() {
-            ring.pop();
-        }
-        (ring.len() >= 3).then_some((ring, true))
-    };
-    match geometry {
-        Geometry::LineString(line) if line.coords.len() >= 2 => Some((points(&line.coords), false)),
-        Geometry::LinearRing(linear) => ring(&linear.coords),
-        Geometry::Polygon(polygon) => ring(&polygon.outer.coords),
-        Geometry::MultiGeometry(collection)
-            if !collection
-                .geometries
-                .iter()
-                .any(|geometry| matches!(geometry, Geometry::Point(_))) =>
-        {
-            collection.geometries.iter().find_map(geometry_path)
-        }
-        _ => None,
-    }
-}
-
-/// The triangles that fill a polygon's ring of (lat, lon) points, as index triples
-/// (earcut over longitudes unwrapped around the first point, so a polygon across the
-/// date line fills on its side). Empty when it cannot be cut (fewer than three points).
-pub fn fill_triangles(points: &[(f64, f64)]) -> Vec<[usize; 3]> {
+/// The triangles that fill a polygon's ring of (lat, lon) points without its `holes`,
+/// as index triples into the points and then the holes' (earcut over longitudes
+/// unwrapped around the first point, so a polygon across the date line fills on its
+/// side). Empty when it cannot be cut (fewer than three points).
+pub fn fill_triangles(points: &[(f64, f64)], holes: &[Vec<(f64, f64)>]) -> Vec<[usize; 3]> {
     let Some(&(_, first_lon)) = points.first() else {
         return Vec::new();
     };
-    let flat: Vec<[f64; 2]> = points
-        .iter()
+    let flat: Vec<[f64; 2]> = (points.iter().chain(holes.iter().flatten()))
         .map(|&(lat, lon)| {
             [
                 first_lon + (lon - first_lon + 180.0).rem_euclid(360.0) - 180.0,
@@ -353,8 +139,17 @@ pub fn fill_triangles(points: &[(f64, f64)]) -> Vec<[usize; 3]> {
             ]
         })
         .collect();
+    let mut from = points.len() as u32;
+    let starts: Vec<u32> = holes
+        .iter()
+        .map(|hole| {
+            let start = from;
+            from += hole.len() as u32;
+            start
+        })
+        .collect();
     let mut indices: Vec<u32> = Vec::new();
-    earcut::Earcut::new().earcut(flat.iter().copied(), &[], &mut indices);
+    earcut::Earcut::new().earcut(flat.iter().copied(), &starts, &mut indices);
     indices
         .as_chunks::<3>()
         .0
@@ -370,43 +165,49 @@ struct Packed {
     bytes: Vec<u8>,
 }
 
-/// Packs the local pictures of the ground overlays in `nodes` into `packed` (once
-/// each, under `files/`) and points the overlays at their entries. A picture that
+/// Packs the local pictures of the ground overlays and icons in `nodes` into `packed`
+/// (once each, under `files/`) and points the places at their entries. A picture that
 /// cannot be read keeps its path.
 fn pack_pictures(nodes: &mut [PlaceNode], packed: &mut Vec<Packed>) {
+    each_picture(nodes, &mut |href| {
+        if crate::files::is_web(href) {
+            return;
+        }
+        if let Some(done) = packed.iter().find(|done| done.href == *href) {
+            *href = done.entry.clone();
+            return;
+        }
+        match crate::files::read_local(href, crate::files::MAX_PICTURE_BYTES) {
+            Ok(bytes) => {
+                let name = (href.rsplit(['/', '\\', '#']).next())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("picture");
+                let entry = format!("files/{}_{name}", packed.len() + 1);
+                packed.push(Packed {
+                    href: std::mem::replace(href, entry.clone()),
+                    entry,
+                    bytes,
+                });
+            }
+            Err(error) => crate::log_line!(
+                "KMZ export: the picture {href} stays outside the archive: {error}"
+            ),
+        }
+    });
+}
+
+/// Every picture's address among `nodes`: the pictures on the ground and the icons, but
+/// not what network links loaded.
+fn each_picture(nodes: &mut [PlaceNode], visit: &mut impl FnMut(&mut String)) {
     for node in nodes {
         match &mut node.item {
-            PlaceItem::Overlay(picture) if !crate::files::is_web(&picture.href) => {
-                if let Some(done) = packed.iter().find(|done| done.href == picture.href) {
-                    picture.href = done.entry.clone();
-                    continue;
-                }
-                match crate::files::read_local(&picture.href, crate::files::MAX_PICTURE_BYTES) {
-                    Ok(bytes) => {
-                        let name = picture
-                            .href
-                            .rsplit(['/', '\\', '#'])
-                            .next()
-                            .filter(|name| !name.is_empty())
-                            .unwrap_or("picture");
-                        let entry = format!("files/{}_{name}", packed.len() + 1);
-                        packed.push(Packed {
-                            href: std::mem::replace(&mut picture.href, entry.clone()),
-                            entry,
-                            bytes,
-                        });
-                    }
-                    Err(error) => crate::log_line!(
-                        "KMZ export: the picture {} stays outside the archive: {error}",
-                        picture.href
-                    ),
-                }
-            }
+            PlaceItem::Overlay(picture) => visit(&mut picture.href),
+            PlaceItem::Marker(pm) => pm.style.icon.iter_mut().for_each(&mut *visit),
             PlaceItem::Folder {
                 link: None,
                 children,
                 ..
-            } => pack_pictures(children, packed),
+            } => each_picture(children, visit),
             _ => {}
         }
     }
@@ -436,7 +237,9 @@ pub fn save_kml(path: &str, places: &Places) -> Result<(), crate::Error> {
     }
     let document = Kml::KmlDocument(KmlDocument {
         version: KmlVersion::V22,
-        attrs: [("xmlns".into(), "http://www.opengis.net/kml/2.2".into())].into(),
+        attrs: std::iter::once(("xmlns".into(), "http://www.opengis.net/kml/2.2".into()))
+            .chain(world::hint(places))
+            .collect(),
         elements,
     });
     // Validate and encode fully before touching the destination.
@@ -517,16 +320,24 @@ fn metadata(elements: &[Kml<f64>], field: &str) -> Option<String> {
 fn visible(value: Option<&str>) -> bool {
     !matches!(value.map(str::trim), Some("0" | "false"))
 }
+/// What a document says of all its places.
+struct Context {
+    lg: Lang,
+    styles: style::Shared,
+    /// The world its places lie on where they do not say.
+    world: Body,
+}
+
 fn collect(
     document: Kml<f64>,
-    lg: Lang,
-    styles: &SharedStyles,
+    context: &Context,
     out: &mut Vec<PlaceNode>,
 ) -> Result<(), crate::Error> {
+    let lg = context.lg;
     match document {
         Kml::KmlDocument(doc) => {
             for element in doc.elements {
-                collect(element, lg, styles, out)?;
+                collect(element, context, out)?;
             }
         }
         Kml::Document { elements, attrs } => {
@@ -542,7 +353,7 @@ fn collect(
             let visibility = visible(metadata(&elements, "visibility").as_deref());
             let mut children = Vec::new();
             for element in elements {
-                collect(element, lg, styles, &mut children)?;
+                collect(element, context, &mut children)?;
             }
             let mut node = PlaceNode::folder(
                 name,
@@ -557,7 +368,7 @@ fn collect(
             let visibility = visible(metadata(&folder.elements, "visibility").as_deref());
             let mut children = Vec::new();
             for element in folder.elements {
-                collect(element, lg, styles, &mut children)?;
+                collect(element, context, &mut children)?;
             }
             let mut node = PlaceNode::folder(
                 folder
@@ -583,82 +394,81 @@ fn collect(
         Kml::Element(element) if element.name == "GroundOverlay" => {
             let (picture, visible) =
                 overlay::decode(&element, lg.text("places-overlay-fallback-name"))?;
-            let mut node = PlaceNode::overlay(picture);
+            let world = world::decode(&element.children).unwrap_or(context.world);
+            let mut node = PlaceNode::overlay(picture).on(world);
             node.visible = visible;
             out.push(node);
         }
-        Kml::Placemark(pm) if pm.geometry.as_ref().and_then(geometry_path).is_some() => {
-            let (points, closed) = pm.geometry.as_ref().and_then(geometry_path).unwrap();
-            for &(lat, lon) in &points {
-                globecraft_core::coordinates::validate_coordinates(lat, lon)?;
-            }
-            let shared = pm.style_url.as_deref().and_then(|url| styles.get(url));
-            let inline = pm.children.iter().find(|entry| entry.name == "Style");
-            let style = [shared, inline]
-                .into_iter()
-                .flatten()
-                .fold(PathStyle::default(), |style, element| {
-                    read_style(element, style)
-                });
-            let mut node = PlaceNode::path(PlacePath {
-                name: pm
-                    .name
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_else(|| lg.text("placemarks-fallback-name").into()),
-                desc: pm.description.unwrap_or_default().trim().to_owned(),
-                points,
-                closed,
-                style,
-            });
-            node.visible = visible(
-                pm.children
-                    .iter()
-                    .find(|entry| entry.name == "visibility")
-                    .and_then(|entry| entry.content.as_deref()),
-            );
-            out.push(node);
-        }
-        Kml::Placemark(pm) => {
-            if let Some(coord) = pm.geometry.as_ref().and_then(first_coordinate) {
-                let (lat, lon) =
-                    globecraft_core::coordinates::validate_coordinates(coord.y, coord.x)?;
-                let visibility = visible(
-                    pm.children
-                        .iter()
-                        .find(|entry| entry.name == "visibility")
-                        .and_then(|entry| entry.content.as_deref()),
-                );
-                let mut node = PlaceNode::marker(Placemark {
-                    name: pm
-                        .name
-                        .map(|s| s.trim().to_owned())
-                        .unwrap_or_else(|| lg.text("placemarks-fallback-name").into()),
-                    desc: pm.description.unwrap_or_default().trim().to_owned(),
-                    lat,
-                    lon,
-                    time: place_time(&pm.children),
-                });
-                node.visible = visibility;
-                out.push(node);
-            }
-        }
+        Kml::Placemark(pm) => out.extend(placemark(pm, context)?),
         _ => {}
     }
     Ok(())
 }
 
-// A Placemark that is not a path (`geometry_path`) is a marker at its first coordinate.
-fn first_coordinate(geometry: &Geometry<f64>) -> Option<Coord<f64>> {
-    match geometry {
-        Geometry::Point(point) => Some(point.coord),
-        Geometry::LineString(line) => line.coords.first().copied(),
-        Geometry::LinearRing(ring) => ring.coords.first().copied(),
-        Geometry::Polygon(polygon) => polygon.outer.coords.first().copied(),
-        Geometry::MultiGeometry(collection) => {
-            collection.geometries.iter().find_map(first_coordinate)
-        }
-        _ => None,
+/// A `Placemark`'s place: a marker, a path, a polygon or a recorded track; one of
+/// several shapes is a folder of them.
+fn placemark(pm: KmlPlacemark<f64>, context: &Context) -> Result<Option<PlaceNode>, crate::Error> {
+    let shapes = shape::shapes(pm.geometry.as_ref(), &pm.children);
+    let shared = pm
+        .style_url
+        .as_deref()
+        .and_then(|url| context.styles.get(url));
+    let inline = pm.children.iter().find(|entry| entry.name == "Style");
+    let looks = [shared, inline];
+    let name = pm.name.map_or_else(
+        || context.lg.text("placemarks-fallback-name").to_owned(),
+        |name| name.trim().to_owned(),
+    );
+    let mut desc = pm.description.unwrap_or_default().trim().to_owned();
+    if desc.is_empty() {
+        desc = world::told(&pm.children);
     }
+    let shown = (pm.children.iter())
+        .find(|entry| entry.name == "visibility")
+        .and_then(|entry| entry.content.as_deref());
+    let world = world::decode(&pm.children).unwrap_or(context.world);
+    let time = place_time(&pm.children);
+    let several = shapes.len() > 1;
+    let mut nodes = Vec::new();
+    for (index, shape) in shapes.into_iter().enumerate() {
+        let (name, desc) = if several {
+            (format!("{name} {}", index + 1), String::new())
+        } else {
+            (name.clone(), desc.clone())
+        };
+        let node = match shape {
+            shape::Shape::Point((lat, lon)) => {
+                let (lat, lon) = globecraft_core::coordinates::validate_coordinates(lat, lon)?;
+                PlaceNode::marker(Placemark {
+                    name,
+                    desc,
+                    lat,
+                    lon,
+                    time,
+                    style: style::read_marker(looks.into_iter().flatten()),
+                })
+            }
+            shape::Shape::Path(path) => {
+                for &(lat, lon) in path.points.iter().chain(path.holes.iter().flatten()) {
+                    globecraft_core::coordinates::validate_coordinates(lat, lon)?;
+                }
+                PlaceNode::path(PlacePath {
+                    name,
+                    desc,
+                    style: style::read_path(looks.into_iter().flatten()),
+                    ..path
+                })
+            }
+        };
+        nodes.push(node.on(world));
+    }
+    let mut node = match nodes.len() {
+        0 => return Ok(None),
+        1 => nodes.remove(0),
+        _ => PlaceNode::folder(name, desc, false, nodes),
+    };
+    node.visible = visible(shown);
+    Ok(Some(node))
 }
 
 pub(crate) fn parse_tree(txt: &str, lg: Lang) -> Result<Places, crate::Error> {
@@ -678,10 +488,15 @@ pub(crate) fn parse_kmz(bytes: &[u8], lg: Lang) -> Result<Places, crate::Error> 
 }
 
 fn places_from_document(document: Kml<f64>, lg: Lang) -> Result<Places, crate::Error> {
-    let mut styles = SharedStyles::default();
+    let mut styles = style::Shared::default();
     styles.collect(&document);
+    let context = Context {
+        lg,
+        styles,
+        world: world::hinted(&document),
+    };
     let mut out = Vec::new();
-    collect(document, lg, &styles, &mut out)?;
+    collect(document, &context, &mut out)?;
     Ok(Places { roots: out })
 }
 
@@ -707,21 +522,23 @@ pub fn load_kml(path: &str, lg: Lang) -> Result<Places, crate::Error> {
     Ok(places)
 }
 
-/// Pictures on the ground and network links named relatively, found beside `source`
-/// (a file or a web address) or, for a KMZ file, inside it.
+/// Pictures on the ground, icons and network links named relatively, found beside
+/// `source` (a file or a web address) or, for a KMZ file, inside it.
 fn resolve_relative(nodes: &mut [PlaceNode], source: &str, kmz: bool) {
-    for node in nodes {
-        match &mut node.item {
-            PlaceItem::Overlay(picture) => {
-                picture.href = overlay::resolve(&picture.href, source, kmz);
+    fn links(nodes: &mut [PlaceNode], resolve: &impl Fn(&mut String)) {
+        for node in nodes {
+            match &mut node.item {
+                PlaceItem::Folder {
+                    link: Some(link), ..
+                } => resolve(&mut link.href),
+                PlaceItem::Folder { children, .. } => links(children, resolve),
+                _ => {}
             }
-            PlaceItem::Folder {
-                link: Some(link), ..
-            } => link.href = overlay::resolve(&link.href, source, kmz),
-            PlaceItem::Folder { children, .. } => resolve_relative(children, source, kmz),
-            _ => {}
         }
     }
+    let resolve = |href: &mut String| *href = overlay::resolve(href, source, kmz);
+    each_picture(nodes, &mut |href| resolve(href));
+    links(nodes, &resolve);
 }
 
 /// What a network link at `href` loaded (KML or KMZ bytes), its relative names

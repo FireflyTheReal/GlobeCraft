@@ -9,8 +9,11 @@ use globecraft_core::planets::MOONS;
 use globecraft_data::deep_sky::{DeepObject, OBJECTS, ObjectKind};
 use globecraft_data::night_sky::{CONSTELLATIONS, Kind, STARS, constellation};
 use globecraft_data::satellites::{Satellite, SatelliteGroup};
+use globecraft_data::small_bodies;
 use globecraft_render::close_up::MoonStands;
-use globecraft_render::night_sky::{Body, Direction, Wanted, next_crossing};
+use globecraft_render::night_sky::{
+    Body, CraftSky, Direction, Wanted, Watcher, next_crossing, wanderer_direction,
+};
 use globecraft_render::sky_craft::CraftPass;
 
 /// Half as wide as each body is, km, in the order of `BODIES`.
@@ -187,6 +190,7 @@ impl SkyMode {
             InSky::Moon(moon) => self.moon_card(told, *moon, &mut card),
             InSky::Figure(figure) => figure_card(told, *figure, &mut card),
             InSky::Object(object) => object_card(told, sky, *object, &mut card),
+            InSky::Small(designation) => small_card(told, designation, &mut card)?,
             InSky::Craft(norad) => {
                 self.craft_card(told, norad, &mut card);
                 card.lines = card.lines.iter().map(|line| begun(line)).collect();
@@ -198,6 +202,9 @@ impl SkyMode {
             let wanted = match picked {
                 InSky::Body(body) => Some(Wanted::Body(BODIES[*body].1)),
                 InSky::Moon(moon) => Some(Wanted::Body(Some(planet_of(*moon)))),
+                InSky::Small(designation) => small_bodies::known(designation)
+                    .and_then(|body| wanderer_direction(&body.orbit, told.unix))
+                    .map(Wanted::Fixed),
                 _ => picked.fixed().map(Wanted::Fixed),
             };
             let next =
@@ -246,16 +253,17 @@ impl SkyMode {
         let craft = self.reckoner.craft.iter().find(|one| one.norad == norad);
         let satellite = told.satellites.iter().find(|one| one.norad == norad);
         let station = satellite.is_some_and(|one| one.group == SatelliteGroup::Station);
-        card.under = told.text(if station {
-            "night-space-station"
-        } else {
-            "night-satellite"
-        });
+        let train = satellite.and_then(|one| one.train.as_ref());
+        card.under = match train {
+            Some(train) => told.with("night-train", "count", train.count.to_string()),
+            None if station => told.text("night-space-station"),
+            None => told.text("night-satellite"),
+        };
         card.article = match norad {
             "25544" => Some(told.text("night-article-iss")),
             "48274" => Some(told.text("night-article-tiangong")),
             "20580" => Some(told.text("night-article-hubble")),
-            _ => None,
+            _ => train.map(|_| "Starlink".to_owned()),
         };
         if let Some(one) = craft.filter(|one| one.seen.at.up > 0.0) {
             let far = whole((one.seen.distance_km / 10.0).round() * 10.0, told.lang);
@@ -282,6 +290,33 @@ impl SkyMode {
             }
         }
     }
+}
+
+/// An asteroid or a comet: its sort, how bright and how far it is.
+fn small_card(told: &Told<'_>, designation: &str, card: &mut Card) -> Option<()> {
+    const KM_PER_AU: f64 = 149_597_870.7;
+    let body = small_bodies::known(designation)?;
+    card.under = told.text(body.sort());
+    card.article = body.article(told.lang).map(str::to_owned);
+    let anywhere = Watcher {
+        lat: 0.0,
+        lon: 0.0,
+        height_m: 0.0,
+        unix: told.unix,
+        city_mcd: 0.0,
+        gain: 0.0,
+        through_ground: true,
+    };
+    let seen = CraftSky::over(&anywhere).ok()?.wanderer(&body);
+    if let Some(seen) = seen {
+        let magnitude = decimal(seen.magnitude, 1, told.lang);
+        let far = figures(seen.from_earth_au * KM_PER_AU / 1e6, told.lang);
+        card.lines
+            .push(told.with("night-magnitude", "magnitude", magnitude));
+        card.lines
+            .push(told.with("night-far-millions", "distance", far));
+    }
+    Some(())
 }
 
 fn pass_line(told: &Told<'_>, pass: &CraftPass) -> String {

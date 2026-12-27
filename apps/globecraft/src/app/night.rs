@@ -16,7 +16,7 @@ use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Vec2};
 use globecraft_core::commands::SkyCommand;
 pub(super) use globecraft_core::numbers::{decimal, whole};
 use globecraft_data::{light_pollution, settings::workspace::PaneTab};
-use globecraft_render::night_sky::{Direction, Wanted, Watcher, whereabouts};
+use globecraft_render::night_sky::{Direction, Wanted, Watcher, wanderer_direction, whereabouts};
 use globecraft_render::sky_view::{Look, SkyView, angles};
 use names::{InSky, planet_of};
 use serde_json::{Value, json};
@@ -146,6 +146,11 @@ impl SkyMode {
             // Beside its planet by less than the view shows.
             InSky::Moon(moon) => Wanted::Body(Some(planet_of(*moon))),
             InSky::Body(body) => Wanted::Body(names::BODIES[*body].1),
+            // Among the stars it moves on within hours, not within a night.
+            InSky::Small(designation) => {
+                let body = globecraft_data::small_bodies::known(designation)?;
+                Wanted::Fixed(wanderer_direction(&body.orbit, unix)?)
+            }
             InSky::Star(_) | InSky::Object(_) | InSky::Figure(_) => Wanted::Fixed(what.fixed()?),
         };
         whereabouts(self.lat, self.lon, unix, wanted)
@@ -193,6 +198,26 @@ impl SkyMode {
             pass.shows.map_or(pass.rise, |(from, _)| from),
             pass.highest.bearing,
         ))
+    }
+
+    /// The middle of the time the pass of the satellite picked shows, and where it is
+    /// highest (screenshots).
+    #[cfg(test)]
+    pub(super) fn pass_shows(&self) -> Option<(f64, Direction)> {
+        let Some(InSky::Craft(norad)) = &self.picked else {
+            return None;
+        };
+        let pass = self.reckoner.pass_of(norad)??;
+        let (from, to) = pass.shows?;
+        Some((f64::midpoint(from, to), pass.highest))
+    }
+
+    /// The brightest asteroids and comets that show (screenshots).
+    #[cfg(test)]
+    pub(super) fn brightest_wanderers(&self) -> String {
+        let wanderers = self.reckoner.sky.iter().flat_map(|sky| &sky.wanderers);
+        let told = wanderers.map(|one| format!("{} {:.1}", one.name, one.magnitude));
+        told.take(12).collect::<Vec<_>>().join(", ")
     }
 
     /// Looks so close that what is picked fills the view (screenshots).

@@ -291,8 +291,13 @@ impl App {
         credits
     }
 
-    /// The credits, right-aligned at the bottom right, wrapped upward.
-    pub(super) fn paint_credits(&self, painter: &egui::Painter, rect: Rect, credits: &[String]) {
+    /// The credits, right-aligned at the bottom right, wrapped upward. Where they stand.
+    pub(super) fn paint_credits(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        credits: &[String],
+    ) -> Rect {
         let font = FontId::proportional(FONT_POINTS * self.settings.map_scale);
         let width = |text: &str| {
             painter
@@ -304,6 +309,7 @@ impl App {
         let line_height = row_height(painter, &font);
         let right = rect.right() - MARGIN_POINTS;
         let mut bottom = rect.bottom() - BOTTOM_POINTS;
+        let mut taken = Rect::NOTHING;
         let shadow = egui::vec2(1.0, 1.0) * self.settings.map_scale;
         for line in lines.iter().rev() {
             // A dark copy below keeps them readable over ice and cloud.
@@ -314,7 +320,7 @@ impl App {
                 font.clone(),
                 SHADOW,
             );
-            painter.text(
+            taken |= painter.text(
                 Pos2::new(right, bottom),
                 Align2::RIGHT_BOTTOM,
                 line,
@@ -323,6 +329,7 @@ impl App {
             );
             bottom -= line_height;
         }
+        taken
     }
 }
 

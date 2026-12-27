@@ -20,6 +20,17 @@ impl ScaleBar {
     }
 }
 
+/// The room at the bottom left of `area` that the bar and its label may take, the same for
+/// every length so that names beside it stay put while one zooms.
+pub fn room(area: emath::Rect, map_scale: f32) -> emath::Rect {
+    const HEIGHT_POINTS: f32 = 44.0;
+    let size = emath::vec2(
+        SCALE_LEFT_INSET_POINTS + TARGET_WIDTH_POINTS as f32,
+        HEIGHT_POINTS * map_scale.max(1.0),
+    );
+    emath::Rect::from_min_size(area.left_bottom() - emath::vec2(0.0, size.y), size)
+}
+
 /// The experimental ellipsoid bar measures the actual surface under its screen
 /// endpoints. The default sphere keeps its original altitude-based policy while it
 /// looks straight down; a tilted view measures the ground under the bar instead,

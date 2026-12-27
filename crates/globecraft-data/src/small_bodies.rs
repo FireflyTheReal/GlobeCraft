@@ -4,7 +4,7 @@
 use crate::http::Policy;
 use globecraft_core::language::{Lang, fold_name};
 use globecraft_core::orbits::{Conic, day_of_unix, unix_of_day};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, RwLock};
 
 const MAX_TABLE_BYTES: u64 = 8 << 20;
 const QUERY: &str = "https://ssd-api.jpl.nasa.gov/sbdb_query.api";
@@ -111,6 +111,19 @@ impl SmallBody {
         } else {
             first + 5.0 * (from_earth * from_sun).log10()
         })
+    }
+
+    /// Its magnitude as it is seen: an asteroid's with the part of it the Sun does not
+    /// light (the H, G system of the IAU).
+    pub fn seen_magnitude(&self, from_sun: f64, from_earth: f64, phase: f64) -> Option<f64> {
+        let full = self.magnitude(from_sun, from_earth)?;
+        let (_, slope) = self.brightness.filter(|_| !self.comet).unwrap_or_default();
+        if self.comet {
+            return Some(full);
+        }
+        let part = |steep: f64, power: f64| (-steep * (phase / 2.0).tan().powf(power)).exp();
+        let light = (1.0 - slope) * part(3.33, 0.63) + slope * part(1.87, 1.22);
+        Some(full - 2.5 * light.max(1e-6).log10())
     }
 
     /// How large it is, km: measured, or by its brightness for a ground of middling
@@ -299,8 +312,34 @@ pub async fn body(designation: &str) -> Result<Option<SmallBody>, crate::Error> 
     Ok(read_bodies(&ask(QUERY, &query).await?).into_iter().next())
 }
 
+/// The comets JPL last told of (`comets`), for the views that do not ask themselves.
+static LAST_COMETS: LazyLock<RwLock<Arc<[SmallBody]>>> = LazyLock::new(Default::default);
+
+pub fn last_comets() -> Arc<[SmallBody]> {
+    LAST_COMETS
+        .read()
+        .map(|last| last.clone())
+        .unwrap_or_default()
+}
+
+/// One by its designation, of the comets last told of or of those that come with the app.
+pub fn known(designation: &str) -> Option<SmallBody> {
+    let last = last_comets();
+    (last.iter().chain(bodies()))
+        .find(|body| body.designation == designation)
+        .cloned()
+}
+
 /// The comets that are at their perihelion within a year and a half of now.
 pub async fn comets(unix: f64) -> Result<Vec<SmallBody>, crate::Error> {
+    let found = ask_for_comets(unix).await?;
+    if let Ok(mut last) = LAST_COMETS.write() {
+        *last = found.clone().into();
+    }
+    Ok(found)
+}
+
+async fn ask_for_comets(unix: f64) -> Result<Vec<SmallBody>, crate::Error> {
     const AROUND_DAYS: f64 = 550.0;
     let now = day_of_unix(unix) + J2000_JD;
     let (from, to) = (now - AROUND_DAYS, now + AROUND_DAYS);

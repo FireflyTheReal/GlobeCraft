@@ -2,6 +2,7 @@
 //! the World for them. The atlas's list is public and takes no key; only services
 //! anyone may open and that draw pictures are listed. Each has its own terms, shown
 //! before it is added.
+use super::services::{Gives, Offer};
 use super::{UserSource, legend::LegendEntry};
 use serde_json::Value;
 
@@ -125,6 +126,118 @@ pub fn service_address(address: &str) -> Option<String> {
         .iter()
         .find_map(|kind| path.find(kind).map(|at| at + kind.len()))?;
     Some(format!("https://{}{}", url.host_str()?, &path[..end]))
+}
+
+/// What the ArcGIS address names has to offer: a folder its services, a map its picture
+/// and its layers of features, a feature service its layers.
+pub(super) async fn offers(address: &str) -> Result<Vec<Offer>, crate::Error> {
+    let path = address.split(['?', '#']).next().unwrap_or(address);
+    let ends = ["/MapServer", "/ImageServer", "/FeatureServer"];
+    let service = (ends.iter()).find_map(|kind| Some(&path[..path.find(kind)? + kind.len()]));
+    let asked = service.unwrap_or(path.trim_end_matches('/'));
+    let client = crate::http::client(crate::http::Policy::UserData)?;
+    let bytes = crate::http::body(client.get(format!("{asked}?f=json")), MAX_SERVICE_BYTES).await?;
+    let about: Value = serde_json::from_slice(&bytes)?;
+    service_error(&about)?;
+    let Some(service) = service else {
+        return Ok(folder(asked, &about));
+    };
+    let mut offers = Vec::new();
+    if !service.ends_with("/FeatureServer") {
+        // One without pictures may still have features.
+        let map = describe(service, &about);
+        let features = feature_layers(service, &about);
+        match map {
+            Ok(map) => offers.push(Offer {
+                title: map.name,
+                summary: shortened(&plain_text(
+                    about["serviceDescription"].as_str().unwrap_or_default(),
+                )),
+                credit: map.credit,
+                licence: String::new(),
+                gives: Gives::Layer(map.source),
+            }),
+            Err(error) if features.is_empty() => return Err(error),
+            Err(_) => {}
+        }
+        offers.extend(features);
+    } else {
+        offers = feature_layers(service, &about);
+    }
+    if offers.is_empty() {
+        return Err(crate::Error::msg("the service has no layers to show"));
+    }
+    Ok(offers)
+}
+
+/// A folder's services that can be shown, and its folders.
+fn folder(address: &str, about: &Value) -> Vec<Offer> {
+    let root = match address.find("/rest/services") {
+        Some(at) => &address[..at + "/rest/services".len()],
+        None => address,
+    };
+    let list = |key: &str| about[key].as_array().cloned().unwrap_or_default();
+    let named = |name: &str| name.rsplit('/').next().unwrap_or(name).replace('_', " ");
+    let services = list("services").into_iter().filter_map(|one| {
+        let (name, kind) = (one["name"].as_str()?, one["type"].as_str()?);
+        ["MapServer", "ImageServer", "FeatureServer"]
+            .contains(&kind)
+            .then(|| {
+                (
+                    named(name),
+                    format!("{root}/{name}/{kind}"),
+                    kind.to_owned(),
+                )
+            })
+    });
+    let folders = list("folders").into_iter().filter_map(|one| {
+        let name = one.as_str()?;
+        Some((named(name), format!("{root}/{name}"), String::new()))
+    });
+    (services.chain(folders))
+        .map(|(title, address, summary)| Offer {
+            title,
+            summary,
+            credit: String::new(),
+            licence: String::new(),
+            gives: Gives::Service(address),
+        })
+        .collect()
+}
+
+/// The layers of features a service hands out one by one.
+fn feature_layers(service: &str, about: &Value) -> Vec<Offer> {
+    let asks = about["capabilities"].as_str().unwrap_or("Query");
+    if !asks.contains("Query") {
+        return Vec::new();
+    }
+    let credit = plain_text(about["copyrightText"].as_str().unwrap_or_default());
+    (about["layers"].as_array().into_iter().flatten())
+        .filter(|layer| {
+            let group = layer["subLayerIds"].as_array();
+            let feature = layer["type"]
+                .as_str()
+                .is_none_or(|kind| kind == "Feature Layer");
+            feature && group.is_none_or(Vec::is_empty) && !layer["geometryType"].is_null()
+        })
+        .filter_map(|layer| {
+            let (id, name) = (layer["id"].as_u64()?, layer["name"].as_str()?);
+            let location =
+                format!("{service}/{id}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson");
+            Some(Offer {
+                title: plain_text(name),
+                summary: String::new(),
+                credit: shortened(&credit),
+                licence: String::new(),
+                gives: Gives::Layer(UserSource::Features {
+                    location,
+                    format: super::FeatureFormat::GeoJson,
+                    refresh_minutes: 0,
+                    value_field: None,
+                }),
+            })
+        })
+        .collect()
 }
 
 /// What a service said of itself, as a web map.
@@ -325,7 +438,7 @@ fn parse_legend(answer: &Value) -> Result<Vec<LegendEntry>, crate::Error> {
     Ok(entries)
 }
 
-fn shortened(text: &str) -> String {
+pub(super) fn shortened(text: &str) -> String {
     match text.char_indices().nth(MAX_TEXT_CHARS) {
         Some((end, _)) => format!("{}…", text[..end].trim_end()),
         None => text.to_owned(),
@@ -333,7 +446,7 @@ fn shortened(text: &str) -> String {
 }
 
 /// HTML as plain text on one line: tags dropped, the common entities read.
-fn plain_text(html: &str) -> String {
+pub(super) fn plain_text(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
     let mut characters = html.chars().peekable();
@@ -368,6 +481,40 @@ fn plain_text(html: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn folders_and_feature_layers_are_offered() {
+        let root = "https://a.example/arcgis/rest/services";
+        let about = json!({"folders": ["Energy"], "services": [
+            {"name": "Water/Flood_Zones", "type": "FeatureServer"},
+            {"name": "Tool", "type": "GPServer"}]});
+        let found = folder(&format!("{root}/Water"), &about);
+        let told: Vec<_> = (found.iter())
+            .map(|one| (one.title.clone(), one.gives.clone()))
+            .collect();
+        let service = |path: &str| Gives::Service(format!("{root}/{path}"));
+        assert_eq!(
+            told,
+            [
+                (
+                    "Flood Zones".to_owned(),
+                    service("Water/Flood_Zones/FeatureServer")
+                ),
+                ("Energy".to_owned(), service("Energy")),
+            ]
+        );
+        let about = json!({"capabilities": "Query", "copyrightText": "Survey", "layers": [
+            {"id": 0, "name": "Group", "subLayerIds": [1]},
+            {"id": 1, "name": "Quakes", "type": "Feature Layer",
+             "geometryType": "esriGeometryPoint", "subLayerIds": null}]});
+        let layers = feature_layers(&format!("{root}/Q/FeatureServer"), &about);
+        assert_eq!((layers.len(), layers[0].title.as_str()), (1, "Quakes"));
+        assert!(
+            matches!(&layers[0].gives, Gives::Layer(UserSource::Features { location, .. })
+            if location.contains("/Q/FeatureServer/1/query?") && location.ends_with("f=geojson"))
+        );
+        assert!(feature_layers(root, &json!({"capabilities": "Map", "layers": []})).is_empty());
+    }
 
     #[test]
     fn a_query_keeps_its_words_and_loses_the_search_syntax() {

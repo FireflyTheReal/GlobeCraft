@@ -3,8 +3,9 @@
 //! their results into agent steps on egui's thread, where commands run.
 use super::App;
 use super::commands::AssistantHost;
+use eframe::egui;
 use globecraft_assistant::{
-    Agent, Config, Error, HttpResponse, PRESETS, Step, TransportFailure, provider,
+    Agent, Config, Error, HttpResponse, PRESETS, Picture, Step, TransportFailure, provider,
 };
 use globecraft_data::model_http::{self, ModelCall, ModelFailure, ModelRequest};
 use std::collections::BTreeMap;
@@ -36,6 +37,11 @@ pub(in crate::app) struct AssistantState {
     pub models: Vec<String>,
     models_call: Option<(String, ModelCall)>,
     pub models_error: Option<String>,
+    /// The next message goes with a picture of the view.
+    pub with_picture: bool,
+    /// A message waiting for its picture of the screen, and whether that is asked for.
+    showing: Option<(String, bool)>,
+    pub chats: super::assistant_chats::Chats,
 }
 
 impl AssistantState {
@@ -45,12 +51,38 @@ impl AssistantState {
     }
 
     pub(in crate::app) fn busy(&self) -> bool {
-        self.agent.as_ref().is_some_and(Agent::busy)
+        self.showing.is_some() || self.agent.as_ref().is_some_and(Agent::busy)
     }
 
     pub(in crate::app) fn listing_models(&self) -> bool {
         self.models_call.is_some()
     }
+}
+
+/// The view is shown to a model no larger than this (its longer side, pixels): what the
+/// providers look at anyway.
+const PICTURE_PX: u32 = 1_280;
+const PICTURE_QUALITY: u8 = 82;
+
+/// The globe's part of a screen `image`, as a JPEG.
+fn view_picture(image: &egui::ColorImage, rect: egui::Rect, per_point: f32) -> Option<Picture> {
+    let shown = super::tour_video::globe_picture(image, rect, per_point);
+    let picture = image::RgbImage::from_raw(shown.width, shown.height, shown.rgb)?;
+    let long = picture.width().max(picture.height());
+    let picture = if long > PICTURE_PX {
+        let scaled = |side: u32| (side * PICTURE_PX / long).max(1);
+        let (width, height) = (scaled(picture.width()), scaled(picture.height()));
+        image::imageops::thumbnail(&picture, width, height)
+    } else {
+        picture
+    };
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, PICTURE_QUALITY)
+        .encode_image(&picture)
+        .ok()?;
+    Some(Picture {
+        jpeg_base64: globecraft_data::base64::encode(&jpeg),
+    })
 }
 
 fn to_request(req: globecraft_assistant::HttpRequest) -> ModelRequest {
@@ -212,12 +244,53 @@ impl App {
         }
         self.assistant.history_pos = None;
         self.assistant.input.clear();
+        if std::mem::take(&mut self.assistant.with_picture) {
+            self.assistant.showing = Some((text, false));
+            self.ctx.request_repaint();
+            return;
+        }
+        self.assistant_ask(&text, None);
+    }
+
+    fn assistant_ask(&mut self, text: &str, picture: Option<Picture>) {
         let Some(mut agent) = self.assistant.agent.take() else {
             return;
         };
-        let step = agent.ask(&text, &AssistantHost(self));
+        let step = agent.ask_showing(text, picture, &AssistantHost(self));
         self.assistant.agent = Some(agent);
         self.follow(step);
+    }
+
+    /// Takes the picture a message waits for, off the screen, and sends both.
+    pub(in crate::app) fn poll_assistant_picture(&mut self, ctx: &egui::Context) {
+        let Some((_, asked)) = &mut self.assistant.showing else {
+            return;
+        };
+        // A screenshot under way has the screen first.
+        if !*asked {
+            if self.frame.capture.is_none() && self.places.prerender.is_none() {
+                *asked = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            }
+            ctx.request_repaint();
+            return;
+        }
+        let image = ctx.input(|input| {
+            input.raw.events.iter().find_map(|event| match event {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        let Some(image) = image else {
+            ctx.request_repaint();
+            return;
+        };
+        let Some((text, _)) = self.assistant.showing.take() else {
+            return;
+        };
+        let rect = super::ui::surface::globe_rect(ctx);
+        let picture = rect.and_then(|rect| view_picture(&image, rect, ctx.pixels_per_point()));
+        self.assistant_ask(&text, picture);
     }
 
     /// Answers the approval card.
@@ -242,12 +315,14 @@ impl App {
         self.assistant.inflight = None;
         self.assistant.retry = None;
         self.assistant.queued = None;
+        self.assistant.showing = None;
     }
 
     pub(in crate::app) fn assistant_clear(&mut self) {
         if let Some(agent) = self.assistant.agent.as_mut() {
             agent.clear();
         }
+        self.leave_chat();
         self.assistant.inflight = None;
         self.assistant.retry = None;
     }
@@ -317,6 +392,12 @@ impl App {
     /// Moves the assistant along: streamed pieces, finished requests, retries and queued
     /// questions. Runs every frame from `logic`.
     pub(in crate::app) fn poll_assistant(&mut self) {
+        let ctx = self.ctx.clone();
+        self.poll_assistant_picture(&ctx);
+        // They are read when the assistant is first opened.
+        if self.assistant.agent.is_some() {
+            self.follow_chats();
+        }
         if let Some(question) = self.assistant.queued.take() {
             if self.assistant.busy() {
                 self.assistant.queued = Some(question);

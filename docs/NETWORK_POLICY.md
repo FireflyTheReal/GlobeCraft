@@ -19,7 +19,7 @@ instead of keeping its own copy, so a new tile source appears there automaticall
 | The globe is visible | The selected basemap's tile host; OpenStreetMap vectors for borders and names come from GlobeCraft's map-data release on GitHub |
 | Buildings are on and the camera is below 4 km | Overture Maps' tile bucket on Amazon S3: its folder list once, to find the newest monthly release, then that release's `buildings.pmtiles` |
 | The user searches | Nominatim for results; Photon for suggestions while typing |
-| A live layer is on | Its provider: OpenSky/ADSB.lol, Open Waters AIS (Digitraffic, or AISStream.io with a key, while it fails), NOAA SWPC, GDACS, NOAA GOES (AWS), OpenAQ (with a key), NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
+| A live layer is on | Its provider: OpenSky/ADSB.lol, Open Waters AIS (Digitraffic while it fails), NOAA SWPC, GDACS, NOAA GOES (AWS), OpenAQ (with a key), NOAA GFS, CelesTrak, RainViewer, Matt Eason's clouds or TomTom |
 | Sunlight is on (live builds) | Matt Eason's water map, for the sun's glint on the sea |
 | The user opens historical imagery | Esri Wayback's tile service and its release list |
 | A release build checks for updates | GitHub's release API and asset hosts (one check at startup; disabled for development builds and installs the updater cannot replace) |
@@ -91,7 +91,7 @@ the authority; `CREDITS.md` links to them.
 | GlobeCraft map data | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | on demand; manifest reused for 10 min | `GlobeCraft/<version> (map boundary overlay)` |
 | NOAA ETOPO 2022 global heights (ERDDAP) | `oceanwatch.pifsc.noaa.gov` | once, with the first elevation tile, while not on disk (about 37 MB, kept as a 19 MB file); again 10 min after a failure; 10 min at most for the download | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
 | OpenStreetMap Nominatim | `nominatim.openstreetmap.org` | on demand | `GlobeCraft/<version> (educational 3D globe viewer; +https://github.com/FireflyTheReal/GlobeCraft)` |
-| NASA/JPL Small-Body Database | `ssd-api.jpl.nasa.gov` | while the solar system is shown: the comets near the Sun and the asteroids passing the Earth, every 6 hours; the orbit of one of them when it is picked | same as the imagery's |
+| NASA/JPL Small-Body Database | `ssd-api.jpl.nasa.gov` | while the solar system or the night sky is shown: the comets near the Sun and the asteroids passing the Earth, every 6 hours; the orbit of one of them when it is picked | same as the imagery's |
 | Wikipedia | `<language>.wikipedia.org` | when something in the night sky, another world or one of its places is picked: the first three sentences of its article | same as Nominatim |
 | Photon (komoot) | `photon.komoot.io` | on demand while typing | `GlobeCraft/<version> (search suggestions)` |
 | OpenSky Network | `opensky-network.org` | normally one request every 17 min | `GlobeCraft/<version> (live aircraft viewer; OpenSky / ADSB.lol)` |
@@ -99,7 +99,6 @@ the authority; `CREDITS.md` links to them.
 | Digitraffic AIS (fallback) | `meri.digitraffic.fi` | while Open Waters fails: normally one request every 2 min | `GlobeCraft/<version> (live vessel viewer; Digitraffic)` |
 | EUMETSAT Data Store (MTG lightning, with the user's key) | `api.eumetsat.int` | while Lightning shows: a token, a search and the new ten-minute products (about 200 KB each) every 150 s | `GlobeCraft/<version> (lightning; NOAA GOES GLM)` |
 | Open Waters AIS (no account) | `ais.openwaters.io` | while Ships show: the world as 16 vector tiles, then 64 finer ones (about 0.8 MB, every 2 min), and the view's own tiles (up to about 25, every 30 s); 16 at once, 400 a minute at most of the 600 allowed; a picked ship's own record every 15 s, and its track (up to 30 days) every 10 min; waits as long as a 429 asks | `GlobeCraft/<version> (live vessel viewer; Open Waters AIS; +https://github.com/FireflyTheReal/GlobeCraft)` |
-| AISStream.io (fallback, with the user's key) | `stream.aisstream.io` | one WebSocket while Ships show and Open Waters fails; only the view's area (twice its size) is subscribed, again when the view leaves it | none (WebSocket) |
 | NASA Solar Dynamics Observatory | `sdo.gsfc.nasa.gov` | while the Sun's tab or the solar system is shown: the newest picture in the light chosen (1,024 px), again every 15 min; 4,096 px when the large picture is opened | same as the imagery's |
 | NOAA SWPC aurora and the Sun | `services.swpc.noaa.gov` | normally one request every 10 min; with the Sun's tab open also three small files: sunspots, the last flare, Kp and its forecast | `GlobeCraft/<version> (aurora forecast; NOAA SWPC)` |
 | GDACS tropical cyclones | `www.gdacs.org` | the RSS feed and each active storm's GeoJSON every 30 min while Cyclones is on | `GlobeCraft/<version> (tropical cyclones; GDACS)` |
@@ -160,6 +159,14 @@ their own.
 Data Sources › Living Atlas asks `www.arcgis.com` for Esri's public list when the user
 searches, without a key. A service added from it is a user-added layer (below), its host
 the publisher's.
+
+## Services and open data portals
+
+Data Sources › Services asks the address the user enters or picks, when they press **Look**.
+The nine it lists: `data.humdata.org`, `ckan.govdata.de`, `data.gov.uk`, `open.canada.ca`,
+`gibs.earthdata.nasa.gov`, `wmts.geo.admin.ch`, `api.weather.gc.ca`,
+`earth-search.aws.element84.com`, `mapsneu.wien.gv.at`. Nothing is asked before that. A layer
+added from one is a user-added layer (below).
 
 ## User-added layers
 

@@ -27,6 +27,8 @@ enum Tab {
     Sources,
     /// The search of ArcGIS Living Atlas (`atlas`).
     Atlas,
+    /// Open services and data portals by their address (`services_page`).
+    Services,
     /// The keys of the services that need one.
     Keys,
     WebMap,
@@ -124,6 +126,7 @@ impl<T> Pending<T> {
 pub(in crate::app) struct AddDataDialog {
     tab: Tab,
     atlas: super::atlas::AtlasSearch,
+    services: super::services_page::ServiceSearch,
     web_kind: WebKind,
     url: String,
     tile_512: bool,
@@ -150,6 +153,7 @@ impl Default for AddDataDialog {
         Self {
             tab: Tab::default(),
             atlas: Default::default(),
+            services: Default::default(),
             web_kind: WebKind::default(),
             url: String::new(),
             tile_512: false,
@@ -214,6 +218,15 @@ impl AddDataDialog {
         Self {
             tab: Tab::Atlas,
             atlas: super::atlas::AtlasSearch::about(query),
+            ..Self::default()
+        }
+    }
+
+    /// The window at the Services tab, looking at `address` for `words`.
+    pub(in crate::app) fn services(address: &str, words: &str) -> Self {
+        Self {
+            tab: Tab::Services,
+            services: super::services_page::ServiceSearch::at(address, words),
             ..Self::default()
         }
     }
@@ -719,6 +732,13 @@ impl AddDataDialog {
 }
 
 impl App {
+    /// Adds a layer and says so.
+    fn add_layer_told(&mut self, layer: UserLayer) {
+        let name = layer.name.clone();
+        self.add_user_layer(layer);
+        self.status = (self.lang).format("add-data-added-status", &[("name", name.into())]);
+    }
+
     /// The Data Sources window (Julien 2026-11-29: in place of adding data): every
     /// source ready, with a switch, the keys of those that need one, and for advanced
     /// use the forms for a source of one's own.
@@ -741,6 +761,7 @@ impl App {
                 let mut tabs = vec![
                     (Tab::Sources, "add-data-tab-sources"),
                     (Tab::Atlas, "add-data-tab-atlas"),
+                    (Tab::Services, "add-data-tab-services"),
                     (Tab::Keys, "add-data-tab-keys"),
                 ];
                 // A source of one's own: in advanced use, or when a command opened it.
@@ -764,6 +785,12 @@ impl App {
                 .show(ui, |ui| match dialog.tab {
                     Tab::Sources => self.data_sources(ui),
                     Tab::Atlas => self.atlas_page(ui, &mut dialog.atlas),
+                    Tab::Services => {
+                        if let Some(layer) = self.services_page(ui, &mut dialog.services) {
+                            // The page stays, for another.
+                            self.add_layer_told(layer);
+                        }
+                    }
                     Tab::Keys => self.settings_keys(ui),
                     Tab::WebMap => dialog.web_form(ui, ctx, lang, &self.runtime, &mut action),
                     Tab::Features => dialog.feature_form(ui, ctx, lang, &self.runtime, &mut action),
@@ -785,11 +812,7 @@ impl App {
             Action::None => self.windows.add_data = Some(dialog),
             Action::Close => {}
             Action::Add(layer) => {
-                let name = layer.name.clone();
-                self.add_user_layer(layer);
-                self.status = self
-                    .lang
-                    .format("add-data-added-status", &[("name", name.into())]);
+                self.add_layer_told(layer);
                 // A form is done.
                 self.settings
                     .workspace

@@ -109,6 +109,11 @@ impl App {
         );
         ui.weak(lg.text("settings-reduce-motion-help"));
         ui.checkbox(
+            &mut self.settings.appearance.high_contrast,
+            lg.text("settings-high-contrast-label"),
+        );
+        ui.weak(lg.text("settings-high-contrast-help"));
+        ui.checkbox(
             &mut self.settings.appearance.mono_icons,
             lg.text("settings-mono-icons-label"),
         );

@@ -6,6 +6,7 @@ use globecraft_core::planets::MOONS;
 use globecraft_data::deep_sky::{DeepObject, OBJECTS};
 use globecraft_data::night_sky::{CONSTELLATIONS, STARS};
 use globecraft_data::satellites::Satellite;
+use globecraft_data::small_bodies;
 
 /// The Sun, the Moon and the planets outwards: their texts' key and their kind.
 pub(super) const BODIES: [(&str, Option<SkyBodyKind>); 9] = [
@@ -47,6 +48,8 @@ pub(super) enum InSky {
     Object(usize),
     /// By its catalogue number.
     Craft(String),
+    /// An asteroid or a comet, by its designation.
+    Small(String),
 }
 
 impl InSky {
@@ -63,6 +66,7 @@ impl InSky {
             Self::Figure(figure) => format!("constellation:{}", CONSTELLATIONS[*figure].code),
             Self::Object(object) => format!("object:{}", OBJECTS[*object].key),
             Self::Craft(norad) => format!("satellite:{norad}"),
+            Self::Small(designation) => format!("small:{designation}"),
         }
     }
 
@@ -85,6 +89,7 @@ impl InSky {
             }
             "object" => Self::Object(OBJECTS.iter().position(|one| one.key == name)?),
             "satellite" => Self::Craft(name.to_owned()),
+            "small" => Self::Small(small_bodies::known(name)?.designation),
             _ => return None,
         })
     }
@@ -127,8 +132,14 @@ impl InSky {
                     return (*name).to_owned();
                 }
                 let satellite = satellites.iter().find(|one| one.norad == *norad);
-                satellite.map_or_else(|| norad.clone(), |one| one.name.clone())
+                match satellite {
+                    Some(one) if one.train.is_some() => "Starlink".into(),
+                    Some(one) => one.name.clone(),
+                    None => norad.clone(),
+                }
             }
+            Self::Small(designation) => small_bodies::known(designation)
+                .map_or_else(|| designation.clone(), |body| body.title().to_owned()),
         }
     }
 
@@ -143,7 +154,7 @@ impl InSky {
             Self::Body(body) => vec![BODIES[*body].0],
             Self::Moon(moon) => vec![MOONS[*moon].name],
             Self::Figure(figure) => vec![CONSTELLATIONS[*figure].name(Lang::En)],
-            Self::Craft(_) => Vec::new(),
+            Self::Craft(_) | Self::Small(_) => Vec::new(),
         }
     }
 }
@@ -197,6 +208,9 @@ fn answers(name: &str, typed: &str) -> Option<u8> {
 
 /// Everything in the sky that `typed` names, the best answer first.
 pub(super) fn search(typed: &str, lang: Lang, satellites: &[Satellite]) -> Vec<(InSky, String)> {
+    /// So many asteroids and comets are found.
+    const SMALL_FOUND: usize = 6;
+    let whole = typed;
     let typed = plain(typed);
     if typed.is_empty() {
         return Vec::new();
@@ -206,7 +220,7 @@ pub(super) fn search(typed: &str, lang: Lang, satellites: &[Satellite]) -> Vec<(
         .filter(|(norad, _)| satellites.iter().all(|one| one.norad != *norad))
         .map(|(norad, _)| InSky::Craft((*norad).to_owned()));
     let craft = (satellites.iter())
-        .filter(|one| globecraft_render::sky_craft::is_bright(one))
+        .filter(|one| globecraft_render::sky_craft::is_bright(one) && one.stands_alone())
         .map(|one| InSky::Craft(one.norad.clone()))
         .chain(famous);
     let named_stars = (0..STARS.len()).filter(|star| !STARS[*star].name.is_empty());
@@ -231,9 +245,21 @@ pub(super) fn search(typed: &str, lang: Lang, satellites: &[Satellite]) -> Vec<(
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
-    (found.into_iter())
+    let mut found: Vec<_> = (found.into_iter())
         .map(|(_, _, what, name)| (what, name))
-        .collect()
+        .collect();
+    // Of the thousands of asteroids and the comets the best answers, the comets JPL told
+    // of last before the ones that came with the app.
+    let last = small_bodies::last_comets();
+    for among in [&last[..], small_bodies::bodies()] {
+        for index in (small_bodies::search(among, whole).into_iter()).take(SMALL_FOUND) {
+            let what = InSky::Small(among[index].designation.clone());
+            if found.iter().all(|(known, _)| *known != what) {
+                found.push((what, among[index].title().to_owned()));
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -253,6 +279,7 @@ mod tests {
             ("Andromeda Galaxy", Lang::De, "object:NGC0224"),
             ("Orion", Lang::En, "constellation:Ori"),
             ("iss", Lang::Ja, "satellite:25544"),
+            ("Vesta", Lang::Fr, "small:4"),
         ] {
             let (what, name) = found(typed, lang).unwrap_or_else(|| panic!("{typed}"));
             assert_eq!(what.id(), id, "{typed} finds {name}");

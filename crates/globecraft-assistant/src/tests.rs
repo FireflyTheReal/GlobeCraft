@@ -373,3 +373,42 @@ fn the_system_prompt_matches_the_commands() {
     assert!(prompt.contains("download from a web address"));
     assert!(prompt.contains("live feeds"));
 }
+
+/// A picture goes with its message in each provider's form, and only the last one stays.
+#[test]
+fn a_picture_of_the_view_is_sent_with_the_message() {
+    let picture = |data: &str| crate::Picture {
+        jpeg_base64: data.into(),
+    };
+    for (provider, place) in [
+        ("ollama", "/messages/1/content/1/image_url/url"),
+        ("anthropic", "/messages/0/content/0/source/data"),
+        ("gemini", "/contents/0/parts/0/inlineData/data"),
+    ] {
+        let mut config = Config::from_env(provider);
+        config.key = "k".into();
+        let mut agent = Agent::new(config);
+        let host = FakeHost::default();
+        let Step::Send(request) = agent.ask_showing("What is this?", Some(picture("AAA")), &host)
+        else {
+            panic!("a request");
+        };
+        let body: serde_json::Value = serde_json::from_str(&request.body.unwrap()).unwrap();
+        let sent = body.pointer(place).and_then(|data| data.as_str());
+        assert!(
+            sent.is_some_and(|sent| sent.ends_with("AAA")),
+            "{provider}: {body}"
+        );
+        // Unanswered, the message is joined by the next, with its picture instead.
+        agent.stop();
+        let Step::Send(request) = agent.ask_showing("And this?", Some(picture("BBB")), &host)
+        else {
+            panic!("a request");
+        };
+        let body = request.body.unwrap();
+        assert!(
+            body.contains("BBB") && !body.contains("AAA"),
+            "{provider}: {body}"
+        );
+    }
+}

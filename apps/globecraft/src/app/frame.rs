@@ -59,6 +59,8 @@ pub(super) struct FrameState {
     /// area uncovered, as wide as the screen (`App::globe_view`).
     pub(super) window_resized_at: Option<Instant>,
     pub(super) scale_bar: globecraft_render::scale_bar::ScaleBarCache,
+    /// Where the credits and the scale bar stood last: names keep clear of them.
+    pub(super) margins: globecraft_render::overlays::PlacedLabels,
     /// A high-quality screenshot rendering in the background.
     pub(super) still_shot: Option<still_shot::StillShot>,
     /// A Normal screenshot waiting to capture the screen.
@@ -119,6 +121,7 @@ impl FrameState {
             pane_moving: false,
             window_resized_at: None,
             scale_bar: Default::default(),
+            margins: Default::default(),
             still_shot: None,
             capture: None,
             diagnostics: false,

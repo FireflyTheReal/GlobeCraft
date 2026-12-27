@@ -18,6 +18,9 @@ use globecraft_render::sky_view::{SkyView, turned, vector};
 pub(super) const PICKED: Color32 = Color32::from_rgb(0xFF, 0xC2, 0x4B);
 /// Satellites and objects are told from stars by their colours.
 pub(super) const CRAFT: Color32 = Color32::from_rgb(0xA6, 0xF2, 0xD4);
+pub(super) const WANDERER: Color32 = Color32::from_rgb(0xFF, 0xD3, 0xA1);
+/// A comet's gas is green.
+const COMET_LIGHT: [u8; 3] = [0xB8, 0xF0, 0xDC];
 pub(super) const OBJECT: Color32 = Color32::from_rgb(0xCF, 0xC2, 0xF2);
 const FIGURE: Color32 = Color32::from_rgb(0xBF, 0xD4, 0xE4);
 pub(super) const NAME: Color32 = Color32::from_rgb(0xF1, 0xF3, 0xF5);
@@ -130,6 +133,18 @@ impl SkyPainter {
     }
 }
 
+/// A small comet, for the legend.
+pub(super) fn comet_sign(painter: &Painter, at: Pos2) {
+    let light = super::draw::light(COMET_LIGHT, 0.7);
+    let mut tail = egui::epaint::Mesh::default();
+    tail.colored_vertex(at, light);
+    tail.colored_vertex(at + vec2(14.0, -11.0), Color32::TRANSPARENT);
+    tail.colored_vertex(at + vec2(16.0, -5.0), Color32::TRANSPARENT);
+    tail.add_triangle(0, 1, 2);
+    painter.add(Shape::mesh(tail));
+    painter.circle_filled(at, 2.8, light);
+}
+
 /// The rank up to which objects are named in a view that enlarges so much.
 pub(super) fn named_to(larger: f32) -> f32 {
     3.6 + 2.1 * larger.max(1.0).ln()
@@ -198,6 +213,7 @@ impl SkyMode {
             scene.stars(&mut on, &then, &faint.stars);
         }
         scene.stars(&mut on, &scene.then, &sky.stars);
+        scene.wanderers(&mut on);
         for body in sky.bodies.iter().rev() {
             scene.body(&mut on, reckoner, body);
         }
@@ -520,11 +536,46 @@ impl Scene<'_> {
         }
     }
 
+    /// Asteroids are stars of their own colour; a comet is a glow with a tail away from the
+    /// Sun, the longer the brighter it is.
+    fn wanderers(&self, on: &mut SkyPainter) {
+        for one in &self.sky.wanderers {
+            let Some(at) = self.then.see(one.at, 60.0) else {
+                continue;
+            };
+            if one.comet {
+                let shows = ((one.over + 0.4) / 2.5).clamp(0.0, 1.0);
+                let per_degree = self.view.points_per_degree() as f32;
+                let head = (per_degree * 0.08).clamp(3.5, 26.0);
+                let bright = (8.0 - one.magnitude as f32).max(0.3);
+                let long = (per_degree * 0.35 * bright).clamp(head * 2.0, 420.0);
+                let round = [(0.0, 1.0), (0.3, 0.45), (0.65, 0.12), (1.0, 0.0)];
+                let light = (COMET_LIGHT, shows * 0.9);
+                glow(self.painter, at, (head, head), 0.0, light, &round);
+                if let Some([from, to]) = self.then.way(one.at, one.away, 400.0, 0.0) {
+                    let way = (to - from).normalized();
+                    let aside = vec2(-way.y, way.x);
+                    let mut tail = egui::epaint::Mesh::default();
+                    let strong = super::draw::light(COMET_LIGHT, shows * 0.4);
+                    tail.colored_vertex(at, strong);
+                    for side in [-1.0, 1.0] {
+                        let end = at + way * long + aside * side * long * 0.16;
+                        tail.colored_vertex(end, Color32::TRANSPARENT);
+                    }
+                    tail.add_triangle(0, 1, 2);
+                    self.painter.add(Shape::mesh(tail));
+                }
+            }
+            star(self.painter, at, one.over, WANDERER, self.larger);
+            on.note(InSky::Small(one.designation.clone()), at, one.over + 2.0);
+        }
+    }
+
     /// The satellites: stars that move, their last seconds behind them; and the pass of
     /// the one picked, strong where it shows.
     fn craft(&self, on: &mut SkyPainter, reckoner: &Reckoner) {
         for one in &reckoner.craft {
-            let what = InSky::Craft(one.norad.clone());
+            let what = InSky::Craft(one.picked_as().to_owned());
             let shows = one.shows();
             if !shows && !(self.is_picked(&what) && one.seen.at.up > 0.0) {
                 continue;

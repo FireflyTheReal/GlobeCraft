@@ -137,7 +137,6 @@ the app shows the matching attribution on screen while a source is in use.
 | [OpenSeaFeed](https://openseafeed.com/) | Ship (AIS) positions | Service terms |
 | [EUMETSAT](https://www.eumetsat.int/) | Meteosat (MTG) lightning flashes with the user's own key, and live MTG GeoColour pictures (EUMETView) | EUMETSAT data policy |
 | [Open Waters AIS](https://openwaters.io/ais/) (Open Water Software, LLC) | Ship (AIS) positions in and around the view when OpenSeaFeed fails, without an account; each source's attribution (AISHub, aisstream.io, BarentsWatch under NLOD, …) is shown with its ships | Per source; personal use free |
-| [AISStream.io](https://aisstream.io/) | Ship (AIS) positions when OpenSeaFeed and Open Waters fail, with the user's own key (closes 31 Dec 2026) | Service terms |
 | [Wikidata](https://www.wikidata.org/) | The world's ports: UN/LOCODEs, positions and names (bundled), which a ship's reported destination is matched with | CC0 |
 | [Fintraffic Digitraffic](https://www.digitraffic.fi/) | Finnish ship positions (fallback) | CC BY 4.0 |
 | [RainViewer](https://www.rainviewer.com/) | Precipitation radar | Free for personal, educational and small community use; attribution |

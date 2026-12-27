@@ -44,8 +44,8 @@ impl App {
             .show(ui, |ui| self.places_tree(ui, tree_height))
             .inner;
         self.places.reveal_requested = false;
-        if let Some((lat, lon, alt)) = goto {
-            self.fly_to(lat, lon, alt);
+        if let Some(id) = goto {
+            let _ = self.fly_to_place(id, None);
         }
     }
 

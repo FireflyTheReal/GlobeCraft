@@ -1,9 +1,10 @@
 //! Desktop adapter for the KML hierarchy; mutations remain in core.
 use crate::app::App;
 use eframe::egui::{self, collapsing_header::CollapsingState};
+use globecraft_core::body::Body;
 use globecraft_core::{
     language::Lang,
-    placemark::{PlaceItem, PlaceNode, Placemark, Places},
+    placemark::{MarkerStyle, PlaceItem, PlaceNode, Placemark, Places},
 };
 
 const DESCRIPTION_ROWS: usize = 3;
@@ -171,12 +172,21 @@ fn description_editor(
         })
 }
 
+/// A place's name in the tree, with its world when it is not the Earth.
+fn title(node: &PlaceNode, lang: Lang) -> std::borrow::Cow<'_, str> {
+    if node.world == Body::Earth {
+        return node.name().into();
+    }
+    let world = globecraft_core::world_facts::name(lang, node.world);
+    format!("{} · {world}", node.name()).into()
+}
+
 fn row(
     ui: &mut egui::Ui,
     node: &mut PlaceNode,
     selected: &mut Option<u64>,
     action: &mut Option<Action>,
-    goto: &mut Option<(f64, f64, f64)>,
+    goto: &mut Option<u64>,
     lang: Lang,
 ) -> egui::Response {
     let id = node.id();
@@ -189,7 +199,7 @@ fn row(
         *selected == Some(id),
         (
             egui::Atom::custom(icon_id, egui::Vec2::splat(TREE_ICON_SIZE_POINTS)),
-            node.name(),
+            title(node, lang),
             egui::Atom::grow(),
         ),
     )
@@ -214,18 +224,16 @@ fn row(
     if response.clicked() || response.secondary_clicked() {
         *selected = Some(id);
     }
-    if response.double_clicked() {
-        *goto = view_of(&node.item).or(*goto);
+    if response.double_clicked() && has_view(&node.item) {
+        *goto = Some(id);
     }
     response.dnd_set_drag_payload(id);
     if folder && let Some(source) = response.dnd_release_payload::<u64>() {
         *action = Some(Action::Move(*source, Some(id)));
     }
     response.context_menu(|ui| {
-        if let Some(view) = view_of(&node.item)
-            && ui.button(lang.text("placemarks-fly-to-action")).clicked()
-        {
-            *goto = Some(view);
+        if has_view(&node.item) && ui.button(lang.text("placemarks-fly-to-action")).clicked() {
+            *goto = Some(id);
             ui.close();
         }
         if ui.button(lang.text("places-delete-action")).clicked() {
@@ -236,18 +244,14 @@ fn row(
     response
 }
 
-/// Where Fly To takes the camera for a place: a placemark from 3 km, a path from above
-/// its larger side; a folder nowhere.
-fn view_of(item: &PlaceItem) -> Option<(f64, f64, f64)> {
+/// Whether a place can be flown to (`App::fly_to_place`).
+fn has_view(item: &PlaceItem) -> bool {
     match item {
-        PlaceItem::Marker(pm) => Some((pm.lat, pm.lon, 3.0)),
-        PlaceItem::Path(path) => crate::app::place_paths::path_view(path),
-        PlaceItem::Tour(tour) => tour
-            .stops
-            .first()
-            .map(|stop| (stop.cam.lat, stop.cam.lon, stop.cam.alt)),
-        PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay),
-        PlaceItem::Folder { .. } => None,
+        PlaceItem::Marker(_) => true,
+        PlaceItem::Path(path) => !path.points.is_empty(),
+        PlaceItem::Tour(tour) => !tour.stops.is_empty(),
+        PlaceItem::Overlay(_) => true,
+        PlaceItem::Folder { .. } => false,
     }
 }
 
@@ -256,7 +260,7 @@ fn nodes(
     entries: &mut [PlaceNode],
     selected: &mut Option<u64>,
     action: &mut Option<Action>,
-    goto: &mut Option<(f64, f64, f64)>,
+    goto: &mut Option<u64>,
     lang: Lang,
 ) {
     for node in entries {
@@ -291,6 +295,7 @@ impl App {
             &mut self.places.selection,
             &mut self.places.new_name,
             (self.cam.lat, self.cam.lon),
+            self.explorer.active,
             self.lang,
         );
     }
@@ -319,7 +324,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         tree_height_points: f32,
-    ) -> Option<(f64, f64, f64)> {
+    ) -> Option<u64> {
         let lang = self.lang;
         let mut goto = None;
         let mut action = None;
@@ -374,7 +379,7 @@ impl App {
                 }
             });
         });
-        let model = self.active_earth_model();
+        let earth_model = self.settings.earth_model;
         let units = self.distance_units();
         let mut path_selected = false;
         let mut tour_selected = false;
@@ -382,6 +387,7 @@ impl App {
         let mut stretch = false;
         let mut link_selected = false;
         let mut style: Option<serde_json::Value> = None;
+        let mut pick_icon = false;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
         {
@@ -390,7 +396,10 @@ impl App {
             description_editor(ui, id, node.description_mut(), lang);
             if let PlaceItem::Path(path) = &node.item {
                 path_selected = true;
-                style = path_details(ui, path, model, units, lang);
+                style = path_details(ui, path, (node.world, earth_model), units, lang);
+            }
+            if let PlaceItem::Marker(pm) = &node.item {
+                (style, pick_icon) = marker_details(ui, &pm.style, lang);
             }
             if let PlaceItem::Folder {
                 link: Some(link), ..
@@ -435,10 +444,10 @@ impl App {
                 ));
             }
             ui.horizontal(|ui| {
-                if let Some(view) = view_of(&node.item)
+                if has_view(&node.item)
                     && ui.button(lang.text("placemarks-fly-to-action")).clicked()
                 {
-                    goto = Some(view);
+                    goto = Some(id);
                 }
                 if ui.button(lang.text("places-delete-action")).clicked() {
                     action = Some(Action::Delete(id));
@@ -471,6 +480,9 @@ impl App {
                 }
             });
         }
+        if pick_icon && let Some(icon) = crate::app::ground_overlays::pick_picture() {
+            self.run_reporting("places.style", serde_json::json!({"icon": icon}));
+        }
         if let Some(params) = style {
             self.run_reporting("places.style", params);
         }
@@ -500,6 +512,7 @@ fn add_center_placemark(
     selection: &mut Option<u64>,
     new_name: &mut String,
     center: (f64, f64),
+    world: Body,
     lang: Lang,
 ) {
     let parent = selection.filter(|id| {
@@ -520,8 +533,9 @@ fn add_center_placemark(
         desc: String::new(),
         lat: center.0,
         lon: center.1,
-        time: None,
-    });
+        ..Default::default()
+    })
+    .on(world);
     *selection = Some(node.id());
     places.insert(parent, node);
     new_name.clear();
@@ -532,18 +546,25 @@ fn add_center_placemark(
 fn path_details(
     ui: &mut egui::Ui,
     path: &globecraft_core::placemark::PlacePath,
-    model: globecraft_core::earth_model::EarthModel,
+    (world, model): (Body, globecraft_core::earth_model::EarthModel),
     units: globecraft_core::units::DistanceUnits,
     lang: Lang,
 ) -> Option<serde_json::Value> {
+    // Another world is measured on a sphere of its size.
+    let model = if world == Body::Earth {
+        model
+    } else {
+        globecraft_core::earth_model::EarthModel::PerfectSphere
+    };
+    let length_km = path.length_km(model) * world.scale();
     ui.label(lang.format(
         "places-path-length-label",
-        &[("length", units.distance(path.length_km(model)).into())],
+        &[("length", units.distance(length_km).into())],
     ));
     if let Some(km2) = path.area_km2(model) {
         ui.label(lang.format(
             "places-path-area-label",
-            &[("area", units.area(km2).into())],
+            &[("area", units.area(km2 * world.scale().powi(2)).into())],
         ));
     }
     let mut style = path.style;
@@ -569,6 +590,51 @@ fn path_details(
             "fill": crate::app::place_paths::hex_rgba(style.fill),
         })
     })
+}
+
+/// A placemark's colours, size and icon: a changed look as `places.style` parameters,
+/// and whether to choose an icon.
+fn marker_details(
+    ui: &mut egui::Ui,
+    style: &MarkerStyle,
+    lang: Lang,
+) -> (Option<serde_json::Value>, bool) {
+    let mut now = style.clone();
+    let mut pick = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(lang.text("places-mark-color-label"));
+        let usual = match style.icon {
+            Some(_) => [255; 4],
+            None => MarkerStyle::DOT_RGBA,
+        };
+        let mut color = style.color.unwrap_or(usual);
+        if (ui.color_edit_button_srgba_unmultiplied(&mut color)).changed() {
+            now.color = Some(color);
+        }
+        ui.label(lang.text("places-mark-size-label"));
+        let sizes = 0.0..=MarkerStyle::MAX_SCALE;
+        ui.add(
+            egui::DragValue::new(&mut now.scale)
+                .range(sizes)
+                .speed(0.02),
+        );
+        ui.label(lang.text("places-mark-name-label"));
+        ui.color_edit_button_srgba_unmultiplied(&mut now.label);
+        pick = ui.button(lang.text("places-mark-icon-action")).clicked();
+        if style.icon.is_some() && ui.button(lang.text("places-mark-dot-action")).clicked() {
+            now.icon = None;
+        }
+    });
+    let hex = crate::app::place_paths::hex_rgba;
+    let changed = (now != *style).then(|| {
+        serde_json::json!({
+            "color": now.color.map(hex),
+            "scale": now.scale,
+            "icon": now.icon.unwrap_or_default(),
+            "label": hex(now.label),
+        })
+    });
+    (changed, pick)
 }
 
 fn selected_name_editor(ui: &mut egui::Ui, name: &mut String, reveal: bool) -> egui::Response {

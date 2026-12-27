@@ -64,6 +64,17 @@ pub fn defs() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "data_in_view",
+            description: "What the shown layers hold in the view now: aircraft, ships, satellites overhead, storms, webcams, and the points of data layers such as earthquakes, fires or a dataset the user added, with names, positions and values. Use it for questions about what is shown (how many, which is the strongest, where).",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "layer": {"type": "string", "description": "Only this layer: aircraft, vessels, satellites, cyclones, webcams, or a data layer's name; omit for a count of each with its first entries"},
+                    "limit": {"type": "integer", "description": "At most this many entries a layer (default 10, with a layer 60)"}
+                }
+            }),
+        },
+        ToolDef {
             name: "list_places",
             description: "Every placemark and folder in My Places, with names, descriptions, coordinates and visibility.",
             schema: json!({"type": "object", "properties": {}}),
@@ -178,6 +189,7 @@ pub fn run(host: &mut dyn Host, call: &ToolCall, tokens: usize) -> Result<String
     let v = match call.name.as_str() {
         "describe_view" => host.run("info.view", &json!({}))?,
         "list_places" => host.run("info.places", &json!({}))?,
+        "data_in_view" => host.run("info.data", a)?,
         "search_commands" => search_commands(a)?,
         "run_command" => {
             let id = str_arg(a, "command").ok_or("command is required")?;

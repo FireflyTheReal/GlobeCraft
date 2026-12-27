@@ -21,6 +21,8 @@ pub struct AppearancePreferences {
     /// Fly to places without the flight and stop the globe from coasting after a drag.
     /// macOS's own Reduce Motion turns this on as well.
     pub reduce_motion: bool,
+    /// Black or white surfaces with white or black text and strong borders.
+    pub high_contrast: bool,
     /// Interface icons in one colour (ink and accent) instead of their own colours.
     pub mono_icons: bool,
     /// The monochrome icons' colour; `None` is the system's accent colour.

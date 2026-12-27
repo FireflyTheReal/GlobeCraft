@@ -509,10 +509,23 @@ pub struct ToolResult {
     pub error: bool,
 }
 
+/// A picture of the view, shown to the model with a message.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// The JPEG file in Base64.
+    pub jpeg_base64: String,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({} bytes)", self.jpeg_base64.len())
+    }
+}
+
 /// One turn of the conversation, in no provider's format.
 #[derive(Clone, Debug)]
 pub enum Turn {
-    User(String),
+    User(String, Option<Picture>),
     Assistant {
         text: String,
         calls: Vec<ToolCall>,
@@ -1069,7 +1082,14 @@ fn openai_request(cfg: &Config, system: &str, turns: &[Turn], tools: &[ToolDef])
     let mut messages = vec![json!({"role": "system", "content": system})];
     for t in turns {
         match t {
-            Turn::User(text) => messages.push(json!({"role": "user", "content": text})),
+            Turn::User(text, None) => messages.push(json!({"role": "user", "content": text})),
+            Turn::User(text, Some(picture)) => {
+                let url = format!("data:image/jpeg;base64,{}", picture.jpeg_base64);
+                messages.push(json!({"role": "user", "content": [
+                    {"type": "text", "text": text},
+                    {"type": "image_url", "image_url": {"url": url}},
+                ]}));
+            }
             Turn::Assistant {
                 native: Some((Api::OpenAi, m)),
                 ..
@@ -1244,7 +1264,14 @@ fn anthropic_request(cfg: &Config, system: &str, turns: &[Turn], tools: &[ToolDe
     };
     for t in turns {
         match t {
-            Turn::User(text) => push("user", vec![json!({"type": "text", "text": text})]),
+            Turn::User(text, picture) => {
+                let picture = picture.as_ref().map(|picture| {
+                    json!({"type": "image", "source": {"type": "base64",
+                        "media_type": "image/jpeg", "data": picture.jpeg_base64}})
+                });
+                let text = json!({"type": "text", "text": text});
+                push("user", picture.into_iter().chain([text]).collect());
+            }
             Turn::Assistant { native: Some((Api::Anthropic, content)), .. } => {
                 push("assistant", content.as_array().cloned().unwrap_or_default());
             }
@@ -1397,7 +1424,13 @@ fn gemini_request(cfg: &Config, system: &str, turns: &[Turn], tools: &[ToolDef])
     let mut contents = Vec::new();
     for t in turns {
         match t {
-            Turn::User(text) => contents.push(json!({"role": "user", "parts": [{"text": text}]})),
+            Turn::User(text, picture) => {
+                let picture = picture.as_ref().map(|picture| {
+                    json!({"inlineData": {"mimeType": "image/jpeg", "data": picture.jpeg_base64}})
+                });
+                let parts = picture.into_iter().chain([json!({"text": text})]);
+                contents.push(json!({"role": "user", "parts": parts.collect::<Vec<_>>()}));
+            }
             Turn::Assistant {
                 native: Some((Api::Gemini, c)),
                 ..

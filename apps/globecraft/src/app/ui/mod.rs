@@ -27,6 +27,7 @@ mod places_pane;
 mod ribbon;
 mod ribbon_side;
 mod ribbon_tabs;
+mod services_page;
 pub(in crate::app) mod topics;
 mod tour_pane;
 mod yesterday_date;

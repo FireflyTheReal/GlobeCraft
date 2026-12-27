@@ -12,6 +12,17 @@ Jupiter, Saturn, Uranus and Neptune (desktop plan, steps 2 and 6). Worlds that a
 - Each world is found again as it was left: its camera and what was measured on it.
 - View links carry the world (`&world=mars`).
 
+## One's own places, tours and offline regions there
+
+- **Placemarks, paths and areas** belong to the world they were made on and show only
+  there; My Places names it, and a double click flies to that world. KML keeps it as
+  Google Earth does (`hint="target=mars"`); GeoJSON and GPX take the Earth's places only.
+- **Tours** may go from world to world and out into the solar system. The picture fades to
+  black between two worlds; the whole is saved as one movie.
+- **Offline regions** hold the maps and heights of the world shown, up to 5,000 tiles.
+  Mars' finest map (CTX, Esri) is left out: its terms forbid copies. The polar tiles are
+  not in a region.
+
 ## The maps
 
 | World | Imagery, metres a pixel | Heights, metres between two |
@@ -79,5 +90,4 @@ and landing sites from `scripts/world_names.py`.
 ## Not there
 
 Heights of the moons but for ours, Enceladus and Charon; Saturn's small moons. Jupiter,
-Saturn, Uranus and Neptune show the clouds of one time. Placemarks, tours and offline
-regions are the Earth's.
+Saturn, Uranus and Neptune show the clouds of one time.
