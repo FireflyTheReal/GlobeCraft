@@ -285,6 +285,7 @@ const HAZE_FORWARD: f32 = __HAZE_FORWARD__;
 const HAZE_GREEN: f32 = __HAZE_GREEN__;
 const HAZE_BLUE: f32 = __HAZE_BLUE__;
 const AIR_EXPOSURE: f32 = __AIR_EXPOSURE__;
+const AIR_DAZZLING: f32 = __AIR_DAZZLING__;
 fn air_nadir_share() -> f32 { return view.air_look.z; }
 const AIR_UNLIT_SUN: f32 = __AIR_UNLIT_SUN__;
 const AIR_NIGHT_SUN: f32 = __AIR_NIGHT_SUN__;
@@ -570,10 +571,8 @@ fn air_scattered(up: f32, mu_s: f32, nu: f32) -> vec3<f32> {
         air_lerp(air_entry(v,s,phase),air_entry(v,s+1u,phase),sun.y),
         air_lerp(air_entry(v+1u,s,phase),air_entry(v+1u,s+1u,phase),sun.y),
         view.y);
-    return air_radiance(entry, nu);
+    return air_drawn(air_radiance(entry, nu));
 }
-// The scattered light of a table entry (`atmosphere::radiance`): air in rgb, haze from
-// its red in w.
 // One colour's scattering by dust (`medium::Lobes::at`).
 fn lobe(forward: f32, nu: f32) -> f32 {
     let spread = max(1.0 + forward*forward - 2.0*forward*nu, 1e-6);
@@ -582,6 +581,16 @@ fn lobe(forward: f32, nu: f32) -> f32 {
 fn lobes(dust: vec4<f32>, nu: f32) -> f32 {
     return (dust.x*lobe(dust.z,nu) + dust.y*lobe(dust.w,nu) + (1.0 - dust.x - dust.y)) / (4.0*PI);
 }
+// `atmosphere::Tables::drawn`: a dusty air's bright light keeps its hue.
+fn air_drawn(light: vec3<f32>) -> vec3<f32> {
+    if view.air_look.w <= 0.0 { return light; }
+    let exposed = light * AIR_EXPOSURE;
+    let most = max(max(exposed.x, exposed.y), exposed.z);
+    let kept = 1.0 / (1.0 + (most/AIR_DAZZLING)*(most/AIR_DAZZLING));
+    return light / (vec3<f32>(1.0) + (vec3<f32>(most) - exposed)*kept);
+}
+// The scattered light of a table entry (`atmosphere::radiance`): air in rgb, haze from
+// its red in w.
 fn air_radiance(entry: vec4<f32>, nu: f32) -> vec3<f32> {
     if view.air_look.w > 0.0 {
         let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
@@ -749,7 +758,7 @@ fn inside_ground(dir: vec3<f32>, distance_km: f32, sunlit: bool) -> InsideAir {
     var sunlight = vec3<f32>(1.0);
     if sunlit { sunlight = air_sunlight(air_to_top(at.x, max(at.z, 0.0))); }
     if view.aerial.w > 0.0 && share >= 1.0 {
-        return InsideAir(aerial.light.rgb * adapt, aerial.crossed.rgb, sunlight);
+        return InsideAir(air_drawn(aerial.light.rgb * adapt), aerial.crossed.rgb, sunlight);
     }
     var whole: vec4<f32>; var rest: vec4<f32>;
     if to_ground {
@@ -773,7 +782,7 @@ fn inside_ground(dir: vec3<f32>, distance_km: f32, sunlit: bool) -> InsideAir {
         scattered = scattered + (aerial.light.rgb - scattered) * share;
         transmitted = transmitted + (aerial.crossed - transmitted) * share;
     }
-    return InsideAir(scattered * adapt, transmitted.rgb, sunlight);
+    return InsideAir(air_drawn(scattered * adapt), transmitted.rgb, sunlight);
 }
 // The colour (as drawn, premultiplied) and alpha of a ray that misses the Earth, for
 // a sky drawn behind the frame (`pixel::sky` with `sky_behind`, no clouds below): the
@@ -793,7 +802,7 @@ fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
             var nu = mu * sun_cosine;
             if sunlit { nu = dot(dir, sun); }
             let way = inside_way_out(r, mu);
-            scattered = air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb;
+            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
             through = inside_crossed(way).rgb;
             air = true;
         } else {
@@ -807,7 +816,7 @@ fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
                     nu = dot(dir, sun);
                     mu_s = clamp((r * sun_cosine + entry * nu) / air_top(), -1.0, 1.0);
                 }
-                scattered = air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu);
+                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
                 through = air_to_top(air_top(), mu_top).rgb;
                 air = true;
             }

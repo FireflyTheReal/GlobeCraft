@@ -155,9 +155,9 @@ const fn both(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 /// Venus' radius against the Earth's.
 const VENUS: f32 = (6_051.8 / EARTH_RADIUS_KM) as f32;
-/// Its clouds, a tenth as deep as they are: at their true depth of about 25 no sunlight
+/// Its clouds, a twentieth as deep as they are: at their true depth of about 25 no sunlight
 /// would be left in this model, which follows light a few bounces at full strength.
-const VENUS_DEPTH: [f32; 3] = [1.8, 2.2, 2.8];
+const VENUS_DEPTH: [f32; 3] = [1.3, 1.6, 2.1];
 const VENUS_ALBEDO: [f32; 3] = [0.99, 0.93, 0.72];
 /// Venus, an approximation: a deck of cloud from 48 to 70 km that swallows blue, and
 /// thin haze below, for the orange light that Venera saw on the ground. From space only
@@ -194,11 +194,12 @@ const EVEN_HAZE: Lobes = Lobes {
 
 /// Titan's radius against the Earth's.
 const TITAN: f32 = (2_574.7 / EARTH_RADIUS_KM) as f32;
-const TITAN_DEPTH: [f32; 3] = [2.4, 3.6, 5.5];
+const TITAN_DEPTH: [f32; 3] = [1.3, 2.0, 3.2];
 const TITAN_ALBEDO: [f32; 3] = [0.97, 0.89, 0.66];
 /// Titan: orange haze, even below 80 km and thinning above with a scale height of 65 km,
-/// after the Huygens probe (Tomasko et al. 2008); its depth is a little less than
-/// measured and its colours are rounded. The map (infrared) stays in sight from space.
+/// after the Huygens probe (Tomasko et al. 2008); half as deep as measured, so that a low
+/// sun still lights it, and its colours rounded. The map (infrared) stays in sight from
+/// space.
 static TITAN_AIR: Medium = Medium {
     height_km: 450.0 / TITAN,
     air: [0.0; 3],
@@ -212,7 +213,7 @@ static TITAN_AIR: Medium = Medium {
     dust: Some([EVEN_HAZE; 3]),
     ground: [0.2, 0.13, 0.08],
     light: 0.6,
-    twilight: [0.3; 3],
+    twilight: [0.5; 3],
     sky_light: [[1.4, 0.95, 0.45], [1.35, 0.97, 0.5]],
     nadir_share: 0.02,
 };

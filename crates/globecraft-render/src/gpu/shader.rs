@@ -57,6 +57,7 @@ pub(super) fn source() -> String {
         ("HAZE_GREEN", air::HAZE_GREEN),
         ("HAZE_BLUE", air::HAZE_BLUE),
         ("AIR_EXPOSURE", air::EXPOSURE),
+        ("AIR_DAZZLING", air::DAZZLING),
         ("AIR_UNLIT_SUN", air::UNLIT_SUN_COSINE),
         ("AIR_NIGHT_SUN", air::NIGHT_SUN_COSINE),
         ("GLINT_STRENGTH", crate::sun::GLINT_STRENGTH),
