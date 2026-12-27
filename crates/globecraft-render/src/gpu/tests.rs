@@ -2042,67 +2042,253 @@ fn windows_variants() {
     type Patch = Vec<(&'static str, &'static str)>;
     let variants: Vec<(&str, Patch)> = vec![
         ("as it is", vec![]),
-        ("old loop", vec![(r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####)]),
-        ("no dust", vec![(r####"    if view.air_look.w > 0.0 {
-        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
-"####, r####""####)]),
-        ("no hue", vec![(r####"    if view.air_look.w <= 0.0 { return light; }
-"####, r####"    return light;
-"####)]),
-        ("vector dust", vec![(r####"    if view.air_look.w > 0.0 {
-        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
-"####, r####"    if view.air_look.w > 0.0 {
-        let near = vec3<f32>(view.dust_red.x,view.dust_green.x,view.dust_blue.x);
-        let wide = vec3<f32>(view.dust_red.y,view.dust_green.y,view.dust_blue.y);
-        let a = vec3<f32>(view.dust_red.z,view.dust_green.z,view.dust_blue.z);
-        let b = vec3<f32>(view.dust_red.w,view.dust_green.w,view.dust_blue.w);
-        let sa = max(1.0 + a*a - 2.0*a*nu, vec3<f32>(1e-6));
-        let sb = max(1.0 + b*b - 2.0*b*nu, vec3<f32>(1e-6));
-        let dust = (near*(1.0 - a*a)/(sa*sqrt(sa)) + wide*(1.0 - b*b)/(sb*sqrt(sb)) + (1.0 - near - wide)) / (4.0*PI);
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
-"####)]),
-        ("no dust, no hue", vec![(r####"    if view.air_look.w > 0.0 {
+        ("CONST last night's", vec![(r####"    if view.air_look.w > 0.0 {
         let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
         return entry.xyz*dust + view.dust_many.xyz*entry.w;
     }
 "####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
 "####, r####"    return light;
-"####)]),
-        ("no dust, no hue, old loop", vec![(r####"    if view.air_look.w > 0.0 {
+"####), (r####"mix(view.dusk_sky.rgb,view.day_sky.rgb,"####, r####"mix(vec3<f32>(0.74,0.86,1.26),vec3<f32>(0.95,1.0,1.08),"####), (r####"sky = view.dusk_sky.rgb/dot(view.dusk_sky.rgb,LUMINANCE)"####, r####"sky = vec3<f32>(0.74,0.86,1.26)/dot(vec3<f32>(0.74,0.86,1.26),LUMINANCE)"####), (r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####)]),
+        ("CONST last night's, new loop", vec![(r####"    if view.air_look.w > 0.0 {
         let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
         return entry.xyz*dust + view.dust_many.xyz*entry.w;
     }
 "####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
 "####, r####"    return light;
+"####), (r####"mix(view.dusk_sky.rgb,view.day_sky.rgb,"####, r####"mix(vec3<f32>(0.74,0.86,1.26),vec3<f32>(0.95,1.0,1.08),"####), (r####"sky = view.dusk_sky.rgb/dot(view.dusk_sky.rgb,LUMINANCE)"####, r####"sky = vec3<f32>(0.74,0.86,1.26)/dot(vec3<f32>(0.74,0.86,1.26),LUMINANCE)"####)]),
+        ("one sky", vec![(r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
+                put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
+            } else { output[i] = UNDRAWN; }
+            return;
+        }
+        if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            if view.sky.x > 0.0 { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); } else { output[i] = UNDRAWN; }
+            return;
+        }
+        // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+        // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+        if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+        t = height_term / (-bb + sqrt(disc));
+    }
+"####, r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            to_sky = view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN);
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            to_sky = view.sky.x > 0.0;
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else {
+            // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+            // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+            if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+            t = height_term / (-bb + sqrt(disc));
+        }
+    }
+    // One call for both, for a call is a copy of all its code in Direct3D's program.
+    if to_sky { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); return; }
+"####), (r####"    let relief_on = view.relief.x > 0.0;
+"####, r####"    let relief_on = view.relief.x > 0.0;
+    var to_sky = false;
+"####)]),
+        ("one sky, old loop", vec![(r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
+                put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
+            } else { output[i] = UNDRAWN; }
+            return;
+        }
+        if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            if view.sky.x > 0.0 { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); } else { output[i] = UNDRAWN; }
+            return;
+        }
+        // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+        // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+        if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+        t = height_term / (-bb + sqrt(disc));
+    }
+"####, r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            to_sky = view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN);
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            to_sky = view.sky.x > 0.0;
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else {
+            // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+            // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+            if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+            t = height_term / (-bb + sqrt(disc));
+        }
+    }
+    // One call for both, for a call is a copy of all its code in Direct3D's program.
+    if to_sky { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); return; }
+"####), (r####"    let relief_on = view.relief.x > 0.0;
+"####, r####"    let relief_on = view.relief.x > 0.0;
+    var to_sky = false;
 "####), (r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####)]),
-        ("old loop, vector dust", vec![(r####"probe < view.need_looks.x; probe++"####, r####"probe < size; probe++"####), (r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { probe--; continue; }"####), (r####"    if view.air_look.w > 0.0 {
-        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
-"####, r####"    if view.air_look.w > 0.0 {
-        let near = vec3<f32>(view.dust_red.x,view.dust_green.x,view.dust_blue.x);
-        let wide = vec3<f32>(view.dust_red.y,view.dust_green.y,view.dust_blue.y);
-        let a = vec3<f32>(view.dust_red.z,view.dust_green.z,view.dust_blue.z);
-        let b = vec3<f32>(view.dust_red.w,view.dust_green.w,view.dust_blue.w);
-        let sa = max(1.0 + a*a - 2.0*a*nu, vec3<f32>(1e-6));
-        let sb = max(1.0 + b*b - 2.0*b*nu, vec3<f32>(1e-6));
-        let dust = (near*(1.0 - a*a)/(sa*sqrt(sa)) + wide*(1.0 - b*b)/(sb*sqrt(sb)) + (1.0 - near - wide)) / (4.0*PI);
-        return entry.xyz*dust + view.dust_many.xyz*entry.w;
-    }
+        ("sky stub", vec![(r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
+"####, r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
+    return vec4<f32>(0.0);
+}
+fn sky_unused(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
 "####)]),
-        ("loop: exchange decides, no continue", vec![(r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####"if !swap.exchanged && held == 0xffffffffu { held = key ^ 1u; }"####)]),
-        ("loop: strong path only", vec![(r####"if !swap.exchanged && held == 0xffffffffu { continue; }"####, r####""####)]),
-        ("no need at all", vec![(r####"    if key == 0xffffffffu { overflow(); return; }"####, r####"    if key != 0u { return; }"####)]),
-        ("again as it is", vec![])
+        ("no aurora", vec![(r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+    return vec3<f32>(0.0);
+}
+fn aurora_unused(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####)]),
+        ("one sky, no aurora", vec![(r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
+                put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
+            } else { output[i] = UNDRAWN; }
+            return;
+        }
+        if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            if view.sky.x > 0.0 { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); } else { output[i] = UNDRAWN; }
+            return;
+        }
+        // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+        // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+        if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+        t = height_term / (-bb + sqrt(disc));
+    }
+"####, r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            to_sky = view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN);
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            to_sky = view.sky.x > 0.0;
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else {
+            // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+            // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+            if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+            t = height_term / (-bb + sqrt(disc));
+        }
+    }
+    // One call for both, for a call is a copy of all its code in Direct3D's program.
+    if to_sky { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); return; }
+"####), (r####"    let relief_on = view.relief.x > 0.0;
+"####, r####"    let relief_on = view.relief.x > 0.0;
+    var to_sky = false;
+"####), (r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+    return vec3<f32>(0.0);
+}
+fn aurora_unused(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####)]),
+        ("CONST one sky", vec![(r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
+                put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
+            } else { output[i] = UNDRAWN; }
+            return;
+        }
+        if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            if view.sky.x > 0.0 { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); } else { output[i] = UNDRAWN; }
+            return;
+        }
+        // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+        // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+        if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+        t = height_term / (-bb + sqrt(disc));
+    }
+"####, r####"        // The sky, where the walk surely met no ground.
+        if slope.x <= SKY_MISS {
+            let disc = bb * bb - a * height_term;
+            to_sky = view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN);
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else if t < 0.0 || walk[3u * count + i] < 0.5 || slope.x >= NO_SLOPE || (view.effects.x != 0u && seen < 0.0) {
+            output[i] = UNDRAWN; return;
+        }
+    } else {
+        let disc = bb * bb - a * height_term;
+        if bb >= 0.0 || disc < -SKY_MARGIN {
+            to_sky = view.sky.x > 0.0;
+            if !to_sky { output[i] = UNDRAWN; return; }
+        } else {
+            // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a
+            // hundredth of |bb| the CPU draws (up to 6e-6 of the distance off before).
+            if disc < min(HORIZON_PRECISION_MARGIN, HORIZON_SHARE * bb * bb) { output[i] = UNDRAWN; return; }
+            t = height_term / (-bb + sqrt(disc));
+        }
+    }
+    // One call for both, for a call is a copy of all its code in Direct3D's program.
+    if to_sky { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); return; }
+"####), (r####"    let relief_on = view.relief.x > 0.0;
+"####, r####"    let relief_on = view.relief.x > 0.0;
+    var to_sky = false;
+"####), (r####"mix(view.dusk_sky.rgb,view.day_sky.rgb,"####, r####"mix(vec3<f32>(0.74,0.86,1.26),vec3<f32>(0.95,1.0,1.08),"####), (r####"sky = view.dusk_sky.rgb/dot(view.dusk_sky.rgb,LUMINANCE)"####, r####"sky = vec3<f32>(0.74,0.86,1.26)/dot(vec3<f32>(0.74,0.86,1.26),LUMINANCE)"####)])
+    ];
+    let air = &crate::atmosphere::TABLES;
+    let constants = [
+        ("air_top", "air_shell.x", air.top),
+        ("air_height", "air_shell.y", air.height),
+        ("air_horizon", "air_shell.z", air.horizon),
+        ("air_lowest_sun", "air_shell.w", air.lowest_sun),
+        ("air_noon_green", "air_look.x", air.noon[0]),
+        ("air_noon_blue", "air_look.y", air.noon[1]),
+        ("air_nadir_share", "air_look.z", air.medium.nadir_share),
     ];
     for (name, patch) in variants {
-        *super::shader::SHADER_PATCH.lock().unwrap() =
-            (patch.iter()).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let mut patches: Vec<(String, String)> = (patch.iter())
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        if name.starts_with("CONST") {
+            patches.extend(constants.map(|(f, place, value)| {
+                (
+                    format!("fn {f}() -> f32 {{ return view.{place}; }}"),
+                    format!("fn {f}() -> f32 {{ return {value:?}; }}"),
+                )
+            }));
+        }
+        *super::shader::SHADER_PATCH.lock().unwrap() = patches;
         let started = std::time::Instant::now();
         let made = std::panic::catch_unwind(|| GpuRenderer::new().err());
         println!("VARIANT {name}: {made:?} after {} ms", started.elapsed().as_millis());
