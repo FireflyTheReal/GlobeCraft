@@ -67,6 +67,8 @@ pub(super) struct World {
     pub own: Option<EqMap>,
     pub colours: Colours,
     pub heights: Option<EqMap>,
+    /// Asked while `heights` is not published, and never kept on disk.
+    pub other_heights: Option<EqMap>,
     pub credit: &'static str,
 }
 
@@ -160,6 +162,7 @@ const fn bare(body: Body, credit: &'static str) -> World {
         own: None,
         colours: Colours::Map(1.0),
         heights: None,
+        other_heights: None,
         credit,
     }
 }
@@ -207,7 +210,10 @@ pub(super) static WORLDS: [World; 29] = [
             2,
         )),
         colours: Colours::Coarse([172, 122, 94]),
-        heights: Some(EqMap {
+        heights: Some(heights(From::Archive(ours!("heights-mars")), 6)),
+        // Esri's server fails on many tiles of these, and answers one in twenty with that of
+        // another place: walls kilometres high stood in the plains.
+        other_heights: Some(EqMap {
             min_level: 3,
             ..heights(
                 From::Address(
@@ -218,7 +224,7 @@ pub(super) static WORLDS: [World; 29] = [
         }),
         ..bare(
             Body::Mars,
-            "CNSA/CLEP/NAOC (Tianwen-1), CDS · NASA/JPL/MSSS/The Murray Lab (CTX) · Relief: NASA MOLA, ESA HRSC, USGS, Esri",
+            "CNSA/CLEP/NAOC (Tianwen-1), CDS · NASA/JPL/MSSS/The Murray Lab (CTX) · Relief: NASA MOLA, ESA HRSC, USGS",
         )
     },
     World {

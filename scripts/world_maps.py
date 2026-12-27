@@ -14,6 +14,7 @@ What no spacecraft has seen is one plain, darker tone in a picture. Heights are 
 smoothly from round about there: a gap has no cliffs at its edge, and no mountains.
 """
 import argparse, gzip, json, os, struct, sys, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import cv2
 import rasterio
@@ -41,6 +42,7 @@ def ellipsoid(equator_km, pole_km, sphere_km):
 # is put where the app expects it).
 MAPS = {
     "heights-mercury": dict(file=USGS + "Mercury_Messenger_USGS_DEM_Global_665m_v2.tif", level=4, metres=5, credit="NASA MESSENGER, USGS Astrogeology"),
+    "heights-mars": dict(far=USGS + "Mars/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2.tif", level=6, metres=2, credit="NASA MOLA, ESA/DLR/FU Berlin HRSC, USGS Astrogeology"),
     "heights-venus": dict(file=USGS + "Venus_Magellan_Topography_Global_4641m_v02.tif", level=3, metres=10, credit="NASA Magellan, USGS Astrogeology"),
     "heights-ceres": dict(file=USGS + "Ceres_Dawn_FC_HAMO_DTM_DLR_Global_60ppd_Oct2016.tif", level=4, metres=5, less=ellipsoid(482.15, 445.9, 470.0), credit="NASA Dawn, DLR"),
     "heights-vesta": dict(file=USGS + "Vesta_Dawn_HAMO_DTM_DLR_Global_48ppd.tif", level=4, metres=5, zero=255_000, less=ellipsoid(285.0, 229.0, 255.0), credit="NASA Dawn, DLR"),
@@ -89,7 +91,10 @@ class Sheet:
         self.missing = self.data.nodata
         crs = self.data.crs.to_dict() if self.data.crs else {}
         # Metres to degrees; a picture without a place is a whole world from 180° west.
-        if crs.get("R"):
+        if crs.get("proj") == "longlat":
+            left, _, right, self.north = self.data.bounds
+            self.per_degree, self.west = self.width / (right - left), left
+        elif crs.get("R"):
             degree = np.pi * crs["R"] / 180
             left, _, right, top = *self.data.bounds[:3], self.data.bounds[3]
             self.per_degree = self.width / ((right - left) / degree)
@@ -322,6 +327,34 @@ def heights(about, sheet, archive):
     return 0
 
 
+def streamed_heights(about, sheet, archive):
+    """The same for a map too large to hold: row of tiles by row of tiles, each level every
+    second crossing of the one below."""
+    finest = about["level"]
+    across, down = (2 * SIDE) << finest, SIDE << finest
+    moon_heights.ROUND_M = float(about["metres"])
+    waiting = [[] for _ in range(finest + 1)]
+    for first in range(0, down, SIDE):
+        block, share = warp(sheet, across, first, SIDE, True)
+        # A column at the seam, no more.
+        assert (share > 0.5).mean() > 0.999, "a gap"
+        block = filled(block[..., 0], (share > 0.5) * share)
+        for level in range(finest, -1, -1):
+            step = 1 << (finest - level)
+            rows = np.arange(first, first + SIDE)
+            waiting[level].append(block[rows % step == 0][:, ::step].copy())
+            if (first + SIDE) % (SIDE * step):
+                continue
+            grid, waiting[level] = np.concatenate(waiting[level]), []
+            assert len(grid) == SIDE
+            tiles = [grid[:, x * SIDE:(x + 1) * SIDE] for x in range(2 << level)]
+            with ThreadPoolExecutor() as at_once:
+                for x, blob in enumerate(at_once.map(moon_heights.packed, tiles)):
+                    archive.put(level, x, first // step // SIDE, blob)
+        print(f"{100 * (first + SIDE) // down} %, {archive.at / 1e6:.0f} MB", file=sys.stderr, flush=True)
+    return 0
+
+
 def picture(about, sheet, archive):
     finest = about["level"]
     across, down = (2 * SIDE) << finest, SIDE << finest
@@ -375,12 +408,14 @@ def main():
     ask = ask.parse_args()
     about = MAPS[ask.name]
     to = f"globecraft-{ask.name}.pmtiles"
-    if "hips" in about:
+    if "far" in about:
+        sheet = Sheet("/vsicurl/" + about["far"])
+    elif "hips" in about:
         sheet = Cutouts(about["hips"], about["level"], ask.keep)
     else:
         sheet = Sheet(fetch(about["file"], ask.keep), about.get("west", -180.0))
     archive = Archive(to)
-    make = heights if ask.name.startswith("heights") else picture
+    make = streamed_heights if "far" in about else heights if ask.name.startswith("heights") else picture
     kind = make(about, sheet, archive)
     archive.close(about["level"], kind, ask.name, about["credit"])
     print(to, os.path.getsize(to), "bytes", len(archive.entries), "tiles")

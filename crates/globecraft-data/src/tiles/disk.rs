@@ -66,7 +66,11 @@ impl DiskCache {
                     .to_string(),
             );
         } else if let Some(world) = super::worlds::of_key(key) {
-            base = base.join(world.code());
+            base = base.join(if provider == Provider::TerrainDem {
+                super::worlds::heights_folder(world)
+            } else {
+                world.code()
+            });
         } else if release > 0
             && let Some(edition) = provider.source().editions.get(usize::from(release))
         {

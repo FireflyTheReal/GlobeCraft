@@ -49,6 +49,14 @@ pub fn credit(body: Body) -> Option<&'static str> {
     find(body).map(|world| world.credit)
 }
 
+/// Where a world's heights are kept: Mars' anew since they are our own archive's.
+pub(super) fn heights_folder(body: Body) -> &'static str {
+    match body {
+        Body::Mars => "mars-2",
+        other => other.code(),
+    }
+}
+
 /// The release index of the elevation tiles of the world shown (0: the Earth's).
 pub fn elevation_release() -> u16 {
     globecraft_core::body::shown().index()
@@ -831,7 +839,11 @@ async fn make_heights(world: &'static World, at: (u8, u32, u32)) -> Result<Made,
         return Err(Missing::Never);
     }
     let places = Places::mercator(at, super::regional::SIDE);
-    let reads = Read::all(map, &places).await?;
+    let mut reads = Read::all(map, &places).await?;
+    let own = !reads.is_empty();
+    if let Some(other) = world.other_heights.as_ref().filter(|_| !own) {
+        reads = Read::all(other, &places).await?;
+    }
     if reads.is_empty() {
         return Err(Missing::Never);
     }
@@ -844,7 +856,7 @@ async fn make_heights(world: &'static World, at: (u8, u32, u32)) -> Result<Made,
         let heights: Vec<f32> = (places.at.iter())
             .map(|place| height(place).ok_or_else(holes))
             .collect::<Result<_, _>>()?;
-        let bytes = if reads.len() == 1 && reads[0].whole {
+        let bytes = if own && reads.len() == 1 && reads[0].whole {
             pack(&heights)?
         } else {
             // Asked for again another time.
