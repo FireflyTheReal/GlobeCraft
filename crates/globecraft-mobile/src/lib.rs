@@ -398,6 +398,17 @@ pub struct Globe {
     kml_pending: bool,
 }
 
+/// How often the run log is brought to the disk while another world is shown.
+const LOG_KEPT_EVERY: Duration = Duration::from_secs(1);
+
+/// Whether the phone's GPU may draw this map: not the other worlds. A Pixel 10 Pro
+/// (PowerVR DXT-48-1536, driver 26.1) froze as a whole on the way from the Earth to Mars
+/// and Venus (2026-12-27); a program that hangs on the GPU takes the screen with it, and
+/// no test off that phone shows it.
+fn gpu_may_draw(map: Provider) -> bool {
+    map != Provider::Worlds
+}
+
 impl Globe {
     /// Starts the network runtime, the tile cache and the renderer. `app_dir` is the
     /// app's own writable folder (caches and settings go below it); `memory_bytes` the
@@ -450,10 +461,23 @@ impl Globe {
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
+        let mut without_gpu = FrameRenderer::new(BackendPreference::Cpu);
+        let mut log_kept = Instant::now();
         let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
-                let mut view = backend.render(request, &render_cache, buffer);
+                let drawing = if gpu_may_draw(request.cfg.provider) {
+                    &mut backend
+                } else {
+                    // Should the phone freeze again, its log is on the disk.
+                    if log_kept.elapsed() > LOG_KEPT_EVERY {
+                        log_kept = Instant::now();
+                        let log = std::fs::File::open(globecraft_data::run_log::path());
+                        log.and_then(|log| log.sync_data()).ok();
+                    }
+                    &mut without_gpu
+                };
+                let mut view = drawing.render(request, &render_cache, buffer);
                 let (width, height) = (request.width, request.height);
                 // The stars behind the frame, then the clouds over it: the desktop
                 // draws both in its own layers; the phones get them in the frame.
