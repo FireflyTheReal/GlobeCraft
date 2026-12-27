@@ -10,17 +10,7 @@ Sizes: **S** hours, **M** a day or two, **L** a week or more.
 
 # What is left
 
-## Being built now, all for the phone
-
-| Item | Size | What exists already |
-| --- | --- | --- |
-| Other worlds on the graphics chip again, bounded so that it cannot hang | M | The processor draws them |
-| Places of one's own, measuring and offline areas on other worlds | M | The desktop has them |
-| Comets, bright asteroids and Starlink trains in the night sky | S | The desktop has them |
-| The solar system seen from outside | L | The desktop has it; the phone has the globes |
-| A short welcome at the first start, less motion | S | The desktop has them |
-
-## Then: release 0.8.0
+## Next: release 0.8.0
 
 Notes, version, settings fixture, builds: [RELEASING.md](RELEASING.md). The tag is
 Julien's.
@@ -59,7 +49,8 @@ Julien's.
 
 | Item | Size |
 | --- | --- |
-| Flat map, Wayback compare, posters, tours over worlds and their movies | L |
+| Flat map, Wayback compare, posters, making tours and their movies | L |
+| Passing asteroids and the Sun's picture of the day in the solar system | S |
 | Point clouds and the LiDAR view | L |
 | The assistant | M |
 | Store release: terms of the maps, privacy page, Play testing | L |
@@ -70,14 +61,19 @@ people, a version for the browser.
 
 ## Known faults and limits
 
-- The other worlds once froze the phone (preview 17); the cause in the graphics chip's
-  programs is suspected, not proven.
+- The other worlds once froze a phone (Pixel 10 Pro, preview 17). The cause in the graphics
+  chip's programs is suspected, not proven, so the processor draws them there. A switch in
+  the phone's settings, off at first, gives them to the chip in small, watched pieces; no
+  phone has tried it yet.
 - A faint step where fine relief begins at 85.05° seen from past it.
 - Posters and the screenshots above Normal leave out borders, names, buildings and planes.
 - Offline regions of other worlds leave out the poles past 85°, and Mars' finest map (its
   terms forbid copies).
 - Starlink trains are found from CelesTrak's list of the last 30 days; seen in the app once,
   not yet compared with a real pass.
+- The dependency audit is red since 2026-12-26: RUSTSEC-2026-0724 in `zbus` 5 (Linux only,
+  through egui's screen reader support). The patch is in version 6, which egui does not take
+  yet.
 - Ryugu has no true shape: the terms of its model are not checked.
 - The weekly check of the webcam sources is refused by some of them (403 for GitHub's
   machines); the app is not affected.
@@ -101,17 +97,17 @@ people, a version for the browser.
 | **Live** | Planes with route and track, ships with voyage, satellites, trains of storms, lightning, earthquakes at depth, fires, disasters, webcams with video, traffic, airport boards | Planes, ships, satellites, webcams, weather |
 | **Weather and Earth** | Wind at six heights, radar, temperature, pressure, air quality, smoke, ozone, sea ice, forest loss, light pollution | Wind, radar, clouds, light pollution |
 | **Time** | One timeline for sun, clouds, planes and data; loops; saved as a movie | Ruler of the day |
-| **Night sky** | 527,000 stars, 1,581 galaxies and nebulae, planets, 31 moons, comets and bright asteroids, the Milky Way, satellites and Starlink trains, Bortle scale, search | The same, with the camera behind, red light |
+| **Night sky** | 527,000 stars, 1,581 galaxies and nebulae, planets, 31 moons, comets and bright asteroids, the Milky Way, satellites and Starlink trains, Bortle scale, search | The same (its names and lists are shorter), with the camera behind, red light |
 | **Mountain view** | | Outlines and names of summits over the camera |
-| **Solar system** | From outside in true size: planets, 31 moons, 11,848 small bodies, 28 true shapes, Saturn's rings | The globes and small worlds |
-| **Other worlds** | 29 globes with maps, nine with relief, 15,800 names, every landing site, day and night, sunsets; one's own places, tours and offline regions there | The same |
+| **Solar system** | From outside in true size: planets, 31 moons, 11,848 small bodies, 28 true shapes, Saturn's rings | The same, without the passing asteroids and the Sun's picture of the day |
+| **Other worlds** | 29 globes with maps, nine with relief, 15,800 names, every landing site, day and night, sunsets; one's own places, tours and offline regions there | The same; a tour is played there, not made |
 | **Sun and eclipses** | The Sun today, eclipses 1900 to 2100 with path and calendar | |
-| **My Places** | Placemarks, paths, areas, pictures on the ground, folders, network links, tours; KML and KMZ with icons, styles, holes, tracks and other worlds, GeoJSON, GPX; undo | Placemarks, KML |
-| **Measuring** | Lines, areas, height profile, line of sight, viewshed | Lines, areas, profile |
+| **My Places** | Placemarks, paths, areas, pictures on the ground, folders, network links, tours; KML and KMZ with icons, styles, holes, tracks and other worlds, GeoJSON, GPX; undo | Placemarks on any world; KML's places, lines and tours |
+| **Measuring** | Lines, areas, height profile, line of sight, viewshed | The same; on other worlds lines, areas, profile |
 | **Tours** | Recorded or built stop by stop, with the time, over several worlds and space; saved as MP4 | |
 | **Your own data** | A library of 25 sources; any WMS, WMTS, XYZ, ArcGIS service or OGC API looked into by its address; nine open data portals searched (CKAN, STAC); Living Atlas; GeoJSON, CSV, GPX, MBTiles, PMTiles | |
-| **Offline** | Regions with imagery, terrain, map, buildings and models | Areas with imagery, terrain, buildings |
+| **Offline** | Regions with imagery, terrain, map, buildings and models | Areas with imagery, terrain, buildings; of other worlds, too |
 | **Assistant** | Runs every command, answers about the data in view, sees the picture when asked to, keeps its conversations; Anthropic, OpenAI, Gemini, OpenRouter, Ollama on this computer | |
 | **Out of it** | Screenshots to 8 times the screen, posters (PNG, PDF), movies, view links | Share the view |
-| **Interface** | Ribbon, panes, command search, shortcuts, controllers; English, German, Spanish, French, Japanese, Portuguese; keyboard use, Reduce Motion, high contrast | The same six languages |
+| **Interface** | Ribbon, panes, command search, shortcuts, controllers; English, German, Spanish, French, Japanese, Portuguese; keyboard use, Reduce Motion, high contrast | The same six languages, a welcome at the first start, less motion |
 | **Runs on** | Windows, macOS, Linux, FreeBSD; graphics chip or processor | Android |
