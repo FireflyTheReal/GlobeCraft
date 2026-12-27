@@ -2188,6 +2188,7 @@ dependencies = [
  "globecraft-core",
  "globecraft-data",
  "image",
+ "log",
  "pollster 1.0.1",
  "rayon",
  "rstar",

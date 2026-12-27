@@ -96,6 +96,8 @@ const NO_SLOPE: f32 = 3.4e38;
 const SKY_MISS: f32 = -3.4e38;
 // A pixel left to the CPU (`overview::UNDRAWN`).
 const UNDRAWN: u32 = __UNDRAWN__u;
+// A pixel `main` leaves to `sky`; never a drawn one.
+const SKY_LEFT: u32 = 0x00ff01ffu;
 // A ray misses the ellipsoid for sure past this much of the discriminant.
 const SKY_MARGIN: f32 = 1e-5;
 // The sun in the sky (`sun::sun_in_sky`).
@@ -446,8 +448,6 @@ fn need(source: u32, z: u32, coord: vec2<u32>, distance: f32) {
     let size = view.limits.y;
     let priority = bitcast<u32>(distance);
     var index = ((key * 2654435761u) >> 12u) & (size - 1u);
-    // The limit is data: as a constant, Direct3D's compiler knew the loop's length, and
-    // its software device was lost at the first frame (CI, 2026-12-27).
     for (var probe = 0u; probe < view.need_looks.x; probe++) {
         var held = atomicLoad(&needs[index]);
         if held == 0xffffffffu {
@@ -845,11 +845,12 @@ fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
     let open = lit + aurora * (vec3<f32>(1.0) - lit);
     return vec4<f32>(open, max(glow.w, max(max(disc.x, disc.y), disc.z)));
 }
-// A drawn pixel: never `UNDRAWN` (a sky that comes out so moves by a level of green).
+// A drawn pixel: never `UNDRAWN` nor `SKY_LEFT` (a sky that comes out so moves by two
+// levels of green).
 fn put(i: u32, colour: vec4<f32>) {
     let c = vec4<u32>(clamp(colour, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0);
     var word = c.r | (c.g << 8u) | (c.b << 16u) | (c.a << 24u);
-    if word == UNDRAWN { word += 256u; }
+    if word == UNDRAWN || word == SKY_LEFT { word += 512u; }
     output[i] = word;
 }
 // The sky's light and the share of the sun's a surface facing it takes, for the sun's
@@ -926,6 +927,27 @@ fn lidar_colour(height_m: f32) -> vec3<f32> {
     let low = min(u32(at), 4u);
     return LIDAR_STOPS[low] + (LIDAR_STOPS[low + 1u] - LIDAR_STOPS[low]) * (at - f32(low));
 }
+// A pixel's ray from the camera, in the surface's measure where `mu` needs it.
+struct Ray { dir: vec3<f32>, a: f32, bb: f32 }
+fn ray_of(i: u32) -> Ray {
+    let width = view.raster.x; let height = view.raster.y;
+    let nx = (f32(i % width)+0.5) / f32(width) * 2.0 - 1.0;
+    let ny = 1.0 - (f32(i / width)+0.5) / f32(height) * 2.0;
+    let dir = normalize(view.right.xyz * (nx * view.camera.w * view.right.w) + view.up.xyz * (ny * view.right.w) - view.forward.xyz);
+    // A sphere is the ellipsoid whose axes are all one: `shape` is then (1, 1, 1, |camera|²).
+    let q = view.shape.xyz;
+    return Ray(dir, dot(dir * dir, q), dot(dir, view.camera.xyz * q));
+}
+// The sky, after `main`: a program of its own, for with it in `main` the software device
+// of Direct3D was lost at the first frame (2026-12-27); a program's functions are all
+// copied into it there.
+@compute @workgroup_size(256)
+fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = id.y * groups.x * 256u + id.x;
+    if i >= view.raster.x * view.raster.y || output[i] != SKY_LEFT { return; }
+    let ray = ray_of(i);
+    put(i, sky_colour(view.camera.xyz, ray.dir, ray.bb / sqrt(ray.a * view.shape.w)));
+}
 // Workgroups in rows of at most 65,535 (one axis holds no more): frames past 16.8
 // million pixels (a 6K display) were refused.
 @compute @workgroup_size(256)
@@ -934,14 +956,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     let width = view.raster.x; let height = view.raster.y;
     if i >= width * height { return; }
     let x = i % width; let y = i / width;
-    let nx = (f32(x)+0.5) / f32(width) * 2.0 - 1.0;
-    let ny = 1.0 - (f32(y)+0.5) / f32(height) * 2.0;
-    let dir = normalize(view.right.xyz * (nx * view.camera.w * view.right.w) + view.up.xyz * (ny * view.right.w) - view.forward.xyz);
-    // A sphere is the ellipsoid whose axes are all one: `shape` is then (1, 1, 1, |camera|²).
+    let ray = ray_of(i);
+    let dir = ray.dir; let a = ray.a; let bb = ray.bb;
     let camera = view.camera.xyz;
     let q = view.shape.xyz;
-    let a = dot(dir * dir, q);
-    let bb = dot(dir, camera * q);
     // The camera's height term from f64, and the nearer root in the form that does not
     // subtract two values of about one: close to the ground both give metres.
     let height_term = view.near_frac.w;
@@ -960,7 +978,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
         if slope.x <= SKY_MISS {
             let disc = bb * bb - a * height_term;
             if view.sky.x > 0.0 && (view.relief.w > 0.0 || bb >= 0.0 || disc < -SKY_MARGIN) {
-                put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w)));
+                output[i] = SKY_LEFT;
             } else { output[i] = UNDRAWN; }
             return;
         }
@@ -970,7 +988,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     } else {
         let disc = bb * bb - a * height_term;
         if bb >= 0.0 || disc < -SKY_MARGIN {
-            if view.sky.x > 0.0 { put(i, sky_colour(camera, dir, bb / sqrt(a * view.shape.w))); } else { output[i] = UNDRAWN; }
+            if view.sky.x > 0.0 { output[i] = SKY_LEFT; } else { output[i] = UNDRAWN; }
             return;
         }
         // Near the horizon the root's f32 error grows as 1/sqrt(disc) of bb's: within a

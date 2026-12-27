@@ -52,7 +52,7 @@ pub(super) static DEVICE_PIXELS: std::sync::atomic::AtomicUsize =
 pub(super) const FRAME_WAIT_LIMIT: std::time::Duration =
     std::time::Duration::from_secs(if cfg!(test) { 120 } else { 5 });
 /// A pixel the shader left to the CPU (`repair`): magenta with no alpha, which the
-/// shader never draws (it moves a sky that comes out so by a level of green).
+/// shader never draws (it moves a sky that comes out so by two levels of green).
 pub(super) const UNDRAWN: [u8; 4] = [255, 0, 255, 0];
 /// Marks the night lights' tiles in the tile table's level word (levels are below 32).
 pub(super) const LIGHTS_TAG: u32 = 0x100;
@@ -144,7 +144,10 @@ pub(super) struct Frame {
     pub took: (std::time::Duration, std::time::Duration),
 }
 pub(super) struct Overview {
+    layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
+    /// The sky's pixels, after the ground's.
+    sky: wgpu::ComputePipeline,
     uniform: wgpu::Buffer,
     table: wgpu::Buffer,
     output: wgpu::Buffer,
@@ -213,7 +216,6 @@ fn far_texture(
     let view = texture.create_view(&Default::default());
     (texture, view)
 }
-/// A read-only table for the shader.
 /// An air's tables as they lie at the start of the air buffer (`Overview::air`).
 fn air_entries(tables: &crate::atmosphere::Tables) -> Vec<[f32; 4]> {
     let entries: Vec<[f32; 4]> = tables
@@ -236,25 +238,80 @@ fn air(device: &wgpu::Device) -> wgpu::Buffer {
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     })
 }
+/// What `main` and `sky` are both handed: of its own, each pipeline's would leave out what
+/// it does not read.
+fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    };
+    let buffer = |ty| wgpu::BindingType::Buffer {
+        ty,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let storage = |read_only| buffer(wgpu::BufferBindingType::Storage { read_only });
+    let texture = |sample_type, view_dimension| wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension,
+        multisampled: false,
+    };
+    let colours = wgpu::TextureSampleType::Float { filterable: false };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("GlobeCraft overview renderer"),
+        entries: &[
+            entry(0, buffer(wgpu::BufferBindingType::Uniform)),
+            entry(1, storage(false)),
+            entry(2, texture(colours, wgpu::TextureViewDimension::D2Array)),
+            entry(3, storage(true)),
+            entry(4, storage(false)),
+            entry(5, storage(true)),
+            entry(6, storage(true)),
+            entry(7, storage(true)),
+            entry(8, storage(true)),
+            entry(9, storage(true)),
+            entry(
+                10,
+                texture(
+                    wgpu::TextureSampleType::Sint,
+                    wgpu::TextureViewDimension::D2,
+                ),
+            ),
+        ],
+    })
+}
 impl Overview {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("GlobeCraft overview ray casting"),
             source: wgpu::ShaderSource::Wgsl(super::shader::source().into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let layout = layout(device);
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GlobeCraft overview renderer"),
-            layout: None,
-            module: &shader,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
+        let pipeline = |entry_point| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("GlobeCraft overview renderer"),
+                layout: Some(&pipeline_layout),
+                module: &shader,
+                entry_point: Some(entry_point),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let (pipeline, sky) = (pipeline("main"), pipeline("sky"));
         let storage = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
         Self {
+            layout,
             pipeline,
+            sky,
             uniform: buffer(
                 device,
                 "GlobeCraft camera",
@@ -653,7 +710,7 @@ impl Overview {
         );
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("GlobeCraft overview view"),
-            layout: &self.pipeline.get_bind_group_layout(0),
+            layout: &self.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -714,11 +771,13 @@ impl Overview {
                 label: Some("GlobeCraft overview rays and shading"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &group, &[]);
             let groups = (count as u32).div_ceil(WORKGROUP_SIZE);
             let across = groups.min(MAX_WORKGROUPS_PER_AXIS);
-            pass.dispatch_workgroups(across, groups.div_ceil(across), 1);
+            for pipeline in [&self.pipeline, &self.sky] {
+                pass.set_pipeline(pipeline);
+                pass.dispatch_workgroups(across, groups.div_ceil(across), 1);
+            }
         }
         encoder.copy_buffer_to_buffer(&self.output, 0, &self.staging, 0, (count * 4) as u64);
         encoder.copy_buffer_to_buffer(

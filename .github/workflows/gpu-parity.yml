@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022, ubuntu-24.04]
+        os: [windows-2022]
     env:
       GLOBECRAFT_GPU_ALLOW_SOFTWARE: '1'
       RAYON_NUM_THREADS: '4'
@@ -45,12 +45,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p globecraft-render --release --locked gpu_overview_matches_cpu \
+          cargo test -p globecraft-render --release windows_variants \
             -- --ignored --nocapture --test-threads=1 2>&1 | tee parity.txt
-          cargo test -p globecraft-render --release --locked gpu_device_loss_publishes_a_cpu_frame \
-            -- --ignored --nocapture --test-threads=1 2>&1 | tee -a parity.txt
-          cargo test -p globecraft-render --release --locked warm_gpu_frame_time \
-            -- --ignored --nocapture --test-threads=1 2>&1 | tee -a parity.txt
       - name: Summary
         if: always()
         shell: bash

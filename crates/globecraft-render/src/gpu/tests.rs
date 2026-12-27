@@ -2035,3 +2035,98 @@ fn the_overview_shader_compiles() {
     let error = pollster::block_on(scope.pop());
     assert!(error.is_none(), "{error:?}");
 }
+
+struct Printed;
+impl log::Log for Printed {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        if record.level() <= log::Level::Warn {
+            println!("LOG {} {}: {}", record.level(), record.target(), record.args());
+        }
+    }
+    fn flush(&self) {}
+}
+#[test]
+#[ignore = "CI experiment"]
+fn windows_variants() {
+    log::set_logger(&Printed).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+    type Patch = Vec<(&'static str, &'static str)>;
+    let variants: Vec<(&str, Patch)> = vec![
+        ("as it is", vec![]),
+        ("sky empty", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####)]),
+        ("main empty", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####)]),
+        ("both empty", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####)]),
+        ("sky colour stub", vec![(r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
+"####, r####"fn sky_colour(camera: vec3<f32>, dir: vec3<f32>, mu: f32) -> vec4<f32> {
+    return vec4<f32>(0.0);
+"####)]),
+        ("aurora stub", vec![(r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+    return vec3<f32>(0.0);
+"####)]),
+        ("main empty, aurora stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+"####, r####"fn aurora_glow(camera: vec3<f32>, dir: vec3<f32>, end: f32) -> vec3<f32> {
+    return vec3<f32>(0.0);
+"####)]),
+        ("main empty, sky inside stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"            scattered = air_drawn(air_radiance(inside_scattered(way, false, nu), nu) * view.air_adapt.rgb);
+"####, r####""####)]),
+        ("main empty, sky outside stub", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"                scattered = air_drawn(air_radiance(air_scattering_at(air_top(), mu_top, mu_s, nu, false), nu));
+"####, r####""####)]),
+        ("sky empty, no dust", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####), (r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####""####)]),
+        ("no dust no hue", vec![(r####"    if view.air_look.w > 0.0 {
+        let dust = vec3<f32>(lobes(view.dust_red,nu),lobes(view.dust_green,nu),lobes(view.dust_blue,nu));
+        return entry.xyz*dust + view.dust_many.xyz*entry.w;
+    }
+"####, r####""####), (r####"    if view.air_look.w <= 0.0 { return light; }
+"####, r####"    return light;
+"####)]),
+        ("sky empty again", vec![(r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn sky(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####)]),
+        ("main empty again", vec![(r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+"####, r####"fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    return;
+"####)]),
+        ("as it is again", vec![])
+    ];
+    for (name, patch) in variants {
+        *super::shader::SHADER_PATCH.lock().unwrap() = (patch.iter())
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        let started = std::time::Instant::now();
+        let made = std::panic::catch_unwind(|| GpuRenderer::new().err());
+        println!("VARIANT {name}: {made:?} after {} ms", started.elapsed().as_millis());
+    }
+}
