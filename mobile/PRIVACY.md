@@ -28,6 +28,8 @@ viewed (a tile's position).
 | Everything under Sea, Hazards and Earth data | the service named with the layer | the tiles in view |
 | Light pollution, for its map and the night sky | GlobeCraft's archive on GitHub | the tiles in view, or the one you stand on (about 300 km wide) |
 | What a star is, picked in the night sky | Wikipedia in your language | the title of its article |
+| Other worlds' maps and heights | NASA (trek.nasa.gov), Esri (astro.arcgis.com), GlobeCraft's archives on GitHub | the tiles in view |
+| Comets, in the night sky and the solar system | NASA/JPL Small-Body Database | nothing but the request; the comet picked |
 | Clouds | Matt Eason's Live Cloud Maps | nothing but the request |
 | Rain radar | RainViewer | nothing but the request |
 
@@ -37,8 +39,9 @@ Settings goes only to the service it is for.
 
 ## The camera
 
-The mountain view shows the camera's picture under the mountains' outlines. The app asks
-for the camera the first time you open that view. The picture is only shown: it is never
+The mountain view shows the camera's picture under the mountains' outlines, and the night
+sky shows it behind the stars if you switch that on. The app asks for the camera the first
+time you do either. The picture is only shown: it is never
 saved, looked into or sent.
 
 ## Your location

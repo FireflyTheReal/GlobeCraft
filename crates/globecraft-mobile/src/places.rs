@@ -536,13 +536,14 @@ impl Globe {
             .into_owned();
         // Writes may finish in any order: one at a time, and only the newest.
         static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        static NEWEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let this = NEWEST.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+        // Counted in each globe: two of them (the tests) keep two files.
+        let newest = self.places_written.clone();
+        let this = newest.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
         self.runtime.handle().spawn_blocking(move || {
             let _one_at_a_time = WRITING
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if NEWEST.load(std::sync::atomic::Ordering::Acquire) != this {
+            if newest.load(std::sync::atomic::Ordering::Acquire) != this {
                 return;
             }
             if let Err(error) = globecraft_data::kml::save_kml(&path, &places) {

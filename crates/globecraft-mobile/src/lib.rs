@@ -372,6 +372,8 @@ pub struct Globe {
     places: Vec<(Body, Placemark)>,
     /// The user's own places, kept in `my-places.kml` in the app's folder.
     my_places: Vec<(Body, Placemark)>,
+    /// How often they were written: only the newest write counts.
+    places_written: Arc<AtomicU64>,
     app_dir: std::path::PathBuf,
     search_out: jobs::Slot<String>,
     /// An airport's board of flights, answered as a message.
@@ -636,6 +638,7 @@ impl Globe {
             worlds: worlds::Worlds::default(),
             places: Vec::new(),
             my_places,
+            places_written: Arc::default(),
             app_dir,
             search_out: jobs::Slot::default(),
             board_out: jobs::Slot::default(),
