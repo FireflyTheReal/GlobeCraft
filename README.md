@@ -59,7 +59,7 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
   Titan, Pluto and Mars with its blue sunset
 - The solar system from the Sun to Pluto at any time: planets and their moons, 11,500
   asteroids, comets as bright as they are now, asteroids passing the Earth, and the true
-  shapes of Phobos, Bennu, Eros, comet 67P and twelve more
+  shapes of 28 small worlds, such as Phobos, Bennu, Eros and comet 67P
 - The Sun today in six lights, sunspots and the aurora forecast; every eclipse from 1900
   to 2100 with the Moon's shadow on the globe
 - Real sunlight, atmosphere, night lights, stars, the Milky Way and your own planet images

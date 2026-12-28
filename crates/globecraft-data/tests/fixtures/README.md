@@ -39,6 +39,13 @@
   the Legend pane open), applied with `apply_json` and serialised with
   `serde_json::to_string_pretty`. Checked by
   `settings_written_by_v0_7_0_keep_every_value`; do not regenerate.
+- `settings-v0.8.0.json`: a settings file written by the v0.8.0 release code:
+  `Settings::default()` with `settings-v0.7.0.json` as a JSON patch, then a second
+  patch with what v0.8.0 added customised (high contrast, the names and landing sites of
+  other worlds off, conversations not kept, the counted ribbon defaults, the Sun pane
+  open), applied with `apply_json` and serialised with
+  `serde_json::to_string_pretty`. Checked by
+  `settings_written_by_v0_8_0_keep_every_value`; do not regenerate.
 - `webcam-video-64x48.ts`: one second of ffmpeg's `testsrc` pattern (64 × 48, 5 frames
   per second, a key frame every 5), H.264 Main profile in MPEG-TS, made with ffmpeg 6.1.1:
   `ffmpeg -f lavfi -i testsrc=size=64x48:rate=5 -t 1 -c:v libx264 -profile:v main
