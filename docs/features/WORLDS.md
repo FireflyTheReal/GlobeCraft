@@ -58,7 +58,14 @@ finds places by name, as the search box does while another world is shown.
 **Names of places** and **Landing sites** (World tab, `world.show`) take either off.
 
 **Day and night** (World tab) lights the world as the Sun does at the timeline's time.
-It is off at first: without cities and air a night side is black.
+It is off at first: without cities and air a night side is black. The light band on the
+timeline is day and night at the place in view, by the world's own Sun.
+
+**LiDAR view** (World tab, Space → Worlds, `layer.lidarView`), on the nine worlds with
+heights and with 3D Terrain on: the ground without its pictures, coloured by height and lit
+by a steep hillshade, beside a split or over the whole view. Near the ground the colours
+span the heights round what is looked at, from far up all the world has; the Legend tells
+them.
 
 Without a network every world shows the coarse picture that comes with the app.
 
@@ -78,7 +85,11 @@ the next one is asked.
 
 Relief is drawn from as far away as the mountains are high against their world: from
 200 km over the Earth, and from up to twelve times as far (in the Earth's measure) over
-Vesta.
+Vesta. The LiDAR view keeps it at its full height from any distance.
+
+The air before the ground is integrated along the view (`atmosphere::aerial`) up to nearly
+its top over other worlds, not up to 30 km as on the Earth: Mars' volcanoes stand 40 km high
+in the globe's measure, and the air tables drew a hatched band over them.
 
 What nobody serves as tiles comes from archives of our own in the `map-data` release:
 `scripts/moon_heights.py` and `scripts/world_maps.py` make them, the workflows "Moon

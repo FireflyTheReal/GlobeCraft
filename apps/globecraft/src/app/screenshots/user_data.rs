@@ -446,8 +446,8 @@ fn legend_screenshot() {
     assert!(h.state().legend_open(), "a key coming back opens it");
 }
 
-/// The sea's ice of the day before the app's time over the Arctic, with the line
-/// between day and night (F6). Manual: asks NASA GIBS.
+/// The sea's ice of the day before the app's time over the Arctic
+/// (F6). Manual: asks NASA GIBS.
 #[test]
 #[ignore = "manual: renders the sea ice from NASA GIBS"]
 fn sea_ice_screenshot() {

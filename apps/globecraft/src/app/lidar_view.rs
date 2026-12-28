@@ -2,7 +2,8 @@
 //! ground without imagery, coloured by its height round what is looked at and lit by a
 //! steep fixed hillshade (`RenderCfg::lidar`, a second frame as the compare's), and the
 //! Point clouds layer's points over it in the same colours, shaded by eye-dome
-//! lighting on the GPU (`lidar_shading.wgsl`): how LiDAR surveys are read. Relief
+//! lighting on the GPU (`lidar_shading.wgsl`): how LiDAR surveys are read. Other worlds
+//! with known heights have it too, without points. Relief
 //! draws the ground and the points grey, the shading alone; Ground only keeps the
 //! points classed as ground, the bare earth under trees and houses.
 use super::App;
@@ -10,7 +11,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use globecraft_core::layers::MapLayer;
 use globecraft_data::settings::layers::LidarViewPreferences;
 
-/// How the LiDAR view colours its points.
+/// How the LiDAR view colours the ground and its points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LidarColours {
     /// Blue low to red high (`LIDAR_HEIGHT_STOPS`), lit by the hillshade.
@@ -117,6 +118,17 @@ const SPAN_ABOVE_SHARE: f64 = 0.65;
 /// sea (deep blue) to the high mountains (red).
 const FAR_SPAN_HIGH_M: f32 = 5_000.0;
 
+/// The heights the colours span over another world, whose ground lies between `floor` and
+/// `ceiling`: `span` round the looked-at ground, moved so that it stays between them.
+fn span_within(ground_m: f64, span: f64, (floor, ceiling): (f64, f64)) -> (f32, f32) {
+    let span = span.clamp(MIN_SPAN_M, ceiling - floor);
+    // Not `clamp`, which panics where rounding puts the highest start under the floor.
+    let low = (ground_m - span * SPAN_BELOW_SHARE)
+        .min(ceiling - span)
+        .max(floor);
+    (low as f32, (low + span) as f32)
+}
+
 /// Width of the grab area round a split, and its knob (points).
 const SPLIT_GRAB_POINTS: f32 = 24.0;
 pub(super) const SPLIT_KNOB_RADIUS_POINTS: f32 = 13.0;
@@ -210,16 +222,43 @@ impl App {
             })
     }
 
-    /// The LiDAR view, while it is on and 3D Terrain shows on the Earth (it is drawn
-    /// from the relief: off with it, back with it).
+    /// Whether the LiDAR view can show what is on screen: the Earth, or another world
+    /// whose heights are known.
+    pub(super) fn lidar_view_possible(&self) -> bool {
+        let heights = globecraft_data::tiles::worlds::has_heights;
+        self.earth_shown()
+            || (!self.space.open && !self.night.open && self.world().is_some_and(heights))
+    }
+
+    /// The LiDAR view, while it is on and 3D Terrain shows (it is drawn from the
+    /// relief: off with it, back with it).
     pub(super) fn active_lidar_view(&self) -> Option<LidarView> {
         let prefs = self.settings.layers.lidar_view;
-        (prefs.on && self.layer(MapLayer::Terrain) && self.earth_shown())
+        (prefs.on && self.layer(MapLayer::Terrain) && self.lidar_view_possible())
             .then(|| LidarView::from_preferences(prefs))
     }
 
+    /// The relief as the LiDAR view draws it: the frame's (`lidar_terrain`). Over another
+    /// world it stands at its full height from any distance, for there is no height map
+    /// of the whole globe beside its tiles.
+    pub(super) fn lidar_view_terrain(&self) -> globecraft_render::TerrainCfg {
+        let relief = self.lidar_terrain();
+        if self.world().is_none() {
+            return relief;
+        }
+        let whole = globecraft_render::TerrainCfg::new(
+            self.settings.layers.terrain_exaggeration,
+            globecraft_render::FULL_RELIEF,
+        );
+        if self.settings.smooth_relief {
+            whole
+        } else {
+            whole.without_smoothing()
+        }
+    }
+
     /// The relief as the frame draws it (exaggeration, fade, seafloor, smoothing):
-    /// the main frame's with 3D Terrain on, and the LiDAR view's always.
+    /// the main frame's with 3D Terrain on, and the Earth's LiDAR view's always.
     pub(super) fn lidar_terrain(&self) -> globecraft_render::TerrainCfg {
         let smooth = self.settings.smooth_relief;
         let relief = globecraft_render::TerrainCfg::new(
@@ -238,17 +277,25 @@ impl App {
         }
     }
 
-    /// The heights the LiDAR view's colours span now (metres above the sea), round the
-    /// looked-at ground (`motion.ground_km`, exaggerated) by the camera's height.
+    /// The heights the LiDAR view's colours span now (metres above the sea, in the
+    /// globe's measure), round the looked-at ground (`motion.ground_km`, exaggerated) by
+    /// the camera's height; over another world up to all its heights.
     pub(super) fn lidar_relief(&self) -> Option<globecraft_render::LidarRelief> {
         self.active_lidar_view()?;
         let exaggeration =
             f64::from(self.settings.layers.terrain_exaggeration).max(f64::MIN_POSITIVE);
         let ground_m = self.motion.ground_km * 1000.0 / exaggeration;
-        let span = (self.cam.alt * 1000.0 * SPAN_PER_ALTITUDE).clamp(MIN_SPAN_M, MAX_SPAN_M);
-        let (low_m, high_m) = if self.lidar_terrain().faded_out() {
+        let span = self.cam.alt * 1000.0 * SPAN_PER_ALTITUDE;
+        let whole = self.world().and_then(|world| {
+            let (floor, ceiling) = world.relief_m()?;
+            Some((floor / world.scale(), ceiling / world.scale()))
+        });
+        let (low_m, high_m) = if let Some(whole) = whole {
+            span_within(ground_m, span, whole)
+        } else if self.lidar_terrain().faded_out() {
             (0.0, FAR_SPAN_HIGH_M)
         } else {
+            let span = span.clamp(MIN_SPAN_M, MAX_SPAN_M);
             (
                 (ground_m - span * SPAN_BELOW_SHARE) as f32,
                 (ground_m + span * SPAN_ABOVE_SHARE) as f32,
@@ -345,7 +392,7 @@ impl App {
             }
         }
         let lang = self.lang;
-        let key = if view.ground_only {
+        let key = if view.ground_only && self.world().is_none() {
             "lidar-view-title-ground"
         } else {
             "lidar-view-title"
@@ -367,5 +414,35 @@ impl App {
         let back = Rect::from_min_size(at, galley.size()).expand2(Vec2::new(6.0, 3.0));
         painter.rect_filled(back, 4.0, Color32::from_rgba_unmultiplied(20, 28, 40, 200));
         painter.galley(at, galley, Color32::WHITE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_worlds_colours_stay_within_its_heights() {
+        let mars = (-15_000.0, 40_000.0);
+        // Near the ground: a third below it, the rest above.
+        assert_eq!(span_within(1_000.0, 2_000.0, mars), (300.0, 2_300.0));
+        // By the highest summit and the deepest basin: moved to end there.
+        assert_eq!(span_within(39_900.0, 2_000.0, mars), (38_000.0, 40_000.0));
+        assert_eq!(
+            span_within(-14_900.0, 2_000.0, mars),
+            (-15_000.0, -13_000.0)
+        );
+        // From afar: all of it, and never none.
+        assert_eq!(span_within(0.0, 1e9, mars), (-15_000.0, 40_000.0));
+        let (low, high) = span_within(0.0, 0.0, mars);
+        assert_eq!(high - low, MIN_SPAN_M as f32);
+        // Every world's own heights, whose span does not come out even (the Moon's).
+        for world in globecraft_core::body::Body::WORLDS {
+            if let Some((floor, ceiling)) = world.relief_m() {
+                let whole = (floor / world.scale(), ceiling / world.scale());
+                let (low, high) = span_within(0.0, 1e9, whole);
+                assert!(low < 0.0 && high > 0.0, "{world:?}");
+            }
+        }
     }
 }

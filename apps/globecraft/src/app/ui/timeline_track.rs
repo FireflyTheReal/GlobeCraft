@@ -163,9 +163,10 @@ impl App {
             semibold(12.5),
             t.text,
         );
-        // The line: night, twilight and day at the place in view, while the span is
-        // short enough to show them; plain over longer spans.
-        if span <= DAYLIGHT_SPAN_DAYS * DAY_SECS {
+        // The line: night, twilight and day at the place in view, by the Sun over the
+        // world shown, while the span is short enough to show them; plain over longer
+        // spans and in the solar system, which has no such place.
+        if span <= DAYLIGHT_SPAN_DAYS * DAY_SECS && !self.space.open {
             let place = globecraft_core::math::ll_to_v3(self.cam.lat, self.cam.lon);
             let mono = super::icons::mono(painter.ctx());
             let pieces = (line.width() / DAYLIGHT_PIECE_POINTS).ceil().max(1.0) as usize;
@@ -181,7 +182,7 @@ impl App {
                         Pos2::new(line.left() + b * line.width() + 0.5, line.top() + LINE_HALF),
                     ),
                     0.0,
-                    daylight_colour(sun_cosine(place, middle), mono),
+                    daylight_colour(sun_cosine(place, self.subsolar(middle)), mono),
                 );
             }
         } else {
@@ -443,9 +444,9 @@ fn tick_secs(span: f64) -> f64 {
     }
 }
 
-/// The cosine of the sun's angle from the vertical at `place` (a unit vector) at `unix`.
-fn sun_cosine(place: glam::DVec3, unix: f64) -> f64 {
-    let (lat, lon) = globecraft_core::math::subsolar(unix);
+/// The cosine of the sun's angle from the vertical at `place` (a unit vector) with the
+/// sun at the zenith at a latitude and longitude.
+fn sun_cosine(place: glam::DVec3, (lat, lon): (f64, f64)) -> f64 {
     globecraft_core::math::ll_to_v3(lat, lon).dot(place)
 }
 

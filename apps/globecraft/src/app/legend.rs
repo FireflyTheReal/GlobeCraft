@@ -275,7 +275,7 @@ impl App {
 
     /// The LiDAR view's key: its heights' colours with the heights they stand for now
     /// (they follow the view), or its grey; its shading and the points.
-    fn lidar_legend(&self, ui: &mut egui::Ui) {
+    pub(super) fn lidar_legend(&self, ui: &mut egui::Ui) {
         let lang = self.lang;
         ui.strong(lang.text("legend-lidar-view"));
         let Some(span) = self.lidar_relief() else {
@@ -285,7 +285,9 @@ impl App {
             ui.label(lang.text("legend-lidar-relief"));
         } else {
             let units = self.distance_units();
-            let height = |m: f32| units.altitude(f64::from(m) / 1000.0);
+            // The colours span heights in the globe's measure.
+            let scale = self.world_scale();
+            let height = |m: f32| units.altitude(f64::from(m) * scale / 1000.0);
             let middle = height((span.low_m + span.high_m) / 2.0);
             let (low, high) = (height(span.low_m), height(span.high_m));
             ramp(
@@ -297,16 +299,25 @@ impl App {
                 },
                 &[(0.0, &low), (0.5, &middle), (1.0, &high)],
             );
-            ui.label(lang.text("legend-lidar-height"));
+            ui.label(lang.text(if self.world().is_some() {
+                "legend-lidar-height-world"
+            } else {
+                "legend-lidar-height"
+            }));
         }
-        ui.label(lang.text("legend-lidar-shading"));
+        ui.label(lang.text(if self.world().is_some() {
+            "legend-lidar-shading-world"
+        } else {
+            "legend-lidar-shading"
+        }));
     }
 
     /// The colour keys of what is on the globe now.
     pub(super) fn legend_kinds(&self) -> Vec<LegendKind> {
         let earth = self.earth_shown();
         if !earth {
-            return Vec::new();
+            let lidar = self.active_lidar_view().map(|_| LegendKind::LidarView);
+            return lidar.into_iter().collect();
         }
         [
             (LegendKind::Aircraft, self.layer(MapLayer::Flights)),

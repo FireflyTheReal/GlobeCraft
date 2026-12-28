@@ -16,7 +16,7 @@ use globecraft_core::math::ll_to_v3;
 use globecraft_core::tour::SpaceCam;
 use globecraft_data::settings::workspace::PaneTab;
 use globecraft_data::small_bodies::{self, Pass, SmallBody};
-use globecraft_render::solar_system::{EARTH, Extra, Heavens, SATURN, Thing, search};
+use globecraft_render::solar_system::{EARTH, Extra, Heavens, PLUTO, SATURN, Thing, search};
 use globecraft_render::space_view::{KM_PER_AU, SpaceView};
 use painter::{Scene, Shows, SpacePainter};
 use serde_json::{Value, json};
@@ -379,9 +379,16 @@ impl Space {
 
 impl App {
     /// The bodies whose true shapes are known: their names in commands and in words.
-    pub(super) fn small_worlds(&self) -> Vec<(String, String)> {
+    pub(super) fn small_worlds(&self) -> Vec<(String, String, &'static str)> {
         Thing::with_shapes()
-            .map(|thing| (thing.id(), thing.name(self.lang, &self.space.extra)))
+            .map(|thing| {
+                let extra = &self.space.extra;
+                (
+                    thing.id(),
+                    thing.name(self.lang, extra),
+                    icon(&thing, extra),
+                )
+            })
             .collect()
     }
 
@@ -634,4 +641,24 @@ fn scale_of(view: &SpaceView, distance: f64, rect: Rect) -> Option<(f32, f64)> {
     let nice = [5.0, 2.0, 1.0].map(|step| step * power);
     let nice = nice.into_iter().find(|nice| *nice <= value)?;
     Some(((nice * unit / distance * view.focal) as f32, nice * unit))
+}
+/// The icon of something in the solar system: each planet's own, one for all moons, the
+/// asteroids' and the comets'.
+fn icon(thing: &Thing, extra: &Extra) -> &'static str {
+    match thing {
+        Thing::Sun => "sun",
+        Thing::Planet(_) => Body::from_code(&thing.id()).map_or("planet", super::worlds::icon),
+        Thing::Moon | Thing::MoonOf(_) | Thing::Companion(_) => "moon",
+        Thing::Small(designation) if designation == PLUTO => "pluto",
+        Thing::Small(designation) => small_icon(extra.small(designation)),
+    }
+}
+
+/// The icon of an asteroid or a comet.
+pub(super) fn small_icon(body: Option<&SmallBody>) -> &'static str {
+    if body.is_some_and(|body| body.comet) {
+        "comet"
+    } else {
+        "asteroid"
+    }
 }

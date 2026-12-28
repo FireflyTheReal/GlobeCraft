@@ -81,7 +81,7 @@ struct View {
     /// camera is above the air).
     air_frame: [f32; 4],
     /// The camera's vertical, and how much of the air low down comes from the
-    /// integrated table (`AERIAL_FADE_KM`; 0 without it).
+    /// integrated table (`Frame::aerial_share`; 0 without it).
     air_up: [f32; 4],
     /// The eye's adaptation to twilight on the air's light.
     air_adapt: [f32; 4],
@@ -532,13 +532,7 @@ impl Overview {
                 [inside.radius_km, inside.sun_cosine, inside.rho, 1.0]
             }),
             air_up: inside.as_ref().map_or([0.0; 4], |inside| {
-                let share = inside.aerial.map_or(0.0, |_| {
-                    let [from, to] = crate::atmosphere::AERIAL_FADE_KM;
-                    let x = ((inside.radius_km - crate::atmosphere::GROUND_KM - from)
-                        / (to - from))
-                        .clamp(0.0, 1.0);
-                    1.0 - x * x * (3.0 - 2.0 * x)
-                });
+                let share = inside.aerial.map_or(0.0, |_| inside.aerial_share);
                 v4(inside.up, share)
             }),
             air_adapt: inside

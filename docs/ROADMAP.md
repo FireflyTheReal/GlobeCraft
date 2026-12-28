@@ -100,7 +100,7 @@ people, a version for the browser.
 | **Night sky** | 527,000 stars, 1,581 galaxies and nebulae, planets, 31 moons, comets and bright asteroids, the Milky Way, satellites and Starlink trains, Bortle scale, search | The same (its names and lists are shorter), with the camera behind, red light |
 | **Mountain view** | | Outlines and names of summits over the camera |
 | **Solar system** | From outside in true size: planets, 31 moons, 11,848 small bodies, 28 true shapes, Saturn's rings | The same, without the passing asteroids and the Sun's picture of the day |
-| **Other worlds** | 29 globes with maps, nine with relief, 15,800 names, every landing site, day and night, sunsets; one's own places, tours and offline regions there | The same; a tour is played there, not made |
+| **Other worlds** | 29 globes with maps, nine with relief and the LiDAR view, 15,800 names, every landing site, day and night, sunsets; one's own places, tours and offline regions there | The same without the LiDAR view; a tour is played there, not made |
 | **Sun and eclipses** | The Sun today, eclipses 1900 to 2100 with path and calendar | |
 | **My Places** | Placemarks, paths, areas, pictures on the ground, folders, network links, tours; KML and KMZ with icons, styles, holes, tracks and other worlds, GeoJSON, GPX; undo | Placemarks on any world; KML's places, lines and tours |
 | **Measuring** | Lines, areas, height profile, line of sight, viewshed | The same; on other worlds lines, areas, profile |

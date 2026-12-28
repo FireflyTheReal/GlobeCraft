@@ -31,10 +31,14 @@ pub(crate) fn install(far: FarHeights) {
     let _ = FAR.set(far);
 }
 
-/// The grid made from the height map once it is on disk: `None` until then.
+/// The grid made from the Earth's height map once it is on disk: `None` until then, and
+/// while another world is shown, whose map would stand for the Earth's from then on.
 pub(crate) fn shared() -> Option<&'static FarHeights> {
     if let Some(far) = FAR.get() {
         return Some(far);
+    }
+    if globecraft_core::body::shown() != globecraft_core::body::Body::Earth {
+        return None;
     }
     let grid = globecraft_data::tiles::global_heights::grid()?;
     Some(FAR.get_or_init(|| FarHeights::from_fn(|lat, lon| grid.height_m(lat, lon))))

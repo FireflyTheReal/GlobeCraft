@@ -130,13 +130,11 @@ impl<'a> GroundHeights<'a> {
 /// The ground width of a tile that spans the view at a camera altitude of 1 km.
 const OVERLAY_GROUND_TILE_KM: f64 = 40_075.0;
 
-/// A little above Everest (8,849 m).
-const MAX_GROUND_M: f64 = 8_900.0;
-
 impl Ground for GroundHeights<'_> {
-    /// The highest the ground can be drawn, in world units: Everest, exaggerated.
+    /// The highest the ground can be drawn, in world units: the world's highest summit,
+    /// exaggerated.
     fn max_height(&self) -> f64 {
-        MAX_GROUND_M * self.to_world
+        crate::terrain::highest_ground_m() * self.to_world
     }
     fn height(&self, lat: f64, lon: f64) -> f64 {
         occlusion::count(&occlusion::HEIGHTS);

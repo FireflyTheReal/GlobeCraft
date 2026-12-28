@@ -394,11 +394,11 @@ impl App {
                     .collect();
                 choice_big(ui, app, lang.text("cmd-world-body-help"), &choices);
                 col(ui, |ui| {
-                    for (code, icon) in [("moon", "moon"), ("mars", "planet"), ("earth", "earth")] {
+                    for code in ["moon", "mars", "earth"] {
                         let body = Body::from_code(code).unwrap_or_default();
                         let name = globecraft_core::world_facts::name(lang, body);
                         let look = Look {
-                            icon: Some(icon),
+                            icon: Some(crate::app::worlds::icon(body)),
                             label: Some(&name),
                             ..Look::default()
                         };
@@ -418,6 +418,17 @@ impl App {
                         "world-show-landings",
                     );
                     small(ui, app, "world.sunset", Value::Null);
+                });
+                col(ui, |ui| {
+                    let view = Value::Null;
+                    switch(
+                        ui,
+                        app,
+                        "layer.lidarView",
+                        view,
+                        "terrain",
+                        "lidar-view-label",
+                    );
                 });
             },
         );
@@ -455,12 +466,12 @@ impl App {
             lang.text("space-title"),
             |ui, app| {
                 big(ui, app, "world.solarSystem", json!({}));
-                let small: Vec<(String, String)> = app.small_worlds();
+                let small = app.small_worlds();
                 let choices: Vec<Choice> = (small.iter())
-                    .map(|(id, name)| Choice {
+                    .map(|(id, name, icon)| Choice {
                         id: "space.find",
                         params: json!({"name": id}),
-                        icon: "asteroid",
+                        icon,
                         label: name,
                     })
                     .collect();

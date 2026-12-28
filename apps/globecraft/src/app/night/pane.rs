@@ -43,6 +43,19 @@ fn class_here(night: &SkyMode) -> Option<u8> {
     Some(light_pollution::bortle(magnitudes))
 }
 
+/// The icon of a world in the sky; none of stars and the like.
+fn sky_icon(what: &InSky) -> Option<&'static str> {
+    match what {
+        InSky::Body(body) => Some(BODIES[*body].0),
+        InSky::Moon(_) => Some("moon"),
+        InSky::Small(designation) => {
+            let body = globecraft_data::small_bodies::known(designation);
+            Some(crate::app::space::small_icon(body.as_ref()))
+        }
+        _ => None,
+    }
+}
+
 impl App {
     /// How many stars show, what sort of sky it is, and from where it is seen.
     pub(super) fn sky_words(&self, ui: &Ui, rect: Rect) {
@@ -184,7 +197,10 @@ impl App {
         let mut chosen = None;
         for (index, (what, name)) in found.into_iter().take(most).enumerate() {
             let row = ui.horizontal(|ui| {
-                let row = ui.selectable_label(false, &name);
+                let row = match sky_icon(&what) {
+                    Some(icon) => icons::selectable(ui, false, icon, name.as_str()),
+                    None => ui.selectable_label(false, &name),
+                };
                 ui.weak(self.sky_kind_of(&what));
                 row
             });
