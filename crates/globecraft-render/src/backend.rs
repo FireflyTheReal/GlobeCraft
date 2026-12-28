@@ -4,6 +4,8 @@ use globecraft_data::tiles::TileCache;
 #[cfg(feature = "gpu")]
 mod relief_timing;
 #[cfg(feature = "gpu")]
+use crate::gpu::ReliefStarts;
+#[cfg(feature = "gpu")]
 use relief_timing::*;
 // Complete 512x384 GPU/CPU frames were tied on the baseline adapter; avoid
 // GPU synchronization overhead for small rasters while retaining forced tests.
@@ -29,6 +31,15 @@ fn gpu_call<T>(operation: impl FnOnce() -> T) -> Result<T, String> {
 pub fn draw_in_bands(on: bool) {
     #[cfg(feature = "gpu")]
     crate::gpu::draw_in_bands(on);
+    #[cfg(not(feature = "gpu"))]
+    let _ = on;
+}
+
+/// Draws 3D terrain as triangles first, which finds the ground much faster (or not): on
+/// everywhere but on Android, where a frontend switches it. Nothing without a GPU.
+pub fn draw_triangles(on: bool) {
+    #[cfg(feature = "gpu")]
+    crate::gpu::relief::draw_triangles(on);
     #[cfg(not(feature = "gpu"))]
     let _ = on;
 }
@@ -140,6 +151,11 @@ pub struct FrameRenderer {
     /// See `with_start_marker`.
     #[cfg(feature = "gpu")]
     start_marker: Option<std::path::PathBuf>,
+    /// The same for the relief's programs (`relief::Maker::prepare`), made once a session.
+    #[cfg(feature = "gpu")]
+    relief_marker: Option<std::path::PathBuf>,
+    #[cfg(feature = "gpu")]
+    relief_prepared: bool,
     #[cfg(feature = "gpu")]
     relief_timing: ReliefTiming,
     /// The last relief frame's drawn ground (`take_depth`).
@@ -162,6 +178,10 @@ impl FrameRenderer {
             restarts_left: MAX_GPU_RESTARTS,
             #[cfg(feature = "gpu")]
             start_marker: None,
+            #[cfg(feature = "gpu")]
+            relief_marker: None,
+            #[cfg(feature = "gpu")]
+            relief_prepared: false,
             #[cfg(feature = "gpu")]
             relief_timing: ReliefTiming::default(),
             #[cfg(feature = "gpu")]
@@ -186,6 +206,7 @@ impl FrameRenderer {
     pub fn with_start_marker(mut self, path: std::path::PathBuf) -> Self {
         #[cfg(feature = "gpu")]
         {
+            self.relief_marker = Some(path.with_extension("relief"));
             self.start_marker = Some(path);
         }
         self
@@ -327,16 +348,48 @@ impl FrameRenderer {
             self.initialize_with(crate::gpu::GpuRenderer::new);
             let started = std::time::Instant::now();
             let walks = self.relief_timing.walks(request.width * request.height);
+            let mut buffer = buffer;
             let starts =
                 match self.gpu.as_mut().filter(|_| walks).map(|gpu| {
                     gpu_call(|| gpu.relief_starts(request, cache)).and_then(|result| result)
                 }) {
-                    Some(Ok(starts)) => starts,
+                    Some(Ok(ReliefStarts::Walked(starts))) => Some(starts),
+                    // The LiDAR view has colours only from heights: the CPU's.
+                    Some(Ok(ReliefStarts::Flat(tiles))) if request.cfg.lidar.is_none() => {
+                        let drawn = self.gpu.as_mut().map(|gpu| {
+                            gpu_call(|| gpu.render_flat(request, cache, buffer, &tiles))
+                                .unwrap_or_else(|error| Err((error, Vec::new(), true)))
+                        });
+                        match drawn {
+                            Some(Ok(frame)) => {
+                                self.clear_start_marker();
+                                update_status(|status| status.gpu_frames += 1);
+                                self.depth = None;
+                                log_relief_frame(
+                                    request,
+                                    "GPU, flat until its heights are here",
+                                    Default::default(),
+                                    started.elapsed(),
+                                    Default::default(),
+                                    None,
+                                );
+                                return frame;
+                            }
+                            Some(Err((error, returned, permanent))) => {
+                                buffer = returned;
+                                if permanent {
+                                    self.device_failed(&error);
+                                }
+                            }
+                            None => buffer = Vec::new(),
+                        }
+                        None
+                    }
+                    Some(Ok(_)) | None => None,
                     Some(Err(error)) => {
                         self.device_failed(&error);
                         None
                     }
-                    None => None,
                 };
             let walked = starts.is_some();
             let walk_took = started.elapsed();
@@ -377,7 +430,6 @@ impl FrameRenderer {
             // frames: relief frames while moving are that small (0.28 of the window),
             // and at 616×360 on an M1 the GPU drew them in 3–8 ms after the walk, the
             // CPU in 18–23 ms (2026-11-24).
-            let mut buffer = buffer;
             if let (Some(planes), Some(gpu)) = (starts.as_deref(), self.gpu.as_mut())
                 && crate::gpu::GpuRenderer::supports(request)
             {
@@ -513,6 +565,11 @@ impl FrameRenderer {
                 Ok(frame) => {
                     self.capacity_warning = false;
                     self.clear_start_marker();
+                    // The globe is up: 3D terrain's programs meanwhile.
+                    if let Some(gpu) = self.gpu.as_mut().filter(|_| !self.relief_prepared) {
+                        self.relief_prepared = true;
+                        gpu.prepare_relief(self.relief_marker.clone());
+                    }
                     update_status(|status| status.gpu_frames += 1);
                     return frame;
                 }

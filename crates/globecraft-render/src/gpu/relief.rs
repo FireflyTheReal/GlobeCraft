@@ -106,9 +106,20 @@ struct View {
     near_height: [[f32; 4]; 3],
 }
 
-/// Whether the relief's triangles are drawn first (`relief_mesh`). Not on a phone, where no
-/// one has tried them yet: a driver that dies with them takes the app along.
-const MESH: bool = cfg!(not(target_os = "android"));
+/// Whether the relief's triangles are drawn first (`relief_mesh`). On a phone only once the
+/// user switches it on: a driver that dies with them takes the app along, or the phone.
+static TRIANGLES: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(cfg!(not(target_os = "android")));
+/// A device did not take them: not tried again this session.
+static TRIANGLES_REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Switches the triangles; the walk is made anew for its next frame.
+pub(crate) fn draw_triangles(on: bool) {
+    TRIANGLES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub(super) fn triangles() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    TRIANGLES.load(Relaxed) && !TRIANGLES_REFUSED.load(Relaxed)
+}
 
 pub(super) struct ReliefMarch {
     /// The view's rays, all the way.
@@ -423,8 +434,22 @@ fn source() -> String {
 pub(super) static SHADER_PATCH: std::sync::Mutex<Vec<(String, String)>> =
     std::sync::Mutex::new(Vec::new());
 
-impl ReliefMarch {
-    pub(super) fn new(device: &wgpu::Device, layers: u32) -> Self {
+/// The walk's programs, compiled by the driver: seconds the first time after a new version
+/// (it keeps them), so they are made ahead of the first relief frame (`Maker`).
+pub(super) struct Programs {
+    pipeline: wgpu::ComputePipeline,
+    near: wgpu::ComputePipeline,
+    rest: wgpu::ComputePipeline,
+    sun: wgpu::ComputePipeline,
+    sun_rows: wgpu::ComputePipeline,
+    sun_shared: wgpu::ComputePipeline,
+    cone: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    mesh: Option<relief_mesh::ReliefMesh>,
+}
+
+impl Programs {
+    fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("GlobeCraft relief march"),
             source: wgpu::ShaderSource::Wgsl(relief_mesh::source(&source()).into()),
@@ -502,6 +527,37 @@ impl ReliefMarch {
             pipeline("sun_shared"),
             pipeline("cone"),
         );
+        Self {
+            pipeline,
+            near,
+            rest,
+            sun,
+            sun_rows,
+            sun_shared,
+            cone,
+            layout,
+            mesh: triangles().then(|| relief_mesh::ReliefMesh::new(device, &shader)),
+        }
+    }
+}
+
+impl ReliefMarch {
+    #[cfg(test)]
+    pub(super) fn new(device: &wgpu::Device, layers: u32) -> Self {
+        Self::with(device, layers, Programs::new(device))
+    }
+    fn with(device: &wgpu::Device, layers: u32, programs: Programs) -> Self {
+        let Programs {
+            pipeline,
+            near,
+            rest,
+            sun,
+            sun_rows,
+            sun_shared,
+            cone,
+            layout,
+            mesh,
+        } = programs;
         let layers = layers.min(MAX_TOPS_LAYERS);
         let tops = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("GlobeCraft elevation maxima"),
@@ -563,7 +619,7 @@ impl ReliefMarch {
             pipeline,
             near,
             rest,
-            mesh: MESH.then(|| relief_mesh::ReliefMesh::new(device, &shader)),
+            mesh,
             no_mesh: no_mesh.create_view(&Default::default()),
             sun,
             sun_rows,
@@ -1418,6 +1474,158 @@ impl ReliefMarch {
     pub(super) fn output(&self) -> &wgpu::Buffer {
         &self.output
     }
+}
+
+/// Whether the walk is made on threads of its own while the globe goes on; not on a phone,
+/// whose driver is asked for one thing at a time.
+pub(super) const IN_BACKGROUND: bool = cfg!(not(target_os = "android"));
+
+/// Makes the walk: its programs, then (with the first relief frame) its textures, and checks
+/// it against the CPU.
+#[derive(Default)]
+pub(super) struct Maker {
+    programs: Option<std::sync::mpsc::Receiver<Result<Programs, String>>>,
+    march: Option<std::sync::mpsc::Receiver<Option<ReliefMarch>>>,
+}
+
+/// Runs `make` with its own error scopes: out of memory for the walk's textures (a phone) or
+/// a shader the driver refuses turns off the walk only. Unscoped, the error reached the
+/// device-wide failure and the CPU then drew every frame, flat ones too (audit 2026-12-01).
+fn scoped<T>(device: &wgpu::Device, make: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    let refused = pollster::block_on(validation.pop());
+    let short = pollster::block_on(memory.pop());
+    match refused.or(short) {
+        Some(error) => Err(error.to_string()),
+        None => made,
+    }
+}
+
+impl Maker {
+    /// Compiles the walk's programs ahead of the first relief frame. `marker`: written
+    /// before and removed after; where it is found, a driver may have crashed over them the
+    /// last time (or GlobeCraft was closed too soon), and they wait for the first relief
+    /// frame.
+    pub(super) fn prepare(&mut self, device: &wgpu::Device, marker: Option<std::path::PathBuf>) {
+        if !IN_BACKGROUND || self.programs.is_some() || self.march.is_some() {
+            return;
+        }
+        if let Some(marker) = &marker {
+            if marker.exists() {
+                let _ = std::fs::remove_file(marker);
+                return;
+            }
+            if std::fs::write(marker, "").is_err() {
+                return;
+            }
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let device = device.clone();
+        let started = std::thread::Builder::new()
+            .name("relief programs".into())
+            .spawn(move || {
+                let began = std::time::Instant::now();
+                let programs = scoped(&device, || Ok(Programs::new(&device)));
+                if let Some(marker) = marker {
+                    let _ = std::fs::remove_file(marker);
+                }
+                globecraft_data::log_line!(
+                    "3D terrain's GPU programs are ready after {:.1} s",
+                    began.elapsed().as_secs_f64()
+                );
+                let _ = send.send(programs);
+            });
+        self.programs = started.is_ok().then_some(receive);
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_preparing(&self) -> bool {
+        self.programs.is_some()
+    }
+
+    /// The walk, once made: `None` while it is in the making, `Some(None)` where this adapter
+    /// does not do it right. Waits for it at most `patience`.
+    pub(super) fn march(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layers: u32,
+        patience: std::time::Duration,
+    ) -> Option<Option<ReliefMarch>> {
+        if self.march.is_none() {
+            let programs = self.programs.take();
+            let (send, receive) = std::sync::mpsc::channel();
+            let (device, queue) = (device.clone(), queue.clone());
+            let make = move || {
+                let fresh = || scoped(&device, || Ok(Programs::new(&device)));
+                let check = |made: Result<Programs, String>| {
+                    made.and_then(|programs| {
+                        scoped(&device, || {
+                            let mut march = ReliefMarch::with(&device, layers, programs);
+                            march.self_check(&device, &queue).map(|()| march)
+                        })
+                    })
+                };
+                let made = programs
+                    .and_then(|programs| programs.recv().ok())
+                    .filter(|made| {
+                        made.as_ref()
+                            .is_ok_and(|programs| programs.mesh.is_some() == triangles())
+                    })
+                    .unwrap_or_else(fresh);
+                let mut checked = check(made);
+                // A device that does not take the triangles may still walk without them.
+                if let (Err(error), true) = (&checked, triangles()) {
+                    globecraft_data::log_line!("3D terrain without its triangles: {error}");
+                    TRIANGLES_REFUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+                    checked = check(fresh());
+                }
+                let march = checked
+                    .inspect_err(|error| {
+                        globecraft_data::log_line!("The CPU marches the relief alone: {error}");
+                    })
+                    .ok();
+                let _ = send.send(march);
+            };
+            if !IN_BACKGROUND {
+                make();
+            } else if std::thread::Builder::new()
+                .name("relief walk".into())
+                .spawn(make)
+                .is_err()
+            {
+                return Some(None);
+            }
+            self.march = Some(receive);
+        }
+        match self.march.as_ref()?.recv_timeout(patience) {
+            Ok(march) => Some(march),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            // The thread died: a panic in the driver's compiler.
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(None),
+        }
+    }
+}
+
+/// The elevation tiles a view without any loaded waits for: those its rays would read over
+/// flat ground, no finer than most of the Earth has.
+pub(super) fn first_tiles(request: &RenderRequest) -> Vec<TileKey> {
+    const FINEST_FIRST: u8 = 12;
+    let Some(bounds) = relief_view::ViewBounds::of(request) else {
+        return Vec::new();
+    };
+    let mut tiles: Vec<_> = (bounds.tiles(|_| Some((0.0, 0.0))).into_iter())
+        .map(|key| {
+            let (provider, z, x, y, release) = unkey(key);
+            let up = z.saturating_sub(FINEST_FIRST);
+            make_key(provider, z - up, x >> up, y >> up, release)
+        })
+        .collect();
+    tiles.sort_unstable();
+    tiles.dedup();
+    tiles
 }
 
 /// Ridges about 10 km apart up to 3,000 m, the same at every level.
