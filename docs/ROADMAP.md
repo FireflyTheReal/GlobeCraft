@@ -12,8 +12,8 @@ Sizes: **S** hours, **M** a day or two, **L** a week or more.
 
 ## Next: release 0.8.0
 
-Notes, version, settings fixture, builds: [RELEASING.md](RELEASING.md). The tag is
-Julien's.
+Version, [notes](releases/v0.8.0.md) and settings fixture are in; the steps are in
+[RELEASING.md](RELEASING.md). The tag is Julien's.
 
 ## Later
 

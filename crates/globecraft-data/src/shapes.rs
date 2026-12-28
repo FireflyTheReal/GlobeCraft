@@ -130,6 +130,29 @@ fn read_one(rest: &mut &[u8]) -> Option<(String, Shape)> {
 mod tests {
     use super::*;
 
+    /// Triangles folded over their neighbours lie before others that are nearer: streaks at
+    /// some angles (Julien, 28 Dec 2026; Saturn's small moons had 80 to 220 each).
+    #[test]
+    fn no_shape_is_folded() {
+        const FACING_AWAY: f32 = -0.2;
+        for name in NAMES {
+            let shape = of(name).unwrap();
+            let mut beside: HashMap<[u16; 2], Vec3> = HashMap::new();
+            let mut folds = 0;
+            for three in &shape.triangles {
+                let [a, b, c] = three.map(|corner| shape.points[usize::from(corner)].at);
+                let ahead = (b - a).cross(c - a).normalize_or_zero();
+                for (from, to) in [(0, 1), (1, 2), (2, 0)] {
+                    let edge = [three[from].min(three[to]), three[from].max(three[to])];
+                    let other = beside.insert(edge, ahead);
+                    folds += usize::from(other.is_some_and(|it| it.dot(ahead) < FACING_AWAY));
+                }
+            }
+            // Bennu's boulders overhang in some sixty places.
+            assert!(folds < shape.triangles.len() / 150, "{name}: {folds}");
+        }
+    }
+
     #[test]
     fn every_shape_is_there_and_as_large_as_it_was_measured() {
         for name in NAMES {

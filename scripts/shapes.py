@@ -27,7 +27,7 @@ import fast_simplification
 import numpy as np
 import spiceypy
 import trimesh
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 
 FROM = Path(sys.argv[1])
 TO = Path(__file__).resolve().parent.parent / "crates/globecraft-data/src/shapes.bin"
@@ -82,6 +82,19 @@ def get(url, name=None):
     return path
 
 
+def sewn_anew(places):
+    """The models of Saturn's small moons are sewn together wrongly along the equator: folded
+    needles, which showed as streaks (Julien, 28 Dec 2026). Their corners are right, each
+    the only one in its direction from the middle: seen from there they are joined anew."""
+    ways = places / np.linalg.norm(places, axis=1, keepdims=True)
+    plates = ConvexHull(ways).simplices
+    assert len(np.unique(plates)) == len(places)
+    a, b, c = (ways[plates[:, k]] for k in range(3))
+    inward = np.einsum("ij,ij->i", np.cross(b - a, c - a), a) < 0
+    plates[inward] = plates[inward][:, ::-1]
+    return places, plates
+
+
 def read(path):
     """Corners (km) and triangles."""
     kind = path.suffix.lower()
@@ -97,8 +110,7 @@ def read(path):
     if kind == ".tab":
         # How many corners and triangles, then these, then those.
         rows = [line.split() for line in text.splitlines()]
-        corners, triangles = map(int, rows[0])
-        return np.array(rows[1 : corners + 1], float), np.array(rows[corners + 1 : corners + triangles + 1], int) - 1
+        return sewn_anew(np.array(rows[1 : int(rows[0][0]) + 1], float))
     if kind == ".obj":
         places = np.array([line.split()[1:4] for line in text.splitlines() if line.startswith("v ")], float)
         plates = np.array([[part.split("/")[0] for part in line.split()[1:4]] for line in text.splitlines() if line.startswith("f ")], int)
