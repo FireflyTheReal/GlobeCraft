@@ -54,7 +54,26 @@ which tiles are missing (`relief::Heights`), the walk marks those it went over s
 frame asks for them, and those round the camera are looked up ahead. Tiles still growing
 in blend with the next coarser level. Until 2026-12-28 every ray gave up at a camera low
 over such ground and the CPU drew the frame: on a flight 1 km over the Alps the GPU drew
-44 % of the frames, now 99 %. The walk
+44 % of the frames, now 99 %.
+
+Since 28 December 2026 the graphics pipeline draws the relief as triangles first
+(`gpu::relief_mesh`, `shaders/relief_mesh.wgsl`; not on Android yet): pieces of the held
+tiles 32 texels across with the heights the walk reads there, blended between levels as the
+walk does, walls down to the floor at the tiles' edges; in frames smaller than the window
+every second or fourth texel. All they write is how far off each pixel meets them. Where the
+triangles round a pixel lie in one surface its ray meets the heights right there by Newton's
+way (`meet` in `relief.wgsl`); the few others (ridges, skylines, rays along a slope) walk
+from shortly before the nearest triangle, and a pixel with none near it is sky. The ground
+stays the walk's: `gpu_relief_mesh_keeps_the_walk` compares 27 views pixel by pixel (at most
+1 % differ, mostly under 0.3 %: sea, skylines, steep ground close by). Which tiles a view
+needs is worked out before the walk (`gpu::relief_view`), so the first frame after a jump has
+them; before, the CPU drew or repaired it. A view with ground there is no tile for at all, or
+over the map's end near a pole, is walked without triangles. On an M1 at 1920×1200 the walk
+with its readback took 16–45 ms instead of 56–95; a scripted flight over
+the Alps (1740×1096, both on mains power): sharp frames 479 → 82–100 ms on average, moving
+ones 29 → 17–19 ms, 9 of 10 under 24 instead of 55 ms.
+
+Without the triangles the walk
 runs in five passes: first a cone for each 8×8 block of pixels walks the maxima as
 wide as the block's rays (the GPU's form of the CPU's `terrain::beam`), and the
 block's rays start their own walks where it ended; then the view's rays; then the

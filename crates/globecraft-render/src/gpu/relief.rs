@@ -21,6 +21,7 @@ use super::*;
 use crate::terrain;
 use globecraft_core::EARTH_RADIUS_M;
 use globecraft_data::tiles::{Elevation, Lookup, Provider, make_key, unkey};
+use rayon::prelude::*;
 
 /// Texels per side of a tile's finest maxima (blocks of two of its 512 texels).
 const TOPS_EDGE: u32 = 256;
@@ -29,6 +30,16 @@ const TOPS_MIPS: u32 = 9;
 /// Tiles held at most (about 110 MiB with their heights).
 const MAX_TOPS_LAYERS: u32 = 128;
 const TABLE_SIZE: usize = 4096;
+/// New tiles uploaded per frame at most: all a view needs, as a walk stops where one is
+/// missing (side by side even a hundred take a few milliseconds to prepare); fewer on a
+/// phone, which has less room for them on the way.
+const MAX_UPLOADS_PER_FRAME: usize = if cfg!(target_os = "android") {
+    64
+} else {
+    MAX_TOPS_LAYERS as usize
+};
+/// Tiles whose lowest and highest heights are kept at most.
+const MAX_KNOWN_RANGES: usize = 4096;
 /// Most missing tiles told to a walk: with the layers, half the table.
 const MAX_MISSING: usize = TABLE_SIZE / 2 - MAX_TOPS_LAYERS as usize;
 /// The walk's flags for what it read: one per layer, then one per missing tile.
@@ -49,11 +60,6 @@ const HEIGHT_MARGIN_M: f64 = 10.0;
 const WORKGROUP_SIDE: u32 = 8;
 /// Pixels across a cone's square block (`CONE_SIDE` in the shader).
 const CONE_SIDE: usize = 8;
-/// New tiles uploaded per frame at most (0.6 ms each to prepare in this container's
-/// release build): a whole tilted view's tiles in one frame (six a frame took a camera
-/// low among the relief 7 frames to be walked on an M1, 2026-11-23); after a jump the
-/// rest come in the next frames, and the walk stops where one is not held yet.
-const MAX_UPLOADS_PER_FRAME: usize = 64;
 /// Heights are held as `u16` steps above their tile's lowest height, each step the
 /// tile's range over `u16`'s, but never finer than this (metres). In quarter metres
 /// for every tile before, flat land under a low camera showed the steps as jagged
@@ -63,6 +69,9 @@ const MIN_HEIGHT_STEP_M: f32 = 1.0 / 256.0;
 /// `sun_rows`' and `sun_shared`'s workgroup side (`SHARED_GROUP` in the shader is its
 /// square).
 const SHARED_SIDE: u32 = 16;
+/// `ONE_SURFACE` and `NEAR_PIXELS` in the shader.
+const ONE_SURFACE: f64 = 0.05;
+const NEAR_PIXELS: f64 = 12.0;
 /// The walk's planes per pixel (`starts` in the shader): start, ground, sun's share,
 /// trust, slope east and north.
 pub(super) const PLANES: usize = 6;
@@ -97,8 +106,19 @@ struct View {
     near_height: [[f32; 4]; 3],
 }
 
+/// Whether the relief's triangles are drawn first (`relief_mesh`). Not on a phone, where no
+/// one has tried them yet: a driver that dies with them takes the app along.
+const MESH: bool = cfg!(not(target_os = "android"));
+
 pub(super) struct ReliefMarch {
+    /// The view's rays, all the way.
     pipeline: wgpu::ComputePipeline,
+    /// With the triangles: the rays that start shortly before them, then the others.
+    near: wgpu::ComputePipeline,
+    rest: wgpu::ComputePipeline,
+    pub(super) mesh: Option<relief_mesh::ReliefMesh>,
+    /// Stands in for the triangles' picture.
+    no_mesh: wgpu::TextureView,
     /// The sun's share where the view's rays met the ground (passes of their own:
     /// even columns, then odd ones, shared with their neighbours where they can).
     sun: wgpu::ComputePipeline,
@@ -125,10 +145,17 @@ pub(super) struct ReliefMarch {
     /// Per tile held, its lowest height and its step (metres; `scales` in the shader).
     scales: wgpu::Buffer,
     slots: Vec<Option<Slot>>,
+    /// Where each tile of the last walk sits.
+    layers: std::collections::HashMap<TileKey, u32>,
+    /// The lowest and highest height of tiles seen before, metres.
+    known_ranges_m: Ranges,
     /// The last walk's view (`WalkedView`): the next one with the same walks only
     /// toward the sun (`starts`).
     last_view: Option<WalkedView>,
 }
+
+/// The lowest and highest height of tiles, metres.
+pub(super) type Ranges = std::collections::HashMap<TileKey, (f64, f64)>;
 
 /// A walk's view: its uniform without the sun, the tiles it held (and where) and its
 /// output's size.
@@ -150,6 +177,8 @@ pub(crate) struct Walked {
     pub(super) uploads: usize,
     /// The view's walk was the last one's: only the sun's was walked again.
     pub(super) kept_view: bool,
+    /// When all was handed to the device.
+    pub(super) handed_over: std::time::Instant,
     /// How long each pass took on the device (the cones, the view's walk, the sun's
     /// quarter, other rows and odd columns; where the adapter can time them), and the wait for the device
     /// and the copy of what it found.
@@ -364,6 +393,8 @@ fn source() -> String {
         ("SUN_RISE_START", crate::tuning::SUN_RISE_START_COSINE),
         ("MAX_SLOPE", terrain::MAX_SLOPE),
         ("SAME_DEPTH_SHARE", crate::SAME_DEPTH_SHARE),
+        ("ONE_SURFACE", ONE_SURFACE),
+        ("NEAR_PIXELS", NEAR_PIXELS),
     ] {
         source = source.replace(&format!("__{name}__"), &format!("{:?}", value as f32));
     }
@@ -396,7 +427,7 @@ impl ReliefMarch {
     pub(super) fn new(device: &wgpu::Device, layers: u32) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("GlobeCraft relief march"),
-            source: wgpu::ShaderSource::Wgsl(source().into()),
+            source: wgpu::ShaderSource::Wgsl(relief_mesh::source(&source()).into()),
         });
         // One layout for every pass: a pass's own would leave out what it does not read
         // (the cones read no heights), and the bind group would match none but one.
@@ -437,6 +468,14 @@ impl ReliefMarch {
                 entry(5, storage(false)),
                 entry(6, texture(wgpu::TextureSampleType::Uint)),
                 entry(7, storage(true)),
+                entry(
+                    8,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -454,8 +493,10 @@ impl ReliefMarch {
                 cache: None,
             })
         };
-        let (pipeline, sun, sun_rows, sun_shared, cone) = (
+        let (pipeline, near, rest, sun, sun_rows, sun_shared, cone) = (
             pipeline("main"),
+            pipeline("near"),
+            pipeline("rest"),
             pipeline("sun"),
             pipeline("sun_rows"),
             pipeline("sun_shared"),
@@ -508,8 +549,22 @@ impl ReliefMarch {
             ..Default::default()
         });
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let no_mesh = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("GlobeCraft no relief mesh"),
+            size: Default::default(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
         Self {
             pipeline,
+            near,
+            rest,
+            mesh: MESH.then(|| relief_mesh::ReliefMesh::new(device, &shader)),
+            no_mesh: no_mesh.create_view(&Default::default()),
             sun,
             sun_rows,
             sun_shared,
@@ -548,6 +603,8 @@ impl ReliefMarch {
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             ),
             slots: (0..layers).map(|_| None).collect(),
+            layers: Default::default(),
+            known_ranges_m: Default::default(),
             last_view: None,
         }
     }
@@ -558,6 +615,21 @@ impl ReliefMarch {
         self.last_view = None;
     }
 
+    /// `view_tiles`, with the height ranges seen before.
+    pub(super) fn view_tiles(
+        &mut self,
+        request: &RenderRequest,
+        known: &[TileKey],
+        lookup: impl Fn(TileKey) -> Lookup,
+    ) -> Vec<TileKey> {
+        view_tiles(
+            request,
+            known,
+            lookup,
+            &mut self.known_ranges_m,
+            self.mesh.is_none(),
+        )
+    }
     /// Walks each pixel's ray over the elevation tiles `tiles` (the ones the last
     /// relief frame held).
     pub(super) fn starts(
@@ -572,7 +644,8 @@ impl ReliefMarch {
         };
         let (mut slots, uploads) = self.hold(queue, &heights.tiles);
         // The tiles there are none of, with the layer of what stands in for each.
-        let layers_held: std::collections::HashMap<_, _> = slots.iter().copied().collect();
+        self.layers = slots.iter().copied().collect();
+        let layers_held = &self.layers;
         for (key, code) in &mut slots {
             let grown = heights.growing.get(key).filter(|_| relief.smooth());
             *code |= grown.map_or(u32::from(u16::MAX), |&grown| u32::from(grown)) << 16;
@@ -691,6 +764,34 @@ impl ReliefMarch {
         if !kept_view {
             queue.write_buffer(&self.read, 0, &[0; READ_FLAGS * 4]);
         }
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("GlobeCraft relief march"),
+        });
+        // The triangles first, but not where the walk itself goes band by band.
+        let mesh = (self.mesh.as_mut())
+            .filter(|_| !kept_view && super::bands(1).is_none())
+            .and_then(|mesh| {
+                let (layers, known_ranges_m) = (&self.layers, &self.known_ranges_m);
+                let grown = |key: TileKey| {
+                    let grown = heights.growing.get(&key).filter(|_| relief.smooth());
+                    grown.map_or(1.0, |&grown| f32::from(grown) / f32::from(u16::MAX))
+                };
+                let range_m = |key: TileKey| known_ranges_m.get(&key).copied();
+                mesh.draw(
+                    (device, queue),
+                    &mut encoder,
+                    request,
+                    layers,
+                    grown,
+                    range_m,
+                    [&self.uniform, &self.table, &self.scales],
+                    &self.heights_view,
+                )
+            });
+        if mesh.is_some() {
+            let at = std::mem::offset_of!(View, shade) as u64;
+            queue.write_buffer(&self.uniform, at, bytemuck::cast_slice(&[1f32]));
+        }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("GlobeCraft relief march"),
             layout: &self.layout,
@@ -727,10 +828,13 @@ impl ReliefMarch {
                     binding: 7,
                     resource: self.scales.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(
+                        mesh.as_ref().unwrap_or(&self.no_mesh),
+                    ),
+                },
             ],
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GlobeCraft relief march"),
         });
         #[cfg(test)]
         let timing = device
@@ -751,7 +855,16 @@ impl ReliefMarch {
                     WORKGROUP_SIDE,
                 ),
             ),
-            (&self.pipeline, (width, height, WORKGROUP_SIDE)),
+            (
+                if mesh.is_some() {
+                    &self.near
+                } else {
+                    &self.pipeline
+                },
+                (width, height, WORKGROUP_SIDE),
+            ),
+            // Nothing is left to it without the triangles.
+            (&self.rest, (width, height, SHARED_SIDE)),
             (
                 &self.sun,
                 (width.div_ceil(2), height.div_ceil(2), WORKGROUP_SIDE),
@@ -766,7 +879,14 @@ impl ReliefMarch {
             let timestamp_writes = timing.as_ref().map(|timing| timing.writes(index));
             #[cfg(not(test))]
             let (timestamp_writes, _) = (None, index);
-            let walked = !(kept_view && index < SUN_PASSES_FROM);
+            // With the triangles the cones have no one to walk for, without them nothing is left
+            // over.
+            let needed = match index {
+                CONE_PASS => mesh.is_none(),
+                REST_PASS => mesh.is_some(),
+                _ => true,
+            };
+            let walked = needed && !(kept_view && index < SUN_PASSES_FROM);
             if let Some(bands) = super::bands(down) {
                 for (first, rows) in bands.filter(|_| walked) {
                     let mut raster = view.raster;
@@ -817,9 +937,8 @@ impl ReliefMarch {
             (count * READ_BYTES) as u64,
             (READ_FLAGS * 4) as u64,
         );
-        #[cfg(test)]
-        let submitted = std::time::Instant::now();
         queue.submit(Some(encoder.finish()));
+        let submitted = std::time::Instant::now();
         let slice = self
             .staging
             .slice(..(count * READ_BYTES + READ_FLAGS * 4) as u64);
@@ -872,14 +991,14 @@ impl ReliefMarch {
             lacking,
             uploads,
             kept_view,
+            handed_over: submitted,
             #[cfg(test)]
             took,
         })
     }
 
-    /// Holds `tiles` (as many as fit, coarse first), keeping those
-    /// already held and uploading at most `MAX_UPLOADS_PER_FRAME` more; where each
-    /// sits.
+    /// Holds `tiles` (as many as fit, coarse first), keeping those already held and uploading
+    /// at most `MAX_UPLOADS_PER_FRAME` more; where each sits.
     fn hold(
         &mut self,
         queue: &wgpu::Queue,
@@ -896,7 +1015,7 @@ impl ReliefMarch {
         wanted.truncate(self.slots.len());
         let keys: std::collections::HashSet<_> = wanted.iter().map(|(key, _)| *key).collect();
         let mut held = Vec::with_capacity(wanted.len());
-        let mut uploads = 0;
+        let mut fresh = Vec::new();
         for (key, tile) in wanted {
             let current = self.slots.iter().position(|slot| {
                 slot.as_ref().is_some_and(|slot| {
@@ -909,9 +1028,8 @@ impl ReliefMarch {
             });
             let layer = match current {
                 Some(layer) => layer,
-                None if uploads == MAX_UPLOADS_PER_FRAME => continue,
+                None if fresh.len() == MAX_UPLOADS_PER_FRAME => continue,
                 None => {
-                    uploads += 1;
                     let Some(layer) = self.slots.iter().position(|slot| {
                         slot.as_ref().is_none_or(|slot| {
                             !keys.contains(&slot.key) || slot.source.strong_count() == 0
@@ -922,7 +1040,7 @@ impl ReliefMarch {
                     let Some(elevation) = tile.elevation() else {
                         continue;
                     };
-                    self.upload(queue, layer as u32, elevation);
+                    fresh.push((layer as u32, elevation));
                     self.slots[layer] = Some(Slot {
                         key: *key,
                         source: Arc::downgrade(tile),
@@ -933,18 +1051,30 @@ impl ReliefMarch {
             };
             held.push((*key, layer as u32));
         }
-        (held, uploads)
+        // Prepared side by side: a jump brings dozens at once.
+        let prepared: Vec<_> = (fresh.into_par_iter())
+            .map(|(layer, elevation)| (layer, texels(elevation), tops(elevation)))
+            .collect();
+        for (layer, texels, tops) in &prepared {
+            self.upload(queue, *layer, texels, tops);
+        }
+        (held, prepared.len())
     }
 
-    fn upload(&self, queue: &wgpu::Queue, layer: u32, elevation: &Elevation) {
+    fn upload(
+        &self,
+        queue: &wgpu::Queue,
+        layer: u32,
+        (steps, peaks, scale): &(Vec<u16>, Vec<u16>, HeightScale),
+        tops: &[Vec<f32>],
+    ) {
         let side = 2 * TOPS_EDGE;
-        let (steps, peaks, scale) = texels(elevation);
         queue.write_buffer(
             &self.scales,
             u64::from(layer) * 8,
             bytemuck::cast_slice(&[scale.base_m, scale.step_m]),
         );
-        for (texture, texels) in [(&self.heights, &steps), (&self.peaks, &peaks)] {
+        for (texture, texels) in [(&self.heights, steps), (&self.peaks, peaks)] {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture,
@@ -969,7 +1099,7 @@ impl ReliefMarch {
                 },
             );
         }
-        for (mip, tops) in tops(elevation).iter().enumerate() {
+        for (mip, tops) in tops.iter().enumerate() {
             let side = TOPS_EDGE >> mip;
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -1214,9 +1344,13 @@ pub(super) fn past_the_ground(starts: &[f32], hits: &[(f64, f32)]) -> usize {
 /// The walk's passes: the cones, the view, the sun's quarter walked, its even columns'
 /// other rows and its odd columns.
 #[cfg(test)]
-pub(super) const TIMED_PASSES: usize = 5;
+pub(super) const TIMED_PASSES: usize = 6;
 /// The first of the walk's passes toward the sun (after the cones and the view's).
-const SUN_PASSES_FROM: usize = 2;
+const SUN_PASSES_FROM: usize = 3;
+/// The blocks' cones, for walks all the way.
+const CONE_PASS: usize = 0;
+/// The rays `near` left (`rest` in the shader).
+const REST_PASS: usize = 2;
 /// A start and an end per pass.
 #[cfg(test)]
 const TIMESTAMP_BYTES: usize = 2 * TIMED_PASSES * 8;
@@ -1376,6 +1510,116 @@ pub(super) fn camera_tiles(request: &RenderRequest) -> Vec<TileKey> {
         .collect()
 }
 
+/// The elevation tiles for `request`'s walk: those the last frame knew of (`known`), those
+/// round the camera and those the view may read, as long as there is room.
+pub(super) fn view_tiles(
+    request: &RenderRequest,
+    known: &[TileKey],
+    lookup: impl Fn(TileKey) -> Lookup,
+    known_ranges_m: &mut Ranges,
+    all_the_way: bool,
+) -> Vec<TileKey> {
+    let mut tiles = next_tiles(camera_tiles(request), known);
+    if known_ranges_m.len() > MAX_KNOWN_RANGES {
+        known_ranges_m.clear();
+    }
+    let ranges_m = std::cell::RefCell::new(known_ranges_m);
+    let range_m = |key: TileKey| {
+        if let Some(range) = ranges_m.borrow().get(&key) {
+            return Some(*range);
+        }
+        let Lookup::Ready(tile) = lookup(key) else {
+            return None;
+        };
+        let (low, high) = (tile.elevation()?.heights().iter())
+            .fold((f32::MAX, f32::MIN), |(low, high), &h| {
+                (low.min(h), high.max(h))
+            });
+        let range = (low <= high).then_some((f64::from(low), f64::from(high)))?;
+        ranges_m.borrow_mut().insert(key, range);
+        Some(range)
+    };
+    if let Some(bounds) = relief_view::ViewBounds::of(request) {
+        // Where the view meets the ground; where the rays walk there from the camera, also
+        // what they pass over, whose tops they look up.
+        add_view_tiles(&mut tiles, bounds.tiles(range_m), &lookup);
+        if all_the_way {
+            add_view_tiles(&mut tiles, bounds.tiles(|_| None), &lookup);
+        }
+    }
+    tiles
+}
+
+/// The finest elevation tile there is for a key: the tile itself, or the first over it. Each
+/// tile is looked up once: a view names up to two thousand, most of them levels there is
+/// nothing of, all under the same few.
+#[derive(Default)]
+struct Finest(std::collections::HashMap<TileKey, Option<(TileKey, Arc<Tile>)>>);
+impl Finest {
+    fn of(
+        &mut self,
+        key: TileKey,
+        lookup: impl Fn(TileKey) -> Lookup,
+    ) -> Option<(TileKey, Arc<Tile>)> {
+        let (provider, z, x, y, release) = unkey(key);
+        let mut found = None;
+        let mut passed = 0;
+        for up in 0..=z {
+            let key = make_key(provider, z - up, x >> up, y >> up, release);
+            if let Some(known) = self.0.get(&key) {
+                found = known.clone();
+                break;
+            }
+            passed = up + 1;
+            if let Lookup::Ready(tile) = lookup(key)
+                && tile.elevation().is_some()
+            {
+                found = Some((key, tile));
+                break;
+            }
+        }
+        for up in 0..passed {
+            let key = make_key(provider, z - up, x >> up, y >> up, release);
+            self.0.insert(key, found.clone());
+        }
+        found
+    }
+}
+
+/// Adds to `known` the tiles `view` may read (`ViewBounds::tiles`), while the device has
+/// room for them or for what stands in for them: a camera that turned or jumped to ground
+/// whose heights were in memory but not on the device left most of its first picture to the
+/// CPU, up to seconds.
+pub(super) fn add_view_tiles(
+    known: &mut Vec<TileKey>,
+    view: Vec<TileKey>,
+    lookup: impl Fn(TileKey) -> Lookup,
+) {
+    let mut finest = Finest::default();
+    let mut there = |key: TileKey| finest.of(key, &lookup).map(|(there, _)| there);
+    let mut listed: std::collections::HashSet<_> = known.iter().copied().collect();
+    let mut loaded: std::collections::HashSet<_> =
+        known.iter().filter_map(|&key| there(key)).collect();
+    // The loaded ones first: the levels there are no tiles of may be thousands.
+    let mut found: Vec<_> = (view.into_iter())
+        .filter_map(|key| there(key).map(|there| (key, there)))
+        .collect();
+    found.sort_by_key(|(key, there)| key != there);
+    for (key, there) in found {
+        if listed.len() >= MAX_MISSING {
+            break;
+        }
+        if listed.contains(&key) {
+            continue;
+        }
+        if loaded.contains(&there) || loaded.len() < MAX_TOPS_LAYERS as usize {
+            loaded.insert(there);
+            listed.insert(key);
+            known.push(key);
+        }
+    }
+}
+
 /// The elevation tiles for a walk.
 pub(super) struct Heights {
     /// Those loaded.
@@ -1397,19 +1641,13 @@ pub(super) fn grown_tiles(
     let mut tiles = std::collections::HashMap::new();
     let mut missing = Vec::new();
     let mut growing = std::collections::HashMap::new();
+    let mut finest = Finest::default();
     for &key in keys {
-        let (provider, z, x, y, release) = unkey(key);
+        let provider = unkey(key).0;
         if provider != Provider::TerrainDem {
             continue;
         }
-        // The finest one there is: the tile itself, or the first over it.
-        let found = (0..=z).find_map(|up| {
-            let key = make_key(provider, z - up, x >> up, y >> up, release);
-            match lookup(key) {
-                Lookup::Ready(tile) if tile.elevation().is_some() => Some((key, tile)),
-                _ => None,
-            }
-        });
+        let found = finest.of(key, &lookup);
         let Some((there, tile)) = found else {
             continue;
         };

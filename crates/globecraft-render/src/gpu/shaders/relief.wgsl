@@ -17,7 +17,7 @@ struct Relief {
     march: vec4<f32>, // world units per metre, view angle per pixel, height margin (world), heights blend (1) or not (0)
     raster: vec4<u32>, // width (and above its 16 bits `band_start`), height, tile table mask, most steps
     sun: vec4<f32>, // toward the sun (unit); w: 1 with a sun
-    shade: vec4<f32>, // the relief's fade; x: unused
+    shade: vec4<f32>, // x: 1 with the triangles (`mesh_met`); y: the relief's fade
     // Near the camera, where an f32 map coordinate is too coarse for the finest levels:
     // the camera's texel at zoom 15 (whole part; fraction in `near_frac.xy`, range of
     // the near map squared in `near_frac.z`) and the zoom-15 texel coordinates' first
@@ -51,6 +51,9 @@ struct Relief {
 @group(0) @binding(4) var heights: texture_2d_array<u32>;
 @group(0) @binding(6) var peaks: texture_2d_array<u32>;
 @group(0) @binding(7) var<storage, read> scales: array<vec2<f32>>;
+// How far off each pixel's ray meets the relief's triangles (`relief_mesh.wgsl`; 0:
+// nowhere, -1: from below).
+@group(0) @binding(8) var mesh_met: texture_2d<f32>;
 
 const PI: f32 = 3.141592653589793;
 // A table entry's layer; above it how many levels coarser a missing tile's stand-in lies
@@ -133,7 +136,9 @@ struct Entry {
     // Its place in `read_tiles` (-1: none).
     flag: i32,
 }
-const NO_ENTRY: Entry = Entry(-1, 0, 1.0, -1);
+// Functions, not constants: Metal's compiler refuses a constant that holds a struct in a
+// struct ("cannot have global constructors"), and with it the whole walk (Mac, 28 Dec 2026).
+fn no_entry() -> Entry { return Entry(-1, 0, 1.0, -1); }
 fn entry_of(level: u32, x: u32, y: u32) -> Entry {
     let mask = relief.raster.z;
     var index = tile_hash(level, x, y) & mask;
@@ -149,7 +154,7 @@ fn entry_of(level: u32, x: u32, y: u32) -> Entry {
         }
         index = (index + 1u) & mask;
     }
-    return NO_ENTRY;
+    return no_entry();
 }
 // The highest height (metres) in the block of mip `mip` (blocks of 2^(mip+1) texels)
 // at `at`, widened by a block; NOT_HELD without the tile.
@@ -173,7 +178,7 @@ const NO_PLACE: Place = Place(-1, vec2<f32>(0.0), 0, 1.0);
 // The tile last looked up for one of the walk's levels: the same tile is not looked up
 // again (the hash table every step cost more than the walk's own sums).
 struct Looked { key: vec3<u32>, entry: Entry }
-const NOT_LOOKED: Looked = Looked(vec3<u32>(0xffffffffu), NO_ENTRY);
+fn not_looked() -> Looked { return Looked(vec3<u32>(0xffffffffu), no_entry()); }
 fn place_kept(level: i32, uv: vec2<f32>, looked: ptr<function, Looked>) -> Place {
     let n = f32(1u << u32(level));
     let tile = min(floor(uv * n), vec2<f32>(n - 1.0));
@@ -351,7 +356,8 @@ struct Met { t0: f32, c0: f32, t1: f32, c1: f32, level: i32, blends: bool, weigh
 // for `angle` (view angle per pixel). `safe`: maxima with the margin and the levels
 // on both sides of an edge, for a start the CPU can trust. `lift`: toward the sun, the
 // height it started above the ground (0: the view's ray).
-fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: bool, lift: f32) -> Walk {
+// `top_mip`: the coarsest blocks tried first (`TOP_MIP`; 0 close to the ground).
+fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: bool, lift: f32, top_mip: i32) -> Walk {
     let to_world = relief.march.x;
     let margin = select(0.0, relief.march.z, safe);
     let exaggeration = to_world * EARTH_RADIUS_M;
@@ -361,9 +367,9 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
     // Whether the walk went under the maxima since `above` (it may have passed a ridge
     // the CPU's steps meet).
     var loose = false;
-    var next_mip = TOP_MIP;
+    var next_mip = top_mip;
     // The tiles last looked up for the step's own level and the ones on either side.
-    var own_looked = NOT_LOOKED;
+    var own_looked = not_looked();
     var coarse_looked = own_looked;
     var fine_looked = own_looked;
     var fallback_looked = own_looked;
@@ -418,10 +424,10 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         // one counts as grown: the finest two often come together, and waiting for them
         // left every picture of those moments to the CPU.
         let growing = !fallback && own.grown < 1.0;
-        let blends = !fallback && relief.march.w > 0.5 && level > 0 && (fraction < BLEND_LEVELS || growing);
-        let weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0) * own.grown, blends);
+        var blends = !fallback && relief.march.w > 0.5 && level > 0 && (fraction < BLEND_LEVELS || growing);
+        var weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0) * own.grown, blends);
         var finer = !fallback && !standing_in && safe && level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
-        let coarser = !fallback && level > 0 && (growing || (safe && fraction < LEVEL_EDGE) || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + select(0.0, LEVEL_EDGE, safe)));
+        var coarser = !fallback && level > 0 && (growing || (safe && fraction < LEVEL_EDGE) || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + select(0.0, LEVEL_EDGE, safe)));
         var clearance = margin + select(0.0, FALLBACK_CLEARANCE_M * to_world * f32(wanted - level), fallback);
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
@@ -438,7 +444,15 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         let longest = sqrt(2.0 / (texel_world * (1.0 + tangent))) / speed;
         var coarse_at = NO_PLACE;
         var fine_at = NO_PLACE;
-        if coarser { coarse_at = locate(level - 1, d, at.uv, &coarse_looked); }
+        if coarser {
+            coarse_at = locate(level - 1, d, at.uv, &coarse_looked);
+            // None there (it comes later than the finer one sometimes): nothing to blend with.
+            if coarse_at.layer < 0 && coarse_at.coarser > 0 {
+                coarser = false;
+                blends = false;
+                weight = 1.0;
+            }
+        }
         if finer {
             fine_at = locate(level + 1, d, at.uv, &fine_looked);
             // None there: this level stands in for it. Not held yet: the same, over the
@@ -641,7 +655,7 @@ fn sun_seen(rel: vec3<f32>, distance: f32) -> f32 {
     let start_rel = rel + up * lift - sun * distance;
     let shell = span(relief.camera.xyz + start_rel, sun, relief.axes.xyz + vec3<f32>(relief.axes.w));
     if shell.x > shell.y { return 1.0; }
-    let toward = walk(start_rel, sun, max(shell.x, distance), shell.y, angle, false, lift);
+    let toward = walk(start_rel, sun, max(shell.x, distance), shell.y, angle, false, lift, TOP_MIP);
     if toward.hit >= 0.0 { return 1.0 - fade; }
     if toward.unknown { return -1.0; }
     let x = clamp(toward.least, 0.0, 1.0);
@@ -684,7 +698,7 @@ fn hit_slope(dir: vec3<f32>, t: f32) -> vec2<f32> {
     let zoom = log2(2.0 * PI * EARTH_RADIUS_M * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
     var level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
     if level >= COARSE_COORDINATE_LEVEL && !is_near(level, d) { return vec2<f32>(NO_SLOPE); }
-    var looked = NOT_LOOKED;
+    var looked = not_looked();
     standing_in = false;
     var own = locate(level, d, at.uv, &looked);
     if own.coarser > 0 {
@@ -696,9 +710,10 @@ fn hit_slope(dir: vec3<f32>, t: f32) -> vec2<f32> {
     var slope = slope_of(own, level, at.latitude_cosine);
     let toward = clamp(zoom - f32(level), 0.0, 1.0) * own.grown;
     if toward < 1.0 && relief.march.w > 0.5 && level > 0 {
-        var coarse_looked = NOT_LOOKED;
+        var coarse_looked = not_looked();
         let coarse = locate(level - 1, d, at.uv, &coarse_looked);
-        if coarse.layer < 0 { return vec2<f32>(NO_SLOPE); }
+        // None there: its own slope, as the walk takes its own height.
+        if coarse.layer < 0 { return select(vec2<f32>(NO_SLOPE), slope, coarse.coarser > 0); }
         let before = slope_of(coarse, level - 1, at.latitude_cosine);
         slope = before + (slope - before) * toward;
     }
@@ -776,7 +791,7 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
     let margin = relief.march.z;
     var t = start;
     var next_mip = TOP_MIP;
-    var own_looked = NOT_LOOKED;
+    var own_looked = not_looked();
     var coarse_looked = own_looked;
     var fine_looked = own_looked;
     for (var step = 0u; step < relief.raster.w; step++) {
@@ -898,7 +913,157 @@ fn main(@builtin(global_invocation_id) at: vec3<u32>) {
     let id = at + vec3<u32>(0u, band_start(), 0u);
     let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
     if id.x >= width || id.y >= height { return; }
+    view_ray(id.y * width + id.x, width, height, 0.0);
+}
+// The trust of a pixel `near` left to `rest`.
+const LEFT: f32 = -2.0;
+// Triangles round a pixel lie in one surface where the nearness (1 / distance) of opposite
+// neighbours is twice its own, to this share: it runs straight over a plane, however steep.
+const ONE_SURFACE: f32 = __ONE_SURFACE__;
+// How many pixels' widths before the triangles a ray's walk starts, and how far from them its
+// ground may lie at most (`meet`).
+const NEAR_PIXELS: f32 = __NEAR_PIXELS__;
+// It has met the ground once the next step would be this share of a pixel's width.
+const MEET_CLOSE: f32 = 0.05;
+// ... or after the last step this share of it.
+const MEET_LAST: f32 = 0.25;
+fn met_at(x: i32, y: i32) -> f32 { return textureLoad(mesh_met, vec2<i32>(x, y), 0).x; }
+// Where the ray along `dir` meets the ground `t` away or shortly before or after, where the
+// triangles have it: Newton's way over the heights `walk` reads there. -1: not found.
+fn meet(dir: vec3<f32>, t: f32) -> f32 {
+    let d = dir * t;
+    let at = spot(relief.camera.xyz + d, dir);
+    if at.past_limit { return -1.0; }
+    let zoom = log2(2.0 * PI * EARTH_RADIUS_M * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
+    let wanted = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
+    if wanted >= COARSE_COORDINATE_LEVEL && !is_near(wanted, d) { return -1.0; }
+    var level = wanted;
+    var own_looked = not_looked();
+    var coarse_looked = own_looked;
+    standing_in = false;
+    var own = locate(level, d, at.uv, &own_looked);
+    standing_in = own.coarser > 0;
+    if standing_in {
+        level = wanted - own.coarser;
+        own = locate(level, d, at.uv, &own_looked);
+    }
+    if own.layer < 0 { return -1.0; }
+    let fraction = zoom - f32(level);
+    let blends = relief.march.w > 0.5 && level > 0 && (fraction < BLEND_LEVELS || own.grown < 1.0);
+    let weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0) * own.grown, blends);
+    let rate = at.rate * DEM_TEXELS * exp2(f32(level));
+    let farthest = NEAR_PIXELS * relief.march.y * t;
+    var met = t;
+    var on = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let dm = dir * met;
+        let uv = at.uv + at.rate * (met - t);
+        var ground = bilinear_along(locate(level, dm, uv, &own_looked), rate);
+        if blends {
+            let coarse = locate(level - 1, dm, uv, &coarse_looked);
+            if coarse.layer < 0 { return -1.0; }
+            let before = bilinear_along(coarse, rate * 0.5);
+            ground = before + (ground - before) * weight;
+        }
+        if own_looked.entry.layer < 0 { return -1.0; }
+        let clear = height_near(dm) - ground.x * relief.march.x;
+        // How fast the ray nears the ground; along it, or from below, the walk must tell.
+        let sink = ground.y * relief.march.x - at.climb;
+        if sink <= 1e-4 { return -1.0; }
+        on = clear / sink;
+        met += on;
+        if abs(met - t) > farthest { return -1.0; }
+        if abs(on) <= met * relief.march.y * MEET_CLOSE { return met; }
+    }
+    return select(-1.0, met, abs(on) <= met * relief.march.y * MEET_LAST);
+}
+// The rays whose pixels lie within one surface of the triangles, met with the ground right
+// there; the others, and those that did not meet it so, are left to `rest`.
+@compute @workgroup_size(8, 8)
+fn near(@builtin(global_invocation_id) id: vec3<u32>) {
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
+    if id.x >= width || id.y >= height { return; }
+    let count = width * height;
     let i = id.y * width + id.x;
+    let x = i32(id.x); let y = i32(id.y);
+    let t = met_at(x, y);
+    var one = t > 0.0 && x > 0 && y > 0 && x + 1 < i32(width) && y + 1 < i32(height);
+    if one {
+        let left = met_at(x - 1, y); let right = met_at(x + 1, y);
+        let above = met_at(x, y - 1); let below = met_at(x, y + 1);
+        one = min(min(left, right), min(above, below)) > 0.0
+            && abs(t / left + t / right - 2.0) < ONE_SURFACE
+            && abs(t / above + t / below - 2.0) < ONE_SURFACE;
+    }
+    starts[3u * count + i] = LEFT;
+    if !one { return; }
+    let dir = ray(i, width, height);
+    let hit = meet(dir, t);
+    if hit <= 0.0 { return; }
+    // Its texel is at most four pixels wide, or the finest there is: far enough back.
+    starts[i] = hit * (1.0 - NEAR_PIXELS * relief.march.y);
+    starts[count + i] = hit;
+    starts[2u * count + i] = -1.0;
+    starts[3u * count + i] = 1.0;
+    let slope = hit_slope(dir, hit);
+    starts[4u * count + i] = slope.x;
+    starts[5u * count + i] = slope.y;
+}
+const SKYLINE_PIXELS: i32 = 4;
+// Before the nearest triangle round pixel (`x`, `y`): from there a ray left over walks (0: from
+// the camera, as it looks at one from below; -1: there are none).
+fn before_the_triangles(x: i32, y: i32) -> f32 {
+    var nearest = 3.4e38;
+    for (var k = 0; k < 9; k++) {
+        let t = met_at(x + k % 3 - 1, y + k / 3 - 1);
+        if t < 0.0 { return 0.0; }
+        if t > 0.0 { nearest = min(nearest, t); }
+    }
+    // A skyline's tip may stand a pixel or two over its triangles.
+    for (var below = 2; below <= SKYLINE_PIXELS && nearest > 3.0e38; below++) {
+        let t = met_at(x, y + below);
+        if t < 0.0 { return 0.0; }
+        if t > 0.0 { nearest = t; }
+    }
+    return select(nearest * (1.0 - NEAR_PIXELS * relief.march.y), -1.0, nearest > 3.0e38);
+}
+// The ray of pixel `i`, with no triangles anywhere round it, meets no ground, unless the sea
+// (which a tile may be missing for) lies under it.
+fn open_sky(i: u32, width: u32, height: u32) -> bool {
+    let count = width * height;
+    let dir = ray(i, width, height);
+    let floor_hit = span(relief.camera.xyz, dir, relief.axes.xyz + vec3<f32>(min(relief.q.w, 0.0)));
+    if floor_hit.x <= floor_hit.y && floor_hit.y > 0.0 { return false; }
+    let shell = span(relief.camera.xyz, dir, relief.axes.xyz + vec3<f32>(relief.axes.w));
+    starts[i] = select(0.0, shell.y, shell.x <= shell.y && shell.y > 0.0);
+    starts[count + i] = -1.0;
+    starts[2u * count + i] = -1.0;
+    starts[3u * count + i] = 0.0;
+    starts[4u * count + i] = SKY;
+    starts[5u * count + i] = NO_SLOPE;
+    return true;
+}
+// The rays `near` left, walked; gathered in each workgroup first (`pending`).
+@compute @workgroup_size(16, 16)
+fn rest(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    if local == 0u { atomicStore(&pending_count, 0u); }
+    workgroupBarrier();
+    let width = relief.raster.x & 0xffffu; let height = relief.raster.y;
+    if id.x < width && id.y < height {
+        let i = id.y * width + id.x;
+        if starts[3u * width * height + i] == LEFT { pending[atomicAdd(&pending_count, 1u)] = i; }
+    }
+    workgroupBarrier();
+    if local < atomicLoad(&pending_count) {
+        let i = pending[local];
+        let close = before_the_triangles(i32(i % width), i32(i / width));
+        if close < 0.0 && open_sky(i, width, height) { return; }
+        if !view_ray(i, width, height, max(close, 0.0)) { view_ray(i, width, height, 0.0); }
+    }
+}
+// Walks the view's ray of pixel `i`, from `close` on where that is known to lie over the
+// ground (0: from the camera, or where its block's cone ended); whether it is done.
+fn view_ray(i: u32, width: u32, height: u32, close: f32) -> bool {
     let count = width * height;
     starts[count + i] = -1.0;
     starts[2u * count + i] = -1.0;
@@ -908,7 +1073,7 @@ fn main(@builtin(global_invocation_id) at: vec3<u32>) {
     let dir = ray(i, width, height);
     let camera = relief.camera.xyz;
     let shell = span(camera, dir, relief.axes.xyz + vec3<f32>(relief.axes.w));
-    if shell.x > shell.y || shell.y <= 0.0 { starts[i] = 0.0; starts[4u * count + i] = SKY; return; }
+    if shell.x > shell.y || shell.y <= 0.0 { starts[i] = 0.0; starts[4u * count + i] = SKY; return true; }
     var end = shell.y;
     // As the CPU's march: the Seafloor's deep floor where the ray meets it, else the
     // sea's surface.
@@ -916,11 +1081,19 @@ fn main(@builtin(global_invocation_id) at: vec3<u32>) {
     if floor_hit.x > floor_hit.y && relief.q.w >= 0.0 { floor_hit = span(camera, dir, relief.axes.xyz); }
     let floor_met = floor_hit.x <= floor_hit.y && floor_hit.x > 0.0;
     if floor_met { end = min(end, floor_hit.x); }
-    // Where the block's cone ended (`cone`), every ray of the block is over the maxima.
-    let across = (width + CONE_SIDE - 1u) / CONE_SIDE;
-    let cone_start = starts[PLANES * count + (id.y / CONE_SIDE) * across + id.x / CONE_SIDE];
-    let first = max(max(shell.x, 0.0), cone_start);
-    let view = walk(vec3<f32>(0.0), dir, first, end, relief.march.y, true, 0.0);
+    var first = close;
+    if close <= 0.0 {
+        first = max(shell.x, 0.0);
+        // Where the block's cone ended (`cone`), every ray of the block is over the maxima.
+        // With the triangles none was walked: too few rays go all the way.
+        if relief.shade.x < 0.5 {
+            let across = (width + CONE_SIDE - 1u) / CONE_SIDE;
+            first = max(first, starts[PLANES * count + (i / width / CONE_SIDE) * across + i % width / CONE_SIDE]);
+        }
+    }
+    let view = walk(vec3<f32>(0.0), dir, first, end, relief.march.y, true, 0.0, TOP_MIP);
+    // Under the ground from the first: the triangles lay beyond it.
+    if close > 0.0 && (view.unknown || (view.hit >= 0.0 && view.hit <= close * 1.0000005)) { return false; }
     // The CPU walks the last texel again: its own steps between exact measurements put
     // the ground up to a texel from where the GPU sees it.
     starts[i] = select(max(view.above - BACK_TEXELS * view.texel_t, 0.0), end, view.above >= end);
@@ -939,6 +1112,7 @@ fn main(@builtin(global_invocation_id) at: vec3<u32>) {
         starts[4u * count + i] = slope.x;
         starts[5u * count + i] = slope.y;
     }
+    return true;
 }
 
 // The share of the sun seen at pixel `i` where `main` met the ground.

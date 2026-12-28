@@ -47,6 +47,10 @@ jobs:
           set -o pipefail
           cargo test -p globecraft-render --release --locked gpu_overview_matches_cpu \
             -- --ignored --nocapture --test-threads=1 2>&1 | tee parity.txt
+          # The relief's walk and triangles too: a shader only Metal refused went out in a
+          # Mac test build (28 Dec 2026).
+          cargo test -p globecraft-render --release --locked gpu_relief_ \
+            -- --ignored --nocapture --test-threads=1 --skip gpu_relief_walk_timing 2>&1 | tee -a parity.txt
           cargo test -p globecraft-render --release --locked gpu_device_loss_publishes_a_cpu_frame \
             -- --ignored --nocapture --test-threads=1 2>&1 | tee -a parity.txt
           cargo test -p globecraft-render --release --locked warm_gpu_frame_time \
