@@ -1117,7 +1117,6 @@ impl App {
             self.map_data.transport_shapes.draw_airports(painter);
         }
         self.user_layers.paint_features(painter);
-        self.paint_day_night_line(painter, &display_basis, rect);
         self.paint_cyclones(painter, &display_basis, rect);
         self.paint_air_quality(painter, &display_basis, rect);
         self.paint_lightning(painter, &display_basis, rect);

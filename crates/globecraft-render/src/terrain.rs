@@ -57,6 +57,9 @@ pub fn relief_max_altitude_km(smooth: bool) -> f64 {
         }
 }
 
+/// Relief at its full height (`relief_fade`).
+pub const FULL_RELIEF: f32 = 1.0;
+
 /// The share of its height relief stands at for a camera `altitude_km` high: 1 up to
 /// `TERRAIN_FADE_FROM_KM`, easing to 0 at `TERRAIN_MAX_ALTITUDE_KM`; without
 /// smoothing, 1 below `SHARP_RELIEF_MAX_ALTITUDE_KM` and 0 above.
@@ -94,6 +97,19 @@ fn finest_level() -> i32 {
 }
 /// Above every summit (Everest 8,849 m): rays higher than this cannot hit the ground.
 pub(crate) const MAX_TERRAIN_M: f64 = 8_900.0;
+/// The lowest and the highest the ground of `world` lies, metres in the globe's measure:
+/// the Earth's from the sea's surface.
+fn ground_range_m(world: globecraft_core::body::Body) -> (f64, f64) {
+    if world == globecraft_core::body::Body::Earth {
+        return (0.0, MAX_TERRAIN_M);
+    }
+    let (floor, ceiling) = world.relief_m().unwrap_or_default();
+    (floor / world.scale(), ceiling / world.scale())
+}
+/// No ground of the world shown stands higher, metres in the globe's measure.
+pub(crate) fn highest_ground_m() -> f64 {
+    ground_range_m(globecraft_core::body::shown()).1
+}
 /// Steps per ray before it gives up and keeps the ellipsoid (a safety bound; typical
 /// rays need tens).
 const MAX_MARCH_STEPS: usize = 512;
@@ -185,12 +201,7 @@ impl TerrainCfg {
         self.fade <= 0.0
     }
     pub fn new(exaggeration: f32, fade: f32) -> Self {
-        let (floor_m, ceiling_m) = match globecraft_core::body::shown() {
-            globecraft_core::body::Body::Earth => (0.0, MAX_TERRAIN_M),
-            world => world.relief_m().map_or((0.0, 0.0), |(floor, ceiling)| {
-                (floor / world.scale(), ceiling / world.scale())
-            }),
-        };
+        let (floor_m, ceiling_m) = ground_range_m(globecraft_core::body::shown());
         Self {
             exaggeration: f64::from(exaggeration.clamp(MIN_EXAGGERATION, MAX_EXAGGERATION))
                 * f64::from(fade.clamp(0.0, 1.0)),

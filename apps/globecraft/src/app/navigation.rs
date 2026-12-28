@@ -283,23 +283,16 @@ impl App {
         self.settings.layers.terrain_exaggeration.clamp(
             globecraft_render::MIN_EXAGGERATION,
             globecraft_render::MAX_EXAGGERATION,
-        ) * globecraft_render::relief_fade(self.relief_altitude_km(), self.settings.smooth_relief)
+        ) * globecraft_render::relief_fade(self.cam.alt, self.settings.smooth_relief)
     }
 
-    /// The altitude that decides how much of the relief shows. The mountains of the small
-    /// worlds are high for their size: they stand out from farther away.
-    fn relief_altitude_km(&self) -> f64 {
-        const FARTHER: f64 = 2.0;
-        match self.world() {
-            Some(world) => self.cam.alt * world.scale() / FARTHER,
-            None => self.cam.alt,
-        }
-    }
-
-    /// Whether relief is drawn for the current view.
+    /// Whether relief is drawn for the current view: by the same altitude as the frame
+    /// fades it (`lidar_terrain`). Counted twice for how far another world's mountains
+    /// reach, the names and the view stood on Mars' volcanoes from 1,800 km up, where the
+    /// picture had been flat from 480 km (Ascraeus Mons, Julien, 28 Dec 2026).
     pub(super) fn terrain_active(&self) -> bool {
         self.layer(MapLayer::Terrain)
-            && self.relief_altitude_km()
+            && self.cam.alt
                 <= globecraft_render::relief_max_altitude_km(self.settings.smooth_relief)
             && (self.explorer.on_earth()
                 || (self.world()).is_some_and(globecraft_data::tiles::worlds::has_heights))

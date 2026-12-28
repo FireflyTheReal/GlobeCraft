@@ -10,6 +10,11 @@ use super::{Body, EARTH_RADIUS_KM};
 pub(crate) struct Medium {
     /// Its last traces, this high over the ground.
     pub(super) height_km: f32,
+    /// Up to the first height (km) the air before the ground is integrated along the
+    /// view (`aerial`), from the second on read from the tables, a mix between.
+    pub(super) aerial_fade_km: [f32; 2],
+    /// Mountains still show this far past the camera's sea-level horizon.
+    pub(super) beyond_horizon_km: f32,
     /// Scattering by molecules per kilometre at the ground for red, green and blue light
     /// (680, 550 and 440 nm); none in the dusty airs.
     pub(super) air: [f32; 3],
@@ -37,6 +42,17 @@ pub(crate) struct Medium {
     /// How much of the air is drawn over the ground straight below, seen from space.
     pub(crate) nadir_share: f32,
 }
+
+/// `Medium::aerial_fade_km` for another world, whose air ends at `height_km`: nearly all
+/// of it. Mars' volcanoes stand 40 km high in the globe's measure and hide the horizon
+/// from a camera far above the Earth's heights; there the tables drew a hatched band over
+/// them (Ascraeus Mons, Julien, 28 Dec 2026).
+const fn high_fade(height_km: f32) -> [f32; 2] {
+    [height_km * 0.7, height_km * 0.95]
+}
+
+/// `Medium::beyond_horizon_km` for another world: 40 km high ground's own horizon.
+const HIGH_BEYOND_KM: f32 = 720.0;
 
 /// Where dust scatters light to: `near` of it in a lobe of `near_forward` round the
 /// light's own direction, `wide` in one of `wide_forward` (Henyey-Greenstein each), the
@@ -67,6 +83,8 @@ impl Lobes {
 
 pub(crate) static EARTH: Medium = Medium {
     height_km: super::HEIGHT_KM,
+    aerial_fade_km: super::AERIAL_FADE_KM,
+    beyond_horizon_km: 250.0,
     air: super::RAYLEIGH_SCATTERING_PER_KM,
     haze: [super::MIE_SCATTERING_PER_KM; 3],
     haze_extinction: [super::MIE_EXTINCTION_PER_KM; 3],
@@ -97,6 +115,8 @@ const MARS_LIGHT: f32 = 0.5;
 /// `mars_cosmoscout_aerosols_cinematic`, its phase function fitted to within 7 %.
 static MARS_AIR: Medium = Medium {
     height_km: 80.0 / MARS,
+    aerial_fade_km: high_fade(80.0 / MARS),
+    beyond_horizon_km: HIGH_BEYOND_KM,
     air: [0.0; 3],
     haze: [
         3.136e-2 * MARS_DUST * MARS,
@@ -164,6 +184,8 @@ const VENUS_ALBEDO: [f32; 3] = [0.99, 0.93, 0.72];
 /// the limb shows it, so the radar map stays in sight.
 static VENUS_AIR: Medium = Medium {
     height_km: 95.0 / VENUS,
+    aerial_fade_km: high_fade(95.0 / VENUS),
+    beyond_horizon_km: HIGH_BEYOND_KM,
     air: [0.0; 3],
     haze: both(per_km(VENUS_DEPTH, 32.0, VENUS), VENUS_ALBEDO),
     haze_extinction: per_km(VENUS_DEPTH, 32.0, VENUS),
@@ -202,6 +224,8 @@ const TITAN_ALBEDO: [f32; 3] = [0.97, 0.89, 0.66];
 /// space.
 static TITAN_AIR: Medium = Medium {
     height_km: 450.0 / TITAN,
+    aerial_fade_km: high_fade(450.0 / TITAN),
+    beyond_horizon_km: HIGH_BEYOND_KM,
     air: [0.0; 3],
     haze: both(per_km(TITAN_DEPTH, 145.0, TITAN), TITAN_ALBEDO),
     haze_extinction: per_km(TITAN_DEPTH, 145.0, TITAN),
@@ -226,6 +250,8 @@ const PLUTO_DEPTH: [f32; 3] = [0.007, 0.010, 0.014];
 /// so the stars stay out.
 static PLUTO_AIR: Medium = Medium {
     height_km: 260.0 / PLUTO,
+    aerial_fade_km: high_fade(260.0 / PLUTO),
+    beyond_horizon_km: HIGH_BEYOND_KM,
     air: [0.0; 3],
     haze: per_km(PLUTO_DEPTH, 50.0, PLUTO),
     haze_extinction: per_km(PLUTO_DEPTH, 50.0, PLUTO),

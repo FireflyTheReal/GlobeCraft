@@ -465,14 +465,14 @@ impl App {
             1.0
         };
         // From afar the LiDAR view shows the global height map: on disk or asked for.
-        if self.active_lidar_view().is_some() {
+        if self.active_lidar_view().is_some() && self.earth_shown() {
             globecraft_data::tiles::global_heights::ensure_on(self.runtime.handle());
         }
         let compare = match (self.lidar_relief(), self.active_compare()) {
             (Some(lidar), _) => Some(globecraft_render::worker::CompareRelease {
                 rel: globecraft_render::worker::CompareRelease::LIDAR_REL,
                 scale,
-                lidar: Some((lidar, self.lidar_terrain())),
+                lidar: Some((lidar, self.lidar_view_terrain())),
             }),
             (None, Some(compare)) => Some(globecraft_render::worker::CompareRelease {
                 rel: compare.index as u16,

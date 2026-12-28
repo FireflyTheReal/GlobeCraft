@@ -18,9 +18,7 @@ pub(crate) const AZIMUTHS: usize = 32;
 pub(crate) const DISTANCES: usize = 32;
 /// Steps between two distances.
 const SUBSTEPS: usize = 4;
-/// The table reaches this far past the camera's sea-level horizon: mountains beyond
-/// it still show.
-const BEYOND_HORIZON_KM: f32 = 250.0;
+/// The table reaches at least this far.
 const MIN_REACH_KM: f32 = 50.0;
 
 /// One frame's table: per view cosine, azimuth and distance, the light the air
@@ -29,6 +27,8 @@ const MIN_REACH_KM: f32 = 50.0;
 pub(crate) struct Aerial {
     radius_km: f32,
     sun_cosine: f32,
+    /// Lit evenly, by no real sun: the same all round.
+    even: bool,
     horizon: f32,
     reach_km: f32,
     /// The top of the air it is of (`Tables::top`), which tells the worlds' apart.
@@ -46,7 +46,7 @@ const SAME_SUN_COSINE: f32 = 2e-4;
 impl Aerial {
     /// The table for a camera `radius_km` from the centre with the sun's cosine
     /// `sun_cosine` there: the last one when that is unchanged.
-    pub(super) fn at(tables: &Tables, radius_km: f32, sun_cosine: f32) -> Arc<Self> {
+    pub(super) fn at(tables: &Tables, radius_km: f32, sun_cosine: f32, even: bool) -> Arc<Self> {
         let lock = || {
             LAST.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -59,6 +59,7 @@ impl Aerial {
                     < (height * SAME_HEIGHT_SHARE).max(SAME_HEIGHT_KM)
                     && (table.sun_cosine - sun_cosine).abs() < SAME_SUN_COSINE
                     && table.top == tables.top
+                    && table.even == even
             })
             .map(Arc::clone);
         if let Some(table) = kept {
@@ -67,19 +68,21 @@ impl Aerial {
         // Made outside the lock: a thread holding it can pick up another row's work
         // while it waits on its own parallel work, which then waits on the lock it
         // holds (frames that never came, 2026-11-22).
-        let table = Arc::new(Self::new(tables, radius_km, sun_cosine));
+        let table = Arc::new(Self::new(tables, radius_km, sun_cosine, even));
         *lock() = Some(Arc::clone(&table));
         table
     }
 
-    fn new(tables: &Tables, radius_km: f32, sun_cosine: f32) -> Self {
+    fn new(tables: &Tables, radius_km: f32, sun_cosine: f32, even: bool) -> Self {
         let r = radius_km;
         let horizon = -(1.0 - (GROUND_KM / r).powi(2)).max(0.0).sqrt();
-        let reach_km =
-            ((r * r - GROUND_KM * GROUND_KM).max(0.0).sqrt() + BEYOND_HORIZON_KM).max(MIN_REACH_KM);
+        let reach_km = ((r * r - GROUND_KM * GROUND_KM).max(0.0).sqrt()
+            + tables.medium.beyond_horizon_km)
+            .max(MIN_REACH_KM);
         let mut table = Self {
             radius_km,
             sun_cosine,
+            even,
             horizon,
             reach_km,
             top: tables.top,
@@ -90,11 +93,17 @@ impl Aerial {
         let ozone = Vec3::from(medium.layer);
         let (haze_kept, haze_taken) = (Vec3::from(medium.haze), Vec3::from(medium.haze_extinction));
         let sun_across = (1.0 - sun_cosine * sun_cosine).max(0.0).sqrt();
-        table.cells = (0..VIEWS * AZIMUTHS)
+        // Lit evenly every azimuth is the same: one is worked out and stands for all.
+        let columns = if even { 1 } else { AZIMUTHS };
+        table.cells = (0..VIEWS * columns)
             .into_par_iter()
             .flat_map_iter(|ray| {
-                let mu = table.view_cosine(ray / AZIMUTHS);
-                let azimuth = azimuth_of(ray % AZIMUTHS).cos();
+                let mu = table.view_cosine(ray / columns);
+                let azimuth = if even {
+                    0.0
+                } else {
+                    azimuth_of(ray % columns).cos()
+                };
                 let nu = mu * sun_cosine + (1.0 - mu * mu).max(0.0).sqrt() * sun_across * azimuth;
                 let (air_phase, haze_phase) = phases(nu);
                 let haze_phase = medium.dust.map_or(Vec3::splat(haze_phase), |dust| {
@@ -126,7 +135,7 @@ impl Aerial {
                     }
                     cells.push((Vec4::from((light, 0.0)), Vec4::from((crossed, 1.0))));
                 }
-                cells
+                std::iter::repeat_n(cells, AZIMUTHS / columns).flatten()
             })
             .collect();
         table
@@ -161,14 +170,14 @@ impl Aerial {
         self.reach_km * share * share
     }
 
-    /// The air's light and transmittance for a ray at view cosine `mu` and cosine `nu`
-    /// to the sun, to `distance_km`.
     /// The table for the GPU: its horizon's sine, reach, sun cosine and cells (light
     /// and the share crossed, by view row, azimuth column and distance slice).
     #[cfg(feature = "gpu")]
     pub(crate) fn parts(&self) -> (f32, f32, f32, &[(Vec4, Vec4)]) {
         (self.horizon, self.reach_km, self.sun_cosine, &self.cells)
     }
+    /// The air's light and transmittance for a ray at view cosine `mu` and cosine `nu`
+    /// to the sun, to `distance_km`.
     pub(super) fn sample(&self, mu: f32, nu: f32, distance_km: f32) -> (Vec4, Vec4) {
         let sun_across = (1.0 - self.sun_cosine * self.sun_cosine).max(0.0).sqrt();
         let across = (1.0 - mu * mu).max(0.0).sqrt() * sun_across;
@@ -229,6 +238,7 @@ mod tests {
         let table = Aerial {
             radius_km: GROUND_KM + 2.0,
             sun_cosine: 0.1,
+            even: false,
             horizon: -(1.0 - (GROUND_KM / (GROUND_KM + 2.0)).powi(2)).sqrt(),
             reach_km: 400.0,
             top: GROUND_KM + 100.0,

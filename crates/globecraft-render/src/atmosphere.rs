@@ -1011,9 +1011,9 @@ impl Frame {
             ),
             _ => Vec4::ONE,
         };
-        let aerial =
-            (inside.is_some() && sun.is_some() && radius_km - GROUND_KM < AERIAL_FADE_KM[1])
-                .then(|| aerial::Aerial::at(tables, radius_km, sun_cosine));
+        let low = radius_km - GROUND_KM < tables.medium.aerial_fade_km[1];
+        let aerial = (inside.is_some() && low)
+            .then(|| aerial::Aerial::at(tables, radius_km, sun_cosine, sun.is_none()));
         Self {
             tables,
             radius_km,
@@ -1034,6 +1034,13 @@ impl Frame {
         let grazing = 1.0 - view_cosine;
         let grazing = grazing * grazing;
         least + (1.0 - least) * grazing * grazing
+    }
+
+    /// The share of the integrated air (`aerial`) in the air before the ground, by the
+    /// camera's height; the rest is the tables'.
+    fn aerial_share(&self) -> f32 {
+        let [from, to] = self.tables.medium.aerial_fade_km;
+        1.0 - smoothstep((self.radius_km - GROUND_KM - from) / (to - from))
     }
 
     /// The tables of this frame's air.
@@ -1122,12 +1129,8 @@ impl Frame {
         let nu = self.phase(direction, mu);
         // Low down, the air integrated along the ray (`aerial`), faded into the
         // tables' way higher up, where rays rarely skim the horizon.
-        let aerial = self.aerial.as_ref().map(|aerial| {
-            let height = r - GROUND_KM;
-            let [from, to] = AERIAL_FADE_KM;
-            let share = 1.0 - smoothstep((height - from) / (to - from));
-            (aerial.sample(mu, nu, distance_km), share)
-        });
+        let aerial = (self.aerial.as_ref())
+            .map(|aerial| (aerial.sample(mu, nu, distance_km), self.aerial_share()));
         if let Some(((light, crossed), share)) = aerial
             && share >= 1.0
         {
@@ -1196,6 +1199,8 @@ pub(crate) struct InsideAir<'a> {
     pub(crate) transmittance: &'a [Vec4],
     pub(crate) adapt: Vec4,
     pub(crate) aerial: Option<&'a std::sync::Arc<aerial::Aerial>>,
+    /// `Frame::aerial_share`.
+    pub(crate) aerial_share: f32,
 }
 
 #[cfg(feature = "gpu")]
@@ -1212,6 +1217,7 @@ impl Frame {
             transmittance: &inside.transmittance,
             adapt: self.adapt,
             aerial: self.aerial.as_ref(),
+            aerial_share: self.aerial_share(),
         })
     }
 }
@@ -1381,6 +1387,42 @@ mod tests {
             let air = low.ground(skim, distance, normal, 0.05);
             assert!(air.scattered.x >= last.x - 1e-6, "{distance} km: {air:?}");
             last = air.scattered;
+        }
+    }
+
+    /// Over Mars' volcanoes, with the sun or evenly lit, the air before the ground changes
+    /// smoothly across the direction of the bare globe's horizon: the tables' way drew a
+    /// hatched band there (Ascraeus Mons, Julien, 28 Dec 2026).
+    #[test]
+    fn no_band_crosses_the_high_ground_of_mars() {
+        let tables = tables_of(Body::Mars).unwrap();
+        for sun in [None, Some(DVec3::new(0.6, 0.0, 0.8))] {
+            for height_km in [36.0, 60.0, 95.0] {
+                let radius = f64::from(1.0 + height_km / GROUND_KM);
+                let camera = DVec3::new(0.0, 0.0, radius);
+                let frame = Frame::within(tables, camera, radius, sun, false);
+                let horizon = -(1.0 - 1.0 / (radius * radius)).sqrt();
+                // The sharpest bend of the light across the horizon, against the light.
+                let sharpest = |frame: &Frame| {
+                    let light = |step: i32| {
+                        let direction = toward_sun(horizon + f64::from(step) * 5e-4);
+                        let air = frame.ground(direction, 60.0, DVec3::Z, 0.1);
+                        air.scattered.x + air.scattered.y + air.scattered.z
+                    };
+                    let lights: Vec<f32> = (-60..=60).map(light).collect();
+                    let bends = lights.windows(3).map(|l| (l[0] - 2.0 * l[1] + l[2]).abs());
+                    bends.fold(0.0, f32::max) / lights[60]
+                };
+                let mut read = Frame::within(tables, camera, radius, sun, false);
+                read.aerial = None;
+                let (worst, table) = (sharpest(&frame), sharpest(&read));
+                println!("{height_km} km: {worst}, from the tables {table}");
+                assert!(
+                    worst < 0.2 * table,
+                    "{sun:?} at {height_km} km: {worst} {table}"
+                );
+                assert!(worst < 4e-3, "{sun:?} at {height_km} km: {worst}");
+            }
         }
     }
 

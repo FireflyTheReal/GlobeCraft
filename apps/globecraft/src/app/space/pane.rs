@@ -1,6 +1,6 @@
 //! The solar system's tab of the side pane, the words over the view and its legend.
 use super::painter::{ASTEROID, COMET, PICKED};
-use super::{App, scale_of};
+use super::{App, icon, scale_of};
 use crate::app::night::{decimal, whole};
 use crate::app::ui::icons;
 use crate::app::ui::theme::{Tokens, semibold};
@@ -102,7 +102,8 @@ impl App {
             {
                 let name = thing.name(lang, &self.space.extra);
                 let chosen = self.space.picked.as_ref() == Some(&thing);
-                if ui.selectable_label(chosen, name).clicked() {
+                let icon = icon(&thing, &self.space.extra);
+                if icons::selectable(ui, chosen, icon, name).clicked() {
                     run.push((
                         "space.find",
                         json!({"name": thing.name(lang, &self.space.extra)}),
@@ -118,7 +119,8 @@ impl App {
                 for thing in Thing::with_shapes() {
                     let name = thing.name(lang, &self.space.extra);
                     let chosen = self.space.picked.as_ref() == Some(&thing);
-                    if ui.selectable_label(chosen, name).clicked() {
+                    let icon = icon(&thing, &self.space.extra);
+                    if icons::selectable(ui, chosen, icon, name).clicked() {
                         run.push(("space.find", json!({"name": thing.id()})));
                     }
                 }
@@ -166,7 +168,8 @@ impl App {
         for (row, thing) in found.into_iter().take(MOST_FOUND).enumerate() {
             let clicked = ui.horizontal(|ui| {
                 let name = thing.name(lang, &self.space.extra);
-                let clicked = ui.selectable_label(false, name).clicked();
+                let icon = icon(&thing, &self.space.extra);
+                let clicked = icons::selectable(ui, false, icon, name).clicked();
                 ui.weak(facts::kind(&thing, lang, &self.space.extra));
                 clicked
             });
@@ -251,7 +254,7 @@ impl App {
         for (body, magnitude) in bright {
             any = true;
             ui.horizontal(|ui| {
-                if ui.selectable_label(false, body.title()).clicked() {
+                if icons::selectable(ui, false, "comet", body.title()).clicked() {
                     let id = Thing::Small(body.designation.clone()).id();
                     run.push(("space.select", json!({ "id": id })));
                 }
@@ -293,7 +296,7 @@ impl App {
                 words += &lang.format("space-metres", &[("count", metres.into())]);
             }
             ui.horizontal_wrapped(|ui| {
-                let row = ui.selectable_label(false, &pass.designation);
+                let row = icons::selectable(ui, false, "asteroid", pass.designation.as_str());
                 if row.on_hover_text(lang.text("space-pass-help")).clicked() {
                     let id = Thing::Small(pass.designation.clone()).id();
                     run.push(("space.select", json!({ "id": id })));

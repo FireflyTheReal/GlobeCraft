@@ -7,6 +7,8 @@
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 use std::f32::consts::{PI, TAU};
 
+mod worlds;
+
 struct P<'a> {
     p: &'a Painter,
     r: Rect,
@@ -351,6 +353,25 @@ pub(in crate::app) fn icon_button(ui: &mut egui::Ui, name: &str, help: &str) -> 
         );
     }
     response.on_hover_text(help)
+}
+
+/// A row or choice of a list with icon `name` before `text`: egui's `selectable_label`.
+pub(in crate::app) fn selectable(
+    ui: &mut egui::Ui,
+    chosen: bool,
+    name: &str,
+    text: impl Into<String>,
+) -> egui::Response {
+    const SIDE_POINTS: f32 = 16.0;
+    let id = egui::Id::new("icon-of-choice");
+    let icon = egui::Atom::custom(id, egui::Vec2::splat(SIDE_POINTS));
+    let button = egui::Button::selectable(chosen, (icon, text.into())).atom_ui(ui);
+    if let Some(rect) = button.rect(id) {
+        let ink = ui.style().interact_selectable(&button.response, chosen);
+        let accent = super::theme::Tokens::get(ui.ctx()).accent;
+        paint(ui.painter(), rect, name, ink.text_color(), accent);
+    }
+    button.response
 }
 
 /// A button with icon `name` before `text`, styled like egui's own buttons (framed, or
@@ -2208,6 +2229,7 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
                 green,
             );
         }
+        _ if worlds::paint(&p, name) => {}
         _ => {
             p.rect(
                 4.0,

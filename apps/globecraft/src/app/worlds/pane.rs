@@ -3,6 +3,7 @@
 use super::names::{LANDED, NAME, PLAIN, flag};
 use super::{App, kind_words};
 use crate::app::night::whole;
+use crate::app::ui::icons;
 use crate::app::ui::theme::{Tokens, semibold};
 use eframe::egui::{self, Key, Rect, RichText, Sense, Ui, vec2};
 use globecraft_core::body::Body;
@@ -63,6 +64,9 @@ impl App {
                 }
             }
         }
+        if globecraft_data::tiles::worlds::has_heights(world) {
+            self.world_relief(ui, &mut run);
+        }
         let mut sunlit = self.worlds.sunlit;
         if ui
             .checkbox(&mut sunlit, lang.text("world-day-and-night"))
@@ -98,6 +102,52 @@ impl App {
         }
     }
 
+    /// The relief's switches: 3D Terrain, and the LiDAR view with its colours.
+    fn world_relief(&self, ui: &mut Ui, run: &mut Vec<(&'static str, Value)>) {
+        use crate::app::lidar_view::LidarColours;
+        let lang = self.lang;
+        let mut relief = self.layer(MapLayer::Terrain);
+        if ui
+            .checkbox(&mut relief, lang.text("ribbon-layer-terrain"))
+            .changed()
+        {
+            run.push(("layer.show", json!({"layer": "terrain", "visible": relief})));
+        }
+        let view = self.active_lidar_view();
+        let mut on = view.is_some();
+        ui.add_enabled_ui(relief, |ui| {
+            if ui
+                .checkbox(&mut on, lang.text("lidar-view-label"))
+                .on_hover_text(lang.text("world-lidar-help"))
+                .on_disabled_hover_text(lang.text("lidar-view-needs-terrain"))
+                .changed()
+            {
+                run.push(("layer.lidarView", json!({"enabled": on})));
+            }
+        });
+        let Some(view) = view else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(24.0);
+            for colours in [LidarColours::Height, LidarColours::Relief] {
+                let chosen = view.colours == colours;
+                let row = ui.selectable_label(chosen, lang.text(colours.label_key()));
+                if row.clicked() {
+                    run.push(("layer.lidarView", json!({"colours": colours.code()})));
+                }
+            }
+            let mut full = view.full;
+            if ui
+                .checkbox(&mut full, lang.text("lidar-view-full"))
+                .on_hover_text(lang.text("lidar-view-full-tooltip"))
+                .changed()
+            {
+                run.push(("layer.lidarView", json!({"full": full})));
+            }
+        });
+    }
+
     /// The worlds, each a button of its group.
     pub(in crate::app) fn world_choice(&self, ui: &mut Ui, run: &mut Vec<(&'static str, Value)>) {
         let lang = self.lang;
@@ -108,9 +158,8 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                 for body in bodies {
                     let chosen = self.explorer.active == *body;
-                    if ui
-                        .selectable_label(chosen, self.world_name(*body))
-                        .clicked()
+                    let icon = super::icon(*body);
+                    if icons::selectable(ui, chosen, icon, self.world_name(*body)).clicked()
                         && !chosen
                     {
                         run.push(("world.body", json!({"body": body.code()})));
@@ -292,6 +341,10 @@ impl App {
                 "world-legend-air",
             ),
         ];
+        if self.active_lidar_view().is_some() {
+            self.lidar_legend(ui);
+            ui.separator();
+        }
         ui.strong(lang.text("world-legend"));
         for (paint, key) in signs {
             ui.horizontal(|ui| {

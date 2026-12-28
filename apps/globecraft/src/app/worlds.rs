@@ -283,12 +283,21 @@ impl App {
     }
 }
 
-/// The icon of a world's command.
+/// The icon of a world: each planet's own; one for all moons and one for the asteroids.
 pub(super) fn icon(body: Body) -> &'static str {
     match body {
+        Body::Mercury => "mercury",
+        Body::Venus => "venus",
         Body::Earth => "earth",
-        Body::Moon => "moon",
-        _ => "planet",
+        Body::Mars => "mars",
+        Body::Jupiter => "jupiter",
+        Body::Saturn => "saturn",
+        Body::Uranus => "uranus",
+        Body::Neptune => "neptune",
+        Body::Pluto => "pluto",
+        Body::Ceres | Body::Vesta => "asteroid",
+        Body::Custom => "planet",
+        _ => "moon",
     }
 }
 
