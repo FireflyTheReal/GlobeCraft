@@ -47,6 +47,7 @@ use std::{
 #[allow(unsafe_code)]
 mod android;
 mod areas;
+mod blocks;
 pub mod budgets;
 mod buildings;
 mod calls;
@@ -100,10 +101,6 @@ impl Momentum {
             && self.turn.abs().max(self.tilt.abs()) < MIN_FLING_DEG_S
     }
 }
-
-/// A moving frame shows the last still frame's blocks while its shape is within this
-/// share of theirs (the screen has not turned).
-const KEPT_BUILDINGS_ASPECT_SLACK: f32 = 0.02;
 
 /// Momentum fades by e in this time (seconds), as Google Maps' feels.
 const MOMENTUM_TIME_S: f32 = 0.33;
@@ -272,8 +269,6 @@ struct Shown {
 pub struct Globe {
     // Declared first, dropped first: the worker and the cache stop before the runtime.
     worker: RenderWorker<Prepared>,
-    /// The frame worker draws the last still frame's blocks into moving frames.
-    moving_buildings: Arc<AtomicBool>,
     cache: Arc<TileCache>,
     runtime: ServiceRuntime,
     pub cam: Cam,
@@ -291,7 +286,8 @@ pub struct Globe {
     last_tick: Instant,
     /// The last request was a motion frame, so a full one follows once gestures stop.
     motion_frame: bool,
-    /// Which of `view::MOTION_STEPS` moving relief frames are drawn at.
+    /// Which of `view::MOTION_STEPS` moving frames with relief, buildings or trees are
+    /// drawn at.
     motion_step: usize,
     motion_scale: f32,
     /// A still relief frame's sides relative to the screen's when the GPU draws.
@@ -452,16 +448,7 @@ impl Globe {
         let mut preparer = OverlayPreparer::with_elevation(cache.clone());
         let scene_kept: Arc<Mutex<Arc<scene::Scene>>> = Arc::default();
         let (scene_in, scene_cache) = (scene_kept.clone(), cache.clone());
-        // The blocks keep their places in the world: a moving frame shows the last
-        // still frame's again from where the camera is (`BuildingMesh::reprojected`).
-        let mut live = globecraft_render::live_layers::LivePreparer::with_elevation(cache.clone())
-            .keeping_world();
-        let mut kept_buildings: Option<(
-            Arc<globecraft_render::live_layers::BuildingMesh>,
-            emath::Rect,
-        )> = None;
-        let moving_buildings = Arc::new(AtomicBool::new(false));
-        let buildings_moving = moving_buildings.clone();
+        let mut blocks = blocks::Blocks::new(&cache);
         // The GPU when it passes its self-check against the CPU renderer, else the CPU.
         let mut backend = FrameRenderer::new(BackendPreference::Auto)
             .with_start_marker(globecraft_data::gpu_start_marker());
@@ -517,59 +504,7 @@ impl Globe {
                     );
                 }
                 // The buildings over the ground and the radar, under the clouds.
-                if let Some(input) = request.live_layers.clone() {
-                    let rect = input.view.rect;
-                    let began = Instant::now();
-                    let geometry = live.prepare(input);
-                    let projected = began.elapsed();
-                    globecraft_render::live_layers::paint_buildings(
-                        &geometry.buildings,
-                        rect,
-                        globecraft_render::live_layers::FramePixels {
-                            pixels: &mut view.pixels,
-                            width,
-                            height,
-                        },
-                        1.0,
-                    );
-                    globecraft_data::log_line!(
-                        "BUILDINGS {width}x{height}: {} triangles, projected in {:.0} ms, painted in {:.0} ms",
-                        geometry.buildings.indices.len() / 3,
-                        projected.as_secs_f64() * 1e3,
-                        (began.elapsed() - projected).as_secs_f64() * 1e3
-                    );
-                    kept_buildings = Some((geometry.buildings.clone(), rect));
-                } else if buildings_moving.load(Ordering::Relaxed) {
-                    // A moving frame: the last still frame's blocks seen again from
-                    // here (they had gone while the map moved: Julien, 11 Dec), unless
-                    // the screen turned since.
-                    if let Some((mesh, rect)) = &kept_buildings
-                        && ((rect.aspect_ratio() * height as f32 / width.max(1) as f32) - 1.0).abs()
-                            < KEPT_BUILDINGS_ASPECT_SLACK
-                    {
-                        let began = Instant::now();
-                        let seen = mesh.reprojected(&request.basis, *rect);
-                        let reprojected = began.elapsed();
-                        globecraft_render::live_layers::paint_buildings(
-                            &seen,
-                            *rect,
-                            globecraft_render::live_layers::FramePixels {
-                                pixels: &mut view.pixels,
-                                width,
-                                height,
-                            },
-                            1.0,
-                        );
-                        globecraft_data::log_line!(
-                            "BUILDINGS moving {width}x{height}: {} triangles, seen again in {:.0} ms, painted in {:.0} ms",
-                            seen.indices.len() / 3,
-                            reprojected.as_secs_f64() * 1e3,
-                            (began.elapsed() - reprojected).as_secs_f64() * 1e3
-                        );
-                    }
-                } else {
-                    kept_buildings = None;
-                }
+                blocks.paint(request, &mut view.pixels, started.elapsed());
                 if let Some(clouds) = &request.cfg.clouds {
                     globecraft_render::clouds::paint_from_above(
                         &mut view.pixels,
@@ -629,7 +564,6 @@ impl Globe {
         globecraft_data::map_names::set_language(lang);
         Ok(Self {
             worker,
-            moving_buildings,
             cache,
             runtime,
             cam: Cam {
@@ -1329,7 +1263,7 @@ impl Globe {
     fn request(&mut self, now: Instant) {
         let moving = self.moving(now);
         let motion = self.motion_scale
-            * if self.layers.relief {
+            * if self.layers.relief || self.layers.three_d() {
                 MOTION_STEPS[self.motion_step]
             } else {
                 1.0
@@ -1342,23 +1276,32 @@ impl Globe {
             .ground
             .basis(&self.cam, self.aspect())
             .rolled(self.roll_deg);
+        let mut cfg = self.config(width, height, lod_scale, unix);
+        cfg.moving = moving;
+        cfg.sun_ridge = (cfg.sun.filter(|_| cfg.atmo)).and_then(|sun| {
+            globecraft_render::SunRidge::seen(&basis, sun, cfg.terrain, &self.cache)
+        });
+        // The blocks of a moving frame are made for a still one's size: they are seen
+        // again in the next still frame's place, and small ones are left out by size.
+        let still = |n: usize| ((n as f32 * self.still_scale()).round() as usize).max(1);
         let request = RenderRequest {
             width,
             height,
             cam: self.cam,
             basis,
-            cfg: self.config(width, height, lod_scale, unix),
+            cfg,
             overlays: self.overlay_input(basis, unix),
             aircraft: None,
-            // Buildings made in still frames only: projecting a city takes longer
-            // than a moving frame may (Delft: a third of a second on the phone).
-            // Moving frames show the last still frame's again (`moving_buildings`).
-            live_layers: (self.layers.three_d() && !moving)
+            // Projecting a city takes longer than a moving frame may (Delft: a third of a
+            // second on the phone): that shows the newest made (`blocks::Blocks`).
+            live_layers: self
+                .layers
+                .three_d()
                 .then(|| {
                     self.buildings.input(buildings::FrameLook {
                         basis,
-                        width,
-                        height,
+                        width: still(self.width),
+                        height: still(self.height),
                         cam: self.cam,
                         sunlight: self.layers.sunlight,
                         imagery: buildings::imagery(
@@ -1381,8 +1324,6 @@ impl Globe {
         // The first moving frame after a still one does not wait for it: a still
         // relief frame took the phone 250–450 ms, and a gesture begun meanwhile caught
         // up only after it (Julien, 2026-11-26).
-        self.moving_buildings
-            .store(self.layers.three_d() && moving, Ordering::Relaxed);
         if moving && !self.motion_frame {
             self.worker.submit_preempting(request);
         } else {
@@ -1897,11 +1838,14 @@ impl Globe {
         };
         let took = Duration::from_micros(self.render_us.load(Ordering::Relaxed));
         let lod = done.request.cfg.lod_scale;
-        let was_motion = lod < self.still_scale() * 0.99;
+        let was_motion = done.request.cfg.moving || lod < self.still_scale() * 0.99;
         let relief_frame = self.layers.relief && done.request.cfg.terrain.is_some();
-        if relief_frame && was_motion {
+        if was_motion && (relief_frame || done.request.live_layers.is_some()) {
             self.motion_step = next_motion_step(self.motion_step, took);
-        } else if relief_frame && globecraft_render::backend::status().adapter.is_some() {
+        } else if relief_frame
+            && !was_motion
+            && globecraft_render::backend::status().adapter.is_some()
+        {
             // A still relief frame: as sharp as the phone draws it in under half a second.
             if took > STILL_SHRINK_ABOVE {
                 self.still_gpu_scale = (self.still_gpu_scale * STILL_STEP).max(0.3);
