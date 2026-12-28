@@ -139,10 +139,15 @@ pub(super) struct Context<'a> {
     /// on the device (`relief::PLANES` planes) and read back (the first
     /// `relief::READ_PLANES`).
     pub walk: Option<(&'a wgpu::Buffer, &'a [f32])>,
+    /// Whether a frame that looked up these tiles is drawn again (`Frame::again`): the
+    /// CPU repairs nothing in it.
+    pub again: &'a dyn Fn(&[TileKey]) -> bool,
 }
 pub(super) struct Frame {
     pub view: RenderedView,
     pub sampled: Vec<TileKey>,
+    /// `Context::again` said so: the picture is unfinished.
+    pub again: bool,
     /// The elevation tiles the CPU's part held (relief views).
     pub relief_tiles: Vec<TileKey>,
     /// The pixels the shader left to the CPU (sky, horizon, seams, polar caps, levels
@@ -346,6 +351,7 @@ impl Overview {
             atlas,
             means,
             walk,
+            again,
         } = context;
         // The walk is for this view: planes of one value per pixel.
         let walk = walk.filter(|(_, planes)| {
@@ -826,7 +832,22 @@ impl Overview {
             }
         }
         self.staging.unmap();
-        let sampled = required.iter().map(|entry| entry.0).collect();
+        let sampled: Vec<TileKey> = required.iter().map(|entry| entry.0).collect();
+        let on_device = submitted.elapsed();
+        if again(&sampled) {
+            return Ok(Frame {
+                view: RenderedView {
+                    pixels,
+                    waiting: Vec::new(),
+                    requests: Vec::new(),
+                },
+                sampled,
+                again: true,
+                relief_tiles: Vec::new(),
+                repaired: 0,
+                took: (on_device, std::time::Duration::ZERO),
+            });
+        }
         let mut required_map: HashMap<_, _> = required
             .into_iter()
             .filter(|(key, _)| !slots.contains_key(key))
@@ -835,7 +856,7 @@ impl Overview {
             .chunks_exact(4)
             .filter(|pixel| **pixel == UNDRAWN[..])
             .count();
-        let (on_device, repairing) = (submitted.elapsed(), std::time::Instant::now());
+        let repairing = std::time::Instant::now();
         let (repaired_needs, relief_tiles) = if repaired == 0 {
             Default::default()
         } else {
@@ -864,6 +885,7 @@ impl Overview {
                 requests,
             },
             sampled,
+            again: false,
             relief_tiles,
             repaired,
             took,
