@@ -277,6 +277,9 @@
     <string name="size_times">実物の%s倍</string>
     <string name="follow_smooth">端末の動きをなめらかに</string>
     <string name="less_motion">動きを減らす: 飛行せずに切り替え</string>
+    <string name="triangles">高速3D地形(試験)</string>
+    <string name="triangles_help">グラフィックチップが山を三角形で描きます。パソコンでは大幅に速くなりますが、スマートフォンではまだ試されていません。固まったら再起動するまで電源ボタンを長押ししてください。この設定は自動でオフに戻ります。</string>
+    <string name="triangles_hung">グラフィックチップが3D地形で停止したため、高速表示をオフに戻しました</string>
     <string name="worlds_gpu">他の天体をグラフィックチップで描画</string>
     <string name="worlds_gpu_help">速く鮮明になりますが、以前の版ではPixel 10 Proが固まりました。固まったら再起動するまで電源ボタンを長押ししてください。この設定は自動でオフに戻ります。</string>
     <string name="worlds_gpu_hung">グラフィックチップが他の天体で停止したため、オフに戻しました</string>

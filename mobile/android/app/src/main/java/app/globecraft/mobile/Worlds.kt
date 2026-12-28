@@ -109,23 +109,27 @@ private fun MainActivity.setWorldLayer(key: String, on: Boolean) {
     layersChanged()
 }
 
-private const val ON_GPU = "worlds_gpu"
+/** What the graphics chip draws only once switched on: the other worlds, and 3D terrain as triangles. */
+internal const val WORLDS_ON_CHIP = "worlds_gpu"
+internal const val TRIANGLES_ON_CHIP = "triangles"
 
-/** Whether the graphics chip draws the other worlds: only once switched on, and off again if the phone hung over it. */
-internal fun MainActivity.restoreWorldsGpu() {
-    val wanted = prefs().getBoolean(ON_GPU, false)
-    val hung = JSONObject(globe.call("worlds_gpu", "on" to wanted) ?: "{}").optBoolean("hung")
-    if (wanted && hung) {
-        setWorldsGpu(false)
-        toast(getString(R.string.worlds_gpu_hung))
+/** Switches them as last time, but off again what the phone hung over. */
+internal fun MainActivity.restoreChip() {
+    for ((what, hungText) in listOf(WORLDS_ON_CHIP to R.string.worlds_gpu_hung, TRIANGLES_ON_CHIP to R.string.triangles_hung)) {
+        val wanted = onChip(what)
+        val hung = JSONObject(globe.call(what, "on" to wanted) ?: "{}").optBoolean("hung")
+        if (wanted && hung) {
+            setOnChip(what, false)
+            toast(getString(hungText))
+        }
     }
 }
 
-internal fun MainActivity.worldsOnGpu() = prefs().getBoolean(ON_GPU, false)
+internal fun MainActivity.onChip(what: String) = prefs().getBoolean(what, false)
 
-internal fun MainActivity.setWorldsGpu(on: Boolean) {
-    prefs().edit().putBoolean(ON_GPU, on).apply()
-    globe.call(ON_GPU, "on" to on)
+internal fun MainActivity.setOnChip(what: String, on: Boolean) {
+    prefs().edit().putBoolean(what, on).apply()
+    globe.call(what, "on" to on)
     wake()
 }
 

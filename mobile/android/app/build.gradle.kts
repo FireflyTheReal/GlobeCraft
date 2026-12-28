@@ -21,8 +21,8 @@ android {
         applicationId = "app.globecraft.mobile"
         minSdk = 30
         targetSdk = 36
-        versionCode = 48
-        versionName = "0.8.0"
+        versionCode = 49
+        versionName = "0.8.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

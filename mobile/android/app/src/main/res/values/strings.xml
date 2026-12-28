@@ -281,6 +281,9 @@
     <string name="size_times">%s times real size</string>
     <string name="follow_smooth">Smoothing of phone movement</string>
     <string name="less_motion">Less motion: jump, do not fly</string>
+    <string name="triangles">Fast 3D terrain (trial)</string>
+    <string name="triangles_help">The graphics chip draws the mountains as triangles: much faster on computers, not tried on phones yet. Should the phone hang, hold the power button until it restarts: this switches itself off again.</string>
+    <string name="triangles_hung">The graphics chip hung on 3D terrain: the fast way is switched off again</string>
     <string name="worlds_gpu">Other worlds on the graphics chip</string>
     <string name="worlds_gpu_help">Faster and sharper, but an earlier version froze a Pixel 10 Pro this way. Should it hang, hold the power button until the phone restarts: this switches itself off again.</string>
     <string name="worlds_gpu_hung">The graphics chip hung on another world: switched off again</string>

@@ -277,6 +277,9 @@
     <string name="size_times">%s fois la taille réelle</string>
     <string name="follow_smooth">Lisser les mouvements du téléphone</string>
     <string name="less_motion">Moins de mouvement : sauter au lieu de voler</string>
+    <string name="triangles">Relief 3D rapide (essai)</string>
+    <string name="triangles_help">La puce graphique dessine les montagnes en triangles : bien plus rapide sur ordinateur, pas encore essayé sur téléphone. Si le téléphone se bloque, maintenez le bouton marche jusqu’au redémarrage : ce réglage se désactive alors tout seul.</string>
+    <string name="triangles_hung">La puce graphique s’est bloquée sur le relief 3D : le mode rapide est désactivé</string>
     <string name="worlds_gpu">Autres mondes sur la puce graphique</string>
     <string name="worlds_gpu_help">Plus rapide et plus net, mais une version précédente a figé un Pixel 10 Pro ainsi. S’il se bloque, maintenez le bouton marche jusqu’au redémarrage : l’option se désactive d’elle-même.</string>
     <string name="worlds_gpu_hung">La puce graphique s’est bloquée sur un autre monde : désactivée</string>

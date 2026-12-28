@@ -89,7 +89,9 @@ private fun MainActivity.settings(): Page {
         lines += Line.Toggle(getString(label), options.optBoolean(code)) { setTerrain(code, it); again() }
     }
     lines += Line.Go(Act(getString(R.string.terrain_models)) { open(terrainModels()) }, further = true)
-    lines += Line.Toggle(getString(R.string.worlds_gpu), worldsOnGpu()) { setWorldsGpu(it); again() }
+    lines += Line.Toggle(getString(R.string.triangles), onChip(TRIANGLES_ON_CHIP)) { setOnChip(TRIANGLES_ON_CHIP, it); again() }
+    lines += Line.Note(getString(R.string.triangles_help))
+    lines += Line.Toggle(getString(R.string.worlds_gpu), onChip(WORLDS_ON_CHIP)) { setOnChip(WORLDS_ON_CHIP, it); again() }
     lines += Line.Note(getString(R.string.worlds_gpu_help))
     lines += Line.Go(Act(getString(R.string.keys)) { open(keys()) }, further = true)
     lines += Line.Heading(getString(R.string.app_icon))

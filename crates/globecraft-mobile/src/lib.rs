@@ -363,7 +363,8 @@ pub struct Globe {
     worlds: worlds::Worlds,
     /// The solar system from outside.
     space: space::Space,
-    worlds_gpu: worlds_gpu::WorldsGpu,
+    worlds_gpu: worlds_gpu::ChipSwitch,
+    triangles: worlds_gpu::ChipSwitch,
     /// Less motion: the view jumps instead of flying, and does not glide on.
     jumps: bool,
     /// The asteroids and comets of the night sky.
@@ -456,12 +457,15 @@ impl Globe {
             .with_start_marker(globecraft_data::gpu_start_marker());
         let mut without_gpu = FrameRenderer::new(BackendPreference::Cpu);
         let mut log_kept = Instant::now();
-        let worlds_gpu = worlds_gpu::WorldsGpu::new(&app_dir);
+        let worlds_gpu = worlds_gpu::ChipSwitch::worlds(&app_dir);
         let gpu_of_worlds = worlds_gpu.clone();
+        let triangles = worlds_gpu::ChipSwitch::triangles(&app_dir);
+        let drawn_as_triangles = triangles.clone();
         let worker = RenderWorker::with_prepare(
             move |request, buffer| {
                 let started = Instant::now();
                 let of_world = request.cfg.provider == Provider::Worlds;
+                drawn_as_triangles.draw(request.cfg.terrain.is_some() && !of_world);
                 let drawing = if gpu_of_worlds.may_draw(of_world) {
                     &mut backend
                 } else {
@@ -623,6 +627,7 @@ impl Globe {
             night: night::Night::default(),
             space: space::Space::default(),
             worlds_gpu,
+            triangles,
             jumps: false,
             small_sky: small_sky::SmallSky::default(),
             roll_deg: 0.0,

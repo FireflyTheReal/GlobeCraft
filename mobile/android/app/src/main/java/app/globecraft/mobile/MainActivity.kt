@@ -755,7 +755,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
         super.onPause()
         if (handle == 0L) return
         globeView?.pause()
-        globe.call("worlds_gpu", "rest" to true)
+        globe.call(WORLDS_ON_CHIP, "rest" to true)
+        globe.call(TRIANGLES_ON_CHIP, "rest" to true)
         main.removeCallbacks(liveTick)
         main.removeCallbacks(windTick)
         if (ui.playing) setPlaying(false)

@@ -217,16 +217,22 @@ impl Globe {
             }
             // Whether the graphics chip draws the other worlds (`worlds_gpu`): `on` switches
             // it, `rest` tells that the app is put away.
-            "worlds_gpu" => {
+            // The same for 3D terrain as triangles (`triangles`).
+            "worlds_gpu" | "triangles" => {
+                let switch = if name == "triangles" {
+                    &self.triangles
+                } else {
+                    &self.worlds_gpu
+                };
                 if let Some(on) = args.get("on").and_then(Value::as_bool) {
-                    self.worlds_gpu.switch(on);
+                    switch.switch(on);
                     self.presentation += 1;
                     self.changed = true;
                 }
                 if flag(&args, "rest", false) {
-                    self.worlds_gpu.rest();
+                    switch.rest();
                 }
-                json!({ "on": self.worlds_gpu.is_on(), "hung": self.worlds_gpu.hung })
+                json!({ "on": switch.is_on(), "hung": switch.hung })
             }
             "metered" => {
                 self.set_metered(flag(&args, "on", true));

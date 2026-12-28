@@ -90,7 +90,7 @@ internal fun MainActivity.restoreLayers() {
         GlobeNative.call(globe.handle, "set_layers", layers.toString())
     }
     restoreWorldLayers()
-    restoreWorldsGpu()
+    restoreChip()
     prefs().getStringSet("extras", emptySet())?.forEach { globe.call("set_extra", "id" to it, "on" to true) }
     prefs().getString("wayback", null)?.toIntOrNull()?.let { globe.call("set_wayback", "index" to it) }
     prefs().getInt("field_of_view", 0).takeIf { it > 0 }?.let { globe.call("field_of_view", "deg" to it) }
