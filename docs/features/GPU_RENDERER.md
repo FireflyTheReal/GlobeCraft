@@ -70,8 +70,10 @@ needs is worked out before the walk (`gpu::relief_view`), so the first frame aft
 them; before, the CPU drew or repaired it. A view with ground there is no tile for at all, or
 over the map's end near a pole, is walked without triangles. On an M1 at 1920×1200 the walk
 with its readback took 16–45 ms instead of 56–95; a scripted flight over
-the Alps (1740×1096, both on mains power): sharp frames 479 → 82–100 ms on average, moving
-ones 29 → 17–19 ms, 9 of 10 under 24 instead of 55 ms.
+the Alps (1740×1096, both on mains power): sharp frames 479 → 68–82 ms on average, moving
+ones 29 → 16–17 ms, 9 of 10 under 22 instead of 55 ms.
+Known gap: on Direct3D 12 (Windows without a Vulkan driver) the walk fails in the software
+renderer, in 0.8.0 as well; no graphics card was tried there. The CPU then draws the relief.
 
 Without the triangles the walk
 runs in five passes: first a cone for each 8×8 block of pixels walks the maxima as
