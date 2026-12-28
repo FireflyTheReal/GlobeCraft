@@ -6,8 +6,9 @@
 // the f32 coordinates and the steps' straight lines over the map, and heights get a margin: the ray it hands over has never passed
 // through ground the CPU would draw. The walk goes on to the ground's heights and
 // from there toward the sun as `terrain::sun_light` does: the share of the sun seen
-// there, which the CPU takes where it meets the ground at the same place. A tile it
-// does not hold ends a walk without an answer.
+// there, which the CPU takes where it meets the ground at the same place. Where there is
+// no tile of a level the finest one there is stands in for it, as on the CPU; a tile it
+// does not hold, though there may be one, ends a walk without an answer.
 struct Relief {
     camera: vec4<f32>, // xyz; w: the view's aspect ratio
     right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, // right.w: tangent of half the field of view
@@ -42,7 +43,8 @@ struct Relief {
 @group(0) @binding(1) var<storage, read_write> starts: array<f32>;
 @group(0) @binding(2) var tops: texture_2d_array<f32>;
 @group(0) @binding(3) var<storage, read> tiles: array<vec4<u32>>;
-// Per tile held: whether a walk read it (1), so it stays held next frame.
+// Per tile held: whether a walk read it (1), so it stays held next frame; then, from
+// `MISSING_FLAGS`, the same for the tiles there are none of, so they are asked for.
 @group(0) @binding(5) var<storage, read_write> read_tiles: array<u32>;
 // The tiles' heights in steps, and the most of each texel's 3×3 of them; per tile,
 // its lowest height and its step (metres): metres = x + steps × y.
@@ -51,6 +53,11 @@ struct Relief {
 @group(0) @binding(7) var<storage, read> scales: array<vec2<f32>>;
 
 const PI: f32 = 3.141592653589793;
+// A table entry's layer; above it how many levels coarser a missing tile's stand-in lies
+// (8 bits, 0: held), then how far a held tile has grown in, or a missing one's number (16
+// bits).
+const LAYER_BITS: u32 = __LAYER_BITS__u;
+const MISSING_FLAGS: i32 = __MISSING_FLAGS__;
 const EARTH_RADIUS_M: f32 = __RADIUS__;
 const MERCATOR_MAX_SINE: f32 = __MERCATOR_SINE__;
 const DEM_TEXELS: f32 = __DEM_TEXELS__;
@@ -114,16 +121,35 @@ const NOT_HELD: f32 = -1.0;
 fn tile_hash(z: u32, x: u32, y: u32) -> u32 {
     return (z * 73856093u) ^ (x * 19349663u) ^ (y * 83492791u);
 }
-fn layer_of(level: u32, x: u32, y: u32) -> i32 {
+// What the table says of a tile (`relief::Heights`).
+struct Entry {
+    // -1: none held.
+    layer: i32,
+    // For a tile there is none of, now or ever: how many levels coarser the finest one
+    // there is lies, which the CPU reads in its place (0: held, or not known).
+    coarser: i32,
+    // How far its heights have grown in out of the next coarser level's, 0 to 1.
+    grown: f32,
+    // Its place in `read_tiles` (-1: none).
+    flag: i32,
+}
+const NO_ENTRY: Entry = Entry(-1, 0, 1.0, -1);
+fn entry_of(level: u32, x: u32, y: u32) -> Entry {
     let mask = relief.raster.z;
     var index = tile_hash(level, x, y) & mask;
     for (var probe = 0u; probe <= mask; probe++) {
         let entry = tiles[index];
-        if entry.x == 0xffffffffu { return -1; }
-        if entry.x == level && entry.y == x && entry.z == y { return i32(entry.w); }
+        if entry.x == 0xffffffffu { break; }
+        if entry.x == level && entry.y == x && entry.z == y {
+            let coarser = i32((entry.w >> LAYER_BITS) & 0xffu);
+            let layer = i32(entry.w & ((1u << LAYER_BITS) - 1u));
+            let rest = entry.w >> 16u;
+            if coarser > 0 { return Entry(-1, coarser, 1.0, MISSING_FLAGS + i32(rest)); }
+            return Entry(layer, 0, f32(rest) / 65535.0, layer);
+        }
         index = (index + 1u) & mask;
     }
-    return -1;
+    return NO_ENTRY;
 }
 // The highest height (metres) in the block of mip `mip` (blocks of 2^(mip+1) texels)
 // at `at`, widened by a block; NOT_HELD without the tile.
@@ -141,19 +167,24 @@ fn steps_of(layer: i32, texel: vec2<i32>) -> f32 {
     return f32(textureLoad(heights, clamp(texel, vec2<i32>(0), vec2<i32>(last)), layer, 0).x);
 }
 // Where `uv` falls in `level`'s tile: the tile's layer (or -1) and the position in
-// texels.
-struct Place { layer: i32, at: vec2<f32> }
+// texels; the rest as `Entry`.
+struct Place { layer: i32, at: vec2<f32>, coarser: i32, grown: f32 }
+const NO_PLACE: Place = Place(-1, vec2<f32>(0.0), 0, 1.0);
 // The tile last looked up for one of the walk's levels: the same tile is not looked up
 // again (the hash table every step cost more than the walk's own sums).
-struct Looked { key: vec3<u32>, layer: i32 }
+struct Looked { key: vec3<u32>, entry: Entry }
+const NOT_LOOKED: Looked = Looked(vec3<u32>(0xffffffffu), NO_ENTRY);
 fn place_kept(level: i32, uv: vec2<f32>, looked: ptr<function, Looked>) -> Place {
     let n = f32(1u << u32(level));
     let tile = min(floor(uv * n), vec2<f32>(n - 1.0));
     return place_held(level, vec2<u32>(tile), (uv * n - tile) * DEM_TEXELS, looked);
 }
+// Whether the step's tile stands in for finer ones there are none of: a coarse level right
+// at the camera.
+var<private> standing_in: bool = false;
 // Whether a point `d` from the camera takes its texel from the camera's at `level`.
 fn is_near(level: i32, d: vec3<f32>) -> bool {
-    return level >= NEAR_LEVEL && dot(d, d) < relief.near_frac.z;
+    return (level >= NEAR_LEVEL || standing_in) && dot(d, d) < relief.near_frac.z;
 }
 // `level`'s tile and texel position for the point `d` from the camera (`is_near`):
 // whole texels in integers, so the fraction keeps f32's precision at every level.
@@ -185,13 +216,15 @@ fn locate(level: i32, d: vec3<f32>, uv: vec2<f32>, looked: ptr<function, Looked>
 fn place_held(level: i32, tile: vec2<u32>, at: vec2<f32>, looked: ptr<function, Looked>) -> Place {
     let key = vec3<u32>(u32(level), tile.x, tile.y);
     if any(key != (*looked).key) {
-        let layer = layer_of(key.x, key.y, key.z);
+        let entry = entry_of(key.x, key.y, key.z);
+        let flag = entry.flag;
         // Stored only when not yet: every pixel storing to the same few words made
         // the walk wait on them.
-        if layer >= 0 && read_tiles[layer] == 0u { read_tiles[layer] = 1u; }
-        *looked = Looked(key, layer);
+        if flag >= 0 && read_tiles[flag] == 0u { read_tiles[flag] = 1u; }
+        *looked = Looked(key, entry);
     }
-    return Place((*looked).layer, at);
+    let entry = (*looked).entry;
+    return Place(entry.layer, at, entry.coarser, entry.grown);
 }
 // The highest bilinear height (metres) inside the texel at `at` (the most of its 3×3
 // heights, `peaks`, as the CPU's finest block maxima); NOT_HELD without the tile.
@@ -330,7 +363,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
     var loose = false;
     var next_mip = TOP_MIP;
     // The tiles last looked up for the step's own level and the ones on either side.
-    var own_looked = Looked(vec3<u32>(0xffffffffu), -1);
+    var own_looked = NOT_LOOKED;
     var coarse_looked = own_looked;
     var fine_looked = own_looked;
     var fallback_looked = own_looked;
@@ -353,6 +386,7 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         if wanted >= COARSE_COORDINATE_LEVEL && !is_near(wanted, d) { result.unknown = true; return result; }
         // The tiles under the point, looked up once a step.
         var level = wanted;
+        standing_in = false;
         var own = locate(level, d, at.uv, &own_looked);
         // A level not held yet (a tile the view has not needed before: round a camera
         // that moved, the finest levels) is stood in for by the finest held one under
@@ -360,7 +394,14 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         // air: its maxima count `FALLBACK_CLEARANCE_M` higher, and the walk ends without
         // an answer where it would go under them.
         var fallback = false;
-        if own.layer < 0 {
+        // A level there is no tile of: the finest one there is, read as its own level
+        // (the CPU's `terrain::dem_tile`).
+        standing_in = own.coarser > 0;
+        if standing_in {
+            level = wanted - own.coarser;
+            own = locate(level, d, at.uv, &fallback_looked);
+        }
+        if own.layer < 0 && !standing_in {
             for (var below = wanted - 1; below >= max(wanted - FALLBACK_LEVELS, 0); below--) {
                 let stand_in = locate(below, d, at.uv, &fallback_looked);
                 if stand_in.layer >= 0 {
@@ -372,11 +413,16 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
             }
         }
         let fraction = zoom - f32(level);
-        let blends = !fallback && relief.march.w > 0.5 && level > 0 && fraction < BLEND_LEVELS;
-        let weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0), blends);
-        var finer = !fallback && safe && level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
-        let coarser = !fallback && level > 0 && ((safe && fraction < LEVEL_EDGE) || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + select(0.0, LEVEL_EDGE, safe)));
-        var clearance = margin + FALLBACK_CLEARANCE_M * to_world * f32(wanted - level);
+        // Heights still growing in blend with the next coarser level's, as those in the
+        // level's own band do (a stand-in is past its band: `fraction` is over 1). That
+        // one counts as grown: the finest two often come together, and waiting for them
+        // left every picture of those moments to the CPU.
+        let growing = !fallback && own.grown < 1.0;
+        let blends = !fallback && relief.march.w > 0.5 && level > 0 && (fraction < BLEND_LEVELS || growing);
+        let weight = select(1.0, clamp(fraction / BLEND_LEVELS, 0.0, 1.0) * own.grown, blends);
+        var finer = !fallback && !standing_in && safe && level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
+        let coarser = !fallback && level > 0 && (growing || (safe && fraction < LEVEL_EDGE) || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + select(0.0, LEVEL_EDGE, safe)));
+        var clearance = margin + select(0.0, FALLBACK_CLEARANCE_M * to_world * f32(wanted - level), fallback);
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
         var nudge = exit_nudge(level, d, t, texels, speed);
@@ -390,13 +436,16 @@ fn walk(rel: vec3<f32>, dir: vec3<f32>, start: f32, end: f32, angle: f32, safe: 
         let texel_world = 2.0 * PI * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / texels;
         let tangent = sqrt(max(1.0 - at.latitude_cosine * at.latitude_cosine, 0.0)) / max(at.latitude_cosine, MIN_LATITUDE_COSINE);
         let longest = sqrt(2.0 / (texel_world * (1.0 + tangent))) / speed;
-        var coarse_at = Place(-1, vec2<f32>(0.0));
-        var fine_at = Place(-1, vec2<f32>(0.0));
+        var coarse_at = NO_PLACE;
+        var fine_at = NO_PLACE;
         if coarser { coarse_at = locate(level - 1, d, at.uv, &coarse_looked); }
         if finer {
             fine_at = locate(level + 1, d, at.uv, &fine_looked);
-            // The finer level not held yet: the same stand-in, over the open air only.
-            if fine_at.layer < 0 {
+            // None there: this level stands in for it. Not held yet: the same, over the
+            // open air only.
+            if fine_at.coarser > 0 {
+                finer = false;
+            } else if fine_at.layer < 0 {
                 finer = false;
                 clearance += FALLBACK_CLEARANCE_M * to_world;
                 fallback = true;
@@ -633,15 +682,21 @@ fn hit_slope(dir: vec3<f32>, t: f32) -> vec2<f32> {
     if abs(p.z) / length(p) > MERCATOR_MAX_SINE { return vec2<f32>(NO_SLOPE); }
     let at = spot(p, dir);
     let zoom = log2(2.0 * PI * EARTH_RADIUS_M * max(at.latitude_cosine, MIN_LATITUDE_COSINE) / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
-    let level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
+    var level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
     if level >= COARSE_COORDINATE_LEVEL && !is_near(level, d) { return vec2<f32>(NO_SLOPE); }
-    var looked = Looked(vec3<u32>(0xffffffffu), -1);
-    let own = locate(level, d, at.uv, &looked);
+    var looked = NOT_LOOKED;
+    standing_in = false;
+    var own = locate(level, d, at.uv, &looked);
+    if own.coarser > 0 {
+        standing_in = true;
+        level -= own.coarser;
+        own = locate(level, d, at.uv, &looked);
+    }
     if own.layer < 0 { return vec2<f32>(NO_SLOPE); }
     var slope = slope_of(own, level, at.latitude_cosine);
-    let toward = clamp(zoom - f32(level), 0.0, 1.0);
+    let toward = clamp(zoom - f32(level), 0.0, 1.0) * own.grown;
     if toward < 1.0 && relief.march.w > 0.5 && level > 0 {
-        var coarse_looked = Looked(vec3<u32>(0xffffffffu), -1);
+        var coarse_looked = NOT_LOOKED;
         let coarse = locate(level - 1, d, at.uv, &coarse_looked);
         if coarse.layer < 0 { return vec2<f32>(NO_SLOPE); }
         let before = slope_of(coarse, level - 1, at.latitude_cosine);
@@ -686,11 +741,14 @@ fn corner_top(key: vec3<u32>, at: Place, offset: vec2<f32>, mip: i32) -> f32 {
         let x = ((i32(key.y) + i32(shift.x)) % n + n) % n;
         let y = i32(key.z) + i32(shift.y);
         if y < 0 || y >= n { return UNCLEARED; }
-        layer = layer_of(key.x, u32(x), u32(y));
+        let entry = entry_of(key.x, u32(x), u32(y));
+        // Growing in, it may still stand as high as the coarser level.
+        if entry.grown < 1.0 { return UNCLEARED; }
+        layer = entry.layer;
         if layer >= 0 && read_tiles[layer] == 0u { read_tiles[layer] = 1u; }
     }
     if layer < 0 { return UNCLEARED; }
-    return block_top(Place(layer, corner - shift * DEM_TEXELS), mip);
+    return block_top(Place(layer, corner - shift * DEM_TEXELS, 0, 1.0), mip);
 }
 // The highest top (metres) of mip `mip` (blocks `size` texels wide) over the blocks a
 // cone sweeps: from `at`, `path` texels on, `radius` texels around (at most three
@@ -698,7 +756,7 @@ fn corner_top(key: vec3<u32>, at: Place, offset: vec2<f32>, mip: i32) -> f32 {
 fn swept_top(key: vec3<u32>, at: Place, path: vec2<f32>, radius: f32, size: f32, mip: i32) -> f32 {
     let low = floor((min(at.at, at.at + path) - vec2<f32>(radius)) / size);
     let high = floor((max(at.at, at.at + path) + vec2<f32>(radius)) / size);
-    let origin = Place(at.layer, vec2<f32>(0.0));
+    let origin = Place(at.layer, vec2<f32>(0.0), 0, 1.0);
     var top = 0.0;
     for (var y = low.y; y <= high.y; y += 1.0) {
         for (var x = low.x; x <= high.x; x += 1.0) {
@@ -718,7 +776,7 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
     let margin = relief.march.z;
     var t = start;
     var next_mip = TOP_MIP;
-    var own_looked = Looked(vec3<u32>(0xffffffffu), -1);
+    var own_looked = NOT_LOOKED;
     var coarse_looked = own_looked;
     var fine_looked = own_looked;
     for (var step = 0u; step < relief.raster.w; step++) {
@@ -729,11 +787,19 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
         let at = spot(p, dir);
         if at.past_limit || at.latitude_cosine < MIN_LATITUDE_COSINE { return t; }
         let zoom = log2(2.0 * PI * EARTH_RADIUS_M * at.latitude_cosine / (DEM_TEXELS * max(t * EARTH_RADIUS_M * relief.march.y, 0.01) * PIXELS_PER_TEXEL));
-        let level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
+        var level = clamp(i32(floor(zoom)), 0, i32(relief.near.z));
         if level >= COARSE_COORDINATE_LEVEL && !is_near(level, d) { return t; }
+        standing_in = false;
+        var own = locate(level, d, at.uv, &own_looked);
+        // As `walk`: the finest tile there is for levels there are none of.
+        standing_in = own.coarser > 0;
+        if standing_in {
+            level -= own.coarser;
+            own = locate(level, d, at.uv, &own_looked);
+        }
         let fraction = zoom - f32(level);
-        let finer = level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
-        let coarser = level > 0 && (fraction < LEVEL_EDGE || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + LEVEL_EDGE));
+        var finer = !standing_in && level < i32(relief.near.z) && fraction > 1.0 - LEVEL_EDGE;
+        let coarser = level > 0 && (own.grown < 1.0 || fraction < LEVEL_EDGE || (relief.march.w > 0.5 && fraction < BLEND_LEVELS + LEVEL_EDGE));
         let texels = DEM_TEXELS * exp2(f32(level));
         let speed = max(length(at.rate) * texels, 1e-12);
         var nudge = exit_nudge(level, d, t, texels, speed);
@@ -743,11 +809,13 @@ fn cone_walk(dir: vec3<f32>, start: f32, end: f32, spread: f32) -> f32 {
         let tangent = sqrt(max(1.0 - at.latitude_cosine * at.latitude_cosine, 0.0)) / at.latitude_cosine;
         let longest = sqrt(2.0 / (texel_world * (1.0 + tangent))) / speed;
         let sine = sqrt(max(1.0 - at.latitude_cosine * at.latitude_cosine, 0.0));
-        let own = locate(level, d, at.uv, &own_looked);
-        var coarse_at = Place(-1, vec2<f32>(0.0));
-        var fine_at = Place(-1, vec2<f32>(0.0));
+        var coarse_at = NO_PLACE;
+        var fine_at = NO_PLACE;
         if coarser { coarse_at = locate(level - 1, d, at.uv, &coarse_looked); }
-        if finer { fine_at = locate(level + 1, d, at.uv, &fine_looked); }
+        if finer {
+            fine_at = locate(level + 1, d, at.uv, &fine_looked);
+            finer = fine_at.coarser == 0;
+        }
         if own.layer < 0 || (coarser && coarse_at.layer < 0) || (finer && fine_at.layer < 0) { return t; }
         let radius = spread * t;
         var moved = false;

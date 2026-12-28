@@ -970,7 +970,13 @@ pub(super) fn supported_zoom(request: &RenderRequest) -> Option<u8> {
     if eye_km <= 0.0 {
         return None;
     }
-    // No ground lies nearer than the eye's height.
+    // Relief may stand right under an eye kilometres over the sea (a view 120 m over
+    // ground at 2,500 m was refused for its fine imagery, 28 Dec 2026).
+    if request.cfg.terrain.is_some() {
+        let max_zoom = request.cfg.provider.max_zoom();
+        return (max_zoom <= MAX_TRACKED_ZOOM).then_some(max_zoom);
+    }
+    // Without it no ground lies nearer than the eye's height.
     let pa = 2.0 * request.basis.half_tan() / f64::from(lod_height(request));
     let max_lod = ((2.0 * std::f64::consts::PI * EARTH_RADIUS_M)
         / (tuning::TILE_SIZE_PX * eye_km * globecraft_core::METERS_PER_KM * pa))

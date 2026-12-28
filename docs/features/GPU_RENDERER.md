@@ -47,7 +47,14 @@ held yet (round a camera that moved into new tiles) is stood in for by the fines
 level up to six coarser, as the CPU's march does, but over the open air only and
 250 m higher for each level: with the near camera's level-15 tile missing the walk
 gave up on four of five rays of a tilted view and the CPU drew 14 of 15 frames of a
-turn; with the stand-in it gives up on under 5 % (2026-11-24). The walk
+turn; with the stand-in it gives up on under 5 % (2026-11-24). Where there is no tile of
+a level, now or ever (most of the Earth ends at level 12 to 14), the finest one there is
+stands in for it down to the ground, as on the CPU: the CPU's frames and the walk tell
+which tiles are missing (`relief::Heights`), the walk marks those it went over so the
+frame asks for them, and those round the camera are looked up ahead. Tiles still growing
+in blend with the next coarser level. Until 2026-12-28 every ray gave up at a camera low
+over such ground and the CPU drew the frame: on a flight 1 km over the Alps the GPU drew
+44 % of the frames, now 99 %. The walk
 runs in five passes: first a cone for each 8×8 block of pixels walks the maxima as
 wide as the block's rays (the GPU's form of the CPU's `terrain::beam`), and the
 block's rays start their own walks where it ended; then the view's rays; then the

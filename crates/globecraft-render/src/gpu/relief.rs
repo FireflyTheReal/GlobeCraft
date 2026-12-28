@@ -20,7 +20,7 @@
 use super::*;
 use crate::terrain;
 use globecraft_core::EARTH_RADIUS_M;
-use globecraft_data::tiles::{Elevation, Lookup, Provider, unkey};
+use globecraft_data::tiles::{Elevation, Lookup, Provider, make_key, unkey};
 
 /// Texels per side of a tile's finest maxima (blocks of two of its 512 texels).
 const TOPS_EDGE: u32 = 256;
@@ -28,7 +28,15 @@ const TOPS_EDGE: u32 = 256;
 const TOPS_MIPS: u32 = 9;
 /// Tiles held at most (about 110 MiB with their heights).
 const MAX_TOPS_LAYERS: u32 = 128;
-const TABLE_SIZE: usize = 512;
+const TABLE_SIZE: usize = 4096;
+/// Most missing tiles told to a walk: with the layers, half the table.
+const MAX_MISSING: usize = TABLE_SIZE / 2 - MAX_TOPS_LAYERS as usize;
+/// The walk's flags for what it read: one per layer, then one per missing tile.
+const READ_FLAGS: usize = MAX_TOPS_LAYERS as usize + MAX_MISSING;
+/// A table entry's bits for the layer (`MAX_TOPS_LAYERS`); above them how many levels
+/// coarser a missing tile's stand-in lies (8 bits), then how far a tile has grown in, in
+/// 65,535ths, or a missing one's number.
+const LAYER_BITS: u32 = 8;
 /// Steps per ray, as the CPU's (`MAX_MARCH_STEPS`): open air and valleys take a few
 /// dozen, grazing rays over the last texels more.
 const MAX_STEPS: u32 = 512;
@@ -133,9 +141,11 @@ pub(crate) struct Walked {
     /// known), then whether the CPU may take that ground as its own (1; -1: the walk
     /// gave up on that ray without an answer).
     pub(crate) pixels: Vec<f32>,
-    /// The tiles the walk read: they stay held for the next frame, though the CPU,
-    /// spared the march, no longer reads them itself.
+    /// The tiles the walk read, and the missing ones they stood in for: they stay known
+    /// for the next frame, though the CPU, spared the march, no longer looks for them.
     pub(super) read: Vec<TileKey>,
+    /// Those of `read` that are missing: the frame asks for them, as the CPU would.
+    pub(super) lacking: Vec<TileKey>,
     /// How many tiles this walk uploaded first.
     pub(super) uploads: usize,
     /// The view's walk was the last one's: only the sun's was walked again.
@@ -358,6 +368,8 @@ fn source() -> String {
         source = source.replace(&format!("__{name}__"), &format!("{:?}", value as f32));
     }
     let source = source.replace("__MAX_ZOOM__", &terrain::DEM_MAX_ZOOM.to_string());
+    let source = source.replace("__LAYER_BITS__", &LAYER_BITS.to_string());
+    let source = source.replace("__MISSING_FLAGS__", &MAX_TOPS_LAYERS.to_string());
     let source = source.replace("__BAND_UNIT__", &format!("{}u", super::BAND_UNIT));
     #[cfg(test)]
     let source = SHADER_PATCH
@@ -514,7 +526,7 @@ impl ReliefMarch {
             staging: overview::buffer(
                 device,
                 "GlobeCraft relief readback",
-                16 + layers as usize * 4,
+                16 + READ_FLAGS * 4,
                 wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             ),
             tops,
@@ -526,7 +538,7 @@ impl ReliefMarch {
             read: overview::buffer(
                 device,
                 "GlobeCraft relief tiles read",
-                layers as usize * 4,
+                READ_FLAGS * 4,
                 storage | wgpu::BufferUsages::COPY_SRC,
             ),
             scales: overview::buffer(
@@ -553,14 +565,30 @@ impl ReliefMarch {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         request: &RenderRequest,
-        tiles: &[(TileKey, Arc<Tile>)],
+        heights: &Heights,
     ) -> Result<Walked, String> {
         let Some(relief) = request.cfg.terrain else {
             return Err("No relief in this view".into());
         };
-        let (slots, uploads) = self.hold(queue, tiles);
+        let (mut slots, uploads) = self.hold(queue, &heights.tiles);
+        // The tiles there are none of, with the layer of what stands in for each.
+        let layers_held: std::collections::HashMap<_, _> = slots.iter().copied().collect();
+        for (key, code) in &mut slots {
+            let grown = heights.growing.get(key).filter(|_| relief.smooth());
+            *code |= grown.map_or(u32::from(u16::MAX), |&grown| u32::from(grown)) << 16;
+        }
+        slots.extend(
+            (0u32..)
+                .zip(&heights.missing)
+                .filter_map(|(number, &(key, stand_in))| {
+                    let coarser = u32::from(unkey(key).1 - unkey(stand_in).1);
+                    Some((
+                        key,
+                        layers_held.get(&stand_in)? | coarser << LAYER_BITS | number << 16,
+                    ))
+                }),
+        );
         let count = request.width * request.height;
-        let layers = self.slots.len();
         // The pixels' planes, then the cones' starts.
         let cones = request.width.div_ceil(CONE_SIDE) * request.height.div_ceil(CONE_SIDE);
         let output_bytes = count * PLANE_BYTES + cones * 4;
@@ -571,7 +599,7 @@ impl ReliefMarch {
             self.output =
                 overview::buffer(device, "GlobeCraft relief starts", output_bytes, storage);
         }
-        let read_bytes = count * READ_BYTES + layers * 4;
+        let read_bytes = count * READ_BYTES + READ_FLAGS * 4;
         if read_bytes as u64 > self.staging.size() {
             self.staging = overview::buffer(
                 device,
@@ -661,7 +689,7 @@ impl ReliefMarch {
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&view));
         queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
         if !kept_view {
-            queue.write_buffer(&self.read, 0, &vec![0; layers * 4]);
+            queue.write_buffer(&self.read, 0, &[0; READ_FLAGS * 4]);
         }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("GlobeCraft relief march"),
@@ -787,14 +815,14 @@ impl ReliefMarch {
             0,
             &self.staging,
             (count * READ_BYTES) as u64,
-            (layers * 4) as u64,
+            (READ_FLAGS * 4) as u64,
         );
         #[cfg(test)]
         let submitted = std::time::Instant::now();
         queue.submit(Some(encoder.finish()));
         let slice = self
             .staging
-            .slice(..(count * READ_BYTES + layers * 4) as u64);
+            .slice(..(count * READ_BYTES + READ_FLAGS * 4) as u64);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
@@ -823,14 +851,25 @@ impl ReliefMarch {
             waited,
             copying.elapsed(),
         );
-        let read = slots
-            .iter()
-            .filter(|(_, layer)| read[*layer as usize] != 0)
+        let coarser = |code: u32| (code >> LAYER_BITS) & 0xff;
+        let read: Vec<_> = (slots.iter())
+            .filter(|(_, code)| {
+                let flag = match coarser(*code) {
+                    0 => code & ((1 << LAYER_BITS) - 1),
+                    _ => MAX_TOPS_LAYERS + (code >> 16),
+                };
+                read[flag as usize] != 0
+            })
+            .collect();
+        let lacking = (read.iter())
+            .filter(|(_, code)| coarser(*code) > 0)
             .map(|(key, _)| *key)
             .collect();
+        let read = read.into_iter().map(|(key, _)| *key).collect();
         Ok(Walked {
             pixels,
             read,
+            lacking,
             uploads,
             kept_view,
             #[cfg(test)]
@@ -838,7 +877,7 @@ impl ReliefMarch {
         })
     }
 
-    /// Holds `tiles` (fully grown ones, as many as fit, coarse first), keeping those
+    /// Holds `tiles` (as many as fit, coarse first), keeping those
     /// already held and uploading at most `MAX_UPLOADS_PER_FRAME` more; where each
     /// sits.
     fn hold(
@@ -1296,8 +1335,8 @@ pub(super) fn untrusted_share(pixels: &[f32]) -> f32 {
     untrusted as f32 / count.max(1) as f32
 }
 
-/// The elevation tiles to hold for the next frame: the ones the CPU's frame held
-/// (`cpu`) and the ones the walk read (`read`).
+/// The elevation tiles for the next frame: the ones the CPU's frame looked for (`cpu`:
+/// held, or found missing) and the ones the walk read (`read`).
 pub(super) fn next_tiles(mut cpu: Vec<TileKey>, read: &[TileKey]) -> Vec<TileKey> {
     cpu.extend_from_slice(read);
     cpu.sort_unstable();
@@ -1305,20 +1344,88 @@ pub(super) fn next_tiles(mut cpu: Vec<TileKey>, read: &[TileKey]) -> Vec<TileKey
     cpu
 }
 
-/// The elevation tiles among `keys` that are loaded and fully grown, as `lookup` has
-/// them.
+/// The elevation tiles round the camera, of every level the walk may want there: a camera
+/// that moved on onto one it had not heard of left the whole picture to the CPU.
+pub(super) fn camera_tiles(request: &RenderRequest) -> Vec<TileKey> {
+    const FROM_LEVEL: i32 = 12;
+    let Some(relief) = request.cfg.terrain else {
+        return Vec::new();
+    };
+    let camera = request.basis.c;
+    let q = request.basis.model.geometry().inverse_axes_squared();
+    let texel = near_texels(camera, q, (camera * q).y.atan2((camera * q).x), NEAR_SIDE);
+    let release = globecraft_data::tiles::worlds::elevation_release();
+    (FROM_LEVEL..=relief.finest())
+        .flat_map(|level| {
+            let n = 1i64 << level;
+            let at = (texel / NEAR_SIDE * n as f64).floor();
+            (0..9).filter_map(move |i| {
+                let x = (at.x as i64 + i % 3 - 1).rem_euclid(n);
+                let y = at.y as i64 + i / 3 - 1;
+                let key = make_key(
+                    Provider::TerrainDem,
+                    level as u8,
+                    x as u32,
+                    y as u32,
+                    release,
+                );
+                (0..n).contains(&y).then_some(key)
+            })
+        })
+        .collect()
+}
+
+/// The elevation tiles for a walk.
+pub(super) struct Heights {
+    /// Those loaded.
+    pub(super) tiles: Vec<(TileKey, Arc<Tile>)>,
+    /// Those of them still growing in (`Tile::grown`), in 65,535ths: the walk blends them
+    /// with the next coarser one, as the CPU does.
+    growing: std::collections::HashMap<TileKey, u16>,
+    /// Those there are none of, now or ever (most of the Earth ends at level 12 to 14),
+    /// each with the finest one there is over it, which the CPU reads in its place.
+    missing: Vec<(TileKey, TileKey)>,
+}
+
+/// What `lookup` has of the elevation tiles `keys`.
 pub(super) fn grown_tiles(
     keys: &[TileKey],
     lookup: impl Fn(TileKey) -> Lookup,
     now: std::time::Instant,
-) -> Vec<(TileKey, Arc<Tile>)> {
-    keys.iter()
-        .filter(|key| unkey(**key).0 == Provider::TerrainDem)
-        .filter_map(|&key| match lookup(key) {
-            Lookup::Ready(tile) if tile.grown(now) >= 1.0 => Some((key, tile)),
-            _ => None,
-        })
-        .collect()
+) -> Heights {
+    let mut tiles = std::collections::HashMap::new();
+    let mut missing = Vec::new();
+    let mut growing = std::collections::HashMap::new();
+    for &key in keys {
+        let (provider, z, x, y, release) = unkey(key);
+        if provider != Provider::TerrainDem {
+            continue;
+        }
+        // The finest one there is: the tile itself, or the first over it.
+        let found = (0..=z).find_map(|up| {
+            let key = make_key(provider, z - up, x >> up, y >> up, release);
+            match lookup(key) {
+                Lookup::Ready(tile) if tile.elevation().is_some() => Some((key, tile)),
+                _ => None,
+            }
+        });
+        let Some((there, tile)) = found else {
+            continue;
+        };
+        let grown = tile.grown(now);
+        tiles.insert(there, tile);
+        if grown < 1.0 {
+            growing.insert(there, (grown * f32::from(u16::MAX)) as u16);
+        }
+        if there != key && missing.len() < MAX_MISSING {
+            missing.push((key, there));
+        }
+    }
+    Heights {
+        tiles: tiles.into_iter().collect(),
+        growing,
+        missing,
+    }
 }
 
 #[cfg(test)]
