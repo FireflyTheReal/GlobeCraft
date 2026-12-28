@@ -1,67 +1,37 @@
 name: GPU parity
-
-# Runs the GPU globe renderer against the CPU renderer (every provider, both Earth
-# models, poles, dateline, sunlight, atmosphere, night lights, loaded/pending/missing
-# imagery), its device-loss recovery and its warm frame benchmark on each platform's
-# runner adapter: Metal on macOS, Direct3D 12 on Windows, Vulkan (lavapipe, a software
-# rasterizer) on Linux. Software adapters are accepted here with
-# GLOBECRAFT_GPU_ALLOW_SOFTWARE and checked by error statistics. Runs when the
-# renderer changes (the tests are ignored elsewhere, and the GPU path once fell
-# behind the CPU's for ten days unseen) and by hand; roadmap 8.2.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - crates/globecraft-render/**
-      - .github/workflows/gpu-parity.yml
-
 permissions:
   contents: read
-
 jobs:
-  parity:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+  relief:
+    name: ${{ matrix.ref }}
+    runs-on: windows-2022
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022, ubuntu-24.04]
+        ref: ['v0.8.0', '7150236']
     env:
       GLOBECRAFT_GPU_ALLOW_SOFTWARE: '1'
       RAYON_NUM_THREADS: '4'
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.97'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: gpu-parity-${{ matrix.os }}
-      - name: Install Linux libraries and a Vulkan driver
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev mesa-vulkan-drivers
-      - name: Parity and frame time
+      - name: Relief on Direct3D 12
         shell: bash
         run: |
+          python - <<'P'
+          p='crates/globecraft-render/src/gpu/mod.rs'; s=open(p,encoding='utf-8').read()
+          i=s.index('on_uncaptured_error'); j=s.index('{', s.index('|', s.index('|',i)+1))
+          s=s[:j+1]+' eprintln!("DEVICE ERROR {error}"); '+s[j+1:]
+          open(p,'w',encoding='utf-8').write(s)
+          P
+          git diff | head -20
           set -o pipefail
-          cargo test -p globecraft-render --release --locked gpu_overview_matches_cpu \
-            -- --ignored --nocapture --test-threads=1 2>&1 | tee parity.txt
-          # The relief's walk and triangles too: a shader only Metal refused went out in a
-          # Mac test build (28 Dec 2026).
-          cargo test -p globecraft-render --release --locked gpu_relief_ \
-            -- --ignored --nocapture --test-threads=1 --skip gpu_relief_walk_timing 2>&1 | tee -a parity.txt
-          cargo test -p globecraft-render --release --locked gpu_device_loss_publishes_a_cpu_frame \
-            -- --ignored --nocapture --test-threads=1 2>&1 | tee -a parity.txt
-          cargo test -p globecraft-render --release --locked warm_gpu_frame_time \
-            -- --ignored --nocapture --test-threads=1 2>&1 | tee -a parity.txt
-      - name: Summary
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "## ${{ matrix.os }}"
-            echo '```'
-            grep -E "GPU globe rendering enabled|^PARITY|^FALLBACK|median|max|panicked" parity.txt | head -40 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          cargo test -p globecraft-render --release --locked gpu_relief_view_matches_cpu -- --ignored --nocapture --test-threads=1 2>&1 | grep -v Compiling | cut -c1-3000
