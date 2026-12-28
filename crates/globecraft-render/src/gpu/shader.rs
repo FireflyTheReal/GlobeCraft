@@ -41,6 +41,8 @@ pub(super) fn source() -> String {
         ("MAP_ZOOM", usize::from(super::overview::MAX_TRACKED_ZOOM)),
         ("FAR_COLS", crate::terrain::far::FAR_COLS),
         ("FAR_ROWS", crate::terrain::far::FAR_ROWS),
+        ("RIDGE_DIRECTIONS", crate::sun_ridge::DIRECTIONS),
+        ("RIDGE_ROWS", crate::sun_ridge::DIRECTIONS.div_ceil(4)),
         (
             "GLOBAL_MAX_LEVEL",
             usize::from(super::overview::GLOBAL_MAX_LEVEL),
@@ -64,6 +66,14 @@ pub(super) fn source() -> String {
         ("GLINT_SHININESS", crate::sun::GLINT_SHININESS),
         ("GLINT_MIN_HIGHLIGHT", crate::sun::GLINT_MIN_HIGHLIGHT),
         ("GLINT_SUNSET_COSINE", crate::sun::GLINT_SUNSET_COSINE),
+        (
+            "RIDGE_HALF_WIDTH",
+            crate::sun_ridge::HALF_WIDTH_DEG.to_radians(),
+        ),
+        ("RIDGE_FORWARD", crate::sun_ridge::FORWARD),
+        ("RIDGE_COMES_IN", crate::sun_ridge::COMES_IN),
+        ("RIDGE_RAISED_FROM", crate::sun_ridge::RAISED.0),
+        ("RIDGE_RAISED_TO", crate::sun_ridge::RAISED.1),
         ("FAR_MIN_RUN_COSINE", crate::terrain::far::MIN_RUN_COSINE),
         ("AURORA_LOW_KM", crate::aurora::AURORA_LOW_KM),
         ("AURORA_HIGH_KM", crate::aurora::AURORA_HIGH_KM),

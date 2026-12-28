@@ -870,6 +870,8 @@ pub(crate) struct Frame {
     adapt: Vec4,
     /// The air between the camera and the ground, with the camera inside it and a sun.
     aerial: Option<std::sync::Arc<aerial::Aerial>>,
+    /// The skyline before the sun, when mountains stand there.
+    ridge: Option<crate::SunRidge>,
 }
 
 /// How far the eye has adapted to twilight (0: day, 1: fully) for a camera `height_km`
@@ -1023,7 +1025,13 @@ impl Frame {
             inside,
             adapt,
             aerial,
+            ridge: None,
         }
+    }
+
+    /// This air with the skyline before the sun.
+    pub(crate) fn behind_ridge(self, ridge: Option<crate::SunRidge>) -> Self {
+        Self { ridge, ..self }
     }
 
     /// The share of the air drawn over ground seen from space at this view angle (the
@@ -1127,6 +1135,15 @@ impl Frame {
         let (tables, r) = (self.tables, self.radius_km);
         let mu = direction.dot(self.up) as f32;
         let nu = self.phase(direction, mu);
+        let (r_d, mu_d, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
+        // Air in the shadow of a mountain shines as beside the sun, not toward it.
+        let nu = match &self.ridge {
+            Some(ridge) if nu > mu * self.sun_cosine => {
+                let lit = ridge.lit(direction.as_vec3(), mu);
+                crate::sun_ridge::dimmed(nu, mu * self.sun_cosine, lit)
+            }
+            _ => nu,
+        };
         // Low down, the air integrated along the ray (`aerial`), faded into the
         // tables' way higher up, where rays rarely skim the horizon.
         let aerial = (self.aerial.as_ref())
@@ -1134,7 +1151,6 @@ impl Frame {
         if let Some(((light, crossed), share)) = aerial
             && share >= 1.0
         {
-            let (r_d, _, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
             return Air {
                 scattered: tables.drawn(light * self.adapt),
                 transmitted: crossed,
@@ -1142,7 +1158,6 @@ impl Frame {
             };
         }
         let to_ground = meets_ground(r, mu);
-        let (r_d, mu_d, mu_s_d) = along(r, mu, self.sun_cosine, nu, distance_km, tables.top);
         // Light passes the same either way: a ray going down is measured upward.
         let (whole, rest) = if to_ground {
             (
@@ -1201,6 +1216,7 @@ pub(crate) struct InsideAir<'a> {
     pub(crate) aerial: Option<&'a std::sync::Arc<aerial::Aerial>>,
     /// `Frame::aerial_share`.
     pub(crate) aerial_share: f32,
+    pub(crate) ridge: Option<crate::SunRidge>,
 }
 
 #[cfg(feature = "gpu")]
@@ -1218,6 +1234,7 @@ impl Frame {
             adapt: self.adapt,
             aerial: self.aerial.as_ref(),
             aerial_share: self.aerial_share(),
+            ridge: self.ridge,
         })
     }
 }

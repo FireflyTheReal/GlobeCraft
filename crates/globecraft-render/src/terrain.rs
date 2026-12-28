@@ -184,7 +184,6 @@ pub const SEAFLOOR_DEPTH_M: f64 = 11_000.0;
 
 impl TerrainCfg {
     /// The exaggeration the heights stand at (after `fade`).
-    #[cfg(feature = "gpu")]
     pub(crate) fn exaggeration(self) -> f64 {
         self.exaggeration
     }
