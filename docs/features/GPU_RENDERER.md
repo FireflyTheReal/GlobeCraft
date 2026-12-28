@@ -149,6 +149,12 @@ driver for the native UI.
 The GPU tile atlas has a separate **128 MiB maximum** (512 RGBA 256×256 layers),
 reduced to the adapter's supported array-layer limit. The atlas follows keys actually
 sampled by the current view, with optional global zooms 0–3 taking leftover space.
+Since 28 December 2026 tiles of earlier frames stay on the device while there is room, the
+last looked up first (`keep_resident`), and a frame that is drawn again for a tile the atlas
+lacked is not repaired by the CPU first: on a GTX 1050 Ti more than half of the small moving
+frames were drawn twice. Turning over the Alps (software Vulkan): 28 % of the small frames
+drawn twice before, 9–12 % after; 42 % and 6–14 % of the sharp ones.
+
 When a view needs ready tiles not yet resident, it uploads them and rerenders
 before publication, with at most two bounded passes; unchanged decoded objects reuse
 their texture slots. Provider/release keys remain distinct. Slots hold weak CPU

@@ -156,6 +156,7 @@ fn gpu_overview_matches_cpu() {
                             atlas: &gpu.view,
                             means: &gpu.means,
                             walk: None,
+                            again: &|_| false,
                         },
                         &request,
                         &slots,
@@ -316,6 +317,7 @@ fn gpu_far_lidar_view_matches_cpu() {
                     atlas: &gpu.view,
                     means: &gpu.means,
                     walk: None,
+                    again: &|_| false,
                 },
                 &request,
                 &slots,
@@ -1017,6 +1019,7 @@ fn gpu_close_overview_matches_cpu() {
                             atlas: &gpu.view,
                             means: &gpu.means,
                             walk: None,
+                            again: &|_| false,
                         },
                         &request,
                         &slots,
@@ -1214,6 +1217,7 @@ fn gpu_relief_view_matches_cpu() {
                         atlas: &gpu.view,
                         means: &gpu.means,
                         walk: Some((march.output(), &planes)),
+                        again: &|_| false,
                     },
                     &request,
                     &slots,
@@ -1681,6 +1685,7 @@ fn gpu_relief_close_over_levels_that_are_not_there() {
                         atlas: &gpu.view,
                         means: &gpu.means,
                         walk: Some((march.output(), &planes)),
+                        again: &|_| false,
                     },
                     &request,
                     &slots,
@@ -2096,6 +2101,7 @@ fn gpu_close_flat_relief_matches_cpu() {
                     atlas: &gpu.view,
                     means: &gpu.means,
                     walk: Some((march.output(), &planes)),
+                    again: &|_| false,
                 },
                 &request,
                 &slots,
@@ -2227,4 +2233,20 @@ fn gpu_relief_view_in_bands_matches_cpu() {
     gpu_overview_matches_cpu();
     super::draw_in_bands(false);
     assert!(super::bands(300).is_none());
+}
+
+/// The tiles of a view's last frames stay on the device while it moves (its small
+/// frames look up coarser ones than the sharp frame): the view's own first, then the
+/// last looked up, then the globe's coarse ones, never more than there are layers.
+#[test]
+fn tiles_looked_up_last_stay_on_the_device() {
+    let key = |x: u32| globecraft_data::tiles::make_key(Provider::Satellite, 5, x, 0, 0);
+    let mut kept = std::collections::HashSet::from([key(1), key(2)]);
+    let resident = [key(2), key(3), key(4), key(5)];
+    keep_resident(&mut kept, resident.iter().copied(), 4);
+    assert_eq!(kept, [key(1), key(2), key(3), key(4)].into());
+    keep_resident(&mut kept, [key(9)].into_iter(), 4);
+    assert_eq!(kept.len(), 4, "no room left");
+    keep_resident(&mut kept, [key(9)].into_iter(), 5);
+    assert!(kept.contains(&key(9)));
 }

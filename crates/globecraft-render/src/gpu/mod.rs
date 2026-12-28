@@ -88,6 +88,8 @@ const EARLY_TIMEOUT_PAUSE: std::time::Duration = std::time::Duration::from_milli
 struct Slot {
     key: TileKey,
     source: Weak<Tile>,
+    /// The last frame that looked it up (`GpuRenderer::frame`).
+    used: u64,
 }
 pub(crate) struct GpuRenderer {
     device: wgpu::Device,
@@ -99,6 +101,8 @@ pub(crate) struct GpuRenderer {
     means: wgpu::Buffer,
     slots: Vec<Option<Slot>>,
     preferred: Vec<TileKey>,
+    /// Frames drawn, for the slots' age.
+    frame: u64,
     failure: Arc<Mutex<Option<String>>>,
     /// Whether the adapter is a software rasterizer (allowed only on request).
     #[cfg_attr(not(test), allow(dead_code))]
@@ -311,6 +315,7 @@ impl GpuRenderer {
             means,
             slots: (0..layers).map(|_| None).collect(),
             preferred: Vec::new(),
+            frame: 0,
             failure,
             software: adapter.get_info().device_type == wgpu::DeviceType::Cpu,
             adapter: format!(
@@ -473,6 +478,7 @@ impl GpuRenderer {
                     atlas: &self.view,
                     means: &self.means,
                     walk: None,
+                    again: &|_| false,
                 },
                 &request,
                 &slots,
@@ -582,6 +588,7 @@ impl GpuRenderer {
             *slot = Some(Slot {
                 key: *key,
                 source: Arc::downgrade(tile),
+                used: self.frame,
             });
         }
         map.retain(|key, _| wanted.contains(key));
@@ -646,7 +653,22 @@ impl GpuRenderer {
             .chain(lights)
             .filter(|(key, _)| globecraft_data::tiles::unkey(*key).1 <= max_zoom)
             .collect();
-        let ready: HashMap<_, _> = tiles.iter().map(|(key, _)| (*key, ())).collect();
+        let ready: HashMap<_, _> = tiles.iter().map(|(key, tile)| (*key, tile)).collect();
+        self.frame += 1;
+        // The tiles still on the device, the last looked up first: a moving view goes
+        // back and forth between its small frames' coarse tiles and the sharp one's.
+        let mut resident: Vec<_> = self
+            .slots
+            .iter()
+            .flatten()
+            .filter(|slot| {
+                let held = slot.source.upgrade();
+                let now = ready.get(&slot.key);
+                held.is_some_and(|held| now.is_some_and(|now| Arc::ptr_eq(&held, now)))
+            })
+            .map(|slot| (std::cmp::Reverse(slot.used), slot.key))
+            .collect();
+        resident.sort_unstable();
         let mut selected: std::collections::HashSet<_> = self
             .preferred
             .iter()
@@ -663,16 +685,20 @@ impl GpuRenderer {
                     false,
                 ));
             }
+            keep_resident(
+                &mut selected,
+                resident.iter().map(|(_, key)| *key),
+                self.slots.len(),
+            );
             // Coarse global imagery is cheap and avoids a cold opposite hemisphere.
             // Current-view tiles always take precedence over this optional set.
-            for (key, _) in &tiles {
-                if selected.len() >= self.slots.len() {
-                    break;
-                }
-                if globecraft_data::tiles::unkey(*key).1 <= GLOBAL_RESIDENT_ZOOM {
-                    selected.insert(*key);
-                }
-            }
+            let coarse =
+                |key: &TileKey| globecraft_data::tiles::unkey(*key).1 <= GLOBAL_RESIDENT_ZOOM;
+            keep_resident(
+                &mut selected,
+                tiles.iter().map(|(key, _)| *key).filter(coarse),
+                self.slots.len(),
+            );
             let referenced: Vec<_> = tiles
                 .iter()
                 .filter(|(key, _)| selected.contains(key))
@@ -690,6 +716,10 @@ impl GpuRenderer {
                     atlas: &self.view,
                     means: &self.means,
                     walk: walked.map(|(planes, march)| (march.output(), planes)),
+                    again: &|sampled| {
+                        let missing = |key| ready.contains_key(key) && !slots.contains_key(key);
+                        sampled.iter().any(missing)
+                    },
                 },
                 request,
                 &slots,
@@ -708,15 +738,19 @@ impl GpuRenderer {
             {
                 return Err((error, frame.view.pixels, true));
             }
+            for layer in frame.sampled.iter().filter_map(|key| slots.get(key)) {
+                if let Some(slot) = &mut self.slots[*layer as usize] {
+                    slot.used = self.frame;
+                }
+            }
             let wanted: std::collections::HashSet<_> = frame
                 .sampled
                 .iter()
                 .copied()
                 .filter(|key| ready.contains_key(key))
                 .collect();
-            let missing_ready = wanted.iter().any(|key| !slots.contains_key(key));
             self.preferred = frame.sampled;
-            if !missing_ready {
+            if !frame.again {
                 return Ok((frame.view, frame.relief_tiles));
             }
             buffer = frame.view.pixels;
@@ -730,6 +764,19 @@ impl GpuRenderer {
             selected = wanted;
         }
         unreachable!("nonzero bounded GPU residency passes")
+    }
+}
+/// Adds `more` to the tiles kept on the device, the first first, up to its `layers`.
+fn keep_resident(
+    kept: &mut std::collections::HashSet<TileKey>,
+    more: impl Iterator<Item = TileKey>,
+    layers: usize,
+) {
+    for key in more {
+        if kept.len() >= layers {
+            break;
+        }
+        kept.insert(key);
     }
 }
 /// Whether a GPU picture matches the CPU's within the bounds real imagery is held to;

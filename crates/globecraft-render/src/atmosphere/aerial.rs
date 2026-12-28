@@ -95,45 +95,58 @@ impl Aerial {
         let sun_across = (1.0 - sun_cosine * sun_cosine).max(0.0).sqrt();
         // Lit evenly every azimuth is the same: one is worked out and stands for all.
         let columns = if even { 1 } else { AZIMUTHS };
-        table.cells = (0..VIEWS * columns)
+        let step_of =
+            |slice: usize| (table.distance(slice) - table.distance(slice - 1)) / SUBSTEPS as f32;
+        table.cells = (0..VIEWS)
             .into_par_iter()
-            .flat_map_iter(|ray| {
-                let mu = table.view_cosine(ray / columns);
-                let azimuth = if even {
-                    0.0
-                } else {
-                    azimuth_of(ray % columns).cos()
-                };
-                let nu = mu * sun_cosine + (1.0 - mu * mu).max(0.0).sqrt() * sun_across * azimuth;
-                let (air_phase, haze_phase) = phases(nu);
-                let haze_phase = medium.dust.map_or(Vec3::splat(haze_phase), |dust| {
-                    Vec3::from(dust.map(|lobes| lobes.at(nu)))
-                });
-                let (mut light, mut crossed) = (Vec3::ZERO, Vec3::ONE);
-                let mut cells = Vec::with_capacity(DISTANCES);
-                cells.push((Vec4::ZERO, Vec4::ONE));
+            .flat_map_iter(|row| {
+                let mu = table.view_cosine(row);
+                // What the air is along the ray, whatever the sun's azimuth: worked out
+                // once for all columns (it was most of the table's time).
+                let mut steps = Vec::with_capacity((DISTANCES - 1) * SUBSTEPS);
+                let mut shares = Vec::with_capacity(DISTANCES);
+                let mut crossed = Vec3::ONE;
+                shares.push(Vec4::ONE);
                 for slice in 1..DISTANCES {
-                    let (from, to) = (table.distance(slice - 1), table.distance(slice));
-                    let step = (to - from) / SUBSTEPS as f32;
+                    let (from, step) = (table.distance(slice - 1), step_of(slice));
                     for sub in 0..SUBSTEPS {
                         let d = from + (sub as f32 + 0.5) * step;
-                        let (r_d, _, mu_s_d) = along(r, mu, sun_cosine, nu, d, tables.top);
+                        let (r_d, _, _) = along(r, mu, sun_cosine, 0.0, d, tables.top);
                         let (air, haze, ozone_density) = (medium.densities)(r_d - GROUND_KM);
                         let air_scattering = rayleigh * air;
                         let haze_scattering = haze_kept * haze;
                         let extinction = air_scattering + haze_taken * haze + ozone * ozone_density;
-                        let sun = tables.to_sun(r_d, mu_s_d).truncate();
-                        let multiple = tables.multiple(r_d, mu_s_d).truncate();
-                        let source = (air_scattering * air_phase + haze_scattering * haze_phase)
-                            * sun
-                            + (air_scattering + haze_scattering) * multiple;
                         // The step's light integrated exactly over its extinction.
                         let through = (-extinction * step).exp();
                         let kept = (Vec3::ONE - through) / extinction.max(Vec3::splat(1e-9));
-                        light += crossed * source * kept * medium.light;
+                        steps.push((d, r_d, air_scattering, haze_scattering, crossed, kept));
                         crossed *= through;
                     }
-                    cells.push((Vec4::from((light, 0.0)), Vec4::from((crossed, 1.0))));
+                    shares.push(Vec4::from((crossed, 1.0)));
+                }
+                let mut cells = Vec::with_capacity(columns * DISTANCES);
+                for column in 0..columns {
+                    let azimuth = if even { 0.0 } else { azimuth_of(column).cos() };
+                    let nu =
+                        mu * sun_cosine + (1.0 - mu * mu).max(0.0).sqrt() * sun_across * azimuth;
+                    let (air_phase, haze_phase) = phases(nu);
+                    let haze_phase = medium.dust.map_or(Vec3::splat(haze_phase), |dust| {
+                        Vec3::from(dust.map(|lobes| lobes.at(nu)))
+                    });
+                    let mut light = Vec3::ZERO;
+                    cells.push((Vec4::ZERO, Vec4::ONE));
+                    for (slice, steps) in steps.chunks_exact(SUBSTEPS).enumerate() {
+                        for &(d, r_d, air_scattering, haze_scattering, crossed, kept) in steps {
+                            let mu_s_d = ((r * sun_cosine + d * nu) / r_d).clamp(-1.0, 1.0);
+                            let sun = tables.to_sun(r_d, mu_s_d).truncate();
+                            let multiple = tables.multiple(r_d, mu_s_d).truncate();
+                            let source =
+                                (air_scattering * air_phase + haze_scattering * haze_phase) * sun
+                                    + (air_scattering + haze_scattering) * multiple;
+                            light += crossed * source * kept * medium.light;
+                        }
+                        cells.push((Vec4::from((light, 0.0)), shares[slice + 1]));
+                    }
                 }
                 std::iter::repeat_n(cells, AZIMUTHS / columns).flatten()
             })

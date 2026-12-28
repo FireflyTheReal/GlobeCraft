@@ -926,6 +926,7 @@ impl ReliefMarch {
                     self.slots[layer] = Some(Slot {
                         key: *key,
                         source: Arc::downgrade(tile),
+                        used: 0,
                     });
                     layer
                 }
