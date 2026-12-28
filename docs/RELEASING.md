@@ -16,7 +16,7 @@ separate from development checks. An initial run still compiles dependencies;
 compatible later runs can reuse them. Caching does not reuse previously published
 application binaries: every release still builds and packages its tagged source.
 
-| Platform | Release files (prefix `globecraft-0.8.0-`) |
+| Platform | Release files (prefix `globecraft-0.8.1-`) |
 | --- | --- |
 | Linux x86-64 | `linux-x64.tar.gz`, `linux-x64.deb`, `linux-x64.rpm`, `linux-x64.AppImage`, `linux-x64.AppImage.zsync`, `linux-x64.flatpak`, `linux-x64.snap` |
 | Linux ARM64 | `linux-arm64.tar.gz`, `linux-arm64.deb`, `linux-arm64.rpm`, `linux-arm64.AppImage`, `linux-arm64.AppImage.zsync`, `linux-arm64.flatpak`, `linux-arm64.snap` |
@@ -295,7 +295,7 @@ committed back to the repository, and no PR-label convention is required.
 
 The GitHub release page shows `docs/releases/v<version>.md` without its heading: work goes
 straight to `main`, so GitHub's generated notes, which list pull requests, would be
-nearly empty. The release title is `GlobeCraft v0.8.0`. Existing draft notes are
+nearly empty. The release title is `GlobeCraft v0.8.1`. Existing draft notes are
 preserved on a retry.
 
 To preview locally, install git-cliff 2.14.2 and run:
@@ -377,6 +377,11 @@ Before consolidating checksum sidecars, validate a complete downloaded artifact 
 ```sh
 python3 scripts/package_release.py verify --version 0.3.0 --output /tmp/globecraft-release
 ```
+
+## v0.8.1 scope
+
+3D terrain drawn as triangles by the graphics card, several times faster; low flights over
+mountains no longer fall to the processor. See [v0.8.1 notes](releases/v0.8.1.md).
 
 ## v0.8.0 scope
 
