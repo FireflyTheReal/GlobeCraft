@@ -398,13 +398,19 @@ impl App {
         } else {
             None
         };
+        let terrain = self.terrain_active().then(|| self.lidar_terrain());
+        let atmo = self.layer(MapLayer::Atmosphere);
         RenderCfg {
             sky,
-            terrain: self.terrain_active().then(|| self.lidar_terrain()),
+            terrain,
+            sun_ridge: sun.filter(|_| atmo).and_then(|sun| {
+                let basis = self.view_basis(1.0);
+                globecraft_render::SunRidge::seen(&basis, sun, terrain, &self.tiles.cache)
+            }),
             rel,
             grid: self.layer(MapLayer::Grid),
             grid_step,
-            atmo: self.layer(MapLayer::Atmosphere),
+            atmo,
             sun,
             lod_scale,
             night_lights: (self.layer(MapLayer::NightLights) && self.explorer.on_earth())

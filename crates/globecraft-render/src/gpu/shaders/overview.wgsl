@@ -24,6 +24,12 @@ struct View {
     // The integrated table (`atmosphere::aerial`): its horizon's sine, reach (km), sun
     // cosine, and 1 when there is one.
     aerial: vec4<f32>,
+    // The skyline before the sun (`SunRidge`): toward the sun and the height of the
+    // globe's horizon, to its right and the sun's height, then the skyline's heights,
+    // four directions a row. All 0 without one.
+    ridge_ahead: vec4<f32>,
+    ridge_right: vec4<f32>,
+    ridge_tops: array<vec4<f32>, __RIDGE_ROWS__>,
     // The map near the camera (`relief::NearMap`, in `MAP_ZOOM`'s texels): the
     // camera's texel (whole part; fraction in `near_frac.xy`, range of the near map
     // squared in `near_frac.z`), and the texel coordinates' first (`near_grad_*`, per
@@ -76,6 +82,12 @@ struct View {
 // The LiDAR view from afar (`terrain::far`): the global height map, whole metres, rows
 // from the south, columns from 180° W, cells centred.
 @group(0) @binding(10) var far_heights: texture_2d<i32>;
+const RIDGE_DIRECTIONS: u32 = __RIDGE_DIRECTIONS__u;
+const RIDGE_HALF_WIDTH: f32 = __RIDGE_HALF_WIDTH__;
+const RIDGE_FORWARD: f32 = __RIDGE_FORWARD__;
+const RIDGE_COMES_IN: f32 = __RIDGE_COMES_IN__;
+const RIDGE_RAISED_FROM: f32 = __RIDGE_RAISED_FROM__;
+const RIDGE_RAISED_TO: f32 = __RIDGE_RAISED_TO__;
 const FAR_COLS: u32 = __FAR_COLS__u;
 const FAR_ROWS: u32 = __FAR_ROWS__u;
 const FAR_MIN_RUN_COSINE: f32 = __FAR_MIN_RUN_COSINE__;
@@ -740,6 +752,23 @@ fn aerial_sample(mu: f32, nu: f32, distance_km: f32) -> AerialLight {
     }
     return result;
 }
+// The share of the sun's glow left in the air before ground (`SunRidge::lit`).
+fn ridge_top(direction: u32) -> f32 { return view.ridge_tops[direction / 4u][direction % 4u]; }
+fn sun_past_ridge(dir: vec3<f32>, mu: f32) -> f32 {
+    let azimuth = atan2(dot(dir, view.ridge_right.xyz), dot(dir, view.ridge_ahead.xyz));
+    let place = (clamp(azimuth / RIDGE_HALF_WIDTH, -1.0, 1.0) + 1.0) * 0.5 * f32(RIDGE_DIRECTIONS - 1u);
+    let left = min(u32(place), RIDGE_DIRECTIONS - 2u);
+    let skyline = mix(ridge_top(left), ridge_top(left + 1u), place - f32(left));
+    let top = max(skyline, asin(clamp(mu, -1.0, 1.0)));
+    let lit = smooth01((view.ridge_right.w - top) / RIDGE_COMES_IN);
+    return 1.0 + (lit - 1.0) * smooth01((top - view.ridge_ahead.w - RIDGE_RAISED_FROM) / (RIDGE_RAISED_TO - RIDGE_RAISED_FROM));
+}
+// The cosine to the sun at which `lit` of the glow is left (`sun_ridge::dimmed`).
+fn sun_glow(cosine: f32) -> f32 { return pow(1.0 + RIDGE_FORWARD * RIDGE_FORWARD - 2.0 * RIDGE_FORWARD * cosine, -1.5); }
+fn dimmed_sun(nu: f32, beside: f32, lit: f32) -> f32 {
+    let left = sun_glow(beside) + (sun_glow(nu) - sun_glow(beside)) * lit;
+    return (1.0 + RIDGE_FORWARD * RIDGE_FORWARD - pow(left, -2.0 / 3.0)) / (2.0 * RIDGE_FORWARD);
+}
 // The air in front of ground `distance_km` along `dir` with the camera inside it:
 // scattered light, the share crossed, the sunlight's colour.
 struct InsideAir { scattered: vec3<f32>, crossed: vec3<f32>, sunlight: vec3<f32> }
@@ -749,12 +778,17 @@ fn inside_ground(dir: vec3<f32>, distance_km: f32, sunlit: bool) -> InsideAir {
     let mu = dot(dir, view.air_up.xyz);
     var nu = mu * sun_cosine;
     if sunlit { nu = dot(dir, view.sun.xyz); }
+    let at = air_along(r, mu, sun_cosine, nu, distance_km);
+    // Air in the shadow of a mountain shines as beside the sun, not toward it.
+    let beside = mu * sun_cosine;
+    if view.ridge_ahead.w != 0.0 && nu > beside {
+        nu = dimmed_sun(nu, beside, sun_past_ridge(dir, mu));
+    }
     let adapt = view.air_adapt.rgb;
     let share = view.air_up.w;
     var aerial = AerialLight(vec4<f32>(0.0), vec4<f32>(1.0));
     if view.aerial.w > 0.0 { aerial = aerial_sample(mu, nu, distance_km); }
     let to_ground = meets_ground(r, mu);
-    let at = air_along(r, mu, sun_cosine, nu, distance_km);
     var sunlight = vec3<f32>(1.0);
     if sunlit { sunlight = air_sunlight(air_to_top(at.x, max(at.z, 0.0))); }
     if view.aerial.w > 0.0 && share >= 1.0 {

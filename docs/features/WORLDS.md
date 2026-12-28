@@ -91,6 +91,10 @@ The air before the ground is integrated along the view (`atmosphere::aerial`) up
 its top over other worlds, not up to 30 km as on the Earth: Mars' volcanoes stand 40 km high
 in the globe's measure, and the air tables drew a hatched band over them.
 
+A mountain the sun sets behind shades the air before it (`sun_ridge::SunRidge`: the skyline
+toward the sun, measured once a frame from the loaded heights): the sun's glow fades as the
+sun nears the skyline. On the Earth too. Rays of light between summits are not drawn.
+
 What nobody serves as tiles comes from archives of our own in the `map-data` release:
 `scripts/moon_heights.py` and `scripts/world_maps.py` make them, the workflows "Moon
 heights" and "World maps" publish them. While one is not there, the next best map is

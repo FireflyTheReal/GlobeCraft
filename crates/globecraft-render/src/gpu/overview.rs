@@ -87,6 +87,12 @@ struct View {
     air_adapt: [f32; 4],
     /// The integrated table: its horizon's sine, reach (km) and sun cosine.
     aerial: [f32; 4],
+    /// The skyline before the sun (`SunRidge`): toward the sun and the globe's horizon,
+    /// to its right and the sun's height, then the heights, four a row.
+    /// All 0 without one.
+    ridge_ahead: [f32; 4],
+    ridge_right: [f32; 4],
+    ridge_tops: [[f32; 4]; RIDGE_ROWS],
     /// The map near the camera (`relief::NearMap` in `MAX_TRACKED_ZOOM`'s texels): its
     /// texel, the fraction, the range squared and the camera's |c|² − 1 in the
     /// surface's metric (from f64), and the derivatives.
@@ -121,6 +127,8 @@ struct View {
     /// How often `need` looks for one tile's slot at most (`MAX_NEED_PROBES`).
     need_looks: [u32; 4],
 }
+const RIDGE_ROWS: usize = crate::sun_ridge::DIRECTIONS.div_ceil(4);
+
 pub(super) struct Context<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
@@ -481,6 +489,7 @@ impl Overview {
                 self.aerial_for = Some(aerial.clone());
             }
         }
+        let ridge = inside.as_ref().and_then(|inside| inside.ridge);
         let rotation = request.basis.rotation_from_view();
         let v4 = |vector: glam::DVec3, w| [vector.x as f32, vector.y as f32, vector.z as f32, w];
         let (shape, figure) = figure(request.basis.model.geometry(), request.basis.c);
@@ -545,6 +554,14 @@ impl Overview {
                     let (horizon, reach, sun_cosine, _) = aerial.parts();
                     [horizon, reach, sun_cosine, 1.0]
                 }),
+            ridge_ahead: ridge.map_or([0.0; 4], |ridge| {
+                ridge.ahead.extend(ridge.horizon).to_array()
+            }),
+            ridge_right: ridge.map_or([0.0; 4], |ridge| ridge.right.extend(ridge.sun).to_array()),
+            ridge_tops: ridge.map_or([[0.0; 4]; RIDGE_ROWS], |ridge| {
+                let top = |i: usize| ridge.tops.get(i).copied().unwrap_or_default();
+                std::array::from_fn(|row| std::array::from_fn(|i| top(4 * row + i)))
+            }),
             lights: [
                 u32::from(request.cfg.night_lights.is_some()),
                 u32::from(Provider::NightLights.max_zoom()),
@@ -1009,8 +1026,8 @@ mod tests {
             .filter(|(_, global)| matches!(global.space, naga::AddressSpace::Storage { .. }))
             .count();
         assert!(storage <= 8, "{storage} storage buffers");
-        assert_eq!(std::mem::size_of::<View>(), 672);
-        assert_eq!(std::mem::offset_of!(View, lidar), 496);
+        assert_eq!(std::mem::size_of::<View>(), 784);
+        assert_eq!(std::mem::offset_of!(View, lidar), 608);
         assert_eq!(std::mem::offset_of!(View, lights), 160);
         assert_eq!(std::mem::offset_of!(View, origin), 176);
         assert_eq!(std::mem::offset_of!(View, raster), 112);

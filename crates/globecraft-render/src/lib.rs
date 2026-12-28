@@ -119,6 +119,12 @@ pub struct RenderCfg {
     /// The LiDAR view: the ground without imagery, in the colour of its height between
     /// these heights and lit by a steep fixed hillshade (`terrain::Slope::lidar_light`).
     pub lidar: Option<LidarRelief>,
+    /// The skyline toward the sun (`SunRidge::seen`), whose shadow the air before the
+    /// ground lies in; without it only the globe itself shades the air.
+    pub sun_ridge: Option<SunRidge>,
+    /// The camera moves: a frontend may draw what it lays over the ground (the phone its
+    /// buildings) as a frame before had it. The ground itself does not look at this.
+    pub moving: bool,
 }
 
 /// The heights the LiDAR view's colours span (metres above the sea): blue at
@@ -193,6 +199,8 @@ impl RenderCfg {
             polar_day: None,
             map_texel_px: 1.0,
             lidar: None,
+            sun_ridge: None,
+            moving: false,
         }
     }
 
@@ -594,6 +602,7 @@ fn frame_air(rays: &RayCaster, cfg: &RenderCfg) -> Option<atmosphere::Frame> {
     cfg.atmo
         .then(|| atmosphere::Frame::shown(camera, radius, cfg.sun, night))
         .flatten()
+        .map(|air| air.behind_ridge(cfg.sun_ridge.filter(|_| cfg.sun.is_some())))
 }
 
 /// The relief's sunlight along a row (`terrain::sun_light`): within a stretch wholly
@@ -1265,6 +1274,8 @@ pub mod planet;
 pub mod scale_bar;
 pub mod screen_raster;
 pub mod sight;
+mod sun_ridge;
+pub use sun_ridge::SunRidge;
 pub mod weather;
 
 pub mod close_up;

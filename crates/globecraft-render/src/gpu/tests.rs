@@ -882,6 +882,7 @@ fn gpu_close_overview_matches_cpu() {
     };
     let (w, h) = (160usize, 100usize);
     let mut failures = Vec::new();
+    let mut ridges = 0;
     use globecraft_core::body::Body;
     for (provider, world) in [
         (Provider::Satellite, Body::Earth),
@@ -969,6 +970,14 @@ fn gpu_close_overview_matches_cpu() {
                 // The levels of a view up to 2,000 pixels high, no finer than 13, or
                 // those of a 1,200-pixel view.
                 let mut request = request;
+                // Low down, mountains round the camera shade the air toward the sun.
+                if let Some(sun) = request.cfg.sun.filter(|_| alt <= 40.0) {
+                    request.cfg.sun_ridge =
+                        crate::SunRidge::over(&request.basis, sun, |lat, lon, _| {
+                            Some(12.0 * (lat * 9.0).sin().abs() * (lon * 7.0).cos().abs())
+                        });
+                    ridges += usize::from(request.cfg.sun_ridge.is_some());
+                }
                 let c = request.basis.c;
                 let eye_km = (c
                     .dot(c * request.basis.model.geometry().inverse_axes_squared())
@@ -1029,6 +1038,7 @@ fn gpu_close_overview_matches_cpu() {
         }
     }
     globecraft_core::body::show(Body::Earth);
+    assert!(ridges > 20, "{ridges} views with a skyline before the sun");
     assert!(failures.is_empty(), "{failures:?}");
 }
 
