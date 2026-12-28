@@ -2518,3 +2518,30 @@ fn relief_view_tiles_timing() {
         }
     }
 }
+
+/// The walk is made on its own thread while frames go on flat, and made anew when the
+/// triangles are switched.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_walk_is_made_in_the_background() {
+    let gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    let dir = std::env::temp_dir().join(format!("globecraft-relief-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("gpu-start.relief");
+    let mut maker = relief::Maker::default();
+    maker.prepare(&gpu.device, Some(marker.clone()));
+    let patience = std::time::Duration::from_secs(120);
+    let march = maker.march(&gpu.device, &gpu.queue, 128, patience);
+    let march = march.expect("made in time").expect("checked");
+    assert!(march.mesh.is_some() && !marker.exists());
+    // One a crash left behind: nothing is compiled ahead, once.
+    std::fs::write(&marker, "").unwrap();
+    let mut careful = relief::Maker::default();
+    careful.prepare(&gpu.device, Some(marker.clone()));
+    assert!(!careful.is_preparing() && !marker.exists());
+    relief::draw_triangles(false);
+    let plain = careful.march(&gpu.device, &gpu.queue, 128, patience);
+    relief::draw_triangles(true);
+    assert!(plain.unwrap().unwrap().mesh.is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}

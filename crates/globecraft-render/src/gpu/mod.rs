@@ -1,6 +1,6 @@
 //! GPU sampling and shading of overview frames, without egui dependencies.
 mod overview;
-mod relief;
+pub(crate) mod relief;
 mod relief_mesh;
 mod relief_view;
 mod repair;
@@ -87,6 +87,15 @@ fn bands(rows: u32) -> Option<impl Iterator<Item = (u32, u32)>> {
 /// The pause before waiting again after a wait the driver ended early.
 const EARLY_TIMEOUT_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
 
+/// How a relief frame begins (`GpuRenderer::relief_starts`).
+pub(crate) enum ReliefStarts {
+    /// The walk's planes.
+    Walked(Vec<f32>),
+    /// Drawn flat for now, waiting for these elevation tiles.
+    Flat(Vec<TileKey>),
+    /// The CPU marches.
+    Cpu,
+}
 struct Slot {
     key: TileKey,
     source: Weak<Tile>,
@@ -114,6 +123,7 @@ pub(crate) struct GpuRenderer {
     /// The relief march (`relief`), made with the first relief frame; `None` inside
     /// once it failed its check on this adapter.
     relief: Option<Option<relief::ReliefMarch>>,
+    relief_maker: relief::Maker,
     /// The elevation tiles for the next relief walk (`relief::next_tiles`), and the
     /// ones the last walk read, and those of these that are missing.
     relief_tiles: Vec<TileKey>,
@@ -344,6 +354,7 @@ impl GpuRenderer {
                 adapter.get_info().backend
             ),
             relief: None,
+            relief_maker: Default::default(),
             relief_tiles: Vec::new(),
             relief_read: Vec::new(),
             relief_lacking: Vec::new(),
@@ -357,15 +368,23 @@ impl GpuRenderer {
         })
     }
 
-    /// What the GPU's walk found for each pixel (`relief::Walked::pixels`); `None`
-    /// until a relief frame told which elevation tiles it held (`relief_frame_held`),
-    /// or once the walk failed its check or a frame on this adapter (only a lost
-    /// device is an error: the GPU renderer goes with it).
+    /// Compiles the relief walk's programs ahead of its first frame (`relief::Maker`).
+    pub(crate) fn prepare_relief(&mut self, marker: Option<std::path::PathBuf>) {
+        if self.relief.is_none() {
+            self.relief_maker.prepare(&self.device, marker);
+        }
+    }
+
+    /// What the GPU's walk found for each pixel (`relief::Walked::pixels`); `Cpu` where it
+    /// did not help or this adapter does not do it (only a lost device is an error: the GPU
+    /// renderer goes with it); `Flat` while there is nothing to walk with or over.
     pub(crate) fn relief_starts(
         &mut self,
         request: &RenderRequest,
         cache: &TileCache,
-    ) -> Result<Option<Vec<f32>>, String> {
+    ) -> Result<ReliefStarts, String> {
+        // While it is in the making the frame waits this long for it, then goes on flat.
+        const PATIENCE: std::time::Duration = std::time::Duration::from_millis(30);
         self.relief_ran = false;
         let started = std::time::Instant::now();
         if let Some(error) = self
@@ -377,33 +396,32 @@ impl GpuRenderer {
             return Err(error);
         }
         let (device, queue) = (&self.device, &self.queue);
-        let layers = self.slots.len() as u32;
-        let march = self.relief.get_or_insert_with(|| {
-            // Its own error scopes: out of memory for the walk's textures (a phone) or a
-            // shader the driver refuses turns off the walk only. Unscoped, the error
-            // reached the device-wide failure and the CPU then drew every frame, flat
-            // ones too (audit 2026-12-01).
-            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-            let mut march = relief::ReliefMarch::new(device, layers);
-            let checked = march.self_check(device, queue);
-            let refused = pollster::block_on(validation.pop());
-            let short = pollster::block_on(memory.pop());
-            match (checked, refused.or(short).map(|error| error.to_string())) {
-                (Ok(()), None) => Some(march),
-                (Err(error), _) | (Ok(()), Some(error)) => {
-                    globecraft_data::log_line!("The CPU marches the relief alone: {error}");
-                    None
-                }
-            }
-        });
+        // Its triangles were switched since: made anew.
+        if let Some(Some(march)) = &self.relief
+            && march.mesh.is_some() != relief::triangles()
+        {
+            self.relief = None;
+            self.relief_maker = Default::default();
+        }
+        if self.relief.is_none() {
+            let layers = self.slots.len() as u32;
+            self.relief = self.relief_maker.march(device, queue, layers, PATIENCE);
+        }
+        let flat = || {
+            let mut tiles = relief::first_tiles(request);
+            tiles.retain(|key| !matches!(cache.lookup(*key), Lookup::Unavailable));
+            ReliefStarts::Flat(tiles)
+        };
+        let Some(march) = &mut self.relief else {
+            return Ok(flat());
+        };
         let Some(march) = march else {
-            return Ok(None);
+            return Ok(ReliefStarts::Cpu);
         };
         let known = march.view_tiles(request, &self.relief_tiles, |key| cache.lookup(key));
         let tiles = relief::grown_tiles(&known, |key| cache.lookup(key), std::time::Instant::now());
         if tiles.tiles.is_empty() {
-            return Ok(None);
+            return Ok(flat());
         }
         match march.starts(device, queue, request, &tiles) {
             Ok(walked) => {
@@ -419,7 +437,11 @@ impl GpuRenderer {
                 self.relief_uploads = walked.uploads;
                 self.relief_kept_view = walked.kept_view;
                 self.relief_prepared = walked.handed_over - started;
-                Ok(relief::helps(&walked.pixels).then_some(walked.pixels))
+                Ok(if relief::helps(&walked.pixels) {
+                    ReliefStarts::Walked(walked.pixels)
+                } else {
+                    ReliefStarts::Cpu
+                })
             }
             // A device that did not finish the walk in time is hung: its failure, so
             // it is made again at once. Taken as the walk's, the frame after waited
@@ -428,7 +450,7 @@ impl GpuRenderer {
             Err(error) => {
                 globecraft_data::log_line!("The CPU marches the relief alone: {error}");
                 self.relief = Some(None);
-                Ok(None)
+                Ok(ReliefStarts::Cpu)
             }
         }
     }
@@ -625,6 +647,46 @@ impl GpuRenderer {
     ) -> Result<RenderedView, (String, Vec<u8>, bool)> {
         self.draw(request, cache, buffer, None)
             .map(|(view, _)| view)
+    }
+    /// Draws a relief view flat for now, waiting for the elevation tiles `tiles`: the walk is
+    /// still in the making, or no heights are loaded. The CPU took up to a second for such a
+    /// frame, and showed the same.
+    pub(crate) fn render_flat(
+        &mut self,
+        request: &RenderRequest,
+        cache: &TileCache,
+        buffer: Vec<u8>,
+        tiles: &[TileKey],
+    ) -> Result<RenderedView, Refused> {
+        let flat = RenderRequest {
+            width: request.width,
+            height: request.height,
+            cam: request.cam,
+            basis: request.basis,
+            cfg: crate::RenderCfg {
+                terrain: None,
+                ..request.cfg.clone()
+            },
+            overlays: None,
+            aircraft: None,
+            live_layers: None,
+            rasters: Vec::new(),
+            compare: None,
+            presentation: request.presentation,
+        };
+        if !Self::supports(&flat) {
+            return Err(("The flat view is the CPU's".into(), buffer, false));
+        }
+        let mut view = self.render(&flat, cache, buffer)?;
+        for &key in tiles {
+            // Those already here too: the view is then drawn again at once, until the walk
+            // is ready.
+            view.waiting.push(key);
+            if matches!(cache.lookup(key), Lookup::Absent) {
+                view.requests.push(key);
+            }
+        }
+        Ok(view)
     }
     /// Draws a relief view from the walk just made for it (`relief_starts`, `walk` its
     /// planes); and the elevation tiles the CPU's part held.

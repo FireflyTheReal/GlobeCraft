@@ -57,7 +57,7 @@ over such ground and the CPU drew the frame: on a flight 1 km over the Alps the 
 44 % of the frames, now 99 %.
 
 Since 28 December 2026 the graphics pipeline draws the relief as triangles first
-(`gpu::relief_mesh`, `shaders/relief_mesh.wgsl`; not on Android yet): pieces of the held
+(`gpu::relief_mesh`, `shaders/relief_mesh.wgsl`; on Android only once switched on): pieces of the held
 tiles 32 texels across with the heights the walk reads there, blended between levels as the
 walk does, walls down to the floor at the tiles' edges; in frames smaller than the window
 every second or fourth texel. All they write is how far off each pixel meets them. Where the
@@ -74,6 +74,11 @@ the Alps (1740×1096, both on mains power): sharp frames 479 → 68–82 ms on a
 ones 29 → 16–17 ms, 9 of 10 under 22 instead of 55 ms.
 Known gap: on Direct3D 12 (Windows without a Vulkan driver) the walk fails in the software
 renderer, in 0.8.0 as well; no graphics card was tried there. The CPU then draws the relief.
+The walk's programs are compiled on a thread of their own once the globe is up, its textures
+and self-check follow with the first relief frame (`relief::Maker`); until then, and while no
+heights are loaded, the GPU draws the view flat (`render_flat`) where the CPU took up to a
+second a frame. A file stands while they are compiled: found at the next start, they wait for
+the first relief frame. A device that refuses the triangles walks without them.
 
 Without the triangles the walk
 runs in five passes: first a cone for each 8×8 block of pixels walks the maxima as
