@@ -71,9 +71,6 @@ people, a version for the browser.
   terms forbid copies).
 - Starlink trains are found from CelesTrak's list of the last 30 days; seen in the app once,
   not yet compared with a real pass.
-- The dependency audit is red since 2026-12-26: RUSTSEC-2026-0724 in `zbus` 5 (Linux only,
-  through egui's screen reader support). The patch is in version 6, which egui does not take
-  yet.
 - Ryugu has no true shape: the terms of its model are not checked.
 - The weekly check of the webcam sources is refused by some of them (403 for GitHub's
   machines); the app is not affected.
