@@ -264,6 +264,18 @@ impl Globe {
             )
     }
 
+    /// The Sun over the world shown, for the time's ruler to draw its days: the time, the
+    /// latitude and longitude where it is at the zenith then, and how far it goes from
+    /// there in an hour, degrees eastward.
+    pub(crate) fn sun_there(&self) -> Option<[f64; 4]> {
+        const HOUR_SECS: f64 = 3_600.0;
+        self.world()?;
+        let unix = self.scene_unix();
+        let ((lat, lon), (_, later)) = (self.subsolar(unix), self.subsolar(unix + HOUR_SECS));
+        let hourly = (later - lon + 180.0).rem_euclid(360.0) - 180.0;
+        Some([unix, lat, lon, hourly])
+    }
+
     /// The stars over what is shown, in its own axes.
     pub(crate) fn stars_over(&self, unix: f64) -> Option<CelestialFrame> {
         let frame = CelestialFrame::at_unix(unix).ok()?;

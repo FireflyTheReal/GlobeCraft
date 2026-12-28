@@ -160,14 +160,16 @@ fun TimeRuler(ui: ChromeState, host: ChromeHost, modifier: Modifier, lat: Double
         val zone = ZoneId.systemDefault()
         val first = at - middle / hourPx * HOUR
         val last = at + middle / hourPx * HOUR
-        if (trip == null && ui.away != null) {
-            // Another world's days are its own: no band of light.
+        val sun = ui.sun
+        if (trip == null && ui.away != null && sun == null) {
+            // No place with days: the solar system, or a small world in its true shape.
             band(first, last, Night)
         } else if (trip == null) {
-            // The light at the place: where the globe is looked at.
+            // The light at the place, where the globe is looked at, by the Sun over its world.
             var from = floor(first / LIGHT_STEP) * LIGHT_STEP
             while (from < last) {
-                band(from, from + LIGHT_STEP, light(from + LIGHT_STEP / 2, lat, lon))
+                val at = from + LIGHT_STEP / 2
+                band(from, from + LIGHT_STEP, light(sun?.height(at, lat, lon) ?: sunHeight(at, lat, lon)))
                 from += LIGHT_STEP
             }
         } else {
@@ -212,8 +214,11 @@ private const val LIGHT_STEP = 600.0
 /** The sun this many degrees over or under the horizon is dusk or dawn. */
 private const val TWILIGHT_DEG = 6.0
 
-/** Night, twilight or day at a place at [unix], by the sun's height there. */
-private fun light(unix: Double, lat: Double, lon: Double): Color {
+/** Night, twilight or day, by the sun's height in degrees. */
+private fun light(height: Double) = if (height > TWILIGHT_DEG) Day else if (height > -TWILIGHT_DEG) Dusk else Night
+
+/** The sun's height at a place on the Earth at [unix], degrees. */
+private fun sunHeight(unix: Double, lat: Double, lon: Double): Double {
     // The Astronomical Almanac's short formula, good to a hundredth of a degree.
     val days = unix / 86_400 - 10_957.5
     val anomaly = Math.toRadians(357.528 + 0.9856003 * days)
@@ -223,8 +228,7 @@ private fun light(unix: Double, lat: Double, lon: Double): Color {
     val ascension = atan2(cos(tilt) * sin(along), cos(along))
     val sidereal = Math.toRadians(280.46062 + 360.98564737 * days + lon)
     val north = Math.toRadians(lat)
-    val height = Math.toDegrees(asin(sin(north) * sin(declination) + cos(north) * cos(declination) * cos(sidereal - ascension)))
-    return if (height > TWILIGHT_DEG) Day else if (height > -TWILIGHT_DEG) Dusk else Night
+    return Math.toDegrees(asin(sin(north) * sin(declination) + cos(north) * cos(declination) * cos(sidereal - ascension)))
 }
 
 private fun DrawScope.ticks(

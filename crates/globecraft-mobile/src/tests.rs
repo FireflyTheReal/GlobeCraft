@@ -342,6 +342,32 @@ fn my_places_are_kept() {
     assert_eq!(places[0].1.name, "Home");
 }
 
+/// The time's ruler is told where the Sun stands over the world shown and how fast it goes
+/// round: once in 24 h 40 min over Mars, in a month over the Moon.
+#[test]
+fn the_ruler_knows_the_worlds_own_sun() {
+    let mut g = Globe::new(std::env::temp_dir(), 0, "en").unwrap();
+    assert!(
+        g.sun_there().is_none(),
+        "the Earth's the app reckons itself"
+    );
+    for (world, hours) in [("mars", 24.66), ("moon", 29.53 * 24.0)] {
+        assert!(g.go_to_world(world));
+        let [unix, lat, lon, hourly] = g.sun_there().unwrap();
+        assert!(
+            (-360.0 / hourly / hours - 1.0).abs() < 0.08,
+            "{world}: {hourly}"
+        );
+        // Half a day on it stands where the numbers say.
+        let (later_lat, later_lon) = g.subsolar(unix + 12.0 * 3_600.0);
+        let off = (lon + 12.0 * hourly - later_lon + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(
+            off.abs() < 0.5 && (later_lat - lat).abs() < 0.5,
+            "{world}: {off}"
+        );
+    }
+}
+
 /// A place kept on Mars is kept there, shows there alone, and what is measured there is
 /// as long as it is on Mars.
 #[test]

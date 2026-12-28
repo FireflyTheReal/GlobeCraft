@@ -9,7 +9,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /*
  * The Moon, Mars and the others instead of the Earth (crates/globecraft-mobile/src/worlds.rs):
@@ -21,6 +24,18 @@ class Away(val id: String, /** How long a km of what is drawn is there, km. */ v
     val small get() = id.startsWith("shape:") || space
     /** The solar system from outside. */
     val space get() = id == SPACE
+}
+
+/** The Sun over another world: at [unix] at the zenith over [lat], [lon], going [hourly] degrees eastward an hour. */
+data class SunThere(val unix: Double, val lat: Double, val lon: Double, val hourly: Double) {
+    constructor(told: JSONArray) : this(told.getDouble(0), told.getDouble(1), told.getDouble(2), told.getDouble(3))
+
+    /** Its height over the horizon of a place at a time, degrees. */
+    fun height(at: Double, placeLat: Double, placeLon: Double): Double {
+        val apart = Math.toRadians(lon + (at - unix) / 3_600 * hourly - placeLon)
+        val (north, over) = Math.toRadians(placeLat) to Math.toRadians(lat)
+        return Math.toDegrees(asin(sin(north) * sin(over) + cos(north) * cos(over) * cos(apart)))
+    }
 }
 
 internal const val EARTH = "earth"

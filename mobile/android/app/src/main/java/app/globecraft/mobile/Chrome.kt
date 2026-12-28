@@ -180,6 +180,8 @@ class ChromeState {
     var whole by mutableStateOf(false)
     /** Another world instead of the Earth. */
     var away by mutableStateOf<Away?>(null)
+    /** The Sun over that world, for the ruler of time. */
+    var sun by mutableStateOf<SunThere?>(null)
     /** What is loading or wrong, under the place's name. */
     var note by mutableStateOf<String?>(null)
     var credits by mutableStateOf("")

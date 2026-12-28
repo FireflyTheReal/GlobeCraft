@@ -57,11 +57,16 @@ impl Globe {
 
     /// `{"name","earth","buildings"}`: what the view shows (a town near, a country
     /// farther out, nothing over the sea; `earth` for the whole globe), and whether 3D
-    /// buildings are loading.
+    /// buildings are loading. Over another world `{"name","world","scale","sun"}`
+    /// (`Globe::sun_there`).
     pub fn view_json(&self) -> String {
         if let Some(name) = self.world_name() {
             let world = self.world_of_link();
-            return serde_json::json!({ "name": name, "world": world, "scale": self.scale_there() }).to_string();
+            return serde_json::json!({
+                "name": name, "world": world, "scale": self.scale_there(),
+                "sun": self.sun_there(),
+            })
+            .to_string();
         }
         let earth = self.cam.alt > WHOLE_EARTH_KM;
         let middle = self.rect().center();

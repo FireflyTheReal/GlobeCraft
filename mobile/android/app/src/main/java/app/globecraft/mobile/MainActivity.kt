@@ -280,6 +280,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         val view = globe.call("view")?.let { JSONObject(it) } ?: return
         ui.whole = view.optBoolean("earth")
         ui.place = if (ui.whole) getString(R.string.earth) else view.words("name") ?: ""
+        ui.sun = view.optJSONArray("sun")?.let(::SunThere)
         // A link may have led to another world, or My Location back from it.
         val world = view.words("world")
         if (world != ui.away?.id) {
