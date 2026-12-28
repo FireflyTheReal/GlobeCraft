@@ -710,7 +710,7 @@ pub(crate) fn relief_hits(
         dem_index: HashMap::default(),
         polar_shift: Default::default(),
         polar_heights: Default::default(),
-        now: std::time::Instant::now(),
+        now: frame_now(),
     };
     let mut hits = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -1139,7 +1139,7 @@ fn render_pixels_into(
 }
 
 /// A frame's pixels, the tiles it missed (with the nearest pixel's priority) and
-/// waited for, and the elevation tiles it held (`render_pixels_with`).
+/// waited for, and the elevation tiles it looked for (`render_pixels_with`).
 pub(crate) struct Pixels {
     pub(crate) pixels: Vec<u8>,
     pub(crate) misses: Vec<(TileKey, f32)>,
@@ -1166,7 +1166,7 @@ pub(crate) fn render_pixels_with(
     let rays = RayCaster::new(w, h, basis);
     let unit_sphere = rays.uses_unit_sphere();
     let air = frame_air(&rays, cfg);
-    let now = std::time::Instant::now();
+    let now = frame_now();
     // The GPU's walk: four planes the march reads (`gpu::relief`), more after them.
     let starts = starts.filter(|starts| cfg.terrain.is_some() && starts.len() >= 4 * w * h);
     // A frame abandoned on the way (`cancel`) leaves its remaining batches undrawn.
@@ -1223,7 +1223,10 @@ pub(crate) fn render_pixels_with(
                     render_row::<true>(y, &rays, cfg, &mut loc, marches, air.as_ref(), row);
                 }
             }
-            let relief_tiles: Vec<TileKey> = loc.dem_index.keys().copied().collect();
+            // Missing ones too: the GPU's next walk must know that they are.
+            let relief_tiles: Vec<TileKey> = (loc.map.keys().copied())
+                .filter(|&key| globecraft_data::tiles::unkey(key).0 == Provider::TerrainDem)
+                .collect();
             let misses: Vec<(TileKey, Option<f32>)> = loc
                 .map
                 .into_iter()
@@ -1257,6 +1260,17 @@ pub(crate) fn render_pixels_with(
         relief_tiles: relief_tiles.into_iter().collect(),
     }
 }
+
+/// The moment a frame's growing tiles are drawn at; a test may hold it.
+fn frame_now() -> std::time::Instant {
+    #[cfg(test)]
+    if let Some(held) = *HELD_NOW.lock().unwrap() {
+        return held;
+    }
+    std::time::Instant::now()
+}
+#[cfg(test)]
+static HELD_NOW: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests;

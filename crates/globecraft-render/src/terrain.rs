@@ -794,8 +794,8 @@ fn hit_on(
 
 /// The hit where the GPU met the ground, `t` along `ray` from `origin`
 /// (`gpu::relief`), shaded as the march would shade it, without the march: `None`
-/// where the level for that distance is not held as itself (missing, or still growing
-/// in), and the march decides.
+/// where the finest tile there is for that distance grows in in a way the GPU's walk does
+/// not know, and the march decides.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn met_at(
     ray: &rays::RaySample,
@@ -817,7 +817,13 @@ pub(super) fn met_at(
         .clamp(0, terrain.finest);
     let uv = mercator_uv(normal);
     let tile = dem_tile(loc, zoom, uv, dist)?;
-    if tile.level() != zoom || (terrain.smooth && tile.morph.is_some()) {
+    // Growing in out of anything but the next coarser level is not for the GPU's blend.
+    if terrain.smooth
+        && let Some(morph) = tile.morph
+        && morph
+            .from
+            .is_none_or(|from| loc.dem_placed[from].level() != tile.level() - 1)
+    {
         return None;
     }
     let found = Found {

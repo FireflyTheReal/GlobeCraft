@@ -536,6 +536,20 @@ pub(crate) fn probe_dem_tile(z: u8, tx: u32, ty: u32) -> Arc<Tile> {
 /// [`probe_dem_tile`] with every height `shift_m` higher (lower when negative: the
 /// mountains as a sea's floor).
 pub(crate) fn probe_dem_tile_shifted(z: u8, tx: u32, ty: u32, shift_m: f32) -> Arc<Tile> {
+    Arc::new(probe_dem(z, tx, ty, shift_m))
+}
+
+/// [`probe_dem_tile_shifted`] as arriving at `at`.
+#[cfg(feature = "gpu")]
+pub(crate) fn probe_dem_tile_arriving(
+    (z, tx, ty): (u8, u32, u32),
+    shift_m: f32,
+    at: std::time::Instant,
+) -> Arc<Tile> {
+    Arc::new(probe_dem(z, tx, ty, shift_m).arriving(at))
+}
+
+fn probe_dem(z: u8, tx: u32, ty: u32, shift_m: f32) -> Tile {
     let size = 512;
     let n = f64::from(1u32 << z);
     let heights = (0..size * size)
@@ -548,8 +562,8 @@ pub(crate) fn probe_dem_tile_shifted(z: u8, tx: u32, ty: u32, shift_m: f32) -> A
             probe_height(lat, lon) + shift_m
         })
         .collect();
-    Arc::new(Tile::from_elevation(
-        globecraft_data::tiles::Elevation::from_heights(size, heights),
+    Tile::from_elevation(globecraft_data::tiles::Elevation::from_heights(
+        size, heights,
     ))
 }
 

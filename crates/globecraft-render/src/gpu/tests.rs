@@ -1536,6 +1536,176 @@ fn a_level_not_held_yet_is_stood_in_for_over_the_open_air() {
     assert_eq!(past, 0, "starts past the ground");
 }
 
+/// Low over ground whose finest levels do not exist (most of the Earth past level 12 or
+/// so) or have not come yet: the walk goes on with the finest tile there is, as the CPU,
+/// and the GPU draws the frame as the CPU does. Every ray gave up at the camera, and a
+/// GTX 1050 Ti left whole flights to the CPU (Julien, 28 Dec 2026).
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_close_over_levels_that_are_not_there() {
+    use std::sync::Mutex;
+    let now = std::time::Instant::now();
+    *crate::HELD_NOW.lock().unwrap() = Some(now);
+    // Half grown in, or so (`ELEVATION_FADE`).
+    let arrived = now - std::time::Duration::from_millis(250);
+    let mut gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    let mut failures = Vec::new();
+    // The finest level there is, and whether its tiles are growing in (each some way
+    // over what stood there).
+    for (finest, growing) in [(12, false), (14, false), (13, true), (15, true)] {
+        let tiles: Mutex<HashMap<TileKey, Arc<Tile>>> = Mutex::new(HashMap::new());
+        let asked: Mutex<std::collections::HashSet<TileKey>> = Mutex::new(Default::default());
+        let lookup = |key: TileKey| {
+            let (provider, z, x, y, _) = globecraft_data::tiles::unkey(key);
+            let dem = provider == Provider::TerrainDem;
+            if z > if dem { finest } else { 14 } {
+                return Lookup::Unavailable;
+            }
+            if !dem {
+                asked.lock().unwrap().insert(key);
+            }
+            let mut tiles = tiles.lock().unwrap();
+            Lookup::Ready(Arc::clone(tiles.entry(key).or_insert_with(|| {
+                if dem && growing && z == finest {
+                    crate::tests::probe_dem_tile_arriving((z, x, y), 60.0, arrived)
+                } else if dem {
+                    crate::tests::probe_dem_tile(z, x, y)
+                } else {
+                    smooth_tile(provider, z, x, y)
+                }
+            })))
+        };
+        let (width, height) = (320, 200);
+        // The ground lies at 2.5 km here.
+        for (name, alt, tilt, heading, sun) in [
+            ("120 m up, level", 2.62, 88.0, 20.0, Some((25.0, 70.0))),
+            ("120 m up, tilted", 2.62, 60.0, 200.0, Some((15.0, -10.0))),
+            ("600 m up", 3.1, 70.0, 100.0, Some((25.0, 70.0))),
+            ("600 m up, straight down", 3.1, 0.0, 0.0, None),
+            ("2 km up", 4.5, 75.0, 300.0, None),
+        ] {
+            let cam = Cam {
+                lat: 30.3,
+                lon: 79.8,
+                heading,
+                alt,
+                tilt,
+                look_up: 0.0,
+            };
+            let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
+            cfg.grid = false;
+            cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+            cfg.sun = sun.map(|(lat, lon)| globecraft_core::math::ll_to_v3(lat, lon));
+            cfg.sky_behind = true;
+            let request = RenderRequest {
+                width,
+                height,
+                cam,
+                basis: cam.basis_for_model(
+                    width as f64 / height as f64,
+                    globecraft_core::earth_model::EarthModel::Wgs84,
+                ),
+                cfg,
+                overlays: None,
+                aircraft: None,
+                live_layers: None,
+                rasters: Vec::new(),
+                presentation: 0,
+                compare: None,
+            };
+            let render = |starts: Option<&[f32]>| {
+                crate::render_pixels_with(
+                    width,
+                    height,
+                    0..height,
+                    &request.basis,
+                    &request.cfg,
+                    &lookup,
+                    Vec::new(),
+                    starts,
+                )
+            };
+            let plain = render(None);
+            let mut held = plain.relief_tiles;
+            let march = gpu
+                .relief
+                .get_or_insert_with(|| Some(relief::ReliefMarch::new(&gpu.device, 128)))
+                .as_mut()
+                .unwrap();
+            let mut planes = Vec::new();
+            let mut lacking = Vec::new();
+            for _ in 0..4 {
+                let grown = relief::grown_tiles(&held, lookup, now);
+                let walked = march
+                    .starts(&gpu.device, &gpu.queue, &request, &grown)
+                    .expect("relief march");
+                held = relief::next_tiles(render(Some(&walked.pixels)).relief_tiles, &walked.read);
+                planes = walked.pixels;
+                lacking = walked.lacking;
+            }
+            // The frame asks for what the walk went over coarser ground for.
+            assert!(!lacking.is_empty(), "{name}");
+            let level = |key: &TileKey| globecraft_data::tiles::unkey(*key).1;
+            assert!(lacking.iter().all(|key| level(key) > finest), "{name}");
+            let gave_up = relief::untrusted_share(&planes);
+            let hits = crate::relief_hits(
+                width,
+                height,
+                &request.basis,
+                &request.cfg,
+                &lookup,
+                crate::HitMarch::Exact,
+            );
+            let past = planes[..width * height]
+                .iter()
+                .zip(&hits)
+                .filter(|&(&start, &(hit, _))| {
+                    hit.is_finite() && f64::from(start) > hit * (1.0 + 1e-4)
+                })
+                .count();
+            asked.lock().unwrap().clear();
+            let cpu = render(Some(&planes)).pixels;
+            let used: Vec<_> = {
+                let asked = asked.lock().unwrap();
+                let tiles = tiles.lock().unwrap();
+                asked.iter().map(|key| (*key, tiles[key].clone())).collect()
+            };
+            let slots = gpu.upload(&used).expect("the view's tiles fit the atlas");
+            let march = gpu.relief.as_ref().unwrap().as_ref().unwrap();
+            let frame = gpu
+                .overview
+                .render(
+                    overview::Context {
+                        device: &gpu.device,
+                        queue: &gpu.queue,
+                        atlas: &gpu.view,
+                        means: &gpu.means,
+                        walk: Some((march.output(), &planes)),
+                    },
+                    &request,
+                    &slots,
+                    &lookup,
+                    Vec::new(),
+                )
+                .unwrap_or_else(|(error, _, _)| panic!("{name}: {error}"));
+            let result = parity(&frame.view.pixels, &cpu);
+            let alone = parity(&cpu, &plain.pixels);
+            let name = format!("levels to {finest}, growing {growing}, {name}");
+            let repaired = frame.repaired as f64 / (width * height) as f64;
+            println!(
+                "{name}: gave up on {:.1} %, the CPU's part {:.1} %, past the ground {past}, GPU to CPU {result:?}, CPU with to without the walk {alone:?}",
+                100.0 * gave_up,
+                100.0 * repaired
+            );
+            if gave_up > 0.02 || repaired > 0.05 || past > 0 || result.is_err() {
+                failures.push(name);
+            }
+        }
+    }
+    *crate::HELD_NOW.lock().unwrap() = None;
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
 /// The shader patches of a walk ablation (`gpu_relief_walk_timing`): each does one part
 /// of a step a second time and adds it times a zero the compiler cannot see.
 fn walk_ablation(name: &str) -> Vec<(String, String)> {

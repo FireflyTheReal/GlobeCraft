@@ -6,7 +6,7 @@ mod shader;
 #[cfg(test)]
 mod tests;
 use crate::{RenderedView, worker::RenderRequest};
-use globecraft_data::tiles::{Tile, TileCache, TileKey};
+use globecraft_data::tiles::{Lookup, Tile, TileCache, TileKey};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, Weak},
@@ -109,9 +109,10 @@ pub(crate) struct GpuRenderer {
     /// once it failed its check on this adapter.
     relief: Option<Option<relief::ReliefMarch>>,
     /// The elevation tiles for the next relief walk (`relief::next_tiles`), and the
-    /// ones the last walk read.
+    /// ones the last walk read, and those of these that are missing.
     relief_tiles: Vec<TileKey>,
     relief_read: Vec<TileKey>,
+    relief_lacking: Vec<TileKey>,
     /// Elevation tiles the last walk uploaded first (`GLOBECRAFT_FRAME_TIMES`).
     pub(crate) relief_uploads: usize,
     /// The last walk kept the view's walk before it (`relief::Walked::kept_view`).
@@ -336,6 +337,7 @@ impl GpuRenderer {
             relief: None,
             relief_tiles: Vec::new(),
             relief_read: Vec::new(),
+            relief_lacking: Vec::new(),
             relief_uploads: 0,
             relief_kept_view: false,
             relief_ran: false,
@@ -387,12 +389,9 @@ impl GpuRenderer {
         let Some(march) = march else {
             return Ok(None);
         };
-        let tiles = relief::grown_tiles(
-            &self.relief_tiles,
-            |key| cache.lookup(key),
-            std::time::Instant::now(),
-        );
-        if tiles.is_empty() {
+        let known = relief::next_tiles(relief::camera_tiles(request), &self.relief_tiles);
+        let tiles = relief::grown_tiles(&known, |key| cache.lookup(key), std::time::Instant::now());
+        if tiles.tiles.is_empty() {
             return Ok(None);
         }
         match march.starts(device, queue, request, &tiles) {
@@ -405,6 +404,7 @@ impl GpuRenderer {
                     0.0
                 };
                 self.relief_read = walked.read;
+                self.relief_lacking = walked.lacking;
                 self.relief_uploads = walked.uploads;
                 self.relief_kept_view = walked.kept_view;
                 Ok(relief::helps(&walked.pixels).then_some(walked.pixels))
@@ -621,7 +621,19 @@ impl GpuRenderer {
         buffer: Vec<u8>,
         walk: &[f32],
     ) -> Result<(RenderedView, Vec<TileKey>), Refused> {
-        self.draw(request, cache, buffer, Some(walk))
+        let (mut view, held) = self.draw(request, cache, buffer, Some(walk))?;
+        // What the walk went over coarser ground for loads as what the CPU misses does
+        // (and downloads no frame asks for are stopped).
+        for &key in &self.relief_lacking {
+            let state = cache.lookup(key);
+            if matches!(state, Lookup::Absent | Lookup::Pending) && !view.waiting.contains(&key) {
+                view.waiting.push(key);
+                if matches!(state, Lookup::Absent) {
+                    view.requests.push(key);
+                }
+            }
+        }
+        Ok((view, held))
     }
     fn draw(
         &mut self,
