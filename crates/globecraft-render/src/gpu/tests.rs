@@ -2250,3 +2250,271 @@ fn tiles_looked_up_last_stay_on_the_device() {
     keep_resident(&mut kept, [key(9)].into_iter(), 5);
     assert!(kept.contains(&key(9)));
 }
+
+/// Views for the relief's first walks: latitude, longitude, altitude, tilt, heading.
+const FIRST_WALKS: [(f64, f64, f64, f64, f64); 9] = [
+    (30.3, 79.8, 16.0, 0.0, 0.0),
+    (30.3, 79.8, 16.0, 70.0, 0.0),
+    (30.3, 79.8, 52.0, 75.0, 0.0),
+    (30.3, 79.8, 6.0, 72.0, 30.0),
+    (30.3, 79.8, 30.0, 80.0, 30.0),
+    (30.3, 79.8, 5.5, 88.0, 100.0),
+    (-44.0, 170.0, 8.0, 65.0, 80.0),
+    (64.0, -150.0, 120.0, 50.0, 300.0),
+    (30.3, 79.8, 3.1, 30.0, 45.0),
+];
+fn first_walk_request(
+    (lat, lon, alt, tilt, heading): (f64, f64, f64, f64, f64),
+    (width, height): (usize, usize),
+    sun: Option<(f64, f64)>,
+) -> RenderRequest {
+    let cam = Cam {
+        lat,
+        lon,
+        heading,
+        alt,
+        tilt,
+        look_up: 0.0,
+    };
+    let mut cfg = crate::tests::batch_reference_config(Provider::Satellite);
+    cfg.grid = false;
+    cfg.terrain = Some(crate::TerrainCfg::new(1.0, 1.0));
+    cfg.sun = sun.map(|(lat, lon)| globecraft_core::math::ll_to_v3(lat, lon));
+    cfg.sky_behind = true;
+    RenderRequest {
+        width,
+        height,
+        cam,
+        basis: cam.basis_for_model(
+            width as f64 / height as f64,
+            globecraft_core::earth_model::EarthModel::Wgs84,
+        ),
+        cfg,
+        overlays: None,
+        aircraft: None,
+        live_layers: None,
+        rasters: Vec::new(),
+        presentation: 0,
+        compare: None,
+    }
+}
+
+/// The first walk of a view has every loaded elevation tile it reads (`ViewBounds::tiles`):
+/// no frame before told which, as after a jump. Before, such frames were the CPU's.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_first_walk_has_its_tiles() {
+    let gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    let now = std::time::Instant::now();
+    for finest in [12, 17] {
+        let tiles: std::sync::Mutex<HashMap<TileKey, Arc<Tile>>> = Default::default();
+        let lookup = |key: TileKey| {
+            let (_, z, x, y, _) = globecraft_data::tiles::unkey(key);
+            if z > finest {
+                return Lookup::Unavailable;
+            }
+            let mut tiles = tiles.lock().unwrap();
+            let tile = (tiles.entry(key)).or_insert_with(|| crate::tests::probe_dem_tile(z, x, y));
+            Lookup::Ready(Arc::clone(tile))
+        };
+        for view in FIRST_WALKS {
+            let request = first_walk_request(view, (320, 200), None);
+            let mut march = relief::ReliefMarch::new(&gpu.device, 128);
+            let started = std::time::Instant::now();
+            let known = march.view_tiles(&request, &[], lookup);
+            let took = started.elapsed();
+            let heights = relief::grown_tiles(&known, lookup, now);
+            let held = heights.tiles.len();
+            let walked = march
+                .starts(&gpu.device, &gpu.queue, &request, &heights)
+                .expect("relief march");
+            let gave_up = relief::untrusted_share(&walked.pixels);
+            println!(
+                "{view:?} to level {finest}: {} tiles in {took:?}, {held} held, {} read, {:.3} % gave up",
+                known.len(),
+                walked.read.len(),
+                100.0 * gave_up
+            );
+            assert!(gave_up < 0.002, "{view:?} to level {finest}");
+            tiles.lock().unwrap().clear();
+        }
+    }
+}
+
+/// With the relief's triangles (`relief_mesh`) the walk finds the ground it finds without
+/// them, in a few steps for most rays.
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --ignored --nocapture"]
+fn gpu_relief_mesh_keeps_the_walk() {
+    let gpu = GpuRenderer::new().expect("native GPU adapter and validated shader");
+    let now = std::time::Instant::now();
+    // `GLOBECRAFT_RELIEF_PROBE_SIZE=1920x1200`: timed at that size. `GLOBECRAFT_MESH_NEAR=6`:
+    // with another `NEAR_PIXELS`.
+    let size = std::env::var("GLOBECRAFT_RELIEF_PROBE_SIZE")
+        .ok()
+        .and_then(|size| {
+            let (w, h) = size.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((640usize, 400usize));
+    if let Ok(near) = std::env::var("GLOBECRAFT_MESH_NEAR") {
+        relief::SHADER_PATCH.lock().unwrap().push((
+            "const NEAR_PIXELS: f32 = ".into(),
+            format!("const NEAR_PIXELS: f32 = {near} + 0.0 * "),
+        ));
+    }
+    let mut failures = Vec::new();
+    // The last: a moving frame, a third of the window.
+    for (finest, sun, share) in [
+        (12, None, 1.0),
+        (14, Some((25.0, 70.0)), 1.0),
+        (14, None, 0.3),
+    ] {
+        for view in FIRST_WALKS {
+            let tiles: std::sync::Mutex<HashMap<TileKey, Arc<Tile>>> = Default::default();
+            let lookup = |key: TileKey| {
+                let (_, z, x, y, _) = globecraft_data::tiles::unkey(key);
+                if z > finest {
+                    return Lookup::Unavailable;
+                }
+                let mut tiles = tiles.lock().unwrap();
+                let tile =
+                    (tiles.entry(key)).or_insert_with(|| crate::tests::probe_dem_tile(z, x, y));
+                Lookup::Ready(Arc::clone(tile))
+            };
+            let mut request = first_walk_request(view, size, sun);
+            request.cfg.lod_scale = share;
+            let walk = |mesh: bool| {
+                let mut march = relief::ReliefMarch::new(&gpu.device, 128);
+                if !mesh {
+                    march.mesh = None;
+                }
+                let known = march.view_tiles(&request, &[], lookup);
+                let heights = relief::grown_tiles(&known, lookup, now);
+                let mut fastest = None::<(std::time::Duration, relief::Walked)>;
+                for _ in 0..3 {
+                    march.forget_view();
+                    let started = std::time::Instant::now();
+                    let walked = march
+                        .starts(&gpu.device, &gpu.queue, &request, &heights)
+                        .expect("relief march");
+                    let took = started.elapsed();
+                    if fastest.as_ref().is_none_or(|(best, _)| took < *best) {
+                        fastest = Some((took, walked));
+                    }
+                }
+                fastest.unwrap()
+            };
+            let (before, all_the_way) = walk(false);
+            let (after, meshed) = walk(true);
+            let count = size.0 * size.1;
+            // A shader the driver refuses draws nothing at all, and nothing differs.
+            let refused = gpu.failure.lock().unwrap().take();
+            assert_eq!(refused, None, "{view:?} to {finest}");
+            let met = meshed.pixels[count..2 * count]
+                .iter()
+                .filter(|t| **t > 0.0)
+                .count();
+            assert!(
+                met * 20 > count,
+                "{view:?} to {finest}: {met} rays met the ground"
+            );
+            // A ray that met nothing before the sea ends there: whether the walk calls the
+            // ground at its height met is rounding.
+            let hit = |walked: &relief::Walked, i: usize| {
+                let (start, hit) = (walked.pixels[i], walked.pixels[count + i]);
+                let trust = walked.pixels[3 * count + i];
+                if hit < 0.0 && trust == 0.0 && start > 0.0 {
+                    start
+                } else {
+                    hit
+                }
+            };
+            let gave_up = |walked: &relief::Walked| relief::untrusted_share(&walked.pixels);
+            assert!(
+                gave_up(&meshed) <= gave_up(&all_the_way),
+                "{view:?} to {finest}"
+            );
+            let (mut nearer, mut farther) = (0, 0);
+            for i in 0..count {
+                let (old, new) = (hit(&all_the_way, i), hit(&meshed, i));
+                // More than a hundredth of the way apart, or one of them met nothing: the very
+                // tip of a ridge, which one pixel sees and the triangles do not.
+                let far = |t: f32| if t < 0.0 { 1.0 } else { t };
+                let (old, new) = (far(old), far(new));
+                farther += usize::from(new > old * 1.01);
+                nearer += usize::from(new < old * 0.99);
+            }
+            let passes = |walked: &relief::Walked| {
+                walked
+                    .took
+                    .0
+                    .map(|took| took.map(|pass| (pass.as_secs_f64() * 1e3 * 10.0).round() / 10.0))
+            };
+            println!(
+                "{view:?} to {finest}, share {share}: {before:.1?} -> {after:.1?}; {farther} farther, {nearer} nearer of {count}\n    {:?}\n    {:?}",
+                passes(&all_the_way),
+                passes(&meshed),
+            );
+            if (farther + nearer) * 100 > count {
+                failures.push((view, finest));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// What the CPU does before a relief walk: the view's tiles, what stands in for the missing
+/// ones, the mesh's pieces.
+#[test]
+#[ignore = "a timing; run explicitly with --ignored --nocapture"]
+fn relief_view_tiles_timing() {
+    for finest in [12, 14] {
+        for view in FIRST_WALKS {
+            let tiles: std::sync::Mutex<HashMap<TileKey, Arc<Tile>>> = Default::default();
+            let lookup = |key: TileKey| {
+                let (_, z, x, y, _) = globecraft_data::tiles::unkey(key);
+                if z > finest {
+                    return Lookup::Unavailable;
+                }
+                let mut tiles = tiles.lock().unwrap();
+                let tile =
+                    (tiles.entry(key)).or_insert_with(|| crate::tests::probe_dem_tile(z, x, y));
+                Lookup::Ready(Arc::clone(tile))
+            };
+            let request = first_walk_request(view, (640, 400), None);
+            let mut ranges = Default::default();
+            let mut known = Vec::new();
+            let mut best = [std::time::Duration::MAX; 3];
+            let mut pieces = None;
+            for _ in 0..4 {
+                let time = std::time::Instant::now();
+                known = relief::view_tiles(&request, &known, lookup, &mut ranges, false);
+                best[0] = best[0].min(time.elapsed());
+                let time = std::time::Instant::now();
+                let heights = relief::grown_tiles(&known, lookup, time);
+                best[1] = best[1].min(time.elapsed());
+                let held = (heights.tiles.iter().zip(0..))
+                    .map(|((key, _), layer)| (*key, layer))
+                    .collect();
+                let time = std::time::Instant::now();
+                pieces = relief_mesh::count(&request, &held, &ranges);
+                best[2] = best[2].min(time.elapsed());
+            }
+            let mut per_level = std::collections::BTreeMap::new();
+            for (key, _) in &relief::grown_tiles(&known, lookup, std::time::Instant::now()).tiles {
+                *per_level
+                    .entry(globecraft_data::tiles::unkey(*key).1)
+                    .or_insert(0) += 1;
+            }
+            println!("   held {per_level:?}");
+            println!(
+                "{view:?} to {finest}: {} tiles in {:?}, looked up in {:?}, {pieces:?} pieces in {:?}",
+                known.len(),
+                best[0],
+                best[1],
+                best[2]
+            );
+        }
+    }
+}

@@ -418,7 +418,11 @@ impl FrameRenderer {
                             "GPU",
                             walk_took,
                             started.elapsed(),
-                            (gpu.relief_uploads, gpu.relief_kept_view),
+                            (
+                                gpu.relief_uploads,
+                                gpu.relief_kept_view,
+                                gpu.relief_prepared,
+                            ),
                             Some((gpu.last_draw, gpu.relief_sun_unknown)),
                         );
                         self.depth = depth(starts);
@@ -460,8 +464,12 @@ impl FrameRenderer {
                     .unwrap_or(if walked { "CPU from the walk" } else { "CPU" }),
                 walk_took,
                 started.elapsed(),
-                self.gpu.as_ref().map_or((0, false), |gpu| {
-                    (gpu.relief_uploads, walked && gpu.relief_kept_view)
+                self.gpu.as_ref().map_or(Default::default(), |gpu| {
+                    (
+                        gpu.relief_uploads,
+                        walked && gpu.relief_kept_view,
+                        gpu.relief_prepared,
+                    )
                 }),
                 None,
             );

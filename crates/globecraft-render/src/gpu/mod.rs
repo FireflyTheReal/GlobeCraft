@@ -1,6 +1,8 @@
 //! GPU sampling and shading of overview frames, without egui dependencies.
 mod overview;
 mod relief;
+mod relief_mesh;
+mod relief_view;
 mod repair;
 mod shader;
 #[cfg(test)]
@@ -121,6 +123,8 @@ pub(crate) struct GpuRenderer {
     pub(crate) relief_uploads: usize,
     /// The last walk kept the view's walk before it (`relief::Walked::kept_view`).
     pub(crate) relief_kept_view: bool,
+    /// How long the CPU prepared the last walk: its tiles, the mesh's pieces, the commands.
+    pub(crate) relief_prepared: std::time::Duration,
     /// The last `relief_starts` walked, whether or not its walk helped, and the share
     /// of its rays that gave up.
     pub(crate) relief_ran: bool,
@@ -345,6 +349,7 @@ impl GpuRenderer {
             relief_lacking: Vec::new(),
             relief_uploads: 0,
             relief_kept_view: false,
+            relief_prepared: Default::default(),
             relief_ran: false,
             relief_untrusted: 0.0,
             relief_sun_unknown: 0.0,
@@ -362,6 +367,7 @@ impl GpuRenderer {
         cache: &TileCache,
     ) -> Result<Option<Vec<f32>>, String> {
         self.relief_ran = false;
+        let started = std::time::Instant::now();
         if let Some(error) = self
             .failure
             .lock()
@@ -394,7 +400,7 @@ impl GpuRenderer {
         let Some(march) = march else {
             return Ok(None);
         };
-        let known = relief::next_tiles(relief::camera_tiles(request), &self.relief_tiles);
+        let known = march.view_tiles(request, &self.relief_tiles, |key| cache.lookup(key));
         let tiles = relief::grown_tiles(&known, |key| cache.lookup(key), std::time::Instant::now());
         if tiles.tiles.is_empty() {
             return Ok(None);
@@ -412,6 +418,7 @@ impl GpuRenderer {
                 self.relief_lacking = walked.lacking;
                 self.relief_uploads = walked.uploads;
                 self.relief_kept_view = walked.kept_view;
+                self.relief_prepared = walked.handed_over - started;
                 Ok(relief::helps(&walked.pixels).then_some(walked.pixels))
             }
             // A device that did not finish the walk in time is hung: its failure, so

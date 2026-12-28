@@ -55,7 +55,7 @@ pub(super) const TIMED_SIZES: usize = 4;
 pub(super) const RELIEF_CHECK_EVERY: u32 = 20;
 
 /// With `GLOBECRAFT_FRAME_TIMES` set: one log line per relief frame, its size, who
-/// drew it, the walk's time (and the elevation tiles it uploaded first) and the whole
+/// drew it, the walk's time (the elevation tiles it uploaded first, and what the CPU prepared) and the whole
 /// frame's, to find where a slow frame's time goes; for the GPU's, also its colour
 /// passes' time on the device with the readback, and the CPU's repair after them.
 #[cfg(feature = "gpu")]
@@ -64,7 +64,7 @@ pub(super) fn log_relief_frame(
     drawn_by: &str,
     walk: std::time::Duration,
     total: std::time::Duration,
-    (uploads, kept_view): (usize, bool),
+    (uploads, kept_view, prepared): (usize, bool, std::time::Duration),
     draw: Option<(
         (usize, std::time::Duration, std::time::Duration, usize),
         f32,
@@ -89,7 +89,7 @@ pub(super) fn log_relief_frame(
             },
         );
         globecraft_data::log_line!(
-            "RELIEF FRAME {}x{} by the {drawn_by}: walk {:.1} ms ({uploads} tiles uploaded{}), whole {:.1} ms{draw}",
+            "RELIEF FRAME {}x{} by the {drawn_by}: walk {:.1} ms ({uploads} tiles uploaded{}, {:.1} ms of it before the device), whole {:.1} ms{draw}",
             request.width,
             request.height,
             ms(walk),
@@ -98,6 +98,7 @@ pub(super) fn log_relief_frame(
             } else {
                 ""
             },
+            ms(prepared),
             ms(total)
         );
     }
@@ -112,6 +113,13 @@ pub(super) const RELIEF_CLEAR_WIN: f64 = 1.5;
 /// ground 53–68 ms more (2026-11-26).
 #[cfg(feature = "gpu")]
 pub(super) const RELIEF_DECISIVE_WIN: f64 = 3.0;
+
+/// Frames up to this size are drawn without the walk now and then, larger ones only where the
+/// walk's takes longer than `SLOW_FRAME_SECONDS`.
+#[cfg(feature = "gpu")]
+pub(super) const CHECKED_PIXELS: usize = 400_000;
+#[cfg(feature = "gpu")]
+pub(super) const SLOW_FRAME_SECONDS: f64 = 0.25;
 
 #[cfg(feature = "gpu")]
 impl ReliefTiming {
@@ -147,7 +155,14 @@ impl ReliefTiming {
                     cpu > walk || (check && (failed || walk < cpu * RELIEF_DECISIVE_WIN))
                 });
         }
-        !(self.frames == 2 || (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY))
+        // A check costs a frame of the CPU's: a full-size one, up to 1.5 s on an M1, only
+        // where the walk's is slow too.
+        let walk_seconds = self
+            .walk_cost(pixels)
+            .map(|cost| cost * pixels as f64 / 1e6);
+        let worth_it = pixels <= CHECKED_PIXELS
+            || walk_seconds.is_some_and(|seconds| seconds > SLOW_FRAME_SECONDS);
+        !(worth_it && (self.frames == 2 || (self.frames + 1).is_multiple_of(RELIEF_CHECK_EVERY)))
     }
     /// Times a relief frame: `walked` with the walk, `kept_view` when the walk was the
     /// last one's with only the sun's part walked again (a timeline moved, `relief::
@@ -217,7 +232,7 @@ impl ReliefTiming {
 mod relief_timing_tests {
     use super::*;
 
-    const PIXELS: usize = 1920 * 1200;
+    const PIXELS: usize = 640 * 600;
 
     /// Draws `frames` relief frames of `pixels` the way `timing` says, each taking
     /// `with` or `without` seconds per megapixel.
@@ -292,6 +307,19 @@ mod relief_timing_tests {
         let mut software = ReliefTiming::default();
         drive(&mut software, 13.0, 0.3, 10 * RELIEF_CHECK_EVERY, PIXELS);
         assert!(software.cpu_for_now && software.walked == 2);
+    }
+
+    /// A full-size frame is not drawn on the CPU just to compare (0.9–1.5 s on an M1, 28 Dec
+    /// 2026), unless the walk's own takes long.
+    #[test]
+    fn large_frames_are_checked_only_where_the_walk_is_slow() {
+        let large = 1740 * 1096;
+        let mut fast = ReliefTiming::default();
+        drive(&mut fast, 0.035, 0.45, 3 * RELIEF_CHECK_EVERY, large);
+        assert_eq!(fast.walked, 3 * RELIEF_CHECK_EVERY);
+        let mut slow = ReliefTiming::default();
+        drive(&mut slow, 0.4, 0.2, 3, large);
+        assert!(slow.cpu_for_now);
     }
 
     /// Frames whose walk was kept (only the sun moved: a tenth of a walk's cost) are not
