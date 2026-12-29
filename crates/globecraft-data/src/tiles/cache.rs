@@ -388,6 +388,16 @@ impl TileCache {
             .collect()
     }
 
+    /// Counts the tiles `keys` as used now. The GPU draws from handles (`ready_tiles`), which
+    /// do not: what was on the screen longest went first when others arrived, and showed
+    /// blurred for a picture or two until it was read from the disk again (Julien's
+    /// recording, 29 Dec 2026).
+    pub fn keep_fresh(&self, keys: impl IntoIterator<Item = TileKey>) {
+        for key in keys {
+            let _ = self.ready.get(&key);
+        }
+    }
+
     pub fn lookup(&self, key: TileKey) -> Lookup {
         if let Some(tile) = self.ready.get(&key) {
             return Lookup::Ready(tile);
