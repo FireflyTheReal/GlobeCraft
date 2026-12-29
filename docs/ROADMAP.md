@@ -48,12 +48,13 @@ Google ends its downloads on 2027-06-25.
 | Volume over a measured area | From the terrain | S |
 | A help page for the move | | S |
 
-## 0.11 Newer pictures
+## 0.11 Newer and sharper pictures
 
 | Item | How | Size |
 | --- | --- | --- |
 | Landsat and Sentinel-2 of the last days, 30 m | GIBS `HLS_L30_…`, `HLS_S30_Nadir_BRDF_Adjusted_Reflectance`; gaps filled with the days before | S |
-| Sentinel-2 at 10 m; the user's own Cloud-optimised GeoTIFF | Earth Search (STAC), a range reader | L |
+| Sentinel-2 at 10 m; the user's own Cloud-optimised GeoTIFF | Earth Search (STAC); `tiles/cog.rs` reads heights so far and has to learn colour | M |
+| Countries' own aerial photos over the base map | A registry like the regional terrain's. Answered without a key on 2026-12-29: Switzerland, Netherlands, France, Austria, Spain, Thuringia, USA; terms to read for each | M |
 | OpenAerialMap | Outlines, tiles where offered (CC BY 4.0) | S |
 
 ## 0.12 Getting around
@@ -83,10 +84,7 @@ Google ends its downloads on 2027-06-25.
 | Item | Size |
 | --- | --- |
 | Borders as each country sees them (needs another source) | M |
-| Heritage: Pleiades and Wikidata sites; a LiDAR showcase (Stonehenge, Maya, Acre) | M |
-| Species seen at the cursor (GBIF) | S |
-| Field parcels, land cover (WorldCover) | M |
-| Japan's heights from GSI; Portugal and Spain at 0.5 m would need hosting | M |
+| Land cover (WorldCover; now through the Living Atlas search) | M |
 | Historic maps and Earth Timelapse on the timeline | M |
 | GeoParquet; WMTS in other projections | L |
 | Waves on the ocean | M |
@@ -96,6 +94,27 @@ Google ends its downloads on 2027-06-25.
 | Native readers for Spanish, French and Japanese | (needs people) |
 | Phone: passing asteroids and the Sun's picture of the day in the solar system | S |
 | Play Store: terms of the maps, privacy page, testing | L |
+
+## Collected data not in the app yet
+
+[DATA_SOURCES.md](DATA_SOURCES.md) lists 205 sources. Compared with the app on 2026-12-29:
+75 are in it or replaced by something better, 60 could be added without hosting, 32 need
+preparing and a place to host the result, 9 need the user's key, 18 are not usable, 11 are
+only for reading. The 60, by subject:
+
+| Subject | What is left | Size |
+| --- | --- | --- |
+| Aerial photos, national maps | Topographic maps of Switzerland, the Netherlands, Norway; Poland, Denmark, Sweden, Finland, Italy's regions | M |
+| Weather and sea, live | Tides, buoys, airport weather, US and German warnings, floods, ECMWF beside GFS | S each |
+| Volcanoes and storms | All volcanoes with eruptions; past hurricanes on the timeline | S each |
+| Energy | US wind turbines, power lines, solar yield at a place, mines and plants, emitters | S each |
+| History | Pleiades, Wikidata sites, World Heritage, wrecks, geoglyphs; a LiDAR showcase (Stonehenge, Maya, Acre); old maps of Scotland and the Netherlands (terms open) | M |
+| Nature | Species (GBIF) and fossils at the cursor, animal tracks, magnetic anomalies | S each |
+| Land and trade | Field parcels (France first), port traffic | M |
+
+Heights ([research](research/ELEVATION_SOURCES.md)): Japan, Portugal and Spain come with
+Mapterhorn. Left are Hong Kong at 0.5 m, the seabed along the US coasts, surfaces for the
+USA and Poland, and point clouds beyond France.
 
 **Bigger ideas**, none begun: story maps, a classroom kit with quizzes, a field notebook
 with photos and notes, an audio globe for blind users, ambient sound, a view shared by two
