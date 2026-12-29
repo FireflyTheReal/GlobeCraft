@@ -1,6 +1,6 @@
 # What GlobeCraft has, and what is left
 
-Checked against the code on 2026-12-27. One place for the whole picture: first what is
+Checked against the code on 2026-12-29 (0.8.2). One place for the whole picture: first what is
 left, then what is there. A line moves from the first part to the second when it is on
 `main`. How each feature works is in [features/](features/), every command in
 [COMMANDS.md](COMMANDS.md), older plans and measurements in the
@@ -10,14 +10,75 @@ Sizes: **S** hours, **M** a day or two, **L** a week or more.
 
 # What is left
 
-## Next: release 0.8.2
+The releases below are a proposal of 2026-12-29 (Julien has not confirmed the order).
 
-Version and [notes](releases/v0.8.2.md) are in (no new settings); the steps are in
-[RELEASING.md](RELEASING.md). The tag is Julien's.
+## 0.9 Street view
 
-## Later
+Panoramax is the main source (no key); Mapillary stays with the user's own key.
 
-**Maps and data**
+| Item | How | Size |
+| --- | --- | --- |
+| Sharp 360° photos (now 2,048 pixels) | The pieces of `asset_templates.tiles` in view over the `sd` picture, on the mesh of `panorama.rs`; a piece's size can be a fraction (687.5) | M |
+| Level horizon | Turn the sphere by `pers:pitch` and `pers:roll`, which are ignored now | S |
+| Arrows on the ground | Neighbours from the photo tiles in memory and the item's `prev`, `next`, `related` links (`/collections/{id}/items/{id}` only, not in `/search`) | M |
+| Click to go there | The click on ground or building, the nearest photo, the same bearing | S |
+| A figure to drop on the map | Lines where photos are while it is held; the camera flies to eye height | M |
+| Smooth steps | Zoom and cross-fade (S); then both photos projected onto terrain and buildings (L) | S, L |
+| Older and newer photos of a spot | A row of dates | S |
+| Street photos on the phone | The shared engine, a new screen, the turning sensor | M |
+| Markers hidden by buildings | As by ridges now | S |
+| Walking where there is no photo | Eye height, terrain and buildings, collision | M |
+| Amsterdam's panoramas (CC BY 4.0, no key); Wikimedia Commons as a layer | | S each |
+| "Open in Google Maps" | Maps URL, opens the browser; nothing of Google's in the app | S |
+
+Panoramax answers 429 to many searches in a row: ask rarely, keep the answers.
+
+## 0.10 Coming from Google Earth Pro
+
+Google ends its downloads on 2027-06-25.
+
+| Item | How | Size |
+| --- | --- | --- |
+| Take over My Places | Find Google Earth's `myplaces.kml`, import, list what could not be read | S |
+| 3D models in KML (left out now) | COLLADA with `quick-xml`, glTF with `gltf` | M |
+| PhotoOverlay and ScreenOverlay (left out now) | The street view viewer; a picture over the globe | S |
+| Shapefile, GeoPackage | `shapefile`, `rusqlite`, `proj4rs` | M |
+| CSV with addresses | Nominatim, one a second, answers kept | S |
+| Flight simulator | Fixed-step model, cockpit view, controllers | M |
+| Volume over a measured area | From the terrain | S |
+| A help page for the move | | S |
+
+## 0.11 Newer pictures
+
+| Item | How | Size |
+| --- | --- | --- |
+| Landsat and Sentinel-2 of the last days, 30 m | GIBS `HLS_L30_…`, `HLS_S30_Nadir_BRDF_Adjusted_Reflectance`; gaps filled with the days before | S |
+| Sentinel-2 at 10 m; the user's own Cloud-optimised GeoTIFF | Earth Search (STAC), a range reader | L |
+| OpenAerialMap | Outlines, tiles where offered (CC BY 4.0) | S |
+
+## 0.12 Getting around
+
+| Item | How | Size |
+| --- | --- | --- |
+| Directions by car, bicycle, on foot | FOSSGIS' servers: at most one request a second, no heavy use, credit and "fix the map" link | M |
+| How far in 15 minutes | Valhalla's isochrone | S |
+| Buses and trains | Transitous; tell its team before release | M |
+| Opening hours, phone, website of a place | OpenStreetMap | M |
+
+## 0.13 The same everywhere
+
+| Item | How | Size |
+| --- | --- | --- |
+| The same places on computer and phone | A folder the user shares already; both versions kept on a conflict | L |
+| The user's photos by their GPS position | `kamadak-exif`; nothing uploaded | S |
+| Control by AI assistants | A local MCP server over the commands (`rmcp`), off at first | M |
+| Phone: Wayback compare | | M |
+| Phone: own files | | M |
+| Phone: flat map, posters, making tours and their movies | | L |
+| Phone: assistant | | M |
+| Phone: point clouds and the LiDAR view | | L |
+
+## Between the releases
 
 | Item | Size |
 | --- | --- |
@@ -27,44 +88,25 @@ Version and [notes](releases/v0.8.2.md) are in (no new settings); the steps are 
 | Field parcels, land cover (WorldCover) | M |
 | Japan's heights from GSI; Portugal and Spain at 0.5 m would need hosting | M |
 | Historic maps and Earth Timelapse on the timeline | M |
-| GeoParquet and Cloud-optimised GeoTIFF from the user; WMTS in other projections | L |
-
-**Picture and speed**
-
-| Item | Size |
-| --- | --- |
+| GeoParquet; WMTS in other projections | L |
 | Waves on the ocean | M |
 | Small worlds throw shadows on themselves | M |
 | 120 Hz screens looked at; the building mesh kept on the graphics chip | M |
-| GPU in the release builds for Windows and Linux, once somebody ran it there | S |
-
-**Interface**
-
-| Item | Size |
-| --- | --- |
 | Pane presets: Explore, Measure, Present | S |
 | Native readers for Spanish, French and Japanese | (needs people) |
-
-**Phone**
-
-| Item | Size |
-| --- | --- |
-| Flat map, Wayback compare, posters, making tours and their movies | L |
-| Passing asteroids and the Sun's picture of the day in the solar system | S |
-| Point clouds and the LiDAR view | L |
-| The assistant | M |
-| Store release: terms of the maps, privacy page, Play testing | L |
+| Phone: passing asteroids and the Sun's picture of the day in the solar system | S |
+| Play Store: terms of the maps, privacy page, testing | L |
 
 **Bigger ideas**, none begun: story maps, a classroom kit with quizzes, a field notebook
 with photos and notes, an audio globe for blind users, ambient sound, a view shared by two
-people, a version for the browser.
+people, virtual reality, a version for the browser.
 
 ## Known faults and limits
 
 - The other worlds once froze a phone (Pixel 10 Pro, preview 17). The cause in the graphics
   chip's programs is suspected, not proven, so the processor draws them there. A switch in
-  the phone's settings, off at first, gives them to the chip in small, watched pieces; no
-  phone has tried it yet.
+  the phone's settings, off at first, gives them to the chip in small, watched pieces; it
+  worked on one Pixel 10 Pro (2026-12-29).
 - A faint step where fine relief begins at 85.05° seen from past it.
 - Posters and the screenshots above Normal leave out borders, names, buildings and planes.
 - Offline regions of other worlds leave out the poles past 85°, and Mars' finest map (its
@@ -77,7 +119,9 @@ people, a version for the browser.
 
 ## Not planned
 
-- Google's 3D tiles, or taking Google's or Apple's maps: their terms forbid it.
+- Google's 3D tiles, Street View inside the app, or taking Google's or Apple's maps: their
+  terms forbid it.
+- Reviews and star ratings (no free source); directions without internet for now.
 - Hosting big data sets of others. Small ones of our own are in the `map-data` release.
 - A key in the repository, sources without published terms switched on by default.
 - A notarised macOS build (Julien, 2026-12-26), an iPad app (2026-12-22).
