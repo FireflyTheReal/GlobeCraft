@@ -14,7 +14,7 @@ use globecraft_core::language::Lang;
 use globecraft_data::deep_sky::ObjectKind;
 use globecraft_data::light_pollution;
 use globecraft_data::night_sky::STARS;
-use globecraft_render::sky_view::FIELD_DEG;
+use globecraft_render::sky_view::{FIELD_DEG, angles};
 use serde_json::{Value, json};
 
 const MOST_FOUND: usize = 10;
@@ -476,8 +476,14 @@ fn outstanding(night: &SkyMode, lang: Lang) -> Vec<(InSky, String)> {
     let Some(sky) = &night.reckoner.sky else {
         return Vec::new();
     };
+    let over_land = |bearing: f32, up: f32| up > night.reckoner.land.up(bearing);
+    let in_sky = |at: glam::DVec3| {
+        let (bearing, up) = angles(at);
+        over_land(bearing as f32, up as f32)
+    };
     let bodies = (sky.bodies.iter())
-        .filter(|one| one.index != SUN && one.body.at.up > 0.0 && one.body.over_faintest > 0.0)
+        .filter(|one| one.index != SUN && one.body.over_faintest > 0.0)
+        .filter(|one| over_land(one.body.at.bearing, one.body.at.up))
         .map(|one| InSky::Body(one.index));
     let stations = (night.reckoner.craft.iter())
         .filter(|one| one.is_station && one.shows())
@@ -486,12 +492,12 @@ fn outstanding(night: &SkyMode, lang: Lang) -> Vec<(InSky, String)> {
     let brightest = |comet: bool| {
         sky.wanderers
             .iter()
-            .find(|one| one.comet == comet && one.at.z > 0.0)
+            .find(|one| one.comet == comet && in_sky(one.at))
     };
     let small = [true, false].into_iter().filter_map(brightest);
     let small = small.map(|one| (InSky::Small(one.designation.clone()), one.name.clone()));
     let stars = (sky.stars.iter())
-        .filter(|one| one.over > 0.0 && one.at.z > 0.0)
+        .filter(|one| one.over > 0.0 && in_sky(one.at))
         .filter_map(|one| one.index)
         .filter(|index| !STARS[*index].name.is_empty())
         .map(InSky::Star);
