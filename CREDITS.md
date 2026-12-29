@@ -19,6 +19,12 @@ the app shows the matching attribution on screen while a source is in use.
 | [Natural Earth](https://www.naturalearthdata.com/) 1:110m physical land | The continents in the logos, downloaded by the logo script from the official site | Public domain |
 | [Manrope](https://github.com/sharanda/manrope) by Mikhail Sharanda | The GlobeCraft wordmark, converted to outlines | SIL Open Font License 1.1 |
 
+## Typeface
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [Open Sans](https://github.com/googlefonts/opensans) by the Open Sans Project Authors | The desktop's interface and map names ([assets/fonts](assets/fonts)) | SIL Open Font License 1.1 |
+
 ## Imagery and terrain
 
 | Source | Used for | Terms |

@@ -5,6 +5,14 @@ use globecraft_core::language::Lang;
 use std::sync::{Arc, mpsc};
 const MAX_FONT_BYTES: u64 = 64 * 1024 * 1024;
 const MAP_FAMILY: &str = "globecraft-map";
+/// The font of the interface and the map unless another is chosen (an empty setting): it
+/// comes with GlobeCraft and looks the same everywhere. What a system calls its default is
+/// missing on some Linux systems (Julien, 29 Dec 2026). Variable: one file for every weight.
+pub(super) const DEFAULT_FAMILY: &str = "Open Sans";
+const OPEN_SANS: &[u8] = include_bytes!("../../../../assets/fonts/OpenSans.ttf");
+/// The setting for the system's own interface font.
+pub(super) const SYSTEM_FONT: &str = "system-ui";
+const SEMIBOLD_WEIGHT: f32 = 600.0;
 /// Installed fonts tried, in order, for scripts the bundled fonts lack (Chinese,
 /// Japanese, Korean, Arabic, Hebrew, Thai, Devanagari…): place names come in every
 /// script. One broad face is usually enough; macOS ships Arial Unicode MS.
@@ -197,7 +205,7 @@ impl FontService {
         changed
     }
 }
-/// Makes the default interface font the system's: on macOS SF Pro (`SFNS.ttf`, listed
+/// Makes the generic sans-serif the system's interface font: on macOS SF Pro (`SFNS.ttf`, listed
 /// under a hidden name), where fontdb's generic sans-serif is Arial (HIG: Typography).
 fn use_system_ui_font(db: &mut Database) {
     #[cfg(target_os = "macos")]
@@ -246,8 +254,13 @@ fn fallback_faces(db: &Database, lang: Lang) -> Vec<Face> {
     }
     faces
 }
+/// An installed face; none for the default font, which is always there, and where the
+/// system names none of its own.
 fn load_face(db: &Database, family: &str, weight: fontdb::Weight) -> Result<Option<Face>, String> {
-    let families = [if family.is_empty() {
+    if family.is_empty() {
+        return Ok(None);
+    }
+    let families = [if family == SYSTEM_FONT {
         Family::SansSerif
     } else {
         Family::Name(family)
@@ -257,7 +270,7 @@ fn load_face(db: &Database, family: &str, weight: fontdb::Weight) -> Result<Opti
         weight,
         ..Query::default()
     }) else {
-        if family.is_empty() {
+        if family == SYSTEM_FONT {
             return Ok(None);
         }
         return Err(format!(
@@ -295,6 +308,20 @@ fn definitions(
     fallbacks: &[Face],
 ) -> egui::FontDefinitions {
     let mut definitions = egui::FontDefinitions::default();
+    let bold = egui::epaint::text::VariationCoords::new([(b"wght", SEMIBOLD_WEIGHT)]);
+    let mut open_sans_bold = egui::FontData::from_static(OPEN_SANS);
+    open_sans_bold.tweak.coords = bold.clone();
+    for (name, data) in [
+        ("open-sans", egui::FontData::from_static(OPEN_SANS)),
+        ("open-sans-semibold", open_sans_bold),
+    ] {
+        definitions.font_data.insert(name.into(), Arc::new(data));
+    }
+    definitions
+        .families
+        .get_mut(&egui::FontFamily::Proportional)
+        .expect("default proportional family")
+        .insert(0, "open-sans".into());
     let mut map_fonts = definitions.families[&egui::FontFamily::Proportional].clone();
     let semibold_family = egui::FontFamily::Name(super::ui::theme::SEMIBOLD_FAMILY.into());
     let mut semibold_fonts = Vec::new();
@@ -302,12 +329,13 @@ fn definitions(
         let mut data = egui::FontData::from_owned(face.bytes);
         data.index = face.index;
         // Variable faces (the macOS system font) are one file for every weight.
-        data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", 600.0)]);
+        data.tweak.coords = bold;
         definitions
             .font_data
             .insert("installed-ui-semibold".into(), Arc::new(data));
         semibold_fonts.push("installed-ui-semibold".to_owned());
     }
+    semibold_fonts.push("open-sans-semibold".to_owned());
     for (name, face, family) in [
         ("installed-ui", ui, egui::FontFamily::Proportional),
         (
@@ -403,12 +431,24 @@ mod tests {
     fn missing_font_falls_back_and_map_family_is_independent() {
         let db = Database::new();
         assert!(load_face(&db, "missing-test-font", fontdb::Weight::NORMAL).is_err());
-        assert!(
-            load_face(&db, "", fontdb::Weight::NORMAL)
-                .unwrap()
-                .is_none()
-        );
+        for default in ["", SYSTEM_FONT] {
+            let face = load_face(&db, default, fontdb::Weight::NORMAL);
+            assert!(face.unwrap().is_none());
+        }
+        // Without a choice Open Sans draws first, and can be read.
         let defs = base_definitions();
+        let first = |family| defs.families[&family][0].as_str();
+        let semibold = crate::app::ui::theme::SEMIBOLD_FAMILY.into();
+        assert_eq!(first(egui::FontFamily::Proportional), "open-sans");
+        assert_eq!(
+            first(egui::FontFamily::Name(MAP_FAMILY.into())),
+            "open-sans"
+        );
+        assert_eq!(
+            first(egui::FontFamily::Name(semibold)),
+            "open-sans-semibold"
+        );
+        assert!(heights(OPEN_SANS, 0).is_some());
         assert!(defs.families.contains_key(&egui::FontFamily::Name(
             crate::app::ui::theme::SEMIBOLD_FAMILY.into()
         )));

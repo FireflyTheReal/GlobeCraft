@@ -4,13 +4,14 @@ use super::SkyMode;
 use super::draw::{SHADE, glow, light, net, outline, picture, rgb, star, tint, towards};
 use super::facts::{long_arcmin, radius_arcmin};
 use super::names::{InSky, MOON, SUN, object_rank};
-use super::reckon::{DrawnBody, DrawnStar, LAND_STEPS, Reckoner, Sky};
+use super::reckon::{DrawnBody, DrawnStar, Reckoner, Sky};
 use eframe::egui::{
     self, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, TextureId, pos2, vec2,
 };
 use globecraft_core::language::Lang;
 use globecraft_data::deep_sky::{DeepObject, OBJECTS, ObjectKind};
 use globecraft_render::close_up::MoonStands;
+use globecraft_render::horizon::{LAND_STEPS, Land};
 use globecraft_render::night_sky::Direction;
 use globecraft_render::sky_view::{SkyView, turned, vector};
 
@@ -620,15 +621,15 @@ impl Scene<'_> {
 
     /// The land from its edge against the sky down to one's feet: what stands behind it
     /// does not show.
-    fn land(&self, land: &[f32]) {
+    fn land(&self, land: &Land) {
         let tone = |share: f32| {
             let [red, green, blue] = rgb(self.sky.low);
             let part = |base: f32, channel: u8| (base + f32::from(channel) * share) as u8;
             Color32::from_rgb(part(5.0, red), part(8.0, green), part(11.0, blue))
         };
         let (edge, low) = (tone(0.2), tone(0.13));
-        let height = |step: usize| land.get(step % LAND_STEPS).copied().unwrap_or_default();
         let bearing = |step: usize| 360.0 * step as f32 / LAND_STEPS as f32;
+        let height = |step: usize| land.up(bearing(step));
         // A foot wide steps apart would cut into the land's fine ones, so they overlap.
         let cells = (NET_ACROSS + 1, 4);
         let foot = |column: usize, row: usize| {

@@ -64,11 +64,47 @@ pub struct SeenSummit {
     pub at: EdgePoint,
 }
 
+/// Directions the edge of the land against the sky is told in: four a degree, from north.
+pub const LAND_STEPS: usize = 1_440;
+
+/// How high the land stands against the sky all round an eye, degrees over the level: under
+/// it from a summit, whose horizon lies lower. Flat where nothing is known.
+#[derive(Clone, Debug, Default)]
+pub struct Land(Arc<[f32]>);
+
+impl Land {
+    /// From heights at even steps round from north.
+    pub fn new(edge: Vec<f32>) -> Self {
+        Self(edge.into())
+    }
+
+    /// How high it stands towards `bearing_deg`, degrees.
+    pub fn up(&self, bearing_deg: f32) -> f32 {
+        if self.0.is_empty() || !bearing_deg.is_finite() {
+            return 0.0;
+        }
+        let step = bearing_deg.rem_euclid(360.0) * self.0.len() as f32 / 360.0;
+        self.0[step.round() as usize % self.0.len()]
+    }
+
+    /// Its heights at even steps round from north; none where it is flat.
+    pub fn edge(&self) -> &[f32] {
+        &self.0
+    }
+
+    /// The same land, not only as high.
+    pub fn is(&self, other: &Self) -> bool {
+        self.0.is_empty() && other.0.is_empty() || Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The ground round an eye.
 #[derive(Clone, Debug, Default)]
 pub struct Skyline {
     /// The height of the ground under the eye, metres; none while it loads.
     pub ground_m: Option<f64>,
+    /// Its edge against the sky, without a gap: `lines` leave out what is near or short.
+    pub land: Land,
     pub lines: Vec<Vec<EdgePoint>>,
     pub summits: Vec<SeenSummit>,
 }
@@ -99,6 +135,44 @@ fn bearing(from: (f64, f64), to: (f64, f64)) -> f64 {
     let (a, b) = (from.0.to_radians(), to.0.to_radians());
     let east = (to.1 - from.1).to_radians();
     (east.sin() * b.cos()).atan2(a.cos() * b.sin() - a.sin() * b.cos() * east.cos())
+}
+
+/// A place picked on a map this near a summit means the summit: 20 m beside the Mönch's the
+/// ground is 24 m lower, and the top hid half the sky.
+const TOP_REACH_M: f64 = 60.0;
+/// All the ground this far round a summit lies lower.
+const TOP_ROUND_M: f64 = 100.0;
+/// Less than this above the place picked it is no other place, metres.
+const TOP_HIGHER_M: f64 = 3.0;
+
+/// The summit right beside `at`, if there is one, and its height: the highest ground near,
+/// lower all round.
+fn top_beside(
+    at: (f64, f64),
+    mut read: impl FnMut((f64, f64)) -> Option<f64>,
+) -> Option<((f64, f64), f64)> {
+    let here = read(at)?;
+    let mut ring = |distance: f64, spokes: usize| {
+        let bearings = (0..spokes).map(|n| std::f64::consts::TAU * n as f64 / spokes as f64);
+        let places = bearings.map(|bearing| destination(at.0, at.1, bearing, distance));
+        let heights = places.filter_map(|there| Some((there, read(there)?)));
+        heights.max_by(|a, b| a.1.total_cmp(&b.1))
+    };
+    let within = (1..=6).filter_map(|n| ring(TOP_REACH_M * f64::from(n) / 6.0, 24));
+    let top = within.max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let round = [0.8, 1.0, 1.2].map(|share| ring(TOP_ROUND_M * share, 36));
+    let lower = round
+        .iter()
+        .all(|one| one.is_some_and(|(_, up)| up < top.1));
+    (lower && top.1 > here + TOP_HIGHER_M).then_some(top)
+}
+
+/// Where someone stands who picked (`lat`, `lon`) on a map: there, or on the summit right
+/// beside it, as far as the elevation loaded tells.
+pub fn standing_place(cache: &TileCache, (lat, lon): (f64, f64)) -> (f64, f64) {
+    let zoom = steps(lat)[0].1;
+    let mut heights = Heights::new(cache);
+    top_beside((lat, lon), |there| heights.at(there, zoom)).map_or((lat, lon), |(top, _)| top)
 }
 
 /// Asks for all the elevation a skyline from (`lat`, `lon`) reads.
@@ -138,14 +212,15 @@ impl<'a> Heights<'a> {
     }
 }
 
-/// What an eye sees `eye_over_ground_m` over (`lat`, `lon`), from the elevation
+/// What an eye sees `eye_over_ground_m` over `at` (`standing_place`), from the elevation
 /// loaded so far, with those of `summits` that show.
 pub fn skyline(
     cache: &TileCache,
-    (lat, lon): (f64, f64),
+    at: (f64, f64),
     eye_over_ground_m: f64,
     summits: &[Summit],
 ) -> Skyline {
+    let (lat, lon) = standing_place(cache, at);
     let ground_m = Heights::new(cache).at((lat, lon), steps(lat)[0].1);
     compute((lat, lon), ground_m, eye_over_ground_m, summits, || {
         let mut heights = Heights::new(cache);
@@ -176,19 +251,20 @@ fn compute<R: FnMut((f64, f64), u8) -> Option<f64>>(
     let eye_m = ground_m.unwrap_or_default() + eye_over_ground_m;
     let slope =
         |height_m: f64, distance: f64| (height_m - curve_drop_m(distance) - eye_m) / distance;
-    let columns: Vec<Vec<(f64, f64)>> = (0..DIRECTIONS)
+    let (columns, tops): (Vec<Vec<(f64, f64)>>, Vec<f64>) = (0..DIRECTIONS)
         .into_par_iter()
         .map_init(&reader, |read, n| {
             let bearing = std::f64::consts::TAU * n as f64 / DIRECTIONS as f64;
-            edges(steps.iter().map(|&(distance, zoom)| {
+            let mut top = f64::NEG_INFINITY;
+            let edges = edges(steps.iter().map(|&(distance, zoom)| {
                 let there = destination(at.0, at.1, bearing, distance);
-                (
-                    distance,
-                    slope(read(there, zoom).unwrap_or_default(), distance),
-                )
-            }))
+                let slope = slope(read(there, zoom).unwrap_or_default(), distance);
+                top = top.max(slope);
+                (distance, slope)
+            }));
+            (edges, top)
         })
-        .collect();
+        .unzip();
     let summits = summits
         .par_iter()
         .map_init(&reader, |read, summit| {
@@ -201,9 +277,23 @@ fn compute<R: FnMut((f64, f64), u8) -> Option<f64>>(
         .collect();
     Skyline {
         ground_m,
+        // Seen from an eye whose own height is not known it would stand far too high.
+        land: ground_m.map_or_else(Land::default, |_| land(&tops)),
         lines: join(&columns),
         summits,
     }
+}
+
+/// The land's edge from the steepest slope along each direction: the highest within each
+/// step, so that no tip is lost.
+fn land(tops: &[f64]) -> Land {
+    let edge = (0..LAND_STEPS).map(|step| {
+        let middle = (step as f64 / LAND_STEPS as f64 * tops.len() as f64).round() as usize;
+        let around = [middle + tops.len() - 1, middle, middle + 1];
+        let highest = around.map(|n| tops[n % tops.len()]);
+        highest.into_iter().fold(f64::NEG_INFINITY, f64::max)
+    });
+    Land::new(edge.map(|slope| slope.atan().to_degrees() as f32).collect())
 }
 
 /// The edges along one direction, nearest first (distance and slope), from the slopes
@@ -390,6 +480,42 @@ mod tests {
         let west = west.filter(|point| (point.bearing_deg - 250.0).abs() < 0.05);
         let west: Vec<f32> = west.map(|point| point.height_deg).collect();
         assert!(west.iter().all(|up| (-0.2..0.0).contains(up)), "{west:?}");
+        // The land's edge has them all.
+        let land = &skyline.land;
+        assert!((-0.2..0.0).contains(&land.up(250.0)) && land.edge().len() == LAND_STEPS);
+        assert!((land.up(90.0) - east.height_deg).abs() < 0.2);
+        assert!((land.up(450.0) - land.up(90.0)).abs() < 1e-6);
+    }
+
+    /// From a summit the horizon lies under the level; before a wall right there the sky
+    /// begins at its top, though no line is drawn of what is so near.
+    #[test]
+    fn the_land_has_no_gaps_on_summits_and_under_walls() {
+        let over = |ground: fn(f64) -> f64, at_eye: f64| {
+            let read = move |at, _| Some(ground(haversine_km(EYE, at) * 1_000.0));
+            compute(EYE, Some(at_eye), 2.0, &[], || read).land
+        };
+        let summit = over(|away| (3_000.0 - away * 0.7).max(0.0), 3_000.0);
+        let dip = |up: &f32| (-2.0..-1.4).contains(up);
+        assert!(summit.edge().iter().all(dip), "{:?}", summit.up(0.0));
+        let wall = over(
+            |away| {
+                if away > 15.0 && away < 35.0 {
+                    40.0
+                } else {
+                    0.0
+                }
+            },
+            0.0,
+        );
+        assert!(
+            wall.edge().iter().all(|up| *up > 45.0),
+            "{:?}",
+            wall.up(0.0)
+        );
+        // While the ground under the eye loads nothing is known.
+        let loading = compute(EYE, None, 2.0, &[], || |_, _| Some(2_000.0));
+        assert!(loading.land.edge().is_empty() && loading.land.up(10.0) == 0.0);
     }
 
     #[test]
@@ -407,6 +533,24 @@ mod tests {
         // Rising all the way it is one.
         let ground = [(1_000.0, 0.05), (1_010.0, 0.1), (1_020.0, 0.2)];
         assert_eq!(edges(ground.into_iter()), [(1_020.0, 0.2)]);
+    }
+
+    #[test]
+    fn beside_a_summit_one_stands_on_it() {
+        let cone = |at: (f64, f64)| Some(4_000.0 - haversine_km(EYE, at) * 1_000.0);
+        let beside = destination(EYE.0, EYE.1, 1.0, 25.0);
+        let (top, up) = top_beside(beside, cone).unwrap();
+        assert!(
+            haversine_km(EYE, top) < 0.006 && up > 3_994.0,
+            "{top:?} {up}"
+        );
+        // On it, on a slope, under a wall and on a plain one stays.
+        assert!(top_beside(EYE, cone).is_none());
+        assert!(top_beside(destination(EYE.0, EYE.1, 1.0, 300.0), cone).is_none());
+        let wall = |at: (f64, f64)| Some(if at.1 > EYE.1 + 0.0004 { 500.0 } else { 0.0 });
+        assert!(top_beside(EYE, wall).is_none());
+        assert!(top_beside(EYE, |_| Some(12.0)).is_none());
+        assert!(top_beside(EYE, |_| None).is_none());
     }
 
     #[test]
