@@ -25,7 +25,7 @@ env:
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
   # The Android app lives on `mobile/phase0`, which holds this branch and the phone's
   # code: the commit a release's APK is built from. Move it with every release.
-  ANDROID_COMMIT: 72a8e3744d19acf6bc3c3c560a72e7ddda62110f
+  ANDROID_COMMIT: 623a68eb4423fb004d79479735b4f608f88805b0
 
 concurrency:
   group: release-${{ github.ref }}
