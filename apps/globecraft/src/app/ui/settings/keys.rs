@@ -68,6 +68,9 @@ impl App {
                 ));
                 continue;
             }
+            if keys::own(service.id).is_none() && keys::built_in(service.id).is_some() {
+                ui.weak(lang.text("settings-keys-built-in"));
+            }
             let changed = ui
                 .add(
                     egui::TextEdit::singleline(self.key_buffer(service.id))

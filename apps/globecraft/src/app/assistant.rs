@@ -239,6 +239,14 @@ impl App {
         if text.is_empty() {
             return;
         }
+        // Without a key or model the connection opens, and the message stays typed.
+        if let Some(agent) = &self.assistant.agent
+            && agent.config.missing().is_some()
+        {
+            self.assistant.show_settings = true;
+            self.assistant.input = text;
+            return;
+        }
         if self.assistant.history.last() != Some(&text) {
             self.assistant.history.push(text.clone());
         }

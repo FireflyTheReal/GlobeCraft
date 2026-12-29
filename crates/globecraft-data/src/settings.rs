@@ -96,6 +96,9 @@ pub struct Settings {
     pub utc_times: bool,
     /// Keep service and assistant keys in the system keychain (Settings › Keys).
     pub keys_in_keychain: bool,
+    /// Services (`keys::SERVICES`) whose layers the user chose to use without a key:
+    /// switching one on no longer asks for it.
+    pub without_keys: Vec<String>,
     /// Lets the globe use the GPU renderer where it is on by default (Apple
     /// Silicon, beta); off keeps the CPU renderer. Read at startup.
     pub gpu_globe: bool,
@@ -188,6 +191,7 @@ impl Default for Settings {
             offline: false,
             utc_times: false,
             keys_in_keychain: false,
+            without_keys: Vec::new(),
             gpu_globe: true,
             render_quality: render_quality::RenderQuality::Screen,
             motion_resolution: None,
@@ -966,6 +970,7 @@ mod tests {
             offline: false,
             utc_times: false,
             keys_in_keychain: false,
+            without_keys: Vec::new(),
             gpu_globe: true,
             render_quality: render_quality::RenderQuality::Screen,
             motion_resolution: None,

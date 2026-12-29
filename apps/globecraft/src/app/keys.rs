@@ -10,12 +10,12 @@ pub(super) struct KeysState {
 }
 
 impl KeysState {
-    /// The keys stored on this computer.
+    /// The user's keys stored on this computer.
     pub(super) fn load() -> Self {
         Self {
             typed: keys::SERVICES
                 .iter()
-                .map(|service| (service.id, keys::get(service.id).unwrap_or_default()))
+                .map(|service| (service.id, keys::own(service.id).unwrap_or_default()))
                 .collect(),
         }
     }

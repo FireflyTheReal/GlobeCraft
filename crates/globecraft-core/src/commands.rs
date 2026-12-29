@@ -1544,6 +1544,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "ui.key",
+        "ui-key",
+        "settings",
+        File,
+        Interface,
+        r#"{"type":"object","properties":{"service":{"type":"string","description":"The service whose key to ask the user for, e.g. tomtom, mapillary, openaq, windy, eumetsat"}},"required":["service"]}"#
+    ),
+    command!(
         "settings.units",
         "settings-units",
         "ruler_units",

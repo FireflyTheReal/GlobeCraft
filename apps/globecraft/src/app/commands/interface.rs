@@ -208,6 +208,12 @@ impl App {
                 self.windows.shortcuts = !self.windows.shortcuts;
                 json!({})
             }
+            InterfaceCommand::Key(p) => {
+                let service = globecraft_data::keys::service(&p.service.to_ascii_lowercase())
+                    .ok_or("service: one that takes a key (Settings → Data → Keys)")?;
+                self.ask_for_key(service);
+                json!({"service": service.id})
+            }
             InterfaceCommand::Welcome => {
                 self.windows.welcome = true;
                 json!({})

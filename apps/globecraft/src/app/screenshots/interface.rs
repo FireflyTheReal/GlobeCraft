@@ -720,6 +720,83 @@ fn the_legend_closes_when_its_last_key_goes() {
     assert!(app.legend_open());
 }
 
+/// Switching on what uses a key asks for it (Julien, 2026-12-29): a layer that needs it
+/// goes off again without one, and one with a free source works on and does not ask
+/// twice. No rendering.
+#[test]
+fn a_layer_with_a_key_asks_for_it() {
+    use egui_kittest::kittest::Queryable;
+    use globecraft_core::layers::MapLayer;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000.0, 760.0))
+        .build_eframe(|cc| App::new(cc, Settings::default(), Arc::new(RestartRequest::default())));
+    let show = |h: &mut Harness<App>, layer: MapLayer| {
+        h.state_mut()
+            .run(
+                "layer.show",
+                json!({"layer": layer.code(), "visible": true}),
+            )
+            .expect("layer.show")
+    };
+    assert_eq!(show(&mut h, MapLayer::Traffic)["asks_for_key"], "tomtom");
+    h.run_steps(3);
+    h.get_by_label("Not Now").click();
+    h.run_steps(3);
+    assert!(h.state().windows.key.is_none());
+    assert!(!h.state().settings.layer_visible(MapLayer::Traffic));
+
+    let asked = show(&mut h, MapLayer::Lightning);
+    assert_eq!(asked["asks_for_key"], "eumetsat");
+    h.run_steps(3);
+    // Closed unanswered, it asks again; answered, it does not.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(h.state().windows.key.is_none());
+    assert!(h.state().settings.layer_visible(MapLayer::Lightning));
+    show(&mut h, MapLayer::Lightning);
+    h.run_steps(3);
+    h.get_by_label("Use Without a Key").click();
+    h.run_steps(3);
+    assert!(h.state().settings.layer_visible(MapLayer::Lightning));
+    let again = show(&mut h, MapLayer::Lightning);
+    assert!(again.get("asks_for_key").is_none());
+    assert!(h.state().windows.key.is_none());
+
+    assert!(
+        h.state_mut()
+            .run("ui.key", json!({"service": "none"}))
+            .is_err()
+    );
+}
+
+/// The window that asks for a key, for a service that is needed and one beside a free
+/// source (`key-<service>-<language>`).
+#[test]
+#[ignore = "writes screenshots; run with GLOBECRAFT_SHOTS=<dir>"]
+fn key_window() {
+    let Some(dir) = std::env::var_os("GLOBECRAFT_SHOTS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).expect("screenshot dir");
+    for (theme, language) in [
+        (ThemePreference::Light, "en"),
+        (ThemePreference::Dark, "de"),
+    ] {
+        let mut h = harness(theme);
+        h.state_mut()
+            .run("settings.language", json!({"language": language}))
+            .expect("settings.language");
+        settle(&mut h, 0.5);
+        for layer in ["traffic", "street_photos", "lightning"] {
+            h.state_mut()
+                .run("layer.show", json!({"layer": layer, "visible": true}))
+                .expect("layer.show");
+            settle(&mut h, 0.3);
+            save(&mut h, &dir, &format!("key-{layer}-{language}"));
+        }
+    }
+}
+
 /// `camera.lookAround` turns the view about the eye; raised past the ground it looks
 /// up at the sky (roadmap C8), and lowered it comes back. No rendering.
 #[test]

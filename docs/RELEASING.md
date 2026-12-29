@@ -241,6 +241,13 @@ its friendly platform name from the table above.
    later versions keep reading files that release wrote. The fixtures README
    describes how the existing ones were made.
 
+`MAPILLARY_APP_TOKEN`, a third secret, is optional: the client token of the app registered
+at [Mapillary](https://www.mapillary.com/dashboard/developers), built into the desktop
+downloads so street-level photos need no key of the user's. Anybody can read it out of the
+program, so never put a token there that can write. Without the secret Mapillary asks for
+the user's key, as in builds from source. If Mapillary blocks the token, make a new one,
+change the secret and release again.
+
 A failed upload leaves a draft that can be completed by rerunning the workflow.
 A published release is not overwritten by a rerun; use a new version and tag.
 Only the tag-triggered publication job has `contents: write`; build and preview

@@ -1021,6 +1021,7 @@ impl App {
                 }
                 let switches = self.settings.layers.webcams_switched;
                 let mut switched = None;
+                let mut asked = None;
                 // Services waiting for a key go under one heading, so the list stays
                 // short until the user has keys.
                 let (waiting, ready): (Vec<_>, Vec<_>) = self
@@ -1036,7 +1037,7 @@ impl App {
                             .is_some_and(|key| globecraft_data::keys::get(key).is_none())
                     });
                 for status in &ready {
-                    webcam_source_row(ui, lang, status, switches, &mut switched, false);
+                    webcam_source_row(ui, lang, status, switches, &mut switched, &mut asked);
                 }
                 if !waiting.is_empty() {
                     ui.horizontal(|ui| {
@@ -1051,7 +1052,14 @@ impl App {
                         .show(ui, |ui| {
                             ui.weak(lang.text("webcams-more-with-key-help"));
                             for status in &waiting {
-                                webcam_source_row(ui, lang, status, switches, &mut switched, true);
+                                webcam_source_row(
+                                    ui,
+                                    lang,
+                                    status,
+                                    switches,
+                                    &mut switched,
+                                    &mut asked,
+                                );
                             }
                         });
                     });
@@ -1061,6 +1069,9 @@ impl App {
                         "webcam.source",
                         serde_json::json!({"source": source.code(), "on": on}),
                     );
+                }
+                if let Some(service) = asked {
+                    self.run_reporting("ui.key", serde_json::json!({"service": service}));
                 }
             }
             MapLayer::Vessels => {
@@ -1210,29 +1221,35 @@ impl App {
     }
 }
 
-/// One webcam service's line: its switch, its count or trouble, and its credit.
+/// One webcam service's line: its switch, its count or trouble, and its credit; for one
+/// that waits for a key, the way to type it.
 fn webcam_source_row(
     ui: &mut egui::Ui,
     lang: globecraft_core::language::Lang,
     status: &globecraft_data::webcams::SourceStatus,
     switches: globecraft_data::settings::layers::WebcamSwitches,
     switched: &mut Option<(globecraft_data::webcams::WebcamSource, bool)>,
-    nested: bool,
+    asked: &mut Option<&'static str>,
 ) {
     let source = status.source;
     let mut on = switches.on(source);
-    let keyless = source
+    let waiting = source
         .key()
-        .is_some_and(|key| globecraft_data::keys::get(key).is_none());
+        .filter(|key| globecraft_data::keys::get(key).is_none());
     ui.horizontal(|ui| {
-        if !nested {
+        if let Some(service) = waiting {
+            ui.label(source.name());
+            if ui.small_button(lang.text("key-enter-action")).clicked() {
+                *asked = Some(service);
+            }
+        } else {
             ui.add_space(INDENT + 46.0);
+            if ui.checkbox(&mut on, source.name()).changed() {
+                *switched = Some((source, on));
+            }
         }
-        if ui.checkbox(&mut on, source.name()).changed() {
-            *switched = Some((source, on));
-        }
-        let note = if keyless {
-            lang.text("webcams-source-needs-key").to_owned()
+        let note = if waiting.is_some() {
+            String::new()
         } else if let Some(error) = &status.error {
             lang.format(
                 "webcams-source-error-short",

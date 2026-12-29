@@ -233,3 +233,12 @@ from Settings → Keys, which saves it in `service-keys.json` in the cache folde
 readable by the user only, never in `settings.json`. A layer's address names its key as
 `{key:<service>}`; the key is filled in only when a request is made, and is sent only
 to that service. Keyed services: TomTom (traffic), Mapillary (street-level photos) and NASA FIRMS (active fires).
+
+Switching on a layer that can use a key opens a window for it (`ui.key`) while there is
+none: traffic and air quality show nothing without theirs, street-level photos, lightning
+and webcams also have free sources, and "Use Without a Key" is kept (`without_keys` in
+the settings).
+
+Release downloads may carry GlobeCraft's own Mapillary key (`keys::BUILT_IN`), put in at
+build time from a secret of the repository. It is used only while the user has no own key,
+and goes to Mapillary's two hosts alone.

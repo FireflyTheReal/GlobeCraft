@@ -759,6 +759,11 @@ params! {
         pub to: u64,
     }
 
+    /// `ui.key`
+    pub struct ServiceKey {
+        pub service: String,
+    }
+
     /// `ui.navigatorStyle`
     pub struct SetNavigatorStyle {
         pub style: String,
