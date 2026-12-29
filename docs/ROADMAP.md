@@ -10,10 +10,11 @@ Sizes: **S** hours, **M** a day or two, **L** a week or more.
 
 # What is left
 
-## Next: release 0.8.1
+## Next: release 0.8.2
 
-Version and [notes](releases/v0.8.1.md) are in (no new settings); the steps are in
-[RELEASING.md](RELEASING.md). The tag is Julien's.
+0.8.1 is out (29 Dec 2026). On `main` since: no more flashing patches over 3D terrain (map
+tiles on the screen were dropped from memory while others loaded). Version and notes wait for
+Julien's word; the steps are in [RELEASING.md](RELEASING.md).
 
 ## Later
 

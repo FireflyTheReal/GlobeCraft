@@ -50,6 +50,32 @@ fn tiny_tile(value: u8) -> Tile {
     }
 }
 
+/// What the GPU draws from handles leaves the memory last: read through `ready_tiles` alone
+/// it counted as unused, and a tile on the screen went before those just passed.
+#[test]
+fn tiles_on_the_screen_are_kept_fresh() {
+    for fresh in [false, true] {
+        let (cache, _rx) = test_cache(16);
+        let key = |x| super::super::make_key(Provider::Satellite, 8, x, 1, 0);
+        for x in 0..4 {
+            cache.complete(key(x), Ok(tiny_tile(1)));
+        }
+        cache.ready.run_pending_tasks();
+        // Tiles 0 and 1 are drawn, picture after picture, while others arrive.
+        for x in 4..8 {
+            assert!(!cache.ready_tiles(Provider::Satellite, 0).is_empty());
+            if fresh {
+                cache.keep_fresh([key(0), key(1)]);
+            }
+            cache.complete(key(x), Ok(tiny_tile(1)));
+            cache.ready.run_pending_tasks();
+        }
+        let held = |x| matches!(cache.lookup(key(x)), Lookup::Ready(_));
+        assert_eq!((held(0), held(1)), (fresh, fresh));
+        assert!(held(7));
+    }
+}
+
 #[test]
 fn cache_evicts_least_recently_used_with_a_byte_weighted_target() {
     let (cache, _rx) = test_cache(8);

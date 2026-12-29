@@ -818,6 +818,8 @@ impl GpuRenderer {
                 .copied()
                 .filter(|key| ready.contains_key(key))
                 .collect();
+            // On the screen: the last to leave the memory.
+            cache.keep_fresh(wanted.iter().copied());
             self.preferred = frame.sampled;
             if !frame.again {
                 return Ok((frame.view, frame.relief_tiles));

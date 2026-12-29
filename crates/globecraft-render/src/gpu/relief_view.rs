@@ -143,8 +143,9 @@ impl ViewBounds {
         };
         let level = |zoom: f64| (zoom.floor() as i32).clamp(0, self.finest);
         let least_cosine = (cos_lat - PI * side).max(0.0);
-        // Where a level takes over it blends out of the next coarser one.
-        let coarse = zoom_at(distance + radius, least_cosine);
+        // Where a level takes over it blends out of the next coarser one. Past the horizon no ray
+        // reads any: a large tile's far end asked for coarse levels nobody saw.
+        let coarse = zoom_at((distance + radius).min(self.horizon), least_cosine);
         Some(Seen {
             coarsest: level(coarse - terrain::HEIGHT_BLEND_LEVELS - LEVEL_EDGE),
             finest: level(zoom_at(nearest, widest_cosine) + LEVEL_EDGE),

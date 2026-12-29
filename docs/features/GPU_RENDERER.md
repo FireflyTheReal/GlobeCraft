@@ -181,6 +181,10 @@ lacked is not repaired by the CPU first: on a GTX 1050 Ti more than half of the 
 frames were drawn twice. Turning over the Alps (software Vulkan): 28 % of the small frames
 drawn twice before, 9–12 % after; 42 % and 6–14 % of the sharp ones.
 
+Every frame counts the tiles it showed as used in the decoded cache (`TileCache::keep_fresh`):
+the handles it draws from do not, and tiles on the screen were the first to be dropped while
+others arrived, blurred for a picture or two until read from the disk again (29 Dec 2026).
+
 When a view needs ready tiles not yet resident, it uploads them and rerenders
 before publication, with at most two bounded passes; unchanged decoded objects reuse
 their texture slots. Provider/release keys remain distinct. Slots hold weak CPU

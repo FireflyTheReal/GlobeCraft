@@ -11,10 +11,11 @@ const SEA_LEVEL_M: f32 = 0.0;
 pub struct Elevation {
     size: usize,
     heights: Vec<f32>,
-    /// `maxima[k]` holds one value per block of `2^k` × `2^k` texels (row-major,
+    /// `maxima[k - 1]` holds one value per block of `2^k` × `2^k` texels (row-major,
     /// `size >> k` per side): the highest height a bilinear sample anywhere in that
-    /// block can return. Level 0 is each texel with its neighbours (bilinear taps
-    /// reach one texel across a block edge); the last level is the whole tile.
+    /// block can return; the last is the whole tile's. A single texel's (level 0, each
+    /// with its neighbours, as bilinear taps reach one texel across) is read from the
+    /// heights: kept, it was as large as them, and 43 % of a tile's memory.
     maxima: Vec<Vec<f32>>,
 }
 
@@ -79,7 +80,9 @@ impl Elevation {
                     })
                     .collect::<Vec<f32>>()
             });
-            maxima.push(level);
+            if side < size {
+                maxima.push(level);
+            }
             match next {
                 Some(next) => {
                     level = next;
@@ -105,18 +108,35 @@ impl Elevation {
     }
     /// The coarsest level: one block for the whole tile.
     pub fn top_level(&self) -> usize {
-        self.maxima.len() - 1
+        self.maxima.len()
     }
     /// The highest point of the tile, in metres.
     pub fn max_m(&self) -> f32 {
-        self.maxima[self.top_level()][0]
+        self.block_max_m(self.top_level(), 0, 0)
     }
     /// The highest bilinear height inside block `(bx, by)` of `level` (blocks of
     /// `2^level` texels), in metres.
     #[inline]
     pub fn block_max_m(&self, level: usize, bx: usize, by: usize) -> f32 {
         let side = self.size >> level;
-        self.maxima[level][by.min(side - 1) * side + bx.min(side - 1)]
+        let (bx, by) = (bx.min(side - 1), by.min(side - 1));
+        if level == 0 {
+            return self.texel_max_m(bx, by);
+        }
+        self.maxima[level - 1][by * side + bx]
+    }
+    /// The most of a texel and its neighbours, clamped at the tile's edge.
+    #[inline]
+    fn texel_max_m(&self, x: usize, y: usize) -> f32 {
+        let last = self.size - 1;
+        let (left, right) = (x.saturating_sub(1), (x + 1).min(last));
+        let row = |y: usize| {
+            let row = &self.heights[y * self.size..][..self.size];
+            row[left].max(row[x]).max(row[right])
+        };
+        row(y.saturating_sub(1))
+            .max(row(y))
+            .max(row((y + 1).min(last)))
     }
     /// Bilinear height at texel coordinates `(x, y)` (texel centres at `i + 0.5`).
     #[inline]
@@ -199,6 +219,8 @@ mod tests {
             }
         }
         assert_eq!(tile.max_m(), 1000.0);
+        // The heights and a third of them on top: no second grid as large as the first.
+        assert!(tile.bytes() < size * size * 4 * 11 / 8, "{}", tile.bytes());
     }
 
     #[test]
