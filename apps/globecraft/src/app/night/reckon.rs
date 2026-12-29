@@ -12,7 +12,7 @@ use globecraft_data::satellites::Satellite;
 use globecraft_data::small_bodies::{self, SmallBody};
 use globecraft_data::tiles::TileCache;
 use globecraft_render::close_up::{CloseUp, MoonSeen, close_up};
-use globecraft_render::horizon::{self, Skyline};
+use globecraft_render::horizon::{self, Land, Skyline};
 use globecraft_render::night_sky::{
     Body, CraftSky, Direction, PICTURE_COLUMNS, Watcher, faint_stars_about, night_sky, star_colour,
 };
@@ -41,8 +41,6 @@ const CITY_AGAIN: Duration = Duration::from_secs(20);
 /// The land's outline is worked out again this often while elevation comes in.
 const LAND_AGAIN: Duration = Duration::from_millis(700);
 const EYE_OVER_GROUND_M: f64 = 2.0;
-/// The land's edge against the sky: a height every quarter degree from north.
-pub(super) const LAND_STEPS: usize = 1_440;
 
 /// A star as it is drawn: where it stood, how many magnitudes it is over the faintest
 /// seen, its colour, and its place in the table (none for those only a glass shows).
@@ -87,8 +85,8 @@ pub(super) struct DrawnWanderer {
 const WANDERERS_TO: f64 = 12.0;
 
 /// The asteroids and comets `watcher` sees, the brightest first.
-fn wanderers(watcher: &Watcher) -> Vec<DrawnWanderer> {
-    let Ok(sky) = CraftSky::over(watcher) else {
+fn wanderers(watcher: &Watcher, land: &Land) -> Vec<DrawnWanderer> {
+    let Ok(sky) = CraftSky::over_land(watcher, land) else {
         return Vec::new();
     };
     let last = small_bodies::last_comets();
@@ -98,15 +96,16 @@ fn wanderers(watcher: &Watcher) -> Vec<DrawnWanderer> {
         .filter_map(|body| {
             let seen = sky.wanderer(body)?;
             let over = (seen.over_faintest + watcher.gain) as f32;
-            let up = seen.at.up >= 0.0 || watcher.through_ground;
-            (up && over > -0.4 && seen.magnitude < WANDERERS_TO).then(|| DrawnWanderer {
-                designation: body.designation.clone(),
-                name: body.title().to_owned(),
-                comet: body.comet,
-                at: vector(seen.at),
-                away: vector(seen.away),
-                over,
-                magnitude: seen.magnitude,
+            (sky.shows(seen.at) && over > -0.4 && seen.magnitude < WANDERERS_TO).then(|| {
+                DrawnWanderer {
+                    designation: body.designation.clone(),
+                    name: body.title().to_owned(),
+                    comet: body.comet,
+                    at: vector(seen.at),
+                    away: vector(seen.away),
+                    over,
+                    magnitude: seen.magnitude,
+                }
             })
         })
         .collect();
@@ -117,6 +116,8 @@ fn wanderers(watcher: &Watcher) -> Vec<DrawnWanderer> {
 /// The sky as it stood at one moment.
 pub(super) struct Sky {
     pub of: Watcher,
+    /// The land it was reckoned behind.
+    land: Land,
     pub stars: Vec<DrawnStar>,
     pub objects: Vec<DrawnObject>,
     pub bodies: Vec<DrawnBody>,
@@ -141,8 +142,8 @@ fn colour_of(index: Option<f32>) -> Color32 {
 }
 
 impl Sky {
-    fn over(watcher: Watcher) -> Option<Self> {
-        let sky = night_sky(&watcher).ok()?;
+    fn over(watcher: Watcher, land: &Land) -> Option<Self> {
+        let sky = night_sky(&watcher, land).ok()?;
         let picture = sky.picture(PICTURE_ROWS);
         let mut air = ColorImage::filled([PICTURE_COLUMNS, PICTURE_ROWS], Color32::BLACK);
         for (pixel, [red, green, blue]) in air.pixels.iter_mut().zip(&picture) {
@@ -156,11 +157,12 @@ impl Sky {
         let gain = watcher.gain as f32;
         Some(Self {
             of: watcher,
-            wanderers: wanderers(&watcher),
+            land: land.clone(),
+            wanderers: wanderers(&watcher, land),
             low: Color32::from_rgb(mean(0), mean(1), mean(2)),
             air: Arc::new(air),
             seen: (sky.stars.iter())
-                .filter(|star| star.over_faintest > gain && star.at.up > 0.0)
+                .filter(|star| star.over_faintest > gain && star.at.up > land.up(star.at.bearing))
                 .count(),
             stars: (sky.stars.iter())
                 .map(|star| DrawnStar {
@@ -213,6 +215,7 @@ impl Sky {
 /// The stars only a glass shows, about where one looks.
 pub(super) struct Faint {
     pub of: Watcher,
+    land: Land,
     about: DVec3,
     radius_deg: f64,
     pub stars: Vec<DrawnStar>,
@@ -255,8 +258,8 @@ pub(super) struct Reckoner {
     city_asked: Option<Instant>,
     city_job: Job<Option<f64>>,
     pub ground_m: Option<f64>,
-    /// The land's edge from north round, degrees up.
-    pub land: Vec<f32>,
+    /// The land's edge against the sky.
+    pub land: Land,
     land_asked: Option<Instant>,
     land_whole: bool,
     land_job: Job<(Skyline, bool)>,
@@ -318,7 +321,7 @@ impl Reckoner {
         }
         if let Some((skyline, whole)) = self.land_job.take() {
             self.ground_m = skyline.ground_m;
-            self.land = land_edge(&skyline);
+            self.land = skyline.land;
             self.land_whole = whole;
         }
         let due = self.land_asked.is_none_or(|at| at.elapsed() > LAND_AGAIN);
@@ -376,15 +379,17 @@ impl Reckoner {
             self.sky = Some(sky);
         }
         let known = self.sky.as_ref().is_some_and(|sky| {
-            same_light(&sky.of, watcher) && (sky.of.unix - watcher.unix).abs() < SKY_KEPT_SECS
+            same_light(&sky.of, watcher)
+                && sky.land.is(&self.land)
+                && (sky.of.unix - watcher.unix).abs() < SKY_KEPT_SECS
         });
         if !known && self.sky_job.idle() {
             let done = self.sky_job.begin(tools.ctx);
-            let watcher = *watcher;
+            let (watcher, land) = (*watcher, self.land.clone());
             tools
                 .runtime
                 .handle()
-                .spawn_blocking(move || done(Sky::over(watcher)));
+                .spawn_blocking(move || done(Sky::over(watcher, &land)));
         }
     }
 
@@ -401,6 +406,7 @@ impl Reckoner {
         let known = self.faint.as_ref().is_some_and(|faint| {
             let aside = faint.about.angle_between(about).to_degrees();
             same_light(&faint.of, watcher)
+                && faint.land.is(&self.land)
                 && (faint.of.unix - watcher.unix).abs() < FAINT_KEPT_SECS
                 && aside + half_deg < faint.radius_deg
                 // Not many times more than are needed.
@@ -409,12 +415,14 @@ impl Reckoner {
         if !known && self.faint_job.idle() {
             let done = self.faint_job.begin(tools.ctx);
             let (watcher, radius_deg) = (*watcher, half_deg * FAINT_FURTHER);
+            let land = self.land.clone();
             tools.runtime.handle().spawn_blocking(move || {
                 let at = Direction {
                     bearing: look.bearing as f32,
                     up: look.up as f32,
                 };
-                let stars = faint_stars_about(&watcher, at, radius_deg).unwrap_or_default();
+                let stars = faint_stars_about(&watcher, &land, at, radius_deg);
+                let stars = stars.unwrap_or_default();
                 let stars = (stars.iter())
                     .map(|star| DrawnStar {
                         at: vector(star.at),
@@ -425,6 +433,7 @@ impl Reckoner {
                     .collect();
                 done(Faint {
                     of: watcher,
+                    land,
                     about,
                     radius_deg,
                     stars,
@@ -582,47 +591,13 @@ impl Disc {
     }
 }
 
-/// How high the land stands every quarter of a degree from north round.
-fn land_edge(skyline: &Skyline) -> Vec<f32> {
-    let mut edge = vec![f32::NEG_INFINITY; LAND_STEPS];
-    for point in skyline.lines.iter().flatten() {
-        let step = (point.bearing_deg * LAND_STEPS as f32 / 360.0).round() as usize;
-        let highest = &mut edge[step % LAND_STEPS];
-        *highest = highest.max(point.height_deg);
-    }
-    // Where nothing is known the land is flat.
-    for height in &mut edge {
-        if !height.is_finite() {
-            *height = 0.0;
-        }
-    }
-    edge
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use globecraft_render::horizon::EdgePoint;
-
-    #[test]
-    fn the_land_stands_as_high_as_its_highest_edge() {
-        let at = |bearing_deg: f32, height_deg: f32| EdgePoint {
-            bearing_deg,
-            height_deg,
-            distance_km: 1.0,
-        };
-        let skyline = Skyline {
-            ground_m: Some(10.0),
-            lines: vec![vec![at(90.0, 2.0), at(359.95, -1.0)], vec![at(90.1, 5.0)]],
-            summits: Vec::new(),
-        };
-        let edge = land_edge(&skyline);
-        assert_eq!((edge[360], edge[0], edge[100]), (5.0, -1.0, 0.0));
-    }
 
     #[test]
     fn the_sky_is_told_with_its_colours() {
-        let sky = Sky::over(Watcher {
+        let watcher = Watcher {
             lat: 50.927,
             lon: 11.589,
             height_m: 150.0,
@@ -630,8 +605,8 @@ mod tests {
             city_mcd: 0.0,
             gain: 0.0,
             through_ground: false,
-        })
-        .unwrap();
+        };
+        let sky = Sky::over(watcher, &Land::default()).unwrap();
         assert!(sky.seen > 1_500, "{}", sky.seen);
         assert_eq!(sky.bodies.len(), BODIES.len());
         let up = sky.colour_at(DVec3::Z);

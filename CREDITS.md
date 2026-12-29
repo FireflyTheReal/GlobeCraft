@@ -20,6 +20,12 @@ the app shows the matching attribution on screen while a source is in use.
 | [Manrope](https://github.com/sharanda/manrope) by Mikhail Sharanda | The GlobeCraft wordmark, converted to outlines | SIL Open Font License 1.1 |
 | [Barlow](https://github.com/jpt/barlow) by Jeremy Tribby | The text of the Android app (Regular, Medium and SemiBold); its licence is in the app (`licences/Barlow-OFL.txt`) | SIL Open Font License 1.1 |
 
+## Typeface
+
+| Source | Used for | Terms |
+| --- | --- | --- |
+| [Open Sans](https://github.com/googlefonts/opensans) by the Open Sans Project Authors | The desktop's interface and map names ([assets/fonts](assets/fonts)) | SIL Open Font License 1.1 |
+
 ## Imagery and terrain
 
 | Source | Used for | Terms |

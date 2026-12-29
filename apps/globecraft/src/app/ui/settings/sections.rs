@@ -1,5 +1,6 @@
 use super::MAX_UI_SLIDER_SCALE;
 use crate::app::App;
+use crate::app::fonts::{DEFAULT_FAMILY, SYSTEM_FONT};
 use eframe::egui;
 use globecraft_core::language::{Lang, LanguagePreference};
 use globecraft_data::settings::experience::ExperienceLevel;
@@ -135,19 +136,19 @@ impl App {
         ] {
             ui.horizontal(|ui| {
                 let label = ui.label(lg.text(label));
+                let system = lg.text("settings-font-system");
+                let shown = match selected.as_str() {
+                    "" => DEFAULT_FAMILY,
+                    SYSTEM_FONT => system,
+                    family => family,
+                };
                 let combo = egui::ComboBox::from_id_salt(id)
-                    .selected_text(if selected.is_empty() {
-                        lg.text("settings-font-system")
-                    } else {
-                        selected.as_str()
-                    })
+                    .selected_text(shown)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            selected,
-                            String::new(),
-                            lg.text("settings-font-system"),
-                        );
-                        for family in &self.fonts.families {
+                        ui.selectable_value(selected, String::new(), DEFAULT_FAMILY);
+                        ui.selectable_value(selected, SYSTEM_FONT.to_owned(), system);
+                        let others = self.fonts.families.iter();
+                        for family in others.filter(|family| *family != DEFAULT_FAMILY) {
                             ui.selectable_value(selected, family.clone(), family);
                         }
                     });

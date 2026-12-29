@@ -1,7 +1,7 @@
 //! What is told of something picked in the night sky.
 use super::SkyMode;
 use super::names::{BODIES, InSky, MOON, body_index, planet_of};
-use super::reckon::{LAND_STEPS, Reckoner, Sky};
+use super::reckon::{Reckoner, Sky};
 use crate::app::time::format_zoned;
 use globecraft_core::language::Lang;
 use globecraft_core::numbers::{decimal, whole};
@@ -210,9 +210,7 @@ impl SkyMode {
             let next =
                 wanted.and_then(|wanted| next_crossing(self.lat, self.lon, told.unix, wanted));
             // Over the horizon, but behind a hill.
-            let step = (f64::from(at.bearing) * LAND_STEPS as f64 / 360.0) as usize % LAND_STEPS;
-            let land = self.reckoner.land.get(step).copied().unwrap_or_default();
-            if at.up >= 0.0 && at.up < land {
+            if at.up >= 0.0 && at.up < self.reckoner.land.up(at.bearing) {
                 line = format!("{line} · {}", told.text("night-behind-land"));
             }
             if let Some((unix, rising)) = next {

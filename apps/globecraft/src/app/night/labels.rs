@@ -3,7 +3,7 @@
 use super::draw::SHADE;
 use super::facts::{long_arcmin, radius_arcmin, way};
 use super::names::{BODIES, InSky, MOON, object_rank};
-use super::reckon::{LAND_STEPS, Reckoner};
+use super::reckon::Reckoner;
 use super::sky_painter::{CRAFT, NAME, OBJECT, PICKED, Scene, SkyPainter, WANDERER, named_to};
 use eframe::egui::{Color32, Pos2, Shape, Stroke, Vec2, vec2};
 use glam::DVec3;
@@ -28,8 +28,7 @@ impl Scene<'_> {
                 return true;
             }
             let (bearing, up) = angles(self.view.direction(at));
-            let step = (bearing * LAND_STEPS as f64 / 360.0) as usize % LAND_STEPS;
-            up > f64::from(land.get(step).copied().unwrap_or_default())
+            up > f64::from(land.up(bearing as f32))
         };
         // The directions along the horizon.
         for eighth in 0..8_u8 {
