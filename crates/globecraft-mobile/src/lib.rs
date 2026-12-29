@@ -1256,6 +1256,8 @@ impl Globe {
         if !(layers.borders || layers.labels) {
             return None;
         }
+        // Seen from a place on the ground they would run flat through the hills before one.
+        let borders = layers.borders && !self.stands();
         let sun = self.subsolar(unix);
         Some(OverlayInput {
             view: OverlayView {
@@ -1265,8 +1267,8 @@ impl Globe {
                 state_visible_max_km: globecraft_data::settings::STATE_MAX_ALTITUDE_DEFAULT_KM,
                 grid_step_deg: None,
                 layers: OverlayLayers {
-                    countries: layers.borders,
-                    states: layers.borders,
+                    countries: borders,
+                    states: borders,
                     cities: self.municipal,
                     labels: layers.labels,
                     // To the minute, as the desktop: the sea outlines move with the sun.

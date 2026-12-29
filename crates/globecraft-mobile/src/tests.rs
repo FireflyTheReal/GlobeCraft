@@ -275,7 +275,11 @@ fn a_place_is_stood_on_and_looked_around_from() {
         let (lat, lon) = eye(g);
         (lat - 46.2).hypot(lon - 8.3) < 1e-4
     };
-    assert!(near(&g) && (80.0..90.0).contains(&g.cam.view_tilt()), "{:?}", g.cam);
+    assert!(
+        near(&g) && (80.0..90.0).contains(&g.cam.view_tilt()),
+        "{:?}",
+        g.cam
+    );
     // Dragged to the left it looks to the right, from the same place.
     let heading = g.cam.heading;
     g.pan(-100.0, 0.0);
@@ -301,7 +305,11 @@ fn a_place_is_stood_on_and_looked_around_from() {
     }
     assert!(!g.stands() && !g.layers.relief);
     let off = (g.cam.lat - before.lat).hypot(g.cam.lon - before.lon);
-    assert!(off < 1e-3 && (g.cam.alt / before.alt - 1.0).abs() < 0.01, "{:?}", g.cam);
+    assert!(
+        off < 1e-3 && (g.cam.alt / before.alt - 1.0).abs() < 0.01,
+        "{:?}",
+        g.cam
+    );
     // A flight elsewhere leaves the place, too.
     assert!(g.stand_at(46.2, 8.3) && !g.stand_at(f64::NAN, 0.0));
     g.fly_to(10.0, 10.0, 500.0);

@@ -85,7 +85,7 @@ class CraftPass(
  * The sky over a place at a moment ([at], Unix seconds), through a glass that adds [gain]
  * magnitudes, as `GlobeNative.nightSky` tells it.
  */
-class SkyNow(flat: IntArray, val at: Double, val gain: Float) {
+class SkyNow(flat: IntArray, val at: Double, val gain: Float, private val land: FloatArray = FloatArray(LAND_STEPS)) {
     private var next = 0
     private val told = flat
     private fun whole() = told[next++]
@@ -144,7 +144,9 @@ class SkyNow(flat: IntArray, val at: Double, val gain: Float) {
     }
 
     /** How many stars the eye sees, without a glass. */
-    val seen = stars.count { it.up > 0 && it.over > gain }
+    val seen = stars.count { over(it) && it.over > gain }
+    /** Whether something stands in the sky, not behind the land. */
+    fun over(at: Stands) = at.up > landAt(land, at.bearing)
     val sun get() = bodies.firstOrNull()?.up ?: -90f
     val moon get() = bodies.getOrNull(1)
 
@@ -297,14 +299,14 @@ class NightState {
     /** What stands out now: the Moon and the planets that show, and the brightest stars. */
     fun outstanding(): List<Pair<InSky, String>> {
         val sky = sky ?: return emptyList()
-        val bodies = sky.bodies.filter { it.kind != SUN && it.up > 0 && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
-        val stars = sky.stars.filter { it.up > 0 && it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
+        val bodies = sky.bodies.filter { it.kind != SUN && sky.over(it) && it.over > 0 }.map { InSky(InSky.Kind.BODY, it.kind) to bodyNames[it.kind] }
+        val stars = sky.stars.filter { sky.over(it) && it.over > 0 && it.index in starNames }.sortedByDescending { it.over }
         val flying = craft.filter { it.seen && it.norad == it.pickedAs && (it.norad in stations || it.norad in trains) }.map { InSky(InSky.Kind.CRAFT, it.norad) to (craftNames[it.norad] ?: "") }
         val shining = stars.map { InSky(InSky.Kind.STAR, it.index) to starNames.getValue(it.index) }
         // The most famous galaxies and nebulae that are up, seen or not.
-        val soft = sky.objects.filter { it.at.up > 10 }.mapNotNull { seen -> objects.getOrNull(seen.index)?.takeIf { it.picture > 0 }?.let { seen.index to it } }
+        val soft = sky.objects.filter { it.at.up > 10 && sky.over(it.at) }.mapNotNull { seen -> objects.getOrNull(seen.index)?.takeIf { it.picture > 0 }?.let { seen.index to it } }
             .sortedBy { it.second.rank }.take(3).map { (index, one) -> InSky(InSky.Kind.OBJECT, index) to one.name }
-        val comets = small.seen.filter { it.comet && it.at.up > 0 }.take(2).map { InSky(InSky.Kind.SMALL, it.number) to it.name }
+        val comets = small.seen.filter { it.comet && sky.over(it.at) }.take(2).map { InSky(InSky.Kind.SMALL, it.number) to it.name }
         return flying + bodies.take(3) + comets + soft + shining + bodies.drop(3)
     }
 
@@ -409,6 +411,8 @@ private const val LEAST_ZOOM = 0.7f
 const val MOST_SKY_ZOOM = 3_000f
 private const val MOST_CAMERA_ZOOM = 30f
 const val LAND_STEPS = 1440
+/** How high the [land] stands towards a bearing, degrees. */
+fun landAt(land: FloatArray, bearing: Float) = land[Math.floorMod(Math.round(bearing * LAND_STEPS / 360), LAND_STEPS)]
 
 /** Draws the sky, and knows afterwards what stands where, to be touched. */
 class SkyPainter(typeface: Typeface, private val points: Array<String>, private val density: Float) {
@@ -812,7 +816,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     }
 
     /** Whether something [up] high at [bearing] stands over the land, or shows through it. */
-    private fun NightState.clear(bearing: Float, up: Float) = through || up > land[Math.floorMod((bearing * LAND_STEPS / 360).toInt(), LAND_STEPS)]
+    private fun NightState.clear(bearing: Float, up: Float) = through || up > landAt(land, bearing)
 
     private fun DrawScope.name(canvas: android.graphics.Canvas, aim: Aim, state: NightState, sky: SkyNow) {
         fun write(words: String, x: Float, y: Float, sizeSp: Float, colour: Int, centred: Boolean): Offset? {

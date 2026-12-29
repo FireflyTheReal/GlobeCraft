@@ -121,7 +121,7 @@ impl Globe {
     }
 
     /// The land's edge against the sky there; flat while nothing is known.
-    pub fn land(&self) -> Land {
+    pub fn land_edge(&self) -> Land {
         let shown = self.mountains.as_ref().and_then(|m| m.shown.as_ref());
         shown.map_or_else(Land::default, |skyline| skyline.land.clone())
     }

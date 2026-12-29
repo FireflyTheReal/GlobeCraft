@@ -432,7 +432,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_wind(
     }
 }
 
-/// The land's edge against the sky (`Globe::land`), or null.
+/// The land's edge against the sky (`Globe::land_edge`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_landEdge(
     env: *mut JNIEnv,
@@ -444,7 +444,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_landEdge(
         let Some(host) = host(handle) else {
             return std::ptr::null_mut();
         };
-        float_array(env, host.globe.land().edge())
+        float_array(env, host.globe.land_edge().edge())
     }
 }
 

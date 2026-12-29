@@ -86,14 +86,15 @@ impl Globe {
             return None;
         }
         self.small_sky.told = Some((*watcher, comets.len()));
-        let sky = CraftSky::over_land(watcher, &self.land()).ok()?;
+        let sky = CraftSky::over_land(watcher, &self.land_edge()).ok()?;
         let anew = |body: &&SmallBody| comets.iter().all(|one| one.designation != body.designation);
         let own = BRIGHT.iter().copied().filter(anew);
         let mut seen: Vec<_> = (comets.iter().chain(own))
             .filter_map(|body| {
                 let seen = sky.wanderer(body)?;
                 let over = seen.over_faintest + watcher.gain;
-                (sky.shows(seen.at) && over > -0.4 && seen.magnitude < FAINTEST).then_some((body, seen, over))
+                (sky.shows(seen.at) && over > -0.4 && seen.magnitude < FAINTEST)
+                    .then_some((body, seen, over))
             })
             .collect();
         seen.sort_by(|a, b| a.1.magnitude.total_cmp(&b.1.magnitude));

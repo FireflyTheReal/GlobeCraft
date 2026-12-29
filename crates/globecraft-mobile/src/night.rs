@@ -105,12 +105,7 @@ pub fn night_sky(watcher: &Watcher, land: &Land) -> Vec<i32> {
 
 /// The stars only a glass shows about a direction: for each its bearing, height, how many
 /// magnitudes it is over the faintest seen, and its colour.
-pub fn faint_stars(
-    watcher: &Watcher,
-    land: &Land,
-    about: Direction,
-    radius_deg: f64,
-) -> Vec<i32> {
+pub fn faint_stars(watcher: &Watcher, land: &Land, about: Direction, radius_deg: f64) -> Vec<i32> {
     let stars = faint_stars_about(watcher, land, about, radius_deg).unwrap_or_default();
     let mut flat = Flat(Vec::with_capacity(stars.len() * 4));
     for star in stars {

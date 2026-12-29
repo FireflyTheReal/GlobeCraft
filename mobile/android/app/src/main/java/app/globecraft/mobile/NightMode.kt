@@ -239,7 +239,7 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (through, land) = state.through to state.land
         lookForSmall(state, at)
         worker.execute {
-            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through, land)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
+            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through, land)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain, land) }
             main.post {
                 working = false
                 val now = this.state ?: return@post

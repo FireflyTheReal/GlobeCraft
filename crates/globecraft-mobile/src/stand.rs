@@ -4,8 +4,9 @@
 //! before.
 use crate::look::{Held, Look};
 use crate::{Globe, Layers};
-use globecraft_core::camera::{Cam, Flight, StandingEye};
+use globecraft_core::camera::{Cam, StandingEye};
 use globecraft_core::earth_model::EarthModel;
+use globecraft_core::flight::Flight;
 use globecraft_core::math::wrap_lon;
 use std::time::{Duration, Instant};
 
@@ -86,9 +87,10 @@ impl Globe {
         };
         self.looking = None;
         let was = stand.was;
-        let back = Flight::new_for_model(self.cam, was.lat, was.lon, was.alt, EarthModel::default())
-            .with_orientation(Some(was.heading), Some(was.tilt))
-            .with_duration(BACK_SECS);
+        let back =
+            Flight::new_for_model(self.cam, was.lat, was.lon, was.alt, EarthModel::default())
+                .with_orientation(Some(was.heading), Some(was.tilt))
+                .with_duration(BACK_SECS);
         self.set_out(back);
     }
 
@@ -132,10 +134,7 @@ impl Globe {
         if !by_phone {
             let across = f64::from(self.rect().height()).max(1.0);
             let deg_a_point = 2.0 * globecraft_core::fov::half_tan().atan().to_degrees() / across;
-            self.turn_stand(
-                -f64::from(dx) * deg_a_point,
-                f64::from(dy) * deg_a_point,
-            );
+            self.turn_stand(-f64::from(dx) * deg_a_point, f64::from(dy) * deg_a_point);
         }
         true
     }
