@@ -129,6 +129,8 @@
     <string name="saved">保存済み</string>
     <string name="closer">近づく</string>
     <string name="view_from_here">ここからの眺め</string>
+    <string name="seen_from_here">ここから見える地面</string>
+    <string name="stand_help">ドラッグで見回し、2本指で高さを変えます</string>
     <string name="share">共有</string>
     <string name="following">追跡中</string>
     <string name="up_and_down">上り %1$,d m、下り %2$,d m</string>
@@ -277,8 +279,8 @@
     <string name="size_times">実物の%s倍</string>
     <string name="follow_smooth">端末の動きをなめらかに</string>
     <string name="less_motion">動きを減らす: 飛行せずに切り替え</string>
-    <string name="triangles">高速3D地形(試験)</string>
-    <string name="triangles_help">グラフィックチップが山を三角形で描きます。パソコンでは大幅に速くなりますが、スマートフォンではまだ試されていません。固まったら再起動するまで電源ボタンを長押ししてください。この設定は自動でオフに戻ります。</string>
+    <string name="triangles">高速3D地形</string>
+    <string name="triangles_help">グラフィックチップが山を三角形で描き、動きがずっと滑らかになります。端末が固まった場合は再起動するまで電源ボタンを長押ししてください。この設定は自動でオフになります。</string>
     <string name="triangles_hung">グラフィックチップが3D地形で停止したため、高速表示をオフに戻しました</string>
     <string name="worlds_gpu">他の天体をグラフィックチップで描画</string>
     <string name="worlds_gpu_help">速く鮮明になりますが、以前の版ではPixel 10 Proが固まりました。固まったら再起動するまで電源ボタンを長押ししてください。この設定は自動でオフに戻ります。</string>

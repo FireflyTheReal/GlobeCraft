@@ -109,8 +109,9 @@ private fun MainActivity.setWorldLayer(key: String, on: Boolean) {
     layersChanged()
 }
 
-/** What the graphics chip draws only once switched on: the other worlds, and 3D terrain as triangles. */
+/** What the graphics chip draws only once switched on: the other worlds. */
 internal const val WORLDS_ON_CHIP = "worlds_gpu"
+/** 3D terrain as triangles: on unless switched off (Julien, 29 Dec 2026: "works great … should be default"). */
 internal const val TRIANGLES_ON_CHIP = "triangles"
 
 /** Switches them as last time, but off again what the phone hung over. */
@@ -125,7 +126,7 @@ internal fun MainActivity.restoreChip() {
     }
 }
 
-internal fun MainActivity.onChip(what: String) = prefs().getBoolean(what, false)
+internal fun MainActivity.onChip(what: String) = prefs().getBoolean(what, what == TRIANGLES_ON_CHIP)
 
 internal fun MainActivity.setOnChip(what: String, on: Boolean) {
     prefs().edit().putBoolean(what, on).apply()

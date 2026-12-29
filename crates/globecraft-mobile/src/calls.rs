@@ -177,6 +177,7 @@ impl Globe {
                 "alt": self.looking_from_km().unwrap_or(self.cam.alt) * self.scale_there(),
                 "heading": self.heading(),
                 "tilt": self.cam.view_tilt(),
+                "stands": self.stands(),
             }),
             "look" => {
                 let (Some(heading), Some(pitch)) =
@@ -393,6 +394,14 @@ impl Globe {
             "select_ship" => return self.select_ship(text(&args, "mmsi")),
             "ship_card" => return self.ship_card(),
             "satellite_passes" => return self.satellite_passes(text(&args, "norad")),
+            "stand" => {
+                let place = number(&args, "lat").zip(number(&args, "lon"));
+                json!({ "ok": place.is_some_and(|(lat, lon)| self.stand_at(lat, lon)) })
+            }
+            "stand_end" => {
+                self.end_stand();
+                return None;
+            }
             "viewshed" => {
                 let (Some(lat), Some(lon)) = (number(&args, "lat"), number(&args, "lon")) else {
                     return None;

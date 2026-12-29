@@ -96,12 +96,13 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
                 Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3), ui.away?.id ?: EARTH) },
                 Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
             ) + if (ui.away != null) emptyList() else listOf(
-                Act(getString(R.string.view_from_here), Icons.EYE) {
+                Act(getString(R.string.view_from_here), Icons.EYE) { standAt(lat, lon, name, about) },
+                Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
+                Act(getString(R.string.seen_from_here), Icons.MOUNTAINS) {
                     globe.call("viewshed", "lat" to lat, "lon" to lon)
                     wake()
                     showViewshed()
                 },
-                Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
                 Act(getString(R.string.share), Icons.SHARE) {
                     shareText("$spot\nhttps://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f".format(Locale.ROOT, lat, lon), name)
                 },
@@ -111,12 +112,26 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
     pick(card(false), open)
 }
 
+/** Goes to a place and looks over the land from there; letting its card go leads back. */
+internal fun MainActivity.standAt(lat: Double, lon: Double, name: String, about: String?) {
+    letGo()
+    if (globe.call("stand", "lat" to lat, "lon" to lon)?.let { JSONObject(it).optBoolean("ok") } != true) return
+    pick(Card(
+        id = STAND_CARD, title = name, sub = getString(R.string.stand_help), lines = listOfNotNull(about),
+        main = Act(getString(R.string.back)) { letGo() },
+        acts = listOf(Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!looksAround()) }),
+    ))
+    wake()
+}
+
+internal const val STAND_CARD = "stand"
+
 /** What is seen from a place: the share once swept; letting it go clears it. */
 internal fun MainActivity.showViewshed() {
     val state = globe.call("viewshed_state")?.let { JSONObject(it) }
     val share = state?.optDouble("seen_share")
     val card = Card(
-        id = "viewshed", title = getString(R.string.view_from_here),
+        id = "viewshed", title = getString(R.string.seen_from_here),
         sub = if (share == null) getString(R.string.viewshed_working) else getString(R.string.viewshed_seen, (share * 100).roundToInt()),
         lines = emptyList(), main = null,
     )

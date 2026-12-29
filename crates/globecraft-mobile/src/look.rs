@@ -41,7 +41,7 @@ pub(crate) struct Look {
     from_roll_deg: f64,
     began: Instant,
     /// How the phone was last held for longer than a tremble, and since when.
-    held: Held,
+    pub(crate) held: Held,
     held_since: Instant,
     /// A finger moved the globe: the eye is found again.
     pub(crate) moved: bool,
@@ -64,6 +64,12 @@ impl Look {
             held_since: now,
             moved: false,
         }
+    }
+
+    /// Looking `to` from the first, without a swing there.
+    pub(crate) fn at_rest(eye: StandingEye, to: Held, now: Instant) -> Self {
+        let swung = now.checked_sub(Duration::from_secs_f64(SWING_SECS));
+        Self::new((eye, to.pitch), to.roll, to, swung.unwrap_or(now))
     }
 
     /// How the phone is held, without the tremble of a hand that holds it still.
@@ -118,16 +124,21 @@ impl Globe {
             let eye = StandingEye::of(&self.cam, self.ground.km, EarthModel::default(), under);
             Look::new(eye, self.roll_deg, to, now)
         });
-        // Finer relief may rise over the eye.
-        let (lat, lon) = look.eye.place();
-        if let Some(km) = self.ground_under(lat, lon) {
-            look.eye.keep_over(km, CLEARANCE_KM);
-        }
+        self.stand_by_phone(now);
+        self.keep_eye_over_ground(&mut look);
         let to = look.steady(to, now);
         self.show_look(look, to, now);
     }
 
-    fn show_look(&mut self, look: Look, to: Held, now: Instant) {
+    /// Finer relief may rise over the eye.
+    pub(crate) fn keep_eye_over_ground(&self, look: &mut Look) {
+        let (lat, lon) = look.eye.place();
+        if let Some(km) = self.ground_under(lat, lon) {
+            look.eye.keep_over(km, CLEARANCE_KM);
+        }
+    }
+
+    pub(crate) fn show_look(&mut self, look: Look, to: Held, now: Instant) {
         let ((cam, roll), ground_km) = (look.view(to, now), look.eye.ground_km());
         self.looking = Some(look);
         if cam != self.cam || roll != self.roll_deg || ground_km != self.ground.km {
@@ -167,8 +178,14 @@ impl Globe {
     }
 
     /// The phone is put down: the view stays as it is, but level.
+    /// Where a place is stood on, the finger turns it on.
     pub fn stop_looking(&mut self) {
-        self.looking = None;
+        if !self.stands() {
+            self.looking = None;
+        } else if let Some(look) = &mut self.looking {
+            // Level again.
+            look.held.roll = 0.0;
+        }
     }
 
     /// Ends looking around: the place the eye stood over and its height (km).
@@ -196,7 +213,7 @@ impl Globe {
     }
 
     /// The relief's height (km, as drawn) at a place, once loaded.
-    fn ground_under(&self, lat: f64, lon: f64) -> Option<f64> {
+    pub(crate) fn ground_under(&self, lat: f64, lon: f64) -> Option<f64> {
         const ZOOM: u8 = 14;
         if !self.layers.relief {
             return Some(0.0);

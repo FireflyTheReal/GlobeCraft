@@ -432,6 +432,22 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_wind(
     }
 }
 
+/// The land's edge against the sky (`Globe::land`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_landEdge(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        float_array(env, host.globe.land().edge())
+    }
+}
+
 /// The mountains' outlines (`Globe::outlines`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_outlines(
@@ -491,6 +507,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
     city_mcd: jdouble,
     gain: jdouble,
     through_ground: jboolean,
+    land: jfloatArray,
 ) -> jintArray {
     let watcher = globecraft_render::night_sky::Watcher {
         through_ground: through_ground != 0,
@@ -502,7 +519,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_nightSky(
         gain,
     };
     // SAFETY: `env` is the calling thread's environment.
-    unsafe { int_array(env, &crate::night_sky(&watcher)) }
+    unsafe { int_array(env, &crate::night_sky(&watcher, &land_of(env, land))) }
 }
 
 /// The stars only a glass shows, about a direction (`night::faint_stars`), or null. It
@@ -518,6 +535,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
     city_mcd: jdouble,
     gain: jdouble,
     through_ground: jboolean,
+    land: jfloatArray,
     bearing: jfloat,
     up: jfloat,
     radius: jdouble,
@@ -533,7 +551,10 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_faintStars(
     };
     let about = globecraft_render::night_sky::Direction { bearing, up };
     // SAFETY: `env` is the calling thread's environment.
-    unsafe { int_array(env, &crate::faint_stars(&watcher, about, radius)) }
+    unsafe {
+        let land = land_of(env, land);
+        int_array(env, &crate::faint_stars(&watcher, &land, about, radius))
+    }
 }
 
 /// A body's disc drawn near (`night::close_up`), or null. It needs no globe either.
@@ -561,6 +582,26 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_forgetMaps(
     _class: jclass,
 ) {
     globecraft_render::close_up::forget_maps();
+}
+
+/// The land the app keeps (`landEdge`); flat for null.
+///
+/// # Safety
+/// `env` is the calling thread's environment, `array` one of its arrays or null.
+unsafe fn land_of(env: *mut JNIEnv, array: jfloatArray) -> globecraft_render::horizon::Land {
+    let mut edge = Vec::new();
+    // SAFETY: as promised; as much is copied as the array and `edge` hold.
+    unsafe {
+        let functions = &**env;
+        if !array.is_null()
+            && let (Some(length), Some(get)) =
+                (functions.GetArrayLength, functions.GetFloatArrayRegion)
+        {
+            edge = vec![0.0; length(env, array).max(0) as usize];
+            get(env, array, 0, edge.len() as jsize, edge.as_mut_ptr());
+        }
+    }
+    globecraft_render::horizon::Land::new(edge)
 }
 
 /// `values` as a Java array, or null.

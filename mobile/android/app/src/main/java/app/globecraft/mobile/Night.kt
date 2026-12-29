@@ -410,26 +410,6 @@ const val MOST_SKY_ZOOM = 3_000f
 private const val MOST_CAMERA_ZOOM = 30f
 const val LAND_STEPS = 1440
 
-/** How high the land stands all round, from the mountains' outlines. */
-fun landOf(outlines: List<Outline>): FloatArray {
-    val land = FloatArray(LAND_STEPS)
-    for (line in outlines) for (n in 1 until line.bearing.size) {
-        val step = LAND_STEPS / (2 * PI.toFloat())
-        val from = line.bearing[n - 1] * step
-        // The shorter way round.
-        val span = (line.bearing[n] * step - from).let { if (it > LAND_STEPS / 2) it - LAND_STEPS else if (it < -LAND_STEPS / 2) it + LAND_STEPS else it }
-        val (low, high) = degrees(line.up[n - 1]) to degrees(line.up[n])
-        val steps = max(1, kotlin.math.abs(span).toInt() + 1)
-        for (part in 0..steps) {
-            val at = Math.floorMod(Math.round(from + span * part / steps), LAND_STEPS)
-            land[at] = max(land[at], low + (high - low) * part / steps)
-        }
-    }
-    return land
-}
-
-private fun degrees(sine: Float) = Math.toDegrees(asin(sine.toDouble())).toFloat()
-
 /** Draws the sky, and knows afterwards what stands where, to be touched. */
 class SkyPainter(typeface: Typeface, private val points: Array<String>, private val density: Float) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.typeface = typeface }
@@ -944,7 +924,7 @@ class SkyPainter(typeface: Typeface, private val points: Array<String>, private 
     /** The way to what is picked, while it stands beside the screen or under the panel. */
     private fun DrawScope.arrow(canvas: android.graphics.Canvas, aim: Aim, state: NightState) {
         val (bearing, up) = state.targetNow()?.let { (bearing, up) -> bearing.toFloat() to up.toFloat() } ?: return
-        if (up < 0 && !state.through) return
+        if (!state.clear(bearing, up)) return
         val low = min(panel, size.height)
         val seen = aim.see(bearing, up)
         if (seen != null && seen.x in 0f..size.width && seen.y in 0f..low) return

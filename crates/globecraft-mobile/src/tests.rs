@@ -245,6 +245,70 @@ fn calls_answer_the_hosts() {
     assert_eq!(g.motion_scale, 1.0);
 }
 
+/// "View from here" looks level from the place, turned by a finger, raised by two; left, the
+/// globe is seen as before.
+#[test]
+fn a_place_is_stood_on_and_looked_around_from() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false}"#,
+    );
+    g.set_size(1_000, 2_000, 2.0);
+    g.fly_to(46.0, 8.0, 40.0);
+    while g.flight.is_some() {
+        g.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let before = g.cam;
+    assert!(!g.stands() && !g.drag_stand(1.0, 1.0));
+    assert_eq!(
+        g.call("stand", r#"{"lat":46.2,"lon":8.3}"#).unwrap(),
+        r#"{"ok":true}"#
+    );
+    assert!(g.stands() && g.layers.relief);
+    let eye = |g: &Globe| {
+        let basis = g.ground.basis(&g.cam, g.aspect());
+        EarthModel::default().geometry().coordinates(basis.c)
+    };
+    let near = |g: &Globe| {
+        let (lat, lon) = eye(g);
+        (lat - 46.2).hypot(lon - 8.3) < 1e-4
+    };
+    assert!(near(&g) && (80.0..90.0).contains(&g.cam.view_tilt()), "{:?}", g.cam);
+    // Dragged to the left it looks to the right, from the same place.
+    let heading = g.cam.heading;
+    g.pan(-100.0, 0.0);
+    g.tick();
+    let turned = globecraft_core::math::wrap_lon(g.cam.heading - heading);
+    assert!(turned > 3.0 && turned < 20.0 && near(&g), "{turned}");
+    // Down with the land: up into the sky.
+    g.pan(0.0, 400.0);
+    assert!(g.cam.view_tilt() > 95.0 && near(&g), "{:?}", g.cam);
+    // Two fingers together raise the eye.
+    let height = g.looking_from_km().unwrap();
+    g.pinch(0.5, 100.0, 100.0);
+    assert!((g.looking_from_km().unwrap() / height - 2.0).abs() < 0.01 && near(&g));
+    // The phone may turn it, and is put away.
+    g.call("look_around", r#"{"heading":120,"pitch":90}"#);
+    g.call("look_end", "");
+    g.tick();
+    assert!(g.stands() && near(&g));
+    g.call("stand_end", "");
+    while g.flight.is_some() {
+        g.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!g.stands() && !g.layers.relief);
+    let off = (g.cam.lat - before.lat).hypot(g.cam.lon - before.lon);
+    assert!(off < 1e-3 && (g.cam.alt / before.alt - 1.0).abs() < 0.01, "{:?}", g.cam);
+    // A flight elsewhere leaves the place, too.
+    assert!(g.stand_at(46.2, 8.3) && !g.stand_at(f64::NAN, 0.0));
+    g.fly_to(10.0, 10.0, 500.0);
+    g.tick();
+    assert!(!g.stands() && !g.layers.relief);
+}
+
 /// A KML file's placemarks arrive as a message and as markers.
 #[test]
 fn kml_places_open() {

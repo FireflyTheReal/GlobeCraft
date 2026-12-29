@@ -130,6 +130,8 @@
     <string name="saved">Saved</string>
     <string name="closer">Closer</string>
     <string name="view_from_here">View from here</string>
+    <string name="seen_from_here">Ground seen from here</string>
+    <string name="stand_help">Drag to look around, pinch to rise</string>
     <string name="share">Share</string>
     <string name="following">Following</string>
     <string name="up_and_down">%1$,d m up, %2$,d m down</string>
@@ -281,8 +283,8 @@
     <string name="size_times">%s times real size</string>
     <string name="follow_smooth">Smoothing of phone movement</string>
     <string name="less_motion">Less motion: jump, do not fly</string>
-    <string name="triangles">Fast 3D terrain (trial)</string>
-    <string name="triangles_help">The graphics chip draws the mountains as triangles: much faster on computers, not tried on phones yet. Should the phone hang, hold the power button until it restarts: this switches itself off again.</string>
+    <string name="triangles">Fast 3D terrain</string>
+    <string name="triangles_help">The graphics chip draws the mountains as triangles: much smoother than without. Should the phone ever hang, hold the power button until it restarts: this switches itself off.</string>
     <string name="triangles_hung">The graphics chip hung on 3D terrain: the fast way is switched off again</string>
     <string name="worlds_gpu">Other worlds on the graphics chip</string>
     <string name="worlds_gpu_help">Faster and sharper, but an earlier version froze a Pixel 10 Pro this way. Should it hang, hold the power button until the phone restarts: this switches itself off again.</string>

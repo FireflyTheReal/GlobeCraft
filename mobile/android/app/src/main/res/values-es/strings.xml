@@ -129,6 +129,8 @@
     <string name="saved">Guardado</string>
     <string name="closer">Más cerca</string>
     <string name="view_from_here">Vista desde aquí</string>
+    <string name="seen_from_here">Terreno visible desde aquí</string>
+    <string name="stand_help">Arrastra para mirar, pellizca para subir</string>
     <string name="share">Compartir</string>
     <string name="following">Siguiendo</string>
     <string name="up_and_down">%1$,d m de subida, %2$,d m de bajada</string>
@@ -277,8 +279,8 @@
     <string name="size_times">%s veces el tamaño real</string>
     <string name="follow_smooth">Suavizar el movimiento del móvil</string>
     <string name="less_motion">Menos movimiento: saltar en vez de volar</string>
-    <string name="triangles">Relieve 3D rápido (prueba)</string>
-    <string name="triangles_help">El chip gráfico dibuja las montañas con triángulos: mucho más rápido en ordenadores, aún sin probar en teléfonos. Si el teléfono se cuelga, mantén pulsado el botón de encendido hasta que se reinicie: esto se desactiva solo.</string>
+    <string name="triangles">Relieve 3D rápido</string>
+    <string name="triangles_help">El chip gráfico dibuja las montañas con triángulos: va mucho más fluido. Si el teléfono se colgara, mantén pulsado el botón de encendido hasta que se reinicie: esto se desactiva solo.</string>
     <string name="triangles_hung">El chip gráfico se colgó con el relieve 3D: el modo rápido está desactivado de nuevo</string>
     <string name="worlds_gpu">Otros mundos en el chip gráfico</string>
     <string name="worlds_gpu_help">Más rápido y nítido, pero una versión anterior bloqueó así un Pixel 10 Pro. Si se cuelga, mantén pulsado el botón de encendido hasta que se reinicie: la opción se desactiva sola.</string>

@@ -56,15 +56,17 @@ object GlobeNative {
     external fun skyCraft(handle: Long, lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double): FloatArray?
     /** The mountains' outlines: how many points, then for each its bearing, height (degrees) and distance (km). */
     external fun outlines(handle: Long): FloatArray?
+    /** How high the land stands against the sky, degrees, at even steps round from north; empty while nothing is known. */
+    external fun landEdge(handle: Long): FloatArray?
     /**
      * The sky over a place at a moment (Unix seconds), [cityMcd] of light from cities
-     * straight up, through a glass that adds [gain] magnitudes, and what is under the
-     * horizon if one looks [throughGround]; read by [SkyNow]. It needs
+     * straight up, through a glass that adds [gain] magnitudes, before a [land] (`landEdge`)
+     * and what is behind it if one looks [throughGround]; read by [SkyNow]. It needs
      * no globe: any thread may ask.
      */
-    external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, throughGround: Boolean): IntArray?
+    external fun nightSky(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, throughGround: Boolean, land: FloatArray): IntArray?
     /** The stars only the glass shows, [radius] degrees about a direction; read by [FaintStars]. It needs no globe either. */
-    external fun faintStars(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, throughGround: Boolean, bearing: Float, up: Float, radius: Double): IntArray?
+    external fun faintStars(lat: Double, lon: Double, heightM: Double, unix: Double, cityMcd: Double, gain: Double, throughGround: Boolean, land: FloatArray, bearing: Float, up: Float, radius: Double): IntArray?
     /**
      * The disc of a [body] (as in `sky_bodies`) from a place at a moment, some [side]
      * pixels wide, and its moons; read by [Disc]. It needs no globe either.

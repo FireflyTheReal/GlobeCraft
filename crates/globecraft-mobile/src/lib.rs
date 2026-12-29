@@ -73,6 +73,7 @@ mod ships;
 mod sky;
 mod small_sky;
 mod space;
+mod stand;
 mod vectors;
 mod view;
 pub mod wind;
@@ -337,6 +338,8 @@ pub struct Globe {
     ground: ground::Ground,
     /// Looking around with the phone in hand, from where the eye stands.
     looking: Option<look::Look>,
+    /// The place the view is from, while one stands there.
+    stand: Option<stand::Stand>,
     /// The mountains round a place, while they are looked at.
     mountains: Option<mountains::Mountains>,
     /// What the night sky asked for last.
@@ -623,6 +626,7 @@ impl Globe {
             buildings: buildings::Buildings::default(),
             ground: ground::Ground::default(),
             looking: None,
+            stand: None,
             mountains: None,
             night: night::Night::default(),
             space: space::Space::default(),
@@ -710,6 +714,9 @@ impl Globe {
         if self.in_space() {
             return self.space_pan(dx, dy);
         }
+        if self.drag_stand(dx, dy) {
+            return;
+        }
         let height = self.rect().height();
         let level = self.levelled(vec2(dx, dy));
         self.cam.pan_for_model(
@@ -728,6 +735,9 @@ impl Globe {
         }
         if self.in_space() {
             return self.space_pinch(scale);
+        }
+        if self.pinch_stand(scale) {
+            return;
         }
         let (rect, aspect) = (self.rect(), self.aspect());
         let at = rect.center() + self.levelled(pos2(x, y) - rect.center());
@@ -832,12 +842,18 @@ impl Globe {
 
     /// A two-finger turn by `degrees`, clockwise on screen: the map turns with it.
     pub fn rotate(&mut self, degrees: f32) {
+        if self.turn_stand(-f64::from(degrees), 0.0) {
+            return;
+        }
         self.cam.heading = wrap_lon(self.cam.heading - degrees as f64);
         self.moved();
     }
 
     /// A two-finger vertical drag: positive `degrees` lean the view toward the horizon.
     pub fn tilt(&mut self, degrees: f32) {
+        if self.turn_stand(0.0, f64::from(degrees)) {
+            return;
+        }
         let tilt = self.cam.view_tilt() + degrees as f64;
         self.cam.tilt_view(tilt);
         self.moved();
@@ -864,6 +880,9 @@ impl Globe {
     pub fn north_up(&mut self) {
         if self.in_space() {
             return self.level_space();
+        }
+        if self.stands() {
+            return self.end_stand();
         }
         // Looking around: down onto the spot stood over.
         let (lat, lon, alt) =
@@ -1765,6 +1784,7 @@ impl Globe {
         if self.flight.is_some() {
             self.momentum = None;
         }
+        self.tend_stand();
         self.coast(dt);
         self.level_out(dt);
         if let Some(flight) = &mut self.flight {

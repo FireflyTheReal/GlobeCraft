@@ -8,6 +8,7 @@ use globecraft_data::encyclopedia::{self, Beginning};
 use globecraft_data::light_pollution;
 use globecraft_data::night_sky::{CONSTELLATIONS, Constellation, Kind, STARS, constellation};
 use globecraft_render::close_up::{MoonStands, close_up as disc_of};
+use globecraft_render::horizon::Land;
 use globecraft_render::night_sky::{
     Direction, NightSky, PICTURE_COLUMNS, Wanted, Watcher, faint_stars_about, next_crossing,
     night_sky as sky_over, star_colour, whereabouts,
@@ -34,8 +35,8 @@ const SAME_PLACE_DEG: f64 = 0.02;
 /// - for each galaxy, nebula and cluster its index, bearing, height, those of a place a
 ///   little north of it, magnitudes over the faintest, and how it stands out;
 /// - the picture (`NightSky::picture`), a colour a pixel.
-pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
-    let Ok(sky) = sky_over(watcher) else {
+pub fn night_sky(watcher: &Watcher, land: &Land) -> Vec<i32> {
+    let Ok(sky) = sky_over(watcher, land) else {
         return Vec::new();
     };
     let NightSky {
@@ -104,8 +105,13 @@ pub fn night_sky(watcher: &Watcher) -> Vec<i32> {
 
 /// The stars only a glass shows about a direction: for each its bearing, height, how many
 /// magnitudes it is over the faintest seen, and its colour.
-pub fn faint_stars(watcher: &Watcher, about: Direction, radius_deg: f64) -> Vec<i32> {
-    let stars = faint_stars_about(watcher, about, radius_deg).unwrap_or_default();
+pub fn faint_stars(
+    watcher: &Watcher,
+    land: &Land,
+    about: Direction,
+    radius_deg: f64,
+) -> Vec<i32> {
+    let stars = faint_stars_about(watcher, land, about, radius_deg).unwrap_or_default();
     let mut flat = Flat(Vec::with_capacity(stars.len() * 4));
     for star in stars {
         flat.direction(star.at);
@@ -393,7 +399,7 @@ mod tests {
     fn the_sky_is_told_as_long_as_its_counts_say() {
         let g = crate::tests::globe();
         // Jena on 10 December 2026, 21:00 UTC.
-        let flat = night_sky(&Watcher {
+        let watcher = Watcher {
             through_ground: false,
             lat: 50.927,
             lon: 11.589,
@@ -401,7 +407,8 @@ mod tests {
             unix: 1_796_936_400.0,
             city_mcd: 1.0,
             gain: 0.0,
-        });
+        };
+        let flat = night_sky(&watcher, &Land::default());
         let number = |at: usize| f32::from_bits(flat[at].cast_unsigned());
         assert!((19.0..20.5).contains(&number(0)), "{}", number(0));
         let counts: Vec<usize> = flat[3..10].iter().map(|count| *count as usize).collect();

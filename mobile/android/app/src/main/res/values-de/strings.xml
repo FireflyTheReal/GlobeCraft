@@ -129,6 +129,8 @@
     <string name="saved">Gesichert</string>
     <string name="closer">Näher heran</string>
     <string name="view_from_here">Blick von hier</string>
+    <string name="seen_from_here">Von hier sichtbarer Boden</string>
+    <string name="stand_help">Ziehen zum Umsehen, mit zwei Fingern höher</string>
     <string name="share">Teilen</string>
     <string name="following">Folge ich</string>
     <string name="up_and_down">%1$,d m bergauf, %2$,d m bergab</string>
@@ -277,8 +279,8 @@
     <string name="size_times">%s-mal so groß wie echt</string>
     <string name="follow_smooth">Handybewegung glätten</string>
     <string name="less_motion">Weniger Bewegung: springen statt fliegen</string>
-    <string name="triangles">Schnelles 3D-Gelände (Test)</string>
-    <string name="triangles_help">Der Grafikchip zeichnet die Berge aus Dreiecken: auf Computern viel schneller, auf Handys noch nicht erprobt. Hängt das Handy, den Ein-/Ausschalter halten, bis es neu startet: Der Schalter geht dann von selbst wieder aus.</string>
+    <string name="triangles">Schnelles 3D-Gelände</string>
+    <string name="triangles_help">Der Grafikchip zeichnet die Berge aus Dreiecken: So läuft es viel flüssiger als ohne. Sollte das Handy hängen, den Ein-/Ausschalter halten, bis es neu startet: Der Schalter geht dann von selbst aus.</string>
     <string name="triangles_hung">Der Grafikchip hing beim 3D-Gelände: Der schnelle Weg ist wieder ausgeschaltet</string>
     <string name="worlds_gpu">Andere Welten auf dem Grafikchip</string>
     <string name="worlds_gpu_help">Schneller und schärfer, aber eine frühere Version ließ ein Pixel 10 Pro dabei einfrieren. Hängt es, den Ein-/Ausschalter halten, bis das Handy neu startet: Der Schalter geht dann von selbst wieder aus.</string>

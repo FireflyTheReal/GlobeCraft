@@ -156,7 +156,8 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
             val land = app.globe.call("mountains_state")?.let { JSONObject(it) }
             if (land != null && land.optInt("revision") != revision) {
                 revision = land.optInt("revision")
-                state.land = landOf(outlinesOf(GlobeNative.outlines(app.globe.handle) ?: FloatArray(0)))
+                state.land = GlobeNative.landEdge(app.globe.handle)?.takeIf { it.size == LAND_STEPS } ?: FloatArray(LAND_STEPS)
+                turnSky()
                 land.optDouble("ground_m").takeIf { !it.isNaN() }?.let { ground = it }
             }
             val light = app.globe.call("city_light", "lat" to state.lat, "lon" to state.lon)?.let { JSONObject(it) }
@@ -235,10 +236,10 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (lat, lon) = state.lat to state.lon
         val (high, glow) = ground to glowMcd
         val gain = state.gain
-        val through = state.through
+        val (through, land) = state.through to state.land
         lookForSmall(state, at)
         worker.execute {
-            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
+            val sky = GlobeNative.nightSky(lat, lon, high, at, glow, gain.toDouble(), through, land)?.takeIf { it.isNotEmpty() }?.let { SkyNow(it, at, gain) }
             main.post {
                 working = false
                 val now = this.state ?: return@post
@@ -268,16 +269,16 @@ class NightMode(private val app: MainActivity, private val sensors: Sensors) : N
         val (east, north, up) = aim.axes.drop(6)
         val at = skyTime()
         val known = state.faint?.asked
-        if (known != null && known.gain == gain && known.through == state.through && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
+        if (known != null && known.gain == gain && known.through == state.through && known.land === state.land && known.glow == glowMcd && known.lat == state.lat && known.lon == state.lon && abs(at - known.at) < FAINT_KEPT_S) {
             val apart = Math.toDegrees(kotlin.math.acos((east * known.about.east + north * known.about.north + up * known.about.high).coerceIn(-1.0, 1.0)))
             if (apart + needed < known.radius) return
         }
         val about = Stands(Math.toDegrees(kotlin.math.atan2(east, north)).toFloat().mod(360f), Math.toDegrees(kotlin.math.asin(up.coerceIn(-1.0, 1.0))).toFloat())
-        val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon, state.through)
+        val asked = FaintStars.Asked(about, (needed * FAINT_FURTHER).coerceAtMost(90f), gain, glowMcd, at, state.lat, state.lon, state.through, state.land)
         val high = ground
         deepening = true
         worker.execute {
-            val told = GlobeNative.faintStars(asked.lat, asked.lon, high, at, asked.glow, gain.toDouble(), asked.through, about.bearing, about.up, asked.radius.toDouble())
+            val told = GlobeNative.faintStars(asked.lat, asked.lon, high, at, asked.glow, gain.toDouble(), asked.through, asked.land, about.bearing, about.up, asked.radius.toDouble())
             val faint = told?.let { FaintStars(it, asked) }
             main.post {
                 deepening = false

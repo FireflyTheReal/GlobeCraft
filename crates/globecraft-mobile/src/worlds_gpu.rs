@@ -3,8 +3,9 @@
 //! the Earth to Mars and Venus (2026-12-27), and no test off that phone shows it. Switched
 //! on, their frames go to the chip in small pieces (`backend::draw_in_bands`), and a file
 //! stands while it draws them: found at the next start, the phone did not come back from
-//! it, and the switch is off again. 3D terrain as triangles (`relief_mesh`) has the same kind
-//! of switch: no phone has tried it before.
+//! it, and the switch is off again. 3D terrain as triangles (`relief_mesh`) has the same
+//! guard, but is on unless switched off: smooth on that same phone, where the rays alone show
+//! flashing tiles (Julien, 2026-12-29).
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

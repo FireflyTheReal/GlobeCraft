@@ -192,8 +192,8 @@ class SeenObject(val index: Int, val at: Stands, val north: Stands, private val 
 
 /** The stars only a glass shows, about where one looks (`GlobeNative.faintStars`). */
 class FaintStars(told: IntArray, val asked: Asked) {
-    /** What was asked for: about where, how far round, through which glass, in which light, when. */
-    class Asked(val about: Stands, val radius: Float, val gain: Float, val glow: Double, val at: Double, val lat: Double, val lon: Double, val through: Boolean)
+    /** What was asked for: about where, how far round, through which glass, in which light, when, before which land. */
+    class Asked(val about: Stands, val radius: Float, val gain: Float, val glow: Double, val at: Double, val lat: Double, val lon: Double, val through: Boolean, val land: FloatArray)
 
     val count = told.size / FIELDS
     val places = Array(count) { Stands(Float.fromBits(told[it * FIELDS]), Float.fromBits(told[it * FIELDS + 1])) }

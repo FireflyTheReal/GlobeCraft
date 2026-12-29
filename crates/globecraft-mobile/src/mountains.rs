@@ -4,7 +4,7 @@
 //! the names has arrived the view is worked out anew in the background.
 use crate::{Globe, jobs::Slot};
 use globecraft_data::summits::Summits;
-use globecraft_render::horizon::{self, Skyline, Summit};
+use globecraft_render::horizon::{self, Land, Skyline, Summit};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -118,6 +118,12 @@ impl Globe {
             "ground_m": shown.and_then(|skyline| skyline.ground_m),
             "summits": summits,
         }))
+    }
+
+    /// The land's edge against the sky there; flat while nothing is known.
+    pub fn land(&self) -> Land {
+        let shown = self.mountains.as_ref().and_then(|m| m.shown.as_ref());
+        shown.map_or_else(Land::default, |skyline| skyline.land.clone())
     }
 
     /// The outlines, line after line: how many points, then for each its bearing and its

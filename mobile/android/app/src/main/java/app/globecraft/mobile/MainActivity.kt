@@ -231,6 +231,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
         ui.lon = camera.optDouble("lon")
         ui.height = camera.optDouble("alt")
         ui.heading = camera.optDouble("heading").toFloat()
+        // A search or a place led elsewhere.
+        if (ui.card?.id == STAND_CARD && !camera.optBoolean("stands")) ui.card = null
     }
 
     private fun frameShown() {
@@ -459,6 +461,11 @@ class MainActivity : ComponentActivity(), ChromeHost {
         when {
             card == null -> {}
             card.id == "viewshed" -> globe.call("clear_viewshed")
+            card.id == STAND_CARD -> {
+                setLookAround(false)
+                globe.call("stand_end")
+                wake()
+            }
             card.id.startsWith(PLACE_CARD) -> globe.call("world_place")
             ofSpace(card) -> globe.call("space_go")
             card.id.startsWith("ship:") -> globe.call("select_ship", "mmsi" to "")
@@ -478,7 +485,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
     private val letGoSoon = Runnable { if (globeView?.touching == false) letGo() }
 
     internal fun letGoUnlessTappedAgain() {
-        if (ui.card != null) main.postDelayed(letGoSoon, LET_GO_MS)
+        // A place stood on is left by its button.
+        if (ui.card != null && ui.card?.id != STAND_CARD) main.postDelayed(letGoSoon, LET_GO_MS)
     }
 
     internal fun keepPicked() = main.removeCallbacks(letGoSoon)
