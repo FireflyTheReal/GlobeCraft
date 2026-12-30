@@ -467,7 +467,8 @@ mod tests {
     async fn photos_go_up_with_their_place_and_refusals_are_told() {
         let dir = std::env::temp_dir().join(format!("gc-upload-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("Straße \"1\".jpg");
+        // Signs that a form must not hold, but Windows takes in a name.
+        let file = dir.join("Straße #1;.jpg");
         std::fs::write(&file, b"\xFF\xD8picture").unwrap();
         let (base, thread) = service(vec![
             (200, r#"{"id":"set-1"}"#),
