@@ -1,5 +1,6 @@
 //! Geographic preparation for roads, buildings, AIS, predicted satellites and traffic.
 mod buildings;
+mod house_view;
 mod poi;
 mod sun_march;
 mod transport;
@@ -17,6 +18,7 @@ use globecraft_data::{
     buildings::BuildingSnapshot, roads::Road, satellites::Satellite, tiles::TileCache,
     traffic::TrafficTiles, vessels::Vessel,
 };
+pub use house_view::HouseView;
 pub use poi::{PoiKey, PoiLayers, PoiShown, ProjectedPoi, ProjectedPoiLabel, ProjectedPoiLine};
 use std::sync::Arc;
 pub use transport::{

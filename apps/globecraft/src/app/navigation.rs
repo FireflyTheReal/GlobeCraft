@@ -14,6 +14,8 @@ pub(super) struct NavState {
     pub(super) ring_drag: bool,
     /// The navigator's tilt thumb is being dragged.
     pub(super) tilt_drag: bool,
+    /// Where the navigator leaves room for the street figure, and its scale.
+    pub(super) figure_at: Option<(eframe::egui::Pos2, f32)>,
     /// The tilt arc's centre and radius as last drawn, for tests to aim at.
     #[cfg(test)]
     pub(super) tilt_arc: Option<(eframe::egui::Pos2, f32)>,

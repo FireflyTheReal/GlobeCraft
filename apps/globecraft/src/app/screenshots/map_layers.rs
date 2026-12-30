@@ -424,6 +424,96 @@ fn street_view_live() {
     save(&mut h, &dir, "62-street-view-oldest");
 }
 
+/// Photo markers in a low view along Strasbourg's streets: with the blocks on, those
+/// behind a house are left out (`64-photo-markers-<blocks>`).
+#[test]
+#[ignore = "manual: loads street-level photos and buildings from the network"]
+fn photo_markers_behind_houses_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    use globecraft_core::layers::MapLayer;
+    for layer in [MapLayer::StreetPhotos, MapLayer::Buildings] {
+        h.state_mut().settings.set_layer_visible(layer, true);
+    }
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 48.5812, "lon": 7.7503, "altitude_km": 0.35, "tilt_deg": 68.0}),
+        )
+        .expect("camera.set");
+    h.state_mut()
+        .run("time.set", json!({"time": "2026-06-21T11:00:00Z"}))
+        .expect("time.set");
+    for _ in 0..150 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        h.step();
+    }
+    let hidden = h.state().photo_marker_count();
+    save(&mut h, &dir, "64-photo-markers-with-blocks");
+    h.state_mut()
+        .settings
+        .set_layer_visible(MapLayer::Buildings, false);
+    settle(&mut h, 3.0);
+    let all = h.state().photo_marker_count();
+    save(&mut h, &dir, "64-photo-markers-without");
+    println!("{hidden} of {all} markers with the blocks on");
+    assert!(hidden < all);
+}
+
+/// The street figure dragged from the navigator onto Strasbourg from 6 km up, with the
+/// marks of where photos are, and let go (`63-figure-<step>`).
+#[test]
+#[ignore = "manual: loads street-level photos from the network"]
+fn street_figure_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut()
+        .run(
+            "camera.set",
+            json!({"lat": 48.5812, "lon": 7.7503, "altitude_km": 6.0}),
+        )
+        .expect("camera.set");
+    settle(&mut h, 4.0);
+    save(&mut h, &dir, "63-figure-rests");
+    let (from, _) = h.state().nav.figure_at.expect("a figure");
+    let to = egui::pos2(420.0, 420.0);
+    let press = |h: &mut Harness<App>, pos, pressed| {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    };
+    h.event(egui::Event::PointerMoved(from));
+    h.step();
+    press(&mut h, from, true);
+    h.step();
+    for step in 1..=10 {
+        h.event(egui::Event::PointerMoved(from.lerp(to, step as f32 / 10.0)));
+        h.step();
+    }
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        h.step();
+    }
+    save(&mut h, &dir, "63-figure-held");
+    press(&mut h, to, false);
+    for _ in 0..80 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        h.step();
+    }
+    println!("{:?} {}", h.state().photo_place(), h.state().status);
+    save(&mut h, &dir, "63-figure-let-go");
+    assert!(h.state().photo_place().is_some());
+}
+
 /// The aurora layer (roadmap 5, `HAZ-01`) with a forecast of the usual shape: a ring
 /// about 20° around each geomagnetic pole, strongest on its night side. Manual.
 #[test]

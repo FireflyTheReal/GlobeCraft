@@ -1308,6 +1308,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
     command!(
+        "photo.near",
+        "photo-near",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"}},"required":["lat","lon"]}"#
+    ),
+    command!(
         "photo.step",
         "photo-step",
         "camera",

@@ -673,14 +673,17 @@ impl App {
     /// The picked photo large over the globe.
     pub(in crate::app) fn photo_window(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
+        self.poll_landing();
         self.receive_photo(ctx);
+        let flying = self.motion.fly.is_some();
         let photos = &mut self.map_data.photos;
         let Some(selected) = &mut photos.selected else {
             return;
         };
-        if !selected.large {
+        if !selected.large || (selected.landing && flying) {
             return;
         }
+        selected.landing = false;
         let Some(Ok(shown)) = &mut selected.shown else {
             return;
         };

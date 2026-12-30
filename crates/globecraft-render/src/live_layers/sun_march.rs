@@ -59,12 +59,15 @@ pub(super) struct BlockLight {
 /// shortcut: every block stands on the same level ground as the spot marched from,
 /// so a block on a hill shades as if it stood in the valley; a terrain-aware model
 /// needs the relief's heights here.
+#[derive(Clone, Copy)]
 pub(super) struct SunMarch<'a> {
     tiles: &'a [Arc<BuildingTile>],
     sun: DVec3,
     tallest_m: f64,
     /// Which tiles are held: a tile come in toward the sun shades blocks lit before.
     tiles_key: u64,
+    /// Blocks further than this are not looked at (metres).
+    reach_m: f64,
 }
 
 /// A line toward the sun from a spot, in degrees per metre and metres up per metre.
@@ -89,7 +92,31 @@ impl<'a> SunMarch<'a> {
             sun,
             tallest_m,
             tiles_key: hasher.finish(),
+            reach_m: REACH_M,
         }
+    }
+
+    /// The same tiles, marched toward an eye (`direction`, a unit vector) `across_m`
+    /// away along the ground (`house_view`).
+    pub(super) fn toward_eye(self, direction: DVec3, across_m: f64) -> Self {
+        Self {
+            sun: direction,
+            reach_m: across_m.min(REACH_M),
+            ..self
+        }
+    }
+
+    /// Whether a block rises more than `over_m` over the line from the ground at
+    /// (`lat`, `lon`), `up` there, from `start_m` on.
+    pub(super) fn cut_over(
+        &self,
+        lat: f64,
+        lon: f64,
+        up: DVec3,
+        start_m: f64,
+        over_m: f64,
+    ) -> bool {
+        self.lit_from(lat, lon, &self.toward(lat, up), start_m, over_m) >= over_m
     }
 
     /// Where the sun reaches `building` (its middle at (`lat`, `lon`), `up` there),
@@ -203,7 +230,7 @@ impl<'a> SunMarch<'a> {
     /// marching from `start_m` away; it stops once that height passes `ceiling_m` (the
     /// spot is in the shade throughout) or the tiles held end.
     fn lit_from(&self, lat: f64, lon: f64, toward: &Toward, start_m: f64, ceiling_m: f64) -> f64 {
-        let reach = (self.tallest_m / toward.rise).min(REACH_M);
+        let reach = (self.tallest_m / toward.rise).min(self.reach_m);
         let mut lit = 0.0f64;
         let mut heights: Option<&Heights> = None;
         let mut distance = start_m;

@@ -57,6 +57,13 @@ pub fn day(photo: &Photo) -> Option<String> {
     Some(taken.date_naive().to_string())
 }
 
+/// The address of Mapillary's photos in a box (west, south, east, north).
+pub(super) fn mapillary_images([west, south, east, north]: [f64; 4], limit: usize) -> String {
+    format!(
+        "https://graph.mapillary.com/images?bbox={west:.6},{south:.6},{east:.6},{north:.6}&fields=id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano&limit={limit}&access_token={{key:mapillary}}"
+    )
+}
+
 async fn look(photo: &Photo) -> Result<Vec<Photo>, crate::Error> {
     let client = crate::http::client(crate::http::Policy::StreetPhotos)?;
     let address = match photo.source {
@@ -67,12 +74,14 @@ async fn look(photo: &Photo) -> Result<Vec<Photo>, crate::Error> {
         PhotoSource::Mapillary => {
             let up = SPOT_M / METRES_PER_DEGREE;
             let aside = up / photo.lat.to_radians().cos().max(0.01);
-            format!(
-                "https://graph.mapillary.com/images?bbox={:.6},{:.6},{:.6},{:.6}&fields=id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano&limit={MAX_PHOTOS}&access_token={{key:mapillary}}",
-                photo.lon - aside,
-                photo.lat - up,
-                photo.lon + aside,
-                photo.lat + up
+            mapillary_images(
+                [
+                    photo.lon - aside,
+                    photo.lat - up,
+                    photo.lon + aside,
+                    photo.lat + up,
+                ],
+                MAX_PHOTOS,
             )
         }
     };
@@ -88,7 +97,7 @@ async fn look(photo: &Photo) -> Result<Vec<Photo>, crate::Error> {
     Ok(one_a_day(photo, photos))
 }
 
-fn panoramax(answer: &serde_json::Value) -> Vec<Photo> {
+pub(super) fn panoramax(answer: &serde_json::Value) -> Vec<Photo> {
     let features = answer.get("features").and_then(serde_json::Value::as_array);
     features
         .into_iter()
@@ -114,7 +123,7 @@ fn panoramax(answer: &serde_json::Value) -> Vec<Photo> {
         .collect()
 }
 
-fn mapillary(answer: &serde_json::Value) -> Vec<Photo> {
+pub(super) fn mapillary(answer: &serde_json::Value) -> Vec<Photo> {
     let images = answer.get("data").and_then(serde_json::Value::as_array);
     images
         .into_iter()

@@ -598,6 +598,11 @@ impl App {
             self.touch_by_user();
             ui.request_repaint();
         }
+        if !self.capturing_globe()
+            && let Some((centre, scale)) = self.nav.figure_at
+        {
+            self.street_figure(ui, viewport, centre, scale);
+        }
         // The controls on the globe (timeline, scale bar, note, credits, navigator)
         // stand in the globe's area on screen, not on the frame's picture: a frame of
         // another size (shown while the pane slides or the window is resized) reaches
@@ -1223,6 +1228,14 @@ impl App {
         }
     }
 
+    /// The place under a point of the globe's area `viewport`.
+    pub(super) fn place_under(&self, viewport: Rect, at: egui::Pos2) -> Option<(f64, f64)> {
+        let aspect = f64::from(viewport.width() / viewport.height().max(1.0));
+        let rect = shown_rect(self.frame.renderer.displayed_rect(), viewport);
+        let basis = self.frame.renderer.picking_basis(self.view_basis(aspect));
+        self.ground_source().pick(&basis, rect, at)
+    }
+
     /// The right-click menu: every entry is a command at the picked position.
     fn globe_context_menu(
         &mut self,
@@ -1259,9 +1272,13 @@ impl App {
                         at.clone(),
                     ),
                     ("copy", "globe-copy-coordinates-action", "copy", at.clone()),
-                    ("identify", "globe-whats-here-action", "ui.here", at),
+                    ("identify", "globe-whats-here-action", "ui.here", at.clone()),
+                    ("camera", "street-view-here", "photo.near", at),
                     ("stars", "night-from-here", "world.sky", up),
                 ] {
+                    if id == "photo.near" && !self.explorer.on_earth() {
+                        continue;
+                    }
                     if super::ui::icons::button(ui, icon, lg.text(key)).clicked() {
                         chosen = Some((id, params));
                         ui.close();

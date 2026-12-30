@@ -2,20 +2,21 @@
 //! the ground close up, and the picked photo in the side pane with who took it, its
 //! licence and a link to its service's page.
 use super::App;
-use super::here::Card;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke};
 use globecraft_core::commands::PhotoCommand;
 use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::street_photos::dates::{Dates, day};
+use globecraft_data::street_photos::near::NearPick;
 use globecraft_data::street_photos::{
     Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles, SharpPhoto, walk,
 };
-use globecraft_render::street_photos::{PhotoMarker, marker_at, markers, paths};
+use globecraft_render::street_photos::{PhotoMarker, Scene, marker_at, markers, paths};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+pub(super) mod figure;
 mod large;
 
 /// A marker's radius, and how far from it a click still picks it (points).
@@ -49,6 +50,10 @@ pub(super) struct StreetPhotoState {
     /// The markers were placed while tiles faded: their opacity is not final.
     placed_fading: bool,
     pub(super) selected: Option<SelectedPhoto>,
+    /// The figure is held here over the globe.
+    figure: Option<Pos2>,
+    /// The photo nearest to a place is looked for.
+    landing: Option<NearPick>,
 }
 
 /// The view, the tiles and the relief markers were placed for.
@@ -61,6 +66,10 @@ struct Placed {
     ground: Option<globecraft_render::overlays::OverlayGround>,
     /// The frame's drawn ground they were hidden by.
     depth: Option<Held<globecraft_render::overlays::DepthMap>>,
+    /// The blocks they were hidden by.
+    blocks: Option<Held<globecraft_data::buildings::BuildingSnapshot>>,
+    /// The picked photo always has its marker.
+    picked: Option<Photo>,
 }
 
 /// The photo shown in the side pane.
@@ -76,6 +85,29 @@ pub(super) struct SelectedPhoto {
     view: large::View,
     /// The photos of the same spot on other days, once asked for.
     dates: Option<Dates>,
+    /// The camera flies to it: the large view opens on arrival.
+    landing: bool,
+}
+
+impl SelectedPhoto {
+    /// `photo`, on its way.
+    fn start(
+        runtime: &globecraft_data::runtime::ServiceRuntime,
+        ctx: &egui::Context,
+        photo: Photo,
+    ) -> Self {
+        let ctx = ctx.clone();
+        Self {
+            pick: PhotoPick::start(runtime, photo.clone(), move || ctx.request_repaint()),
+            photo,
+            shown: None,
+            stepping: false,
+            large: false,
+            view: large::View::default(),
+            dates: None,
+            landing: false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -109,6 +141,7 @@ impl StreetPhotoState {
             large: true,
             view: large::View::default(),
             dates: None,
+            landing: false,
         });
     }
 }
@@ -133,6 +166,7 @@ impl StreetPhotoState {
         &mut self,
         runtime: &globecraft_data::runtime::ServiceRuntime,
         ctx: &egui::Context,
+        on_earth: bool,
         enabled: bool,
         view: globecraft_data::ViewQuery,
     ) {
@@ -140,6 +174,11 @@ impl StreetPhotoState {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
+        // Also while the figure is held, to show where it can stand.
+        let held = on_earth && self.figure.is_some();
+        self.tiles
+            .update_coverage(runtime, held, view, wake.clone());
+        let enabled = on_earth && enabled || held;
         self.tiles.update(runtime, enabled, view, wake);
         self.current = if enabled {
             self.tiles.shared_snapshots()
@@ -170,10 +209,15 @@ fn source_code(source: PhotoSource) -> &'static str {
 impl App {
     /// Whether the photo markers show now.
     fn street_photos_shown(&self) -> bool {
-        self.layer(MapLayer::StreetPhotos)
+        (self.layer(MapLayer::StreetPhotos) || self.map_data.photos.figure.is_some())
             && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
             && self.explorer.on_earth()
             && !self.flat_earth.open
+    }
+
+    #[cfg(test)]
+    pub(super) fn photo_marker_count(&self) -> usize {
+        self.map_data.photos.markers.len()
     }
 
     /// The markers of the photos around the view; the picked one ringed.
@@ -183,6 +227,7 @@ impl App {
         basis: &globecraft_core::camera::Basis,
         rect: Rect,
     ) {
+        self.paint_coverage(painter, basis, rect);
         if !self.street_photos_shown() {
             self.map_data.photos.markers.clear();
             self.map_data.photos.paths.clear();
@@ -192,13 +237,20 @@ impl App {
         let source = self.ground_source();
         let depth = self.frame.renderer.depth_for(basis, rect);
         let now = std::time::Instant::now();
+        let blocks = (self.layer(MapLayer::Buildings)
+            && self.cam.alt <= globecraft_data::buildings::MAX_ALTITUDE_KM)
+            .then(|| self.map_data.buildings.current.clone())
+            .flatten();
         let photos = &mut self.map_data.photos;
+        let picked = photos.selected.as_ref().map(|selected| &selected.photo);
         let placed = Placed {
             basis: *basis,
             rect,
             snapshots: photos.current.iter().map(Held::of).collect(),
             ground: source.ground(),
             depth: depth.as_ref().map(Held::of),
+            blocks: blocks.as_ref().map(Held::of),
+            picked: picked.cloned(),
         };
         let fading = photos.current.iter().any(|snapshot| snapshot.fading(now));
         if fading || photos.placed_fading || photos.placed_for.as_ref() != Some(&placed) {
@@ -208,15 +260,18 @@ impl App {
                 .map(|heights| heights as &dyn globecraft_render::overlays::Ground);
             let visibility = globecraft_render::overlays::TerrainVisibility::new(basis, ground)
                 .map(|visibility| visibility.with_depth(depth.as_deref(), rect));
-            photos.markers = markers(
+            let houses = (blocks.as_ref()).and_then(|blocks| {
+                globecraft_render::live_layers::HouseView::new(basis, &blocks.tiles)
+            });
+            let scene = Scene {
                 basis,
                 rect,
                 ground,
-                visibility.as_ref(),
-                &photos.current,
-                now,
-            );
-            photos.paths = paths(basis, rect, ground, &photos.current, now);
+                visibility: visibility.as_ref(),
+                houses: houses.as_ref(),
+            };
+            photos.markers = markers(&scene, &photos.current, picked, now);
+            photos.paths = paths(&scene, &photos.current, now);
             photos.placed_for = Some(placed);
             photos.placed_fading = fading;
         }
@@ -229,7 +284,6 @@ impl App {
                 Stroke::new(PATH_WIDTH_POINTS * scale, colour),
             ));
         }
-        let picked = photos.selected.as_ref().map(|selected| &selected.photo);
         for marker in &photos.markers {
             let fill = colour(marker.photo.source).gamma_multiply(marker.opacity);
             let outline = OUTLINE.gamma_multiply(marker.opacity);
@@ -297,22 +351,9 @@ impl App {
                     .find(|photo| photo.source == source && *photo.id == *id)
                     .cloned()
                     .ok_or("no such photo around the view (Layers → Street-level photos)")?;
-                let page = photo.page();
-                self.close_other_cards(Card::Photo);
-                let ctx = self.ctx.clone();
-                self.map_data.photos.selected = Some(SelectedPhoto {
-                    pick: PhotoPick::start(&self.runtime, photo.clone(), move || {
-                        ctx.request_repaint()
-                    }),
-                    photo,
-                    shown: None,
-                    stepping: false,
-                    large: false,
-                    view: large::View::default(),
-                    dates: None,
-                });
-                Ok(json!({"source": source_code(source), "id": id, "page": page}))
+                Ok(self.select_photo(photo))
             }
+            PhotoCommand::Near(place) => self.photo_near(place.lat, place.lon),
             PhotoCommand::Step(step) => {
                 let forward = match step.direction.as_str() {
                     "next" => true,
@@ -465,7 +506,7 @@ impl App {
         selected.pick =
             PhotoPick::start(&self.runtime, photo.clone(), move || ctx.request_repaint());
         selected.stepping = true;
-        Ok(json!({"source": source_code(photo.source), "id": *photo.id, "page": photo.page()}))
+        Ok(photo_json(&photo))
     }
 
     /// Takes the picked photo once it has arrived. One stepped to takes the place of
@@ -607,6 +648,11 @@ impl App {
             self.run_reporting("photo.step", json!({"direction": direction}));
         }
     }
+}
+
+/// A photo as the commands name it.
+fn photo_json(photo: &Photo) -> Value {
+    json!({"source": source_code(photo.source), "id": *photo.id, "page": photo.page()})
 }
 
 /// ◀ and ▶ to the photos before and after the one shown, where there are any; which

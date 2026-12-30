@@ -261,6 +261,7 @@ pub enum AirportCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhotoCommand {
     Select(SelectPhoto),
+    Near(PhotoPlace),
     Step(StepPhoto),
     Walk(WalkPhoto),
     Date(PhotoDate),
@@ -537,6 +538,7 @@ command_table! {
     "airport.clear" => Airports(AirportCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
+    "photo.near" => Photos(PhotoCommand::Near(PhotoPlace)),
     "photo.step" => Photos(PhotoCommand::Step(StepPhoto)),
     "photo.walk" => Photos(PhotoCommand::Walk(WalkPhoto)),
     "photo.date" => Photos(PhotoCommand::Date(PhotoDate)),

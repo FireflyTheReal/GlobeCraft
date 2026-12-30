@@ -44,22 +44,25 @@ Sizes: **S** one part of the code, **M** several parts, **L** a new subsystem or
 
 On `main` since 2026-12-30: sharp 360° photos in pieces, arrows on the ground, a click on the
 street to go there (↑ and ↓ too), the fade from photo to photo, the same spot on other days,
-"Open in Google Maps", and a window that asks for a key when a feature needs one. How they work:
-`crates/globecraft-data/src/street_photos/` and `apps/globecraft/src/app/street_photos/large.rs`.
+"Open in Google Maps", a window that asks for a key when a feature needs one, and the figure under
+the navigator (drag it onto the map; blue marks show where Panoramax has photos; also "Street View
+Here" in the globe's menu). Behind a house the photos' markers and lines are left out
+(`live_layers/house_view.rs`), and markers no longer pile up in a low view. How they work: `crates/globecraft-data/src/street_photos/`,
+`large.rs` and `figure.rs` in `apps/globecraft/src/app/street_photos/`.
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,
 whatever pitch is recorded (up to 44°). Turning them by it would tilt them.
 
+Dropped: a source of its own for Amsterdam's panoramas. The city puts them on Panoramax itself (2025,
+8,000 pixels), so they show already; its own service would add the older years (2016 on).
+
 | # | Item | How | Size |
 | --- | --- | --- | --- |
-| 5 | The figure | Dragged from the navigator; while held, blue marks show where photos are and it snaps to the nearest. On letting go the camera flies down and the photo opens | M |
 | 6 | Smoother steps | Both photos projected onto terrain and buildings with the camera moving between, as MapillaryJS (MIT) does | L |
 | 8 | On the phone | The engine is shared; new are the screen and turning the phone to look (the night sky's camera mode reads that sensor) | M |
-| 9 | Markers hidden by houses | Tested against buildings as against ridges | S |
 | 10 | Walking where there is no photo | Eye height through terrain and buildings, with collision, along streets; says that it is a model | M |
 | 11 | Mapillary without typing a key | Built: the release puts in `MAPILLARY_APP_TOKEN` (a repository secret, `keys::BUILT_IN`); the user's own key goes first. Left: the secret itself, and Mapillary's logo with a link beside its photos | S |
-| 12 | Amsterdam's panoramas | No key, 8,000 pixels, `adjacencies` gives the neighbours; CC BY 4.0 | S |
 | 13 | Wikimedia Commons photos | A layer of its own, the licence with each photo | S |
 
 **Coverage** decides how it feels. Photos in a box about 1.5 km wide in the centre, 360° ones in

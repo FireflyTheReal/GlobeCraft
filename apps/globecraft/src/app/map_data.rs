@@ -97,7 +97,7 @@ impl MapDataState {
             None
         };
         self.photos
-            .update(runtime, ctx, query.earth && query.photos, query.view);
+            .update(runtime, ctx, query.earth, query.photos, query.view);
         // Their tiles fade in and out: drawn again until they are done.
         let now = std::time::Instant::now();
         if self

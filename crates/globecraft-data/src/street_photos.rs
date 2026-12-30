@@ -8,6 +8,7 @@ use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
 pub mod dates;
+pub mod near;
 mod recent;
 mod sharp;
 pub mod walk;
@@ -37,6 +38,9 @@ const MAX_READ_PER_TILE: usize = 60_000;
 /// Of the photos within this distance of each other (metres) one is kept: a 360°
 /// photo before a flat one, then the newest.
 const THIN_CELL_M: f64 = 8.0;
+/// Lines are straightened within this much (metres), in pieces of at most this length.
+const STRAIGHT_WITHIN_M: f64 = 1.5;
+const STRAIGHT_MAX_M: f64 = 120.0;
 /// The photos a tile keeps after thinning; a busier tile keeps the first.
 const MAX_PHOTOS_PER_TILE: usize = 8_000;
 /// The sequence lines a tile without photos keeps, and their points each.
@@ -170,6 +174,79 @@ static MAPILLARY: Spec<PhotoTile> = Spec {
     decode: decode_mapillary,
 };
 
+/// Panoramax's grid of where photos are, for views too high for the photos themselves:
+/// hexagons about 150 m across at this level.
+const COVERAGE_ZOOM: u8 = 11;
+const COVERAGE_MAX_ALTITUDE_KM: f64 = 60.0;
+/// A cell's middle to its corners (metres).
+pub const COVERAGE_CELL_M: f64 = 76.0;
+const MAX_CELLS_PER_TILE: usize = 40_000;
+
+/// Where there are photos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CoverageCell {
+    pub lat: f64,
+    pub lon: f64,
+    /// Some of them are 360° photos.
+    pub panorama: bool,
+}
+
+static COVERAGE: Spec<Vec<CoverageCell>> = Spec {
+    set: "photos-coverage",
+    source: Source::Web(PANORAMAX_TILES),
+    bands: &[],
+    min_zoom: COVERAGE_ZOOM,
+    max_zoom: COVERAGE_ZOOM,
+    max_altitude_km: COVERAGE_MAX_ALTITUDE_KM,
+    skip_zoom: None,
+    tiles_across_view: 3.0,
+    min_radius_km: 3.0,
+    max_tiles: 12,
+    max_floor_tiles: 12,
+    max_cached_tiles: 24,
+    max_cached_bytes: crate::vector_tiles::MAX_VECTOR_CACHE_BYTES,
+    size_bytes: |cells| std::mem::size_of_val(cells.as_slice()),
+    decode: decode_coverage,
+};
+
+/// The middles of the cells of layer `grid` that lie in the tile.
+pub(crate) fn decode_coverage(key: TileKey, bytes: &[u8]) -> Option<Vec<CoverageCell>> {
+    let layers = mvt::decode(bytes, |name| name == "grid")?;
+    let mut cells = Vec::new();
+    for layer in &layers {
+        let extent = f64::from(layer.extent.max(1));
+        for feature in &layer.features {
+            let Some(ring) = feature.parts.first().filter(|ring| ring.len() >= 4) else {
+                continue;
+            };
+            // A closed ring has its first corner twice.
+            let ring = match ring.as_slice() {
+                [first, .., last] if first == last => &ring[1..],
+                ring => ring,
+            };
+            let count = ring.len() as f64;
+            let sum = (ring.iter()).fold((0.0, 0.0), |sum, at| (sum.0 + at.0, sum.1 + at.1));
+            let (x, y) = (sum.0 / count / extent, sum.1 / count / extent);
+            if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+                continue;
+            }
+            let (lat, lon) = key.point(x, y);
+            let round = layer.tag(feature, "nb_360_pictures");
+            cells.push(CoverageCell {
+                lat,
+                lon,
+                panorama: round
+                    .and_then(mvt::Value::as_number)
+                    .is_some_and(|count| count > 0.0),
+            });
+            if cells.len() >= MAX_CELLS_PER_TILE {
+                return Some(cells);
+            }
+        }
+    }
+    Some(cells)
+}
+
 /// The photo tiles around the view, as the markers read them.
 pub type PhotoSnapshot = Snapshot<PhotoTile>;
 
@@ -179,6 +256,7 @@ pub struct PhotoTiles {
     panoramax: TiledLayer<PhotoTile>,
     panoramax_fine: TiledLayer<PhotoTile>,
     mapillary: TiledLayer<PhotoTile>,
+    coverage: TiledLayer<Vec<CoverageCell>>,
 }
 
 impl Default for PhotoTiles {
@@ -187,11 +265,29 @@ impl Default for PhotoTiles {
             panoramax: TiledLayer::with_spec(&PANORAMAX),
             panoramax_fine: TiledLayer::with_spec(&PANORAMAX_FINE),
             mapillary: TiledLayer::with_spec(&MAPILLARY),
+            coverage: TiledLayer::with_spec(&COVERAGE),
         }
     }
 }
 
 impl PhotoTiles {
+    /// Loads where photos are around a view too high for the photos, while `wanted`.
+    pub fn update_coverage(
+        &mut self,
+        runtime: &crate::runtime::ServiceRuntime,
+        wanted: bool,
+        view: crate::ViewQuery,
+        repaint: impl Fn() + Send + Sync + Clone + 'static,
+    ) {
+        let high = view.altitude_km > MAX_ALTITUDE_KM;
+        self.coverage.update(runtime, wanted && high, view, repaint);
+    }
+
+    /// Where photos are, while asked for.
+    pub fn coverage(&self) -> Option<Arc<Snapshot<Vec<CoverageCell>>>> {
+        self.coverage.shared_snapshot()
+    }
+
     pub fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
@@ -398,10 +494,49 @@ fn lines(key: TileKey, layer: &mvt::Layer) -> Vec<Vec<(f64, f64)>> {
                     path.push((lat, lon));
                 }
             }
-            path
+            straightened(&path)
         })
         .filter(|path| path.len() >= 2)
         .collect()
+}
+
+/// `path` without the points that lie on the way between others (within
+/// `STRAIGHT_WITHIN_M`): a drive has one every few metres, and a dense city's tiles held
+/// 190,000 of them, projected again on every frame. No piece gets longer than
+/// `STRAIGHT_MAX_M`, so a line still follows the relief.
+fn straightened(path: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let Some(&(first_lat, _)) = path.first() else {
+        return Vec::new();
+    };
+    let across = first_lat.to_radians().cos();
+    let metres =
+        |(lat, lon): (f64, f64)| (lon * across * METRES_PER_DEGREE, lat * METRES_PER_DEGREE);
+    let mut kept = vec![path[0]];
+    let mut spans = vec![(0, path.len() - 1)];
+    while let Some((start, end)) = spans.pop() {
+        let (from, to) = (metres(path[start]), metres(path[end]));
+        let (east, north) = (to.0 - from.0, to.1 - from.1);
+        let length = east.hypot(north);
+        let farthest = (start + 1..end)
+            .map(|index| {
+                let at = metres(path[index]);
+                let (x, y) = (at.0 - from.0, at.1 - from.1);
+                let along = ((x * east + y * north) / (length * length).max(1e-9)).clamp(0.0, 1.0);
+                (index, (x - along * east).hypot(y - along * north))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let split = match farthest {
+            Some((index, off)) if off > STRAIGHT_WITHIN_M => Some(index),
+            Some(_) if length > STRAIGHT_MAX_M => Some(start.midpoint(end)),
+            _ => None,
+        };
+        match split {
+            // The first half is looked at first: the points come in order.
+            Some(split) => spans.extend([(split, end), (start, split)]),
+            None => kept.push(path[end]),
+        }
+    }
+    kept
 }
 
 /// `2023-09-15 11:13:51+00` (or with `T`, minutes in the offset, fractions) in Unix ms.
@@ -839,6 +974,27 @@ mod tests {
     }
 
     #[test]
+    fn the_coverage_grid_gives_the_middle_of_each_cell_once() {
+        let cell = |x: i32, tags| TestFeature {
+            tags,
+            kind: 3,
+            parts: vec![vec![(x, 1000), (x + 200, 1000), (x + 200, 1200), (x, 1200)]],
+        };
+        let features = [
+            cell(1000, vec![("nb_360_pictures", TestValue::Int(4))]),
+            cell(2000, vec![("nb_360_pictures", TestValue::Int(0))]),
+            // Its middle is in the next tile, which has it too.
+            cell(4050, vec![("nb_360_pictures", TestValue::Int(4))]),
+        ];
+        let bytes = tile(&[layer("grid", 4096, &features)]);
+        let cells = decode_coverage(KEY, &bytes).unwrap();
+        assert_eq!(cells.len(), 2);
+        assert!(cells[0].panorama && !cells[1].panorama);
+        let (lat, lon) = KEY.point(1100.0 / 4096.0, 1100.0 / 4096.0);
+        assert!((cells[0].lat - lat).abs() < 1e-9 && (cells[0].lon - lon).abs() < 1e-9);
+    }
+
+    #[test]
     fn a_dense_panoramax_tile_shows_its_lines_and_a_low_view_takes_the_finest() {
         let line = [TestFeature {
             tags: vec![("id", TestValue::Text("73e58c8c"))],
@@ -857,19 +1013,27 @@ mod tests {
             dense.paths,
             vec![vec![KEY.point(0.0, 0.0), KEY.point(1.0, 0.5)]]
         );
-        // Points a metre apart are thinned to one every 8 m.
-        let close = [TestFeature {
+        // A drive with a point every metre and one corner: its ends and the corner.
+        let street = (0..400).map(|step| (step, 0));
+        let corner = [TestFeature {
             tags: Vec::new(),
             kind: 2,
-            parts: vec![(0..400).map(|step| (step, 0)).collect()],
+            parts: vec![street.chain((0..400).map(|step| (400, step))).collect()],
         }];
-        let thinned = decode_panoramax(KEY, &tile(&[layer("sequences", 4096, &close)])).unwrap();
-        // 400 units of a 770 m tile's 4096 are about 75 m.
-        assert!(
-            (9..=12).contains(&thinned.paths[0].len()),
-            "{}",
-            thinned.paths[0].len()
-        );
+        let bytes = tile(&[layer("sequences", 4096, &corner)]);
+        let path = decode_panoramax(KEY, &bytes).unwrap().paths.remove(0);
+        // 400 units of a 770 m tile's 4096 are about 75 m, thinned to one every 8 m.
+        assert!((3..=5).contains(&path.len()), "{}", path.len());
+        assert_eq!(path[0], KEY.point(0.0, 0.0));
+        // A long straight street keeps a point every so often, for the relief.
+        let long = [TestFeature {
+            tags: Vec::new(),
+            kind: 2,
+            parts: vec![(0..4096).map(|step| (step, 0)).collect()],
+        }];
+        let bytes = tile(&[layer("sequences", 4096, &long)]);
+        let path = decode_panoramax(KEY, &bytes).unwrap().paths.remove(0);
+        assert!((7..=12).contains(&path.len()), "{}", path.len());
         // With photos, their lines are not kept.
         let sparse = decode_panoramax(
             KEY,

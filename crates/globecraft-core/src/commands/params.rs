@@ -698,6 +698,12 @@ params! {
         pub direction: String,
     }
 
+    /// `photo.near`: the place to look around from.
+    pub struct PhotoPlace {
+        pub lat: f64,
+        pub lon: f64,
+    }
+
     /// `photo.walk`: a direction (degrees clockwise from north), and how far.
     pub struct WalkPhoto {
         pub bearing_deg: f64,
