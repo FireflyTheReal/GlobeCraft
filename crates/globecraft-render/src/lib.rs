@@ -523,6 +523,7 @@ fn finish_surface(mut col: Vec4, surface: Surface, relief: Relief, lights: Optio
     let sunlight = surface.air.map_or(Vec4::ONE, |(air, _)| {
         Vec4::ONE + (air.sunlight - Vec4::ONE) * (1.0 - surface.darkness)
     });
+    let ground = col;
     let light = match surface.daylight {
         // Sun and sky apart: relief and shadows hide the sun's (`pixel::Daylight`).
         Some(daylight) => {
@@ -542,7 +543,7 @@ fn finish_surface(mut col: Vec4, surface: Surface, relief: Relief, lights: Optio
         + sunlight * Vec4::new(surface.glint, surface.glint, surface.glint, 0.0);
     // The lights glow where it is dark: the night side, or everywhere without the sun.
     if let Some(lights) = lights {
-        col += lights * surface.darkness;
+        col += town_light(lights, ground, surface.distance_km) * surface.darkness;
     }
     let col = match surface.air {
         Some((air, share)) => air.over(col, share),
@@ -551,6 +552,22 @@ fn finish_surface(mut col: Vec4, surface: Surface, relief: Relief, lights: Optio
     // The aurora glows in the air in front.
     pixel::screen(col.truncate(), surface.aurora).extend(col.w)
 }
+
+/// What the night lights add to ground coloured `ground`. From afar their own glow; near
+/// by, where one of their pixels is a whole quarter of a town and would paint it white,
+/// they light the ground instead, whose streets and roofs stay to be seen.
+fn town_light(lights: Vec4, ground: Vec4, distance_km: f32) -> Vec4 {
+    let far =
+        (distance_km / LIGHTS_NEAR_KM).max(1.0).log2() / (LIGHTS_FAR_KM / LIGHTS_NEAR_KM).log2();
+    lights * (ground * TOWN_LIGHT).lerp_monotonic(Vec4::ONE, far.min(1.0))
+}
+
+/// The night lights are light on the ground nearer than the first (km), and a glow of
+/// their own farther than the second.
+const LIGHTS_NEAR_KM: f32 = 10.0;
+const LIGHTS_FAR_KM: f32 = 160.0;
+/// The ground's brightness under a town's full light, against that by day.
+const TOWN_LIGHT: f32 = 0.6;
 
 /// The night-lights colour under `surface`, when the layer is on and the pixel is
 /// dark enough to show it. Its tiles stop at zoom 8; closer views magnify them.

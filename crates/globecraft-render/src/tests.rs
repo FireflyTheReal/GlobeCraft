@@ -843,6 +843,21 @@ fn night_lights_glow_on_the_night_side_and_everywhere_without_sun() {
     }
 }
 
+/// Black Marble has one pixel for a whole quarter: near the ground towns were white at
+/// night (seen 2026-12-30).
+#[test]
+fn night_lights_light_the_ground_near_by_and_glow_from_afar() {
+    let town = Vec4::new(1.0, 1.0, 1.0, 1.0);
+    let (roof, road) = (Vec4::splat(0.7), Vec4::splat(0.2));
+    let apart = |km: f32| town_light(town, roof, km).x - town_light(town, road, km).x;
+    assert!(town_light(town, roof, 1.5).x < 0.5, "not white");
+    assert!(apart(1.5) > 0.25, "roof and road apart: {}", apart(1.5));
+    assert_eq!(town_light(town, road, LIGHTS_FAR_KM), town);
+    let steps = [1.0, 10.0, 20.0, 40.0, 80.0, 160.0, 5000.0];
+    let glow = steps.map(|km| town_light(town, road, km).x);
+    assert!(glow.is_sorted(), "{glow:?}");
+}
+
 #[test]
 fn night_lights_cover_the_poles_where_their_tiles_end() {
     let (ground, lights) = (solid_tile([90, 110, 70]), solid_tile([250, 220, 120]));

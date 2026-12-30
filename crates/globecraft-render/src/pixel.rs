@@ -23,6 +23,8 @@ pub(super) struct Surface {
     pub(super) lat: f64,
     pub(super) lon: f64,
     pub(super) metres_per_pixel: f64,
+    /// From the eye to the pixel's ground (km).
+    pub(super) distance_km: f32,
     /// The sun's glint off the water there (0 to 1, `sun::glint`).
     pub(super) glint: f32,
     /// The aurora's light between the eye and the pixel (`aurora::glow`).
@@ -187,6 +189,7 @@ pub(super) fn surface<const ELLIPSOID: bool>(
         lat,
         lon,
         metres_per_pixel: mpp,
+        distance_km: (t * globecraft_core::EARTH_RADIUS_KM) as f32,
         aurora: cfg.aurora.as_ref().map_or(glam::Vec3::ZERO, |aurora| {
             let camera = ray.point - ray.direction * ray.distance;
             crate::aurora::glow(aurora, cfg.sun, camera, ray.direction, ray.distance)

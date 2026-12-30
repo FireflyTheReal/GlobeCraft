@@ -313,6 +313,9 @@ const AERIAL_DISTANCES: u32 = __AERIAL_DISTANCES__u;
 // Where the scattering table's top layer starts (rays entering the air from space).
 const AIR_TOP_LAYER: u32 = (AIR_SCATTERING_HEIGHTS - 1u) * AIR_VIEWS * AIR_SUNS * AIR_PHASES;
 const MIN_LIGHTS_DARKNESS: f32 = __MIN_LIGHTS_DARKNESS__;
+const LIGHTS_NEAR_KM: f32 = __LIGHTS_NEAR_KM__;
+const LIGHTS_FAR_KM: f32 = __LIGHTS_FAR_KM__;
+const TOWN_LIGHT: f32 = __TOWN_LIGHT__;
 // Matching imagery levels' colours (`colour_match`).
 const COLOUR_COARSE_U: u32 = __COLOUR_COARSE__u;
 const COLOUR_FINE_U: u32 = __COLOUR_FINE__u;
@@ -1177,8 +1180,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
     } else if far_on {
         light = vec3<f32>(shade * lidar_light(far_slope(degrees(lat), degrees(lon)), 1.0));
     }
+    let ground = color;
     color = color*light + vec3<f32>(0.0,0.0,night) + sunlight*glint;
-    if lights.w > 0.0 { color += lights.rgb*darkness; }
+    if lights.w > 0.0 {
+        // `town_light`.
+        let km = t * (EARTH_RADIUS_M / 1000.0);
+        let far = min(log2(max(km / LIGHTS_NEAR_KM, 1.0)) / log2(LIGHTS_FAR_KM / LIGHTS_NEAR_KM), 1.0);
+        let base = ground * TOWN_LIGHT;
+        color += lights.rgb * (base + (vec3<f32>(1.0) - base) * far) * darkness;
+    }
     if airy {
         let grazing = (1.0-incidence)*(1.0-incidence);
         let share = air_nadir_share() + (1.0-air_nadir_share())*grazing*grazing;
