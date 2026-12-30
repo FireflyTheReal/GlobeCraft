@@ -32,7 +32,7 @@ pub fn set_disk_cache_limit(bytes: u64) {
 }
 
 /// The vector sets cached on disk.
-const DISK_SETS: [&str; 10] = [
+const DISK_SETS: [&str; 11] = [
     "transport",
     "roads",
     "poi",
@@ -43,6 +43,7 @@ const DISK_SETS: [&str; 10] = [
     "photos-panoramax-fine",
     "photos-mapillary",
     "photos-coverage",
+    "photos-coverage-mapillary",
 ];
 
 fn disk_path(set: &str) -> std::path::PathBuf {
@@ -119,7 +120,7 @@ pub(crate) fn web_address(address: &str, key: TileKey) -> String {
 pub(crate) const WEB_TILE_DAYS: u64 = 7;
 const SECONDS_PER_DAY: u64 = 86_400;
 /// The most one web tile may hold.
-const MAX_WEB_TILE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_WEB_TILE_BYTES: u64 = 12 * 1024 * 1024;
 
 /// A web source's address this week: the fragment changes once a week, so tiles
 /// stored under last week's address are shown and fetched again.

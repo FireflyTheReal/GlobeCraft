@@ -1,0 +1,27 @@
+name: Street photos check
+
+# Asks Mapillary with the app's own key for a photo in a few towns and the ways on from
+# it: only the repository has the key. Manual only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: data-sources-1.97
+      - name: Walk on from Mapillary's photos
+        env:
+          MAPILLARY_APP_TOKEN: ${{ secrets.MAPILLARY_APP_TOKEN }}
+        run: |
+          cargo test -p globecraft-data --locked --lib street_photos::tests::mapillary_ways_live \
+            -- --ignored --nocapture

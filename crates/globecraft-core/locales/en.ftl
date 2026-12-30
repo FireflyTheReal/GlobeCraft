@@ -777,7 +777,7 @@ buildings-zoom-help = Buildings show below { $altitude }.
 roads-legend = Gray = traffic unknown; red = under construction (NOT a traffic jam)
 buildings-legend = Blocks from Overture Maps: OpenStreetMap, then Microsoft and Google footprints. Heights are mapped, counted in floors, or assumed (two storeys).
 street-photos-zoom-help = Street-level photos show below { $altitude }.
-street-photos-help = Dots where photos were taken, with the way the camera looked; a ring marks a 360° photo. Click one to see it. Orange: Panoramax; green: Mapillary, with a key (free at mapillary.com).
+street-photos-help = Blue roads have photos: strong blue 360° ones, pale blue ordinary ones. Click a road to see it from there. A dot is a photo off the roads, with the way the camera looked (orange: Panoramax; green: Mapillary).
 commons-photos-help = Violet dots: photos of places, buildings and landscapes that people shared on Wikimedia Commons. Click one to see it with its author and licence; each photo has its own.
 
 vessels-loading-status = Loading worldwide AIS ships…

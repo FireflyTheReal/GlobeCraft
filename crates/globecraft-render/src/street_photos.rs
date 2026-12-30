@@ -4,7 +4,8 @@ use crate::live_layers::HouseView;
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::camera::Basis;
-use globecraft_data::street_photos::{COVERAGE_CELL_M, CoverageCell, Photo, PhotoSnapshot};
+use globecraft_data::street_photos::coverage::{CoverageLine, Network};
+use globecraft_data::street_photos::{Photo, PhotoSnapshot};
 use rayon::prelude::*;
 use std::time::Instant;
 
@@ -41,6 +42,8 @@ pub struct PhotoMarker {
     pub heading: Option<Vec2>,
     pub opacity: f32,
     pub photo: Photo,
+    /// Its road is drawn as one with photos: it needs no mark, and is there to be picked.
+    pub on_road: bool,
 }
 
 /// What the photos are placed in and hidden by.
@@ -51,6 +54,8 @@ pub struct Scene<'a> {
     pub ground: Option<&'a dyn Ground>,
     pub visibility: Option<&'a TerrainVisibility<'a>>,
     pub houses: Option<&'a HouseView<'a>>,
+    /// The roads drawn as having photos.
+    pub network: Option<&'a Network>,
 }
 
 impl Scene<'_> {
@@ -135,6 +140,8 @@ pub fn markers(
                     heading,
                     opacity,
                     photo: photo.clone(),
+                    on_road: (scene.network)
+                        .is_some_and(|network| network.beside(photo.lat, photo.lon)),
                 });
             }
         }
@@ -150,41 +157,75 @@ pub fn markers(
     markers
 }
 
-/// The lines photos were taken along where a tile is too dense to hold them (come
-/// closer to see them), on the ground, each as its pieces on screen with its tile's
-/// opacity. Near the camera they stop where a block hides them.
-pub fn paths(
-    scene: &Scene<'_>,
-    snapshots: &[std::sync::Arc<PhotoSnapshot>],
-    now: Instant,
-) -> Vec<(Vec<Pos2>, f32)> {
+/// A piece of a road with photos on screen.
+#[derive(Clone, Debug)]
+pub struct RoadPiece {
+    pub points: Vec<Pos2>,
+    /// It has 360° photos.
+    pub panorama: bool,
+    /// How near it is: 1 for the nearest ones, down to 0 far away in a view along the
+    /// ground, where whole towns would lie in one blue band.
+    pub near: f32,
+}
+
+/// Roads this many times as far as the nearest of the view are drawn thinner.
+const NEAR_SHARE: f64 = 2.0;
+
+/// The roads there are photos of, on the ground, those with 360° photos on top. Near the
+/// camera they stop where a block hides them.
+pub fn roads(scene: &Scene<'_>, lines: &[CoverageLine]) -> Vec<RoadPiece> {
     let reach = (scene.rect).expand2(scene.rect.size() * SURFACE_MARGIN_SHARE);
-    let lines: Vec<_> = snapshots
-        .iter()
-        .flat_map(|snapshot| {
-            let tiles = snapshot.tiles.iter().enumerate();
-            tiles.map(|(index, tile)| (tile, snapshot.fade(index).opacity(now)))
+    let away = |line: &CoverageLine| {
+        line.points.first().map_or(f64::INFINITY, |&(lat, lon)| {
+            (scene.basis.surface_position(lat, lon)).distance(scene.basis.c)
         })
-        .filter(|(_, opacity)| *opacity > 0.0)
-        .flat_map(|(tile, opacity)| tile.paths.iter().map(move |path| (path, opacity)))
-        .collect();
+    };
     let cut = || {
-        lines
-            .par_iter()
+        let nearest = (lines.par_iter())
             .with_min_len(LINES_PER_TASK)
-            .flat_map_iter(|&(path, opacity)| {
+            .map(away)
+            .reduce(|| f64::INFINITY, f64::min);
+        let mut shown: Vec<RoadPiece> = (lines.par_iter())
+            .with_min_len(LINES_PER_TASK)
+            .flat_map_iter(|part| {
                 let mut line = Line {
                     scene,
                     reach,
                     piece: Vec::new(),
                     shown: Vec::new(),
                 };
-                line.along(path);
-                line.shown.into_iter().map(move |piece| (piece, opacity))
+                line.along(&part.points);
+                let near = (NEAR_SHARE * nearest / away(part)).min(1.0) as f32;
+                line.shown.into_iter().map(move |points| RoadPiece {
+                    points,
+                    panorama: part.panorama,
+                    near,
+                })
             })
-            .collect()
+            .collect();
+        shown.sort_by_key(|road| road.panorama);
+        shown
     };
     crate::on_interface_pool(cut)
+}
+
+/// The point of `roads` nearest to `pointer`, within `radius` points.
+pub fn road_at(roads: &[RoadPiece], pointer: Pos2, radius: f32) -> Option<Pos2> {
+    (roads.iter())
+        .filter_map(|road| nearest_on(&road.points, pointer))
+        .filter(|at| at.distance(pointer) <= radius)
+        .min_by(|a, b| a.distance_sq(pointer).total_cmp(&b.distance_sq(pointer)))
+}
+
+/// The point of a line nearest to `at`.
+pub fn nearest_on(line: &[Pos2], at: Pos2) -> Option<Pos2> {
+    (line.windows(2))
+        .map(|ends| {
+            let (from, way) = (ends[0], ends[1] - ends[0]);
+            let share = (at - from).dot(way) / way.length_sq().max(f32::EPSILON);
+            from + way * share.clamp(0.0, 1.0)
+        })
+        .min_by(|a, b| a.distance_sq(at).total_cmp(&b.distance_sq(at)))
 }
 
 /// A line being cut into the pieces that show.
@@ -250,59 +291,14 @@ impl Line<'_> {
     }
 }
 
-/// A mark where photos are.
-pub struct CoverageMark {
-    pub at: Pos2,
-    /// Half the size of its cell on screen (points).
-    pub radius: f32,
-    pub opacity: f32,
-    /// Some of the photos there are 360° ones.
-    pub panorama: bool,
-}
-
-/// The cells of `snapshot` on screen, on the ground (`ground`).
-pub fn coverage(
-    basis: &Basis,
-    rect: Rect,
-    ground: Option<&dyn Ground>,
-    snapshot: &globecraft_data::vector_tiles::Snapshot<Vec<CoverageCell>>,
-    now: Instant,
-) -> Vec<CoverageMark> {
-    let place = |lat: f64, lon: f64| {
-        let foot = crate::overlays::ground_position(basis, ground, lat, lon);
-        let at = basis.project_precise(foot, rect)?;
-        Some(Pos2::new(at.x as f32, at.y as f32))
-    };
-    let up_deg = COVERAGE_CELL_M / METRES_PER_RADIUS;
-    let up_deg = up_deg.to_degrees();
-    let mut marks = Vec::new();
-    for (index, tile) in snapshot.tiles.iter().enumerate() {
-        let opacity = snapshot.fade(index).opacity(now);
-        if opacity <= 0.0 {
-            continue;
-        }
-        for cell in tile.iter() {
-            let Some(at) = place(cell.lat, cell.lon).filter(|at| rect.contains(*at)) else {
-                continue;
-            };
-            let Some(up) = place(cell.lat + up_deg, cell.lon) else {
-                continue;
-            };
-            marks.push(CoverageMark {
-                at,
-                radius: at.distance(up),
-                opacity,
-                panorama: cell.panorama,
-            });
-        }
-    }
-    marks
-}
-
 /// The marker under `pointer`, within `radius` points, the nearest one.
-pub fn marker_at(markers: &[PhotoMarker], pointer: Pos2, radius: f32) -> Option<&PhotoMarker> {
+pub fn marker_at<'a>(
+    markers: impl IntoIterator<Item = &'a PhotoMarker>,
+    pointer: Pos2,
+    radius: f32,
+) -> Option<&'a PhotoMarker> {
     markers
-        .iter()
+        .into_iter()
         .filter(|marker| marker.at.distance(pointer) <= radius)
         .min_by(|a, b| {
             a.at.distance_sq(pointer)
@@ -340,6 +336,7 @@ mod tests {
             ground,
             visibility,
             houses: None,
+            network: None,
         }
     }
 
@@ -449,11 +446,11 @@ mod tests {
         );
         assert_eq!((open.len(), hidden.len()), (2, 1));
         assert_eq!(hidden[0].photo.lat, 48.0);
-        // A photo in two tiles is drawn once; a dense tile's lines show.
+        // A photo in two tiles is drawn once.
         let dense = Arc::new(PhotoSnapshot {
             tiles: vec![Arc::new(PhotoTile {
                 photos: vec![photo(48.0, 11.0, Some(90.0))],
-                paths: vec![vec![(47.999, 11.0), (48.0, 11.0), (48.0, 12.0)]],
+                paths: Vec::new(),
             })],
             zoom: 17,
             fades: Vec::new(),
@@ -463,13 +460,21 @@ mod tests {
             markers(&scene(&basis, None, None), &both, None, Instant::now()).len(),
             2
         );
-        let lines = paths(&scene(&basis, None, None), &both, Instant::now());
-        assert_eq!(lines.len(), 1);
+        let line = |points: &[(f64, f64)], panorama| CoverageLine {
+            points: points.to_vec(),
+            panorama,
+        };
+        let drawn = [line(&[(47.999, 11.0), (48.0, 11.0), (48.0, 12.0)], true)];
+        let shown = roads(&scene(&basis, None, None), &drawn);
+        assert_eq!(shown.len(), 1);
         // The point a degree away is off screen: the line ends at the centre.
-        assert_eq!(lines[0].0.len(), 2);
-        assert!(lines[0].0[1].distance(rect.center()) < 1.0);
-        let picked = marker_at(&shown, shown[1].at + Vec2::new(3.0, 0.0), 8.0).unwrap();
-        assert_eq!(picked.at, shown[1].at);
-        assert!(marker_at(&shown, Pos2::new(5.0, 5.0), 8.0).is_none());
+        let points = &shown[0].points;
+        assert_eq!(points.len(), 2);
+        assert!(points[1].distance(rect.center()) < 1.0);
+        assert!(shown[0].panorama && shown[0].near == 1.0);
+        let half_way = points[0].lerp(points[1], 0.5);
+        let found = road_at(&shown, half_way + Vec2::new(4.0, 0.0), 5.0).unwrap();
+        assert!(found.distance(half_way) < 0.5);
+        assert!(road_at(&shown, half_way + Vec2::new(9.0, 0.0), 5.0).is_none());
     }
 }

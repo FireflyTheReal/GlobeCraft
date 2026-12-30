@@ -25,14 +25,8 @@ const KNOWN_WITHIN_M: f64 = 40.0;
 /// The camera comes down to this height over the photo (km), where its street's photos
 /// are read.
 const LANDING_ALTITUDE_KM: f64 = 0.12;
-/// Where photos are: the colour of the marks.
-const COVERAGE_COLOUR: Color32 = Color32::from_rgb(50, 130, 245);
-const COVERAGE_OPACITY: f32 = 0.6;
-const FLAT_COVERAGE_OPACITY: f32 = 0.22;
-/// A mark's half side of its cell's reach: the map stays readable between them.
-const MARK_SHARE: f32 = 0.42;
-/// The smallest a mark is drawn (points).
-const MIN_MARK_POINTS: f32 = 1.6;
+/// The ring around the photo it would open.
+const FOUND_COLOUR: Color32 = Color32::from_rgb(50, 130, 245);
 
 /// A standing person, `height` points high, its feet at `foot`.
 fn paint_figure(painter: &egui::Painter, foot: Pos2, height: f32, fill: Color32, edge: Color32) {
@@ -122,7 +116,7 @@ impl App {
                 .ctx()
                 .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("held")));
             if let Some(marker) = over {
-                painter.circle_stroke(marker, 9.0, Stroke::new(3.0, COVERAGE_COLOUR));
+                painter.circle_stroke(marker, 9.0, Stroke::new(3.0, FOUND_COLOUR));
             }
             paint_figure(
                 &painter,
@@ -256,45 +250,5 @@ impl App {
         let answer = super::photo_json(&photo);
         self.map_data.photos.selected = Some(SelectedPhoto::start(&self.runtime, &self.ctx, photo));
         answer
-    }
-
-    /// Marks where photos are while the figure is held, higher than their markers show.
-    pub(super) fn paint_coverage(
-        &self,
-        painter: &egui::Painter,
-        basis: &globecraft_core::camera::Basis,
-        rect: Rect,
-    ) {
-        let photos = &self.map_data.photos;
-        if photos.figure.is_none() {
-            return;
-        }
-        let Some(snapshot) = photos.tiles.coverage() else {
-            return;
-        };
-        let source = self.ground_source();
-        let heights = source.heights();
-        let ground = heights
-            .as_ref()
-            .map(|heights| heights as &dyn globecraft_render::overlays::Ground);
-        let marks = globecraft_render::street_photos::coverage(
-            basis,
-            rect,
-            ground,
-            &snapshot,
-            std::time::Instant::now(),
-        );
-        let mut mesh = egui::Mesh::default();
-        for mark in marks {
-            let opacity = if mark.panorama {
-                COVERAGE_OPACITY
-            } else {
-                FLAT_COVERAGE_OPACITY
-            };
-            let colour = COVERAGE_COLOUR.gamma_multiply(opacity * mark.opacity);
-            let size = Vec2::splat(2.0 * (mark.radius * MARK_SHARE).max(MIN_MARK_POINTS));
-            mesh.add_colored_rect(Rect::from_center_size(mark.at, size), colour);
-        }
-        painter.add(egui::Shape::mesh(mesh));
     }
 }

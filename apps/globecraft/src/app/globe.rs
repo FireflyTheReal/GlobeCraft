@@ -345,10 +345,21 @@ impl App {
                 .and_then(|p| self.street_photo_at(p))
         {
             let params = serde_json::json!({
-                "source": photo.source.name().to_ascii_lowercase(),
+                "source": super::street_photos::source_code(photo.source),
                 "id": &*photo.id,
             });
             self.run_reporting("photo.select", params);
+        } else if !ruler_captured
+            && resp.clicked()
+            && !self.measure.on
+            && let Some((lat, lon)) = resp
+                .interact_pointer_pos()
+                .filter(|p| rect.contains(*p) && self.street_road_at(*p))
+                .and_then(pick)
+        {
+            // A road with photos, from higher than the photos themselves are known.
+            let params = serde_json::json!({"lat": lat, "lon": lon});
+            self.run_reporting("photo.near", params);
         } else if !ruler_captured
             && resp.clicked()
             && !self.measure.on

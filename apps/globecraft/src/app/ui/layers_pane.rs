@@ -935,7 +935,7 @@ impl App {
                 );
             }
             MapLayer::StreetPhotos => {
-                let status = self.map_data.photos.tiles.status(self.cam.alt);
+                let status = self.map_data.photos.coverage.status(self.cam.alt);
                 if let Some(status) = self.tiled_status(
                     status,
                     "street-photos-zoom-help",

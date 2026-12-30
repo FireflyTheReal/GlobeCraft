@@ -45,7 +45,7 @@ Sizes: **S** one part of the code, **M** several parts, **L** a new subsystem or
 On `main` since 2026-12-30: sharp 360° photos in pieces, arrows on the ground, a click on the
 street to go there (↑ and ↓ too), the fade from photo to photo, the same spot on other days,
 "Open in Google Maps", a window that asks for a key when a feature needs one, and the figure under
-the navigator (drag it onto the map; blue marks show where Panoramax has photos; also "Street View
+the navigator (drag it onto the map; the roads with photos show in blue; also "Street View
 Here" in the globe's menu). Behind a house the photos' markers and lines are left out
 (`live_layers/house_view.rs`), and markers no longer pile up in a low view. How they work: `crates/globecraft-data/src/street_photos/`,
 `large.rs` and `figure.rs` in `apps/globecraft/src/app/street_photos/`.
@@ -66,7 +66,29 @@ Added later the same day, on computer and phone:
   author and licence. Built from the wiki's documented interface and tested on made-up answers only:
   it refuses the machine this is developed on, so the first real try is a user's.
 
-On the phone (`mobile/phase0`, build 54): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
+- **Roads with photos** (Julien): blue lines laid onto OpenStreetMap's roads below 7 km, the drives'
+  own tracks up to 300 km (`street_photos/coverage.rs`), strong where there are 360° photos. They
+  take the place of the dots; dots stay for photos off the roads. A click on a road opens the photo there.
+- **A plan in the photo's corner** (`street_plan.rs`): roads, houses and which way one looks; a click
+  on it goes there. The street's name stands over the photo.
+- On the phone, Street view first shows the roads; a touch on one opens the photo.
+
+Ideas to go on with, the most useful first:
+
+| Idea | Size |
+| --- | --- |
+| Names of streets on the ground and of shops and sights in the photo, from OpenStreetMap | M |
+| Look at a place: from a house or a sight picked on the map, the nearest photo turned towards it | S |
+| Drive along by itself: a play button, from photo to photo along the street or a planned route | M |
+| Then and now: two days of a spot side by side, or with a slider | M |
+| Only 360° photos, or only those since a year | S |
+| A photo shared as a link with its direction, kept as a place, or saved with its credit | S |
+| Night and backlight: brighter shadows, and one brightness from photo to photo | S |
+| Measuring in a photo: heights and widths by the 3D buildings and the ground | L |
+| Virtual reality, and a cardboard viewer for the phone | L |
+| One's own 360° photos on the map, and sending them to Panoramax | M |
+
+On the phone (`mobile/phase0`, build 55): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,

@@ -110,6 +110,7 @@ mod tests {
                 photo: photo(&index.to_string()),
                 previous: None,
                 next: None,
+                near: Vec::new(),
             }));
         }
         assert_eq!(recent.kept.len(), KEPT);

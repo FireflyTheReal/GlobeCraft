@@ -777,7 +777,7 @@ buildings-zoom-help = Os edifícios aparecem abaixo de { $altitude }.
 roads-legend = Cinza = trânsito desconhecido; vermelho = em obras (não é engarrafamento)
 buildings-legend = Blocos do Overture Maps: OpenStreetMap e, depois, contornos da Microsoft e do Google. As alturas são mapeadas, contadas em andares ou presumidas (dois pavimentos).
 street-photos-zoom-help = As fotos de rua aparecem abaixo de { $altitude }.
-street-photos-help = Pontos onde as fotos foram tiradas, com a direção da câmera; um anel marca uma foto 360°. Clique em um para vê-la. Laranja: Panoramax; verde: Mapillary, com uma chave (gratuita em mapillary.com).
+street-photos-help = Ruas azuis têm fotos: azul forte, 360°; azul claro, comuns. Clique em uma rua para vê-la de lá. Um ponto é uma foto fora das ruas, com a direção da câmera (laranja: Panoramax; verde: Mapillary).
 commons-photos-help = Pontos violeta: fotos de lugares, prédios e paisagens que pessoas compartilharam no Wikimedia Commons. Clique em um para ver a foto com autor e licença; cada foto tem a sua.
 
 vessels-loading-status = Carregando navios AIS mundiais…

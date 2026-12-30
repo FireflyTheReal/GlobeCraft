@@ -522,6 +522,46 @@ fn street_view_steps_live() {
     save(&mut h, &dir, "66-step-there");
 }
 
+/// The roads with photos (`68-roads-<altitude>`) around `PROBE_AT` (`lat,lon`), from low
+/// to high, and a click on one.
+#[test]
+#[ignore = "manual: loads street-level photos from the network"]
+fn street_roads_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let at = std::env::var("PROBE_AT").unwrap_or_else(|_| "48.5812,7.7503".into());
+    let (lat, lon) = at.split_once(',').expect("lat,lon");
+    let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+    let mut h = harness(ThemePreference::Dark);
+    (h.state_mut().settings)
+        .set_layer_visible(globecraft_core::layers::MapLayer::StreetPhotos, true);
+    for (altitude_km, tilt_deg) in [
+        (100.0, 0.0),
+        (20.0, 0.0),
+        (4.0, 0.0),
+        (0.8, 0.0),
+        (0.3, 65.0),
+    ] {
+        let camera =
+            json!({"lat": lat, "lon": lon, "altitude_km": altitude_km, "tilt_deg": tilt_deg});
+        h.state_mut().run("camera.set", camera).expect("camera.set");
+        for _ in 0..140 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            h.step();
+        }
+        let photos = &h.state().map_data.photos;
+        println!(
+            "{altitude_km} km: {:?} lines, {:?}, {} photos",
+            photos.coverage.network().map(|network| network.lines.len()),
+            photos.coverage.status(altitude_km),
+            h.state().photo_marker_count(),
+        );
+        save(&mut h, &dir, &format!("68-roads-{altitude_km}"));
+    }
+}
+
 /// Photo markers in a low view along Strasbourg's streets: with the blocks on, those
 /// behind a house are left out (`64-photo-markers-<blocks>`).
 #[test]
