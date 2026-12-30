@@ -570,7 +570,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetEye(
             roll_deg: roll,
             per_mm,
         };
-        float_array(env, &host.globe.street_eye(piece, right != JNI_FALSE, head))
+        float_array(env, &host.globe.street_eye(piece, right != 0, head))
     }
 }
 
