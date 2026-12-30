@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The photos kept: a 2,048 × 1,024 picture is 8 MB.
 const KEPT: usize = 6;
+/// A connection that broke before an answer came is tried again after this.
+const AGAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
 
 #[derive(Default)]
 struct Recent {
@@ -46,7 +48,15 @@ pub(super) async fn or_fetch(photo: Photo) -> Result<Arc<PhotoDetails>, crate::E
     if let Some(held) = recent().as_ref().and_then(|recent| recent.get(&photo)) {
         return Ok(held);
     }
-    let found = Arc::new(details(photo).await?);
+    let found = match details(photo.clone()).await {
+        // Nothing was answered: underway one more try mostly succeeds.
+        Err(crate::Error::Http(error)) if error.is_connect() || error.is_request() => {
+            tokio::time::sleep(AGAIN_AFTER).await;
+            details(photo).await?
+        }
+        answer => answer?,
+    };
+    let found = Arc::new(found);
     recent().get_or_insert_default().keep(Arc::clone(&found));
     Ok(found)
 }
