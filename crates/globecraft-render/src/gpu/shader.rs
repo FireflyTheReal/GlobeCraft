@@ -146,6 +146,9 @@ pub(super) fn source() -> String {
         ("DIRECT_RISE", tuning::DIRECT_RISE as f64),
         ("EYE_TWILIGHT", tuning::EYE_TWILIGHT_COSINE),
         ("SKY_DAY", tuning::SKY_DAY_COSINE),
+        ("LIGHTS_NEAR_KM", f64::from(crate::LIGHTS_NEAR_KM)),
+        ("LIGHTS_FAR_KM", f64::from(crate::LIGHTS_FAR_KM)),
+        ("TOWN_LIGHT", f64::from(crate::TOWN_LIGHT)),
         (
             "MIN_LIGHTS_DARKNESS",
             crate::MIN_NIGHT_LIGHTS_DARKNESS as f64,
