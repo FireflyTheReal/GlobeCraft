@@ -286,6 +286,10 @@ impl App {
             [Pos2::new(cx, t_top), Pos2::new(cx, t_bot)],
             Stroke::new(4.0 * k, fill),
         );
+        self.nav.figure_at = Some((
+            Pos2::new(cx, y_minus + r_btn + super::FIGURE_GAP_POINTS * k),
+            k,
+        ));
         for (c, plus) in [(cplus, true), (cminus, false)] {
             let r = hold_control(
                 ui,

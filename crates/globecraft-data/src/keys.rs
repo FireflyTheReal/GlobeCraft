@@ -367,14 +367,39 @@ fn environment_name(id: &str) -> String {
     format!("GLOBECRAFT_{}_KEY", id.to_ascii_uppercase())
 }
 
-/// The key for a service: from the environment, else the one saved. `None` when
-/// neither has one.
+/// GlobeCraft's own keys, built into release downloads from the repository's secrets
+/// (never in the source). Mapillary's terms (§ 11.1) register an app, not each user. A
+/// built-in key can be read out of the program, so only keys meant for that go here.
+const BUILT_IN: &[(&str, Option<&str>)] = &[(MAPILLARY, option_env!("MAPILLARY_APP_TOKEN"))];
+
+/// The key for a service: the user's own, else GlobeCraft's. `None` when there is
+/// neither.
 pub fn get(id: &str) -> Option<String> {
+    own(id).or_else(|| built_in(id).map(str::to_owned))
+}
+
+/// The user's own key for a service: from the environment, else the one saved.
+pub fn own(id: &str) -> Option<String> {
     std::env::var(environment_name(id))
         .ok()
         .or_else(|| SAVED.read().ok()?.get(id).cloned())
         .map(|key| key.trim().to_owned())
         .filter(|key| !key.is_empty())
+}
+
+/// GlobeCraft's own key for a service, in the builds that have one.
+pub fn built_in(id: &str) -> Option<&'static str> {
+    BUILT_IN
+        .iter()
+        .find(|(service, _)| *service == id)
+        .and_then(|(_, key)| *key)
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+}
+
+/// The service `id`, if it takes a key.
+pub fn service(id: &str) -> Option<&'static KeyedService> {
+    SERVICES.iter().find(|service| service.id == id)
 }
 
 /// Whether the environment sets the key (then Settings cannot change it).
@@ -430,9 +455,7 @@ pub fn fill(text: &str) -> Result<String, crate::Error> {
             .find('}')
             .ok_or_else(|| crate::Error::msg("unclosed {key:…} in the address"))?;
         let id = &after[..end];
-        let service = SERVICES
-            .iter()
-            .find(|service| service.id == id)
+        let service = service(id)
             .ok_or_else(|| crate::Error::msg(format!("no service named {id} takes a key")))?;
         // Over https only: on plain http anyone on the network reads the key (audit
         // 2026-12-01).

@@ -153,6 +153,17 @@ def source_snapshot(temporary):
     return source
 
 
+def built_in_keys(source):
+    """Hands GlobeCraft's own service keys to the build of a source snapshot: Flatpak
+    and Snapcraft build apart from this environment, and Cargo reads them here."""
+    key = os.environ.get("MAPILLARY_APP_TOKEN", "").strip()
+    if key:
+        (source / ".cargo").mkdir(exist_ok=True)
+        with (source / ".cargo/config.toml").open("a", encoding="utf-8") as config:
+            # A JSON string is a TOML string.
+            config.write(f"\n[env]\nMAPILLARY_APP_TOKEN = {json.dumps(key)}\n")
+
+
 def flatpak(archive, architecture, temporary):
     source = source_snapshot(temporary)
     # flatpak-builder's build sandbox has no network. Resolve locked crates on
@@ -161,6 +172,7 @@ def flatpak(archive, architecture, temporary):
     with (source / ".cargo/config.toml").open("w", encoding="utf-8") as config:
         subprocess.run(["cargo", "vendor", "--locked", "--versioned-dirs", "vendor"],
                        cwd=source, check=True, stdout=config)
+    built_in_keys(source)
     manifest = json.loads((release.ROOT / "packaging/flatpak.json").read_text())
     manifest["modules"][0]["sources"] = [{"type": "dir", "path": str(source)}]
     manifest_path = temporary / "flatpak.json"
@@ -180,6 +192,7 @@ def flatpak(archive, architecture, temporary):
 
 def snap(version, architecture, archive, temporary):
     source = source_snapshot(temporary)
+    built_in_keys(source)
     config = json.loads((release.ROOT / "packaging/snapcraft.json").read_text())
     config["version"] = version
     config["architectures"] = [{"build-on": [architecture], "build-for": [architecture]}]

@@ -32,7 +32,7 @@ pub fn set_disk_cache_limit(bytes: u64) {
 }
 
 /// The vector sets cached on disk.
-const DISK_SETS: [&str; 9] = [
+const DISK_SETS: [&str; 10] = [
     "transport",
     "roads",
     "poi",
@@ -42,6 +42,7 @@ const DISK_SETS: [&str; 9] = [
     "photos-panoramax",
     "photos-panoramax-fine",
     "photos-mapillary",
+    "photos-coverage",
 ];
 
 fn disk_path(set: &str) -> std::path::PathBuf {

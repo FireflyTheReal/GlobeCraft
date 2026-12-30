@@ -41,6 +41,7 @@ impl App {
                 json!({})
             }
             FileCommand::CopyLink => self.copy_view_link(&ctx),
+            FileCommand::GoogleMaps(p) => self.open_google_maps(&ctx, &p)?,
             FileCommand::OpenLink(p) => self.open_view_link(&p.link)?,
         })
     }

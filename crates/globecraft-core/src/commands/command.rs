@@ -111,6 +111,7 @@ pub enum RulerCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileCommand {
     CopyLink,
+    GoogleMaps(GoogleMapsPlace),
     OpenLink(OpenLink),
     Screenshot(Screenshot),
     Poster(Poster),
@@ -260,7 +261,10 @@ pub enum AirportCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhotoCommand {
     Select(SelectPhoto),
+    Near(PhotoPlace),
     Step(StepPhoto),
+    Walk(WalkPhoto),
+    Date(PhotoDate),
     Clear,
     Large(Switch),
 }
@@ -336,6 +340,7 @@ pub enum InterfaceCommand {
     Minimize,
     CommandSearch,
     Settings,
+    Key(ServiceKey),
     Shortcuts,
     Welcome,
     Documentation,
@@ -442,6 +447,7 @@ command_table! {
     "edit.undo" => Ruler(RulerCommand::Undo),
     "edit.redo" => Ruler(RulerCommand::Redo),
     "view.copyLink" => Files(FileCommand::CopyLink),
+    "view.googleMaps" => Files(FileCommand::GoogleMaps(GoogleMapsPlace)),
     "view.openLink" => Files(FileCommand::OpenLink(OpenLink)),
     "file.screenshot" => Files(FileCommand::Screenshot(Screenshot)),
     "file.poster" => Files(FileCommand::Poster(Poster)),
@@ -532,7 +538,10 @@ command_table! {
     "airport.clear" => Airports(AirportCommand::Clear),
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
+    "photo.near" => Photos(PhotoCommand::Near(PhotoPlace)),
     "photo.step" => Photos(PhotoCommand::Step(StepPhoto)),
+    "photo.walk" => Photos(PhotoCommand::Walk(WalkPhoto)),
+    "photo.date" => Photos(PhotoCommand::Date(PhotoDate)),
     "photo.clear" => Photos(PhotoCommand::Clear),
     "photo.large" => Photos(PhotoCommand::Large(Switch)),
     "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),
@@ -565,6 +574,7 @@ command_table! {
     "ui.minimize" => Interface(InterfaceCommand::Minimize),
     "ui.commandSearch" => Interface(InterfaceCommand::CommandSearch),
     "ui.settings" => Interface(InterfaceCommand::Settings),
+    "ui.key" => Interface(InterfaceCommand::Key(ServiceKey)),
     "settings.units" => Settings(SettingsCommand::Units(SetUnits)),
     "settings.experience" => Settings(SettingsCommand::Experience(SetExperience)),
     "settings.coordinateFormat" => Settings(SettingsCommand::CoordinateFormat(SetCoordinateFormat)),

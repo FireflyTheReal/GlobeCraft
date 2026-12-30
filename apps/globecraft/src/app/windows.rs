@@ -17,6 +17,8 @@ pub(super) struct WindowsState {
     pub(super) altitude_editor: Option<ui::altitude::AltitudeEditor>,
     /// The Add Data window, while open.
     pub(super) add_data: Option<ui::add_data::AddDataDialog>,
+    /// The window that asks for a service's key, while open.
+    pub(super) key: Option<ui::key_window::KeyAsk>,
     /// The Offline Regions window, while open.
     pub(super) offline: Option<ui::offline::OfflineDialog>,
 }
@@ -32,6 +34,7 @@ impl WindowsState {
             command_search: None,
             altitude_editor: None,
             add_data: None,
+            key: None,
             offline: None,
         }
     }

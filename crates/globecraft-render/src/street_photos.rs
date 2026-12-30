@@ -1,9 +1,11 @@
 //! Where street-level photos (D4) show on screen: each photo's place on the ground,
 //! the way its camera looked, and how faded its tile is. Drawing is the app's.
+use crate::live_layers::HouseView;
 use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::camera::Basis;
-use globecraft_data::street_photos::{Photo, PhotoSnapshot};
+use globecraft_data::street_photos::{COVERAGE_CELL_M, CoverageCell, Photo, PhotoSnapshot};
+use rayon::prelude::*;
 use std::time::Instant;
 
 const METRES_PER_RADIUS: f64 = globecraft_core::EARTH_RADIUS_M;
@@ -14,6 +16,18 @@ pub const MAX_MARKERS: usize = 1_500;
 const HEADING_STEP_M: f64 = 2.0;
 /// Markers this close to the edge are still drawn (points): their circle shows.
 const EDGE_POINTS: f32 = 12.0;
+/// One marker is drawn in each square of the screen this wide (points): seen from the
+/// side, a street's photos otherwise pile up and take the markers of all the others.
+const CELL_POINTS: f32 = 5.0;
+/// Lines are cut by the blocks this near the camera (metres), looked at every so many
+/// metres and at most so often between two of their points.
+const HIDDEN_WITHIN_M: f64 = 800.0;
+const HIDDEN_STEP_M: f64 = 20.0;
+const MAX_HIDDEN_STEPS: f64 = 64.0;
+/// The least a line goes on by on screen from one point to the next (points).
+const LINE_STEP_POINTS: f32 = 3.0;
+/// Lines cut in one go by a thread.
+const LINES_PER_TASK: usize = 32;
 /// Before the ground is looked up, photos whose surface point falls farther off
 /// screen than this share of the view's size are left out (relief moves a point on
 /// screen, but not by half the view).
@@ -29,22 +43,44 @@ pub struct PhotoMarker {
     pub photo: Photo,
 }
 
-/// The photos of `snapshots` that show on screen, on the ground (`ground`, else the
-/// surface) and not behind it (`visibility`), at most [`MAX_MARKERS`], nearest to the
-/// screen's centre first.
+/// What the photos are placed in and hidden by.
+pub struct Scene<'a> {
+    pub basis: &'a Basis,
+    pub rect: Rect,
+    /// The relief they stand on, else the surface.
+    pub ground: Option<&'a dyn Ground>,
+    pub visibility: Option<&'a TerrainVisibility<'a>>,
+    pub houses: Option<&'a HouseView<'a>>,
+}
+
+impl Scene<'_> {
+    fn on_screen(&self, place: glam::DVec3) -> Option<Pos2> {
+        let at = self.basis.project_precise(place, self.rect)?;
+        Some(Pos2::new(at.x as f32, at.y as f32))
+    }
+}
+
+/// The photos of `snapshots` that show on screen, on the ground and not behind it or a
+/// block, at most [`MAX_MARKERS`], nearest to the screen's centre first; one for each
+/// `CELL_POINTS` of the screen, and `picked` always.
 pub fn markers(
-    basis: &Basis,
-    rect: Rect,
-    ground: Option<&dyn Ground>,
-    visibility: Option<&TerrainVisibility<'_>>,
+    scene: &Scene<'_>,
     snapshots: &[std::sync::Arc<PhotoSnapshot>],
+    picked: Option<&Photo>,
     now: Instant,
 ) -> Vec<PhotoMarker> {
+    let &Scene {
+        basis,
+        rect,
+        ground,
+        ..
+    } = scene;
     let reach = rect.expand(EDGE_POINTS);
     let surface_reach = rect.expand2(rect.size() * SURFACE_MARGIN_SHARE);
     let mut markers = Vec::new();
     // A photo in two tiles (Panoramax's finest under its level 15) is drawn once.
     let mut placed = std::collections::HashSet::new();
+    let mut cells = std::collections::HashSet::new();
     for snapshot in snapshots {
         for (index, tile) in snapshot.tiles.iter().enumerate() {
             let opacity = snapshot.fade(index).opacity(now);
@@ -56,10 +92,7 @@ pub fn markers(
                     continue;
                 }
                 let surface = basis.surface_position(photo.lat, photo.lon);
-                let Some(seen) = basis.project_precise(surface, rect) else {
-                    continue;
-                };
-                if !surface_reach.contains(Pos2::new(seen.x as f32, seen.y as f32)) {
+                if !(scene.on_screen(surface)).is_some_and(|seen| surface_reach.contains(seen)) {
                     continue;
                 }
                 // One height for the photo and the point just ahead of it.
@@ -69,15 +102,22 @@ pub fn markers(
                     surface + surface.normalize() * height
                 };
                 let foot = surface + surface.normalize() * height;
-                let Some(at) = basis.project_precise(foot, rect) else {
+                let Some(at) = scene.on_screen(foot).filter(|at| reach.contains(*at)) else {
                     continue;
                 };
-                let at = Pos2::new(at.x as f32, at.y as f32);
-                if !reach.contains(at)
-                    || visibility.is_some_and(|visibility| !visibility.visible_point(foot))
+                let is_picked = picked
+                    .is_some_and(|picked| picked.source == photo.source && picked.id == photo.id);
+                let cell = (
+                    (at.x / CELL_POINTS).floor() as i32,
+                    (at.y / CELL_POINTS).floor() as i32,
+                );
+                if (cells.contains(&cell) && !is_picked)
+                    || (scene.visibility).is_some_and(|visibility| !visibility.visible_point(foot))
+                    || (scene.houses).is_some_and(|houses| houses.hides(photo.lat, photo.lon, foot))
                 {
                     continue;
                 }
+                cells.insert(cell);
                 let heading = photo.heading_deg.and_then(|degrees| {
                     let radians = f64::from(degrees).to_radians();
                     let step = HEADING_STEP_M / METRES_PER_RADIUS;
@@ -87,8 +127,7 @@ pub fn markers(
                             + step.to_degrees() * radians.sin()
                                 / photo.lat.to_radians().cos().max(1e-6),
                     );
-                    let ahead = basis.project_precise(ahead, rect)?;
-                    let toward = Vec2::new(ahead.x as f32 - at.x, ahead.y as f32 - at.y);
+                    let toward = scene.on_screen(ahead)? - at;
                     (toward.length() > f32::EPSILON).then(|| toward.normalized())
                 });
                 markers.push(PhotoMarker {
@@ -112,48 +151,152 @@ pub fn markers(
 }
 
 /// The lines photos were taken along where a tile is too dense to hold them (come
-/// closer to see them), on the ground (`ground`), each as its pieces on screen with
-/// its tile's opacity.
+/// closer to see them), on the ground, each as its pieces on screen with its tile's
+/// opacity. Near the camera they stop where a block hides them.
 pub fn paths(
-    basis: &Basis,
-    rect: Rect,
-    ground: Option<&dyn Ground>,
+    scene: &Scene<'_>,
     snapshots: &[std::sync::Arc<PhotoSnapshot>],
     now: Instant,
 ) -> Vec<(Vec<Pos2>, f32)> {
-    let reach = rect.expand2(rect.size() * SURFACE_MARGIN_SHARE);
-    let mut shown = Vec::new();
-    for snapshot in snapshots {
-        for (index, tile) in snapshot.tiles.iter().enumerate() {
-            let opacity = snapshot.fade(index).opacity(now);
-            if opacity <= 0.0 {
+    let reach = (scene.rect).expand2(scene.rect.size() * SURFACE_MARGIN_SHARE);
+    let lines: Vec<_> = snapshots
+        .iter()
+        .flat_map(|snapshot| {
+            let tiles = snapshot.tiles.iter().enumerate();
+            tiles.map(|(index, tile)| (tile, snapshot.fade(index).opacity(now)))
+        })
+        .filter(|(_, opacity)| *opacity > 0.0)
+        .flat_map(|(tile, opacity)| tile.paths.iter().map(move |path| (path, opacity)))
+        .collect();
+    let cut = || {
+        lines
+            .par_iter()
+            .with_min_len(LINES_PER_TASK)
+            .flat_map_iter(|&(path, opacity)| {
+                let mut line = Line {
+                    scene,
+                    reach,
+                    piece: Vec::new(),
+                    shown: Vec::new(),
+                };
+                line.along(path);
+                line.shown.into_iter().map(move |piece| (piece, opacity))
+            })
+            .collect()
+    };
+    crate::on_interface_pool(cut)
+}
+
+/// A line being cut into the pieces that show.
+struct Line<'a> {
+    scene: &'a Scene<'a>,
+    reach: Rect,
+    piece: Vec<Pos2>,
+    shown: Vec<Vec<Pos2>>,
+}
+
+impl Line<'_> {
+    fn along(&mut self, path: &[(f64, f64)]) {
+        let mut before: Option<((f64, f64), Option<Pos2>, bool)> = None;
+        let last = path.len().saturating_sub(1);
+        for (index, &(lat, lon)) in path.iter().enumerate() {
+            let surface = self.scene.basis.surface_position(lat, lon);
+            let seen = self.scene.on_screen(surface);
+            // Points too close on screen to tell apart are left out before the relief
+            // and the blocks are looked at.
+            if let (Some((_, Some(from), _)), Some(to)) = (before, seen)
+                && index < last
+                && from.distance(to) < LINE_STEP_POINTS
+            {
                 continue;
             }
-            for path in &tile.paths {
-                let mut piece: Vec<Pos2> = Vec::new();
-                for &(lat, lon) in path {
-                    let at = basis
-                        .project_precise(
-                            crate::overlays::ground_position(basis, ground, lat, lon),
-                            rect,
-                        )
-                        .map(|at| Pos2::new(at.x as f32, at.y as f32))
-                        .filter(|at| reach.contains(*at));
-                    match at {
-                        Some(at) => piece.push(at),
-                        None if piece.len() >= 2 => {
-                            shown.push((std::mem::take(&mut piece), opacity))
-                        }
-                        None => piece.clear(),
-                    }
-                }
-                if piece.len() >= 2 {
-                    shown.push((piece, opacity));
+            let near = self.scene.houses.is_some()
+                && surface.distance(self.scene.basis.c) * METRES_PER_RADIUS < HIDDEN_WITHIN_M
+                && seen.is_some_and(|at| self.reach.contains(at));
+            // Between two points near the camera also every few metres.
+            if let Some(((from_lat, from_lon), _, true)) = before.filter(|_| near) {
+                let (north, east) = (lat - from_lat, lon - from_lon);
+                let metres =
+                    north.hypot(east * lat.to_radians().cos()) * globecraft_core::METERS_PER_DEGREE;
+                let steps = (metres / HIDDEN_STEP_M).ceil().min(MAX_HIDDEN_STEPS);
+                for step in 1..steps as usize {
+                    let share = step as f64 / steps;
+                    self.point((from_lat + north * share, from_lon + east * share), near);
                 }
             }
+            self.point((lat, lon), near);
+            before = Some(((lat, lon), seen, near));
+        }
+        self.end();
+    }
+
+    fn point(&mut self, (lat, lon): (f64, f64), near: bool) {
+        let foot = crate::overlays::ground_position(self.scene.basis, self.scene.ground, lat, lon);
+        let at = (self.scene.on_screen(foot)).filter(|at| {
+            self.reach.contains(*at)
+                && !(near && (self.scene.houses).is_some_and(|houses| houses.hides(lat, lon, foot)))
+        });
+        match at {
+            Some(at) => self.piece.push(at),
+            None => self.end(),
         }
     }
-    shown
+
+    fn end(&mut self) {
+        let piece = std::mem::take(&mut self.piece);
+        if piece.len() >= 2 {
+            self.shown.push(piece);
+        }
+    }
+}
+
+/// A mark where photos are.
+pub struct CoverageMark {
+    pub at: Pos2,
+    /// Half the size of its cell on screen (points).
+    pub radius: f32,
+    pub opacity: f32,
+    /// Some of the photos there are 360° ones.
+    pub panorama: bool,
+}
+
+/// The cells of `snapshot` on screen, on the ground (`ground`).
+pub fn coverage(
+    basis: &Basis,
+    rect: Rect,
+    ground: Option<&dyn Ground>,
+    snapshot: &globecraft_data::vector_tiles::Snapshot<Vec<CoverageCell>>,
+    now: Instant,
+) -> Vec<CoverageMark> {
+    let place = |lat: f64, lon: f64| {
+        let foot = crate::overlays::ground_position(basis, ground, lat, lon);
+        let at = basis.project_precise(foot, rect)?;
+        Some(Pos2::new(at.x as f32, at.y as f32))
+    };
+    let up_deg = COVERAGE_CELL_M / METRES_PER_RADIUS;
+    let up_deg = up_deg.to_degrees();
+    let mut marks = Vec::new();
+    for (index, tile) in snapshot.tiles.iter().enumerate() {
+        let opacity = snapshot.fade(index).opacity(now);
+        if opacity <= 0.0 {
+            continue;
+        }
+        for cell in tile.iter() {
+            let Some(at) = place(cell.lat, cell.lon).filter(|at| rect.contains(*at)) else {
+                continue;
+            };
+            let Some(up) = place(cell.lat + up_deg, cell.lon) else {
+                continue;
+            };
+            marks.push(CoverageMark {
+                at,
+                radius: at.distance(up),
+                opacity,
+                panorama: cell.panorama,
+            });
+        }
+    }
+    marks
 }
 
 /// The marker under `pointer`, within `radius` points, the nearest one.
@@ -186,6 +329,52 @@ mod tests {
         }
     }
 
+    fn scene<'a>(
+        basis: &'a Basis,
+        ground: Option<&'a dyn Ground>,
+        visibility: Option<&'a TerrainVisibility<'a>>,
+    ) -> Scene<'a> {
+        Scene {
+            basis,
+            rect: Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0)),
+            ground,
+            visibility,
+            houses: None,
+        }
+    }
+
+    #[test]
+    fn photos_on_one_spot_of_the_screen_get_one_marker_and_the_picked_one_its_own() {
+        let camera = Cam {
+            lat: 48.0,
+            lon: 11.0,
+            heading: 0.0,
+            alt: 0.5,
+            tilt: 0.0,
+            look_up: 0.0,
+        };
+        let basis = camera.basis_for_model(1.0, Default::default());
+        // Two metres of ground, less than two points of this screen.
+        let photos: Vec<_> = (0..20)
+            .map(|n| photo(48.0 + f64::from(n) * 1e-6, 11.0, None))
+            .collect();
+        let last = photos[19].clone();
+        let tiles = vec![Arc::new(PhotoTile {
+            photos,
+            paths: Vec::new(),
+        })];
+        let snapshot = [Arc::new(PhotoSnapshot {
+            tiles,
+            zoom: 15,
+            fades: Vec::new(),
+        })];
+        let scene = scene(&basis, None, None);
+        let plain = markers(&scene, &snapshot, None, Instant::now());
+        assert!(plain.len() <= 2, "{}", plain.len());
+        let picked = markers(&scene, &snapshot, Some(&last), Instant::now());
+        assert!(picked.iter().any(|marker| marker.photo == last));
+    }
+
     #[test]
     fn photos_show_where_they_were_taken_looking_their_way() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
@@ -212,11 +401,9 @@ mod tests {
             fades: Vec::new(),
         });
         let shown = markers(
-            &basis,
-            rect,
-            None,
-            None,
+            &scene(&basis, None, None),
             std::slice::from_ref(&snapshot),
+            None,
             Instant::now(),
         );
         assert_eq!(shown.len(), 2);
@@ -245,21 +432,19 @@ mod tests {
         }
         .basis_for_model(1.0, Default::default());
         let snapshots = [snapshot.clone()];
+        // Close together on screen there: the picked one is drawn all the same.
+        let second = photo(48.001, 11.0, None);
         let open = markers(
-            &tilted,
-            rect,
-            Some(&Ridge),
-            None,
+            &scene(&tilted, Some(&Ridge), None),
             &snapshots,
+            Some(&second),
             Instant::now(),
         );
         let visibility = TerrainVisibility::new(&tilted, Some(&Ridge)).unwrap();
         let hidden = markers(
-            &tilted,
-            rect,
-            Some(&Ridge),
-            Some(&visibility),
+            &scene(&tilted, Some(&Ridge), Some(&visibility)),
             &snapshots,
+            Some(&second),
             Instant::now(),
         );
         assert_eq!((open.len(), hidden.len()), (2, 1));
@@ -275,10 +460,10 @@ mod tests {
         });
         let both = [snapshot.clone(), dense.clone()];
         assert_eq!(
-            markers(&basis, rect, None, None, &both, Instant::now()).len(),
+            markers(&scene(&basis, None, None), &both, None, Instant::now()).len(),
             2
         );
-        let lines = paths(&basis, rect, None, &both, Instant::now());
+        let lines = paths(&scene(&basis, None, None), &both, Instant::now());
         assert_eq!(lines.len(), 1);
         // The point a degree away is off screen: the line ends at the centre.
         assert_eq!(lines[0].0.len(), 2);

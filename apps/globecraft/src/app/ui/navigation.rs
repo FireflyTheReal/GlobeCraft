@@ -37,6 +37,8 @@ const CARDINAL_HOVER_SCALE: f32 = 1.12;
 const ZOOM_GAP_POINTS: f32 = 16.0;
 const ZOOM_BUTTON_RADIUS_POINTS: f32 = 11.0;
 const ZOOM_TRACK_LENGTH_POINTS: f32 = 110.0;
+/// The street figure's middle under the − button.
+const FIGURE_GAP_POINTS: f32 = 23.0;
 /// Hold-to-zoom speed of the + and − buttons (natural log of the factor per second).
 const ZOOM_HOLD_RATE: f64 = 1.6;
 /// Scrolling over the navigator: 10 % per wheel notch (about 50 points).
@@ -91,6 +93,7 @@ impl App {
             self.nav.ring_drag = false;
             self.nav.tilt_drag = false;
             self.nav.snap_heading = None;
+            self.nav.figure_at = None;
             return false;
         }
         match self.settings.navigation.navigator {
@@ -222,6 +225,13 @@ impl App {
         let y0 = centre.y + r_ring + ZOOM_GAP_POINTS * k + r_btn;
         let (t_top, t_bot) = (y0 + r_btn + 8.0 * k, y0 + r_btn + 8.0 * k + track_len);
         let mut zoom_hovered = false;
+        self.nav.figure_at = Some((
+            Pos2::new(
+                centre.x,
+                t_bot + 8.0 * k + 2.0 * r_btn + FIGURE_GAP_POINTS * k,
+            ),
+            k,
+        ));
         for (c, plus) in [
             (Pos2::new(centre.x, y0), true),
             (Pos2::new(centre.x, t_bot + 8.0 * k + r_btn), false),

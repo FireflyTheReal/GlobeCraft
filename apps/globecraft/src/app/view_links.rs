@@ -3,6 +3,7 @@
 //! opening one (search box, Command Search, `view.openLink`, or the link given on
 //! the command line, as Linux hands it over from a browser) brings that view back.
 use super::App;
+use eframe::egui;
 use globecraft_core::layers::MapLayer;
 use globecraft_core::view_link::{PRESET_PREFIX, ViewLink};
 use globecraft_data::user_data::UserSource;
@@ -43,6 +44,29 @@ impl App {
             ),
             data,
         }
+    }
+
+    /// `view.googleMaps`: Google's Street View of a place, in the browser. Its terms
+    /// forbid showing it beside our map, so nothing of it is asked for or shown here.
+    pub(super) fn open_google_maps(
+        &self,
+        ctx: &egui::Context,
+        place: &globecraft_core::commands::params::GoogleMapsPlace,
+    ) -> Result<Value, String> {
+        if !self.explorer.on_earth() {
+            return Err("Google Maps shows the Earth alone".into());
+        }
+        let (lat, lon, heading) = match (place.lat, place.lon) {
+            (Some(lat), Some(lon)) => (lat, lon, None),
+            (None, None) => self
+                .photo_place()
+                .unwrap_or((self.cam.lat, self.cam.lon, None)),
+            _ => return Err("lat and lon: both, or neither".into()),
+        };
+        let link = google_maps_link(lat, lon, place.heading_deg.or(heading))
+            .ok_or("lat: -90 to 90, lon: -180 to 180")?;
+        ctx.open_url(egui::OpenUrl::new_tab(&link));
+        Ok(json!({"opened": link}))
     }
 
     /// `view.copyLink`: the link to the clipboard, and in the answer unless it holds
@@ -144,4 +168,30 @@ pub(super) fn link_from_args() -> Option<String> {
     std::env::args()
         .skip(1)
         .find(|arg| arg.starts_with(globecraft_core::view_link::PREFIX))
+}
+/// The address of Google's Street View nearest to a place, looking along `heading_deg`
+/// (<https://developers.google.com/maps/documentation/urls/get-started>: no key).
+fn google_maps_link(lat: f64, lon: f64, heading_deg: Option<f64>) -> Option<String> {
+    globecraft_core::coordinates::validate_coordinates(lat, lon).ok()?;
+    let mut link = format!(
+        "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat:.6}%2C{lon:.6}"
+    );
+    if let Some(heading) = heading_deg.filter(|heading| heading.is_finite()) {
+        link += &format!("&heading={:.0}", heading.rem_euclid(360.0));
+    }
+    Some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_google_maps_link_looks_the_same_way() {
+        assert_eq!(
+            google_maps_link(48.5819, 7.7502, Some(-90.0)).unwrap(),
+            "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=48.581900%2C7.750200&heading=270"
+        );
+        assert!(google_maps_link(95.0, 0.0, None).is_none());
+    }
 }

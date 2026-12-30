@@ -712,7 +712,7 @@ impl App {
                 help: Some(lang.text(layer.label_key())),
                 ..Look::default()
             },
-            |ui, _app| {
+            |ui, app| {
                 let keyed = globecraft_data::keys::get(globecraft_data::keys::EUMETSAT).is_some();
                 ui.label(egui::RichText::new(lang.text("lightning-sources-label")).strong());
                 ui.add_enabled(
@@ -724,8 +724,12 @@ impl App {
                     false,
                     egui::Checkbox::new(&mut mtg, lang.text("lightning-source-mtg")),
                 );
-                if !keyed {
-                    ui.label(lang.text("lightning-source-mtg-key"));
+                if !keyed && ui.button(lang.text("key-enter-action")).clicked() {
+                    app.run_reporting(
+                        "ui.key",
+                        json!({"service": globecraft_data::keys::EUMETSAT}),
+                    );
+                    ui.close();
                 }
             },
         );

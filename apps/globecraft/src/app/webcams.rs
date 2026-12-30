@@ -568,6 +568,12 @@ impl App {
                 let switches = &mut self.settings.layers.webcams_switched;
                 let on = on.unwrap_or(!switches.on(source));
                 switches.set(source, on);
+                if on
+                    && let Some(service) = source.key().and_then(globecraft_data::keys::service)
+                    && globecraft_data::keys::get(service.id).is_none()
+                {
+                    self.ask_for_key(service);
+                }
                 Ok(json!({"source": source.code(), "on": on}))
             }
             WebcamCommand::Large(switch) => {

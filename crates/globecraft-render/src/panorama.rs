@@ -69,6 +69,40 @@ impl Look {
         }
     }
 
+    /// Where a direction in the sphere's frame (x right of the picture's middle, y up, z
+    /// toward the middle) shows in `rect`; `None` behind the camera or far aside.
+    pub fn project(self, rect: Rect, toward: DVec3) -> Option<Pos2> {
+        let (right, up, forward) = self.axes();
+        let toward = toward.normalize_or_zero();
+        let depth = toward.dot(forward);
+        (depth >= MIN_FORWARD).then(|| {
+            let scale = self.focal(rect) / depth;
+            Pos2::new(
+                rect.center().x + (toward.dot(right) * scale) as f32,
+                rect.center().y - (toward.dot(up) * scale) as f32,
+            )
+        })
+    }
+
+    /// The direction under `at`: degrees right of the picture's middle, and up from the
+    /// horizon.
+    pub fn toward(self, rect: Rect, at: Pos2) -> (f64, f64) {
+        let (right, up, forward) = self.axes();
+        let from_centre = at - rect.center();
+        let toward = (forward * self.focal(rect) + right * f64::from(from_centre.x)
+            - up * f64::from(from_centre.y))
+        .normalize();
+        (
+            toward.x.atan2(toward.z).to_degrees(),
+            toward.y.clamp(-1.0, 1.0).asin().to_degrees(),
+        )
+    }
+
+    /// The distance of the picture plane from the eye, in points.
+    fn focal(self, rect: Rect) -> f64 {
+        f64::from(rect.height()) / 2.0 / (self.field_deg.to_radians() / 2.0).tan()
+    }
+
     /// The view's axes in the sphere's frame (x east of the picture's middle, y up,
     /// z toward the middle): right, up, forward.
     fn axes(self) -> (DVec3, DVec3, DVec3) {
@@ -95,18 +129,26 @@ fn direction(u: f64, v: f64) -> DVec3 {
     )
 }
 
-/// The sphere as seen with `look` in `rect`: corners (screen point, place in the
-/// picture) and triangles over them. Only cells in front of the camera are kept.
-pub fn mesh(look: Look, rect: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u32>) {
+/// The whole picture, for [`mesh`]; a part of it is a smaller rectangle within.
+pub const WHOLE: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+
+/// The `part` of the picture (0 to 1 across and down) on the sphere as seen with `look`
+/// in `rect`: corners (screen point, place in the part) and triangles over them. Only
+/// cells in front of the camera and in view are kept.
+pub fn mesh(look: Look, rect: Rect, part: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u32>) {
     let (right, up, forward) = look.axes();
-    let focal = f64::from(rect.height()) / 2.0 / (look.field_deg.to_radians() / 2.0).tan();
+    let focal = look.focal(rect);
     let centre = rect.center();
-    let mut corners = Vec::with_capacity((COLUMNS + 1) * (ROWS + 1));
+    let cells = |all: usize, share: f32| ((all as f32 * share).ceil() as usize).max(1);
+    let (columns, rows) = (cells(COLUMNS, part.width()), cells(ROWS, part.height()));
+    let mut corners = Vec::with_capacity((columns + 1) * (rows + 1));
     let mut ahead = Vec::with_capacity(corners.capacity());
-    for row in 0..=ROWS {
-        let v = row as f64 / ROWS as f64;
-        for column in 0..=COLUMNS {
-            let u = column as f64 / COLUMNS as f64;
+    for row in 0..=rows {
+        let down = row as f64 / rows as f64;
+        let v = f64::from(part.min.y) + down * f64::from(part.height());
+        for column in 0..=columns {
+            let across = column as f64 / columns as f64;
+            let u = f64::from(part.min.x) + across * f64::from(part.width());
             let toward = direction(u, v);
             let depth = toward.dot(forward);
             ahead.push(depth >= MIN_FORWARD);
@@ -116,14 +158,14 @@ pub fn mesh(look: Look, rect: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u32>) {
                     centre.x + (toward.dot(right) * scale) as f32,
                     centre.y - (toward.dot(up) * scale) as f32,
                 ),
-                [u as f32, v as f32],
+                [across as f32, down as f32],
             ));
         }
     }
-    let index = |row: usize, column: usize| row * (COLUMNS + 1) + column;
+    let index = |row: usize, column: usize| row * (columns + 1) + column;
     let mut triangles = Vec::new();
-    for row in 0..ROWS {
-        for column in 0..COLUMNS {
+    for row in 0..rows {
+        for column in 0..columns {
             let cell = [
                 index(row, column),
                 index(row, column + 1),
@@ -160,7 +202,7 @@ mod tests {
 
     /// The picture's place shown at `at`: the triangle under it, interpolated.
     fn shown_at(look: Look, at: Pos2) -> Option<[f32; 2]> {
-        let (corners, triangles) = mesh(look, rect());
+        let (corners, triangles) = mesh(look, rect(), WHOLE);
         triangles.chunks(3).find_map(|triangle| {
             let [a, b, c] = [0, 1, 2].map(|i| corners[triangle[i] as usize]);
             let (v0, v1, v2) = (b.0 - a.0, c.0 - a.0, at - a.0);
@@ -203,7 +245,7 @@ mod tests {
         let top = shown_at(Look::default(), Pos2::new(400.0, 0.5)).unwrap();
         assert!((top[1] - (0.5 - 37.5 / 180.0)).abs() < 2e-3, "{top:?}");
         // Behind the camera is left out: few cells, all in front.
-        let (corners, triangles) = mesh(Look::default(), rect());
+        let (corners, triangles) = mesh(Look::default(), rect(), WHOLE);
         assert!(triangles.len() < COLUMNS * ROWS * 6 / 2);
         assert!(triangles.iter().all(|&corner| {
             direction(
@@ -212,6 +254,33 @@ mod tests {
             )
             .z >= MIN_FORWARD
         }));
+    }
+
+    #[test]
+    fn a_direction_shows_where_it_is_read_back() {
+        let look = Look {
+            yaw_deg: 40.0,
+            pitch_deg: -20.0,
+            field_deg: 60.0,
+        };
+        let at = Pos2::new(610.0, 420.0);
+        let (yaw, pitch) = look.toward(rect(), at);
+        let toward = direction(yaw / 360.0 + 0.5, 0.5 - pitch / 180.0);
+        assert!((look.project(rect(), toward).unwrap() - at).length() < 1e-2);
+        assert!(look.project(rect(), -toward).is_none());
+    }
+
+    #[test]
+    fn a_part_lies_where_the_whole_has_it() {
+        // The piece right of and below the middle, of 8 across and 4 down.
+        let part = Rect::from_min_size(Pos2::new(0.5, 0.5), Vec2::new(0.125, 0.25));
+        let (corners, triangles) = mesh(Look::default(), rect(), part);
+        assert!(!triangles.is_empty());
+        assert_eq!(corners[0].1, [0.0, 0.0]);
+        assert!((corners[0].0 - rect().center()).length() < 1e-3);
+        // The piece behind the camera is not in view.
+        let behind = Rect::from_min_size(Pos2::ZERO, Vec2::new(0.125, 0.25));
+        assert!(mesh(Look::default(), rect(), behind).1.is_empty());
     }
 
     #[test]

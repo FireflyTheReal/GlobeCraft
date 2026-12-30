@@ -146,7 +146,12 @@ impl App {
                 if visible && let Some(parent) = layer.parent() {
                     self.settings.set_layer_visible(parent, true);
                 }
-                json!({"layer": layer.code(), "visible": visible})
+                let mut shown = json!({"layer": layer.code(), "visible": visible});
+                if visible && let Some(service) = self.ask_for_layer_key(layer) {
+                    // So the assistant knows why the layer may stay empty.
+                    shown["asks_for_key"] = service.into();
+                }
+                shown
             }
             LayerCommand::Opacity(p) => {
                 let layer = MapLayer::from_code(&p.layer)

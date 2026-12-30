@@ -586,6 +586,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "view.googleMaps",
+        "view-google-maps",
+        "eye",
+        Explore,
+        Interface,
+        r#"{"type":"object","properties":{"lat":{"type":"number","description":"Left out, the street-level photo shown, else the view's centre"},"lon":{"type":"number"},"heading_deg":{"type":"number","description":"The way to look, degrees clockwise from north"}}}"#
+    ),
+    command!(
         "view.openLink",
         "view-open-link",
         "goto_xy",
@@ -1300,12 +1308,36 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
     command!(
+        "photo.near",
+        "photo-near",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"}},"required":["lat","lon"]}"#
+    ),
+    command!(
         "photo.step",
         "photo-step",
         "camera",
         Map,
         View,
         r#"{"type":"object","properties":{"direction":{"type":"string","enum":["next","previous"],"description":"next: the photo taken after the one shown on the same drive or walk; previous: the one before"}},"required":["direction"]}"#
+    ),
+    command!(
+        "photo.walk",
+        "photo-walk",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"bearing_deg":{"type":"number","description":"The direction to go, degrees clockwise from north"},"metres":{"type":"number","description":"How far; left out, the next photo in that direction"}},"required":["bearing_deg"]}"#
+    ),
+    command!(
+        "photo.date",
+        "photo-date",
+        "history",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD, one of the days there are photos of this spot; left out, the days are listed"}}}"#
     ),
     command!("photo.clear", "photo-clear", "close", Map, View, NO_PARAMS),
     command!(
@@ -1542,6 +1574,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         File,
         Interface,
         NO_PARAMS
+    ),
+    command!(
+        "ui.key",
+        "ui-key",
+        "settings",
+        File,
+        Interface,
+        r#"{"type":"object","properties":{"service":{"type":"string","description":"The service whose key to ask the user for, e.g. tomtom, mapillary, openaq, windy, eumetsat"}},"required":["service"]}"#
     ),
     command!(
         "settings.units",

@@ -15,6 +15,7 @@ mod data_pane;
 pub(in crate::app) mod data_sources;
 pub(in crate::app) mod focus;
 pub(in crate::app) mod icons;
+pub(in crate::app) mod key_window;
 pub(in crate::app) mod layers_pane;
 mod measure_pane;
 mod navigation;
