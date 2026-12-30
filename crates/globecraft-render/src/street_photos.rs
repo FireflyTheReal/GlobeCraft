@@ -463,6 +463,8 @@ mod tests {
         let line = |points: &[(f64, f64)], panorama| CoverageLine {
             points: points.to_vec(),
             panorama,
+            newest_ms: None,
+            newest_round_ms: None,
         };
         let drawn = [line(&[(47.999, 11.0), (48.0, 11.0), (48.0, 12.0)], true)];
         let shown = roads(&scene(&basis, None, None), &drawn);

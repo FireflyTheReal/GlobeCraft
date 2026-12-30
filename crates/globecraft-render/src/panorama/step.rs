@@ -2,25 +2,11 @@
 //! houses around them while the camera goes from one place to the other, so that what is
 //! near passes by and what is far stays (as MapillaryJS does with its reconstructed
 //! scenes; here the ground and the 3D buildings' heights are the scene).
-use super::ground::CAMERA_HEIGHT_M;
+use super::around::{Around, FAR_M};
 use glam::DVec3;
 use globecraft_data::buildings::BuildingTile;
 use std::sync::Arc;
 
-/// Directions walls are looked for in, and how far, in what steps (metres).
-const DIRECTIONS: usize = 180;
-const REACH_M: f64 = 120.0;
-const MARCH_M: f64 = 1.5;
-/// Lower than this a building is a wall or a shed one looks over (metres).
-const MIN_WALL_M: f64 = 2.5;
-/// What nothing stands in the way of is this far away (metres).
-const FAR_M: f64 = 400.0;
-/// A place's own building within this distance is an error of its position (metres).
-const MISPLACED_M: f64 = 12.0;
-/// Where no buildings are known the street is taken to be a corridor: this far to its
-/// sides from its middle, and its walls so high (metres).
-const HALF_STREET_M: f64 = 9.0;
-const STREET_WALL_M: f64 = 12.0;
 /// The photos step from one place to the other when they are this far apart at least and
 /// at most (metres): nearer it is one spot, farther the way between is not to be guessed.
 pub const LEAST_M: f64 = 2.0;
@@ -31,87 +17,6 @@ const COVERED_M: (f64, f64) = (3.5, 6.0);
 /// There the photo come from, which shows the bare street, stays until this share of the
 /// way is gone.
 const BARE_UNTIL: f64 = 0.7;
-
-/// A wall seen from a place: how far away, and how high it reaches over the camera.
-#[derive(Clone, Copy, Debug)]
-struct Wall {
-    metres: f64,
-    over_m: f64,
-}
-
-/// How far away things are around the place a photo was taken from.
-struct Around {
-    /// For each direction, clockwise from north, the walls that show, the nearest first,
-    /// each reaching higher in the picture than those before it.
-    walls: Vec<Vec<Wall>>,
-}
-
-impl Around {
-    /// Around (`lat`, `lon`) among the buildings of `tiles`; without any there, in a
-    /// street along `street_deg`.
-    fn new(tiles: &[Arc<BuildingTile>], (lat, lon): (f64, f64), street_deg: f64) -> Self {
-        let per_degree = globecraft_core::METERS_PER_DEGREE;
-        let across = per_degree * lat.to_radians().cos().max(0.01);
-        let height = |east: f64, north: f64| {
-            let (lat, lon) = (lat + north / per_degree, lon + east / across);
-            (tiles.iter())
-                .find_map(|tile| tile.heights.at(lat, lon))
-                .map(f64::from)
-        };
-        let mut found = false;
-        let mut walls: Vec<Vec<Wall>> = (0..DIRECTIONS)
-            .map(|direction| {
-                let (east, north) = Self::bearing(direction).to_radians().sin_cos();
-                let mut skyline: Vec<Wall> = Vec::new();
-                let mut steepest = f64::MIN;
-                let mut inside = true;
-                let mut metres = MARCH_M;
-                while metres <= REACH_M {
-                    let top = height(east * metres, north * metres).unwrap_or(0.0);
-                    inside &= top >= MIN_WALL_M && metres < MISPLACED_M;
-                    let over_m = top - CAMERA_HEIGHT_M;
-                    if !inside && top >= MIN_WALL_M && over_m / metres > steepest {
-                        steepest = over_m / metres;
-                        skyline.push(Wall { metres, over_m });
-                        found = true;
-                    }
-                    metres += MARCH_M;
-                }
-                skyline
-            })
-            .collect();
-        if !found {
-            for (direction, walls) in walls.iter_mut().enumerate() {
-                let aside = (Self::bearing(direction) - street_deg).to_radians().sin();
-                let metres = HALF_STREET_M / aside.abs().max(HALF_STREET_M / FAR_M);
-                walls.push(Wall {
-                    metres,
-                    over_m: STREET_WALL_M,
-                });
-            }
-        }
-        Self { walls }
-    }
-
-    fn bearing(direction: usize) -> f64 {
-        direction as f64 * 360.0 / DIRECTIONS as f64
-    }
-
-    /// How far away what is seen toward `bearing_deg` and `up` (the tangent of the angle
-    /// over the horizon) stands, along the ground (metres).
-    fn metres(&self, bearing_deg: f64, up: f64) -> f64 {
-        let ground = if up < 0.0 {
-            CAMERA_HEIGHT_M / -up
-        } else {
-            f64::INFINITY
-        };
-        let direction = (bearing_deg.rem_euclid(360.0) / 360.0 * DIRECTIONS as f64).round();
-        let wall = (self.walls[direction as usize % DIRECTIONS].iter())
-            .find(|wall| wall.metres * up <= wall.over_m)
-            .map_or(f64::INFINITY, |wall| wall.metres);
-        ground.min(wall).min(FAR_M)
-    }
-}
 
 /// A photo as one end of a step.
 struct End {
@@ -185,16 +90,18 @@ impl Step {
     /// The photo come from, `gone` (0 to 1) of the way on.
     pub fn from(&self, gone: f64) -> Moved<'_> {
         Moved {
-            end: &self.from,
+            around: &self.from.around,
+            facing_deg: self.from.facing_deg,
             camera: self.from.to_other * gone,
-            going: Some(gone),
+            going: Some((gone, self.from.to_other)),
         }
     }
 
     /// The photo gone to, `gone` (0 to 1) of the way there.
     pub fn to(&self, gone: f64) -> Moved<'_> {
         Moved {
-            end: &self.to,
+            around: &self.to.around,
+            facing_deg: self.to.facing_deg,
             camera: self.to.to_other * (1.0 - gone),
             going: None,
         }
@@ -210,24 +117,36 @@ fn smooth(from: f64, to: f64, at: f64) -> f64 {
 /// A photo seen from beside the place it was taken at.
 #[derive(Clone, Copy)]
 pub struct Moved<'a> {
-    end: &'a End,
+    around: &'a Around,
+    /// Where the photo's middle looks, degrees clockwise from north.
+    facing_deg: f64,
     /// Where the camera is, from the photo's place and in its frame (metres).
     camera: DVec3,
-    /// The share of the way gone, for the photo that gives way to the other.
-    going: Option<f64>,
+    /// The share of the way gone and the way, for the photo that gives way to the other.
+    going: Option<(f64, DVec3)>,
 }
 
-impl Moved<'_> {
+impl<'a> Moved<'a> {
+    /// Seen from `camera`, metres from the photo's place in its frame (an eye beside it).
+    pub fn beside(around: &'a Around, facing_deg: f64, camera: DVec3) -> Self {
+        Self {
+            around,
+            facing_deg,
+            camera,
+            going: None,
+        }
+    }
+
     /// Where the photo's point in the direction `toward` is seen from there, a direction in
     /// the photo's frame, and how much of it still shows (0 to 1).
     pub(super) fn seen(self, toward: DVec3) -> (DVec3, f32) {
         let level = toward.x.hypot(toward.z).max(1e-6);
-        let bearing = toward.x.atan2(toward.z).to_degrees() + self.end.facing_deg;
-        let metres = self.end.around.metres(bearing, toward.y / level);
+        let bearing = toward.x.atan2(toward.z).to_degrees() + self.facing_deg;
+        let metres = self.around.metres(bearing, toward.y / level);
         // Straight up it would be infinitely far.
         let place = toward * (metres / level).min(FAR_M);
-        let shows = self.going.map_or(1.0, |gone| {
-            let aside = place - self.end.to_other;
+        let shows = self.going.map_or(1.0, |(gone, to_other)| {
+            let aside = place - to_other;
             let bare = if place.y < 0.0 {
                 1.0 - smooth(COVERED_M.0, COVERED_M.1, aside.x.hypot(aside.z))
             } else {
@@ -241,14 +160,16 @@ impl Moved<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use super::super::around::HALF_STREET_M;
+    use super::super::ground::CAMERA_HEIGHT_M;
     use super::*;
     use globecraft_data::buildings::{Building, Heights};
 
     const METRE: f64 = 1.0 / globecraft_core::METERS_PER_DEGREE;
 
     /// A house 10 m high from 20 to 40 m north of 48° N, 11° E, 60 m wide.
-    fn house() -> Vec<Arc<BuildingTile>> {
+    pub(in crate::panorama) fn house() -> Vec<Arc<BuildingTile>> {
         let (south, north) = (48.0 + 20.0 * METRE, 48.0 + 40.0 * METRE);
         let aside = 30.0 * METRE / 48.0_f64.to_radians().cos();
         let (west, east) = (11.0 - aside, 11.0 + aside);

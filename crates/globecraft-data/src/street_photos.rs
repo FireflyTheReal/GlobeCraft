@@ -10,9 +10,13 @@ use std::sync::Arc;
 mod commons;
 pub mod coverage;
 pub mod dates;
+pub mod drive;
+pub mod filter;
 pub mod near;
+pub mod own;
 mod recent;
 mod sharp;
+pub mod upload;
 pub mod walk;
 pub use recent::{forget_recent, prefetch};
 pub use sharp::{Grid, Piece, Sharp, SharpPhoto};
@@ -59,6 +63,8 @@ pub enum PhotoSource {
     Mapillary,
     /// Wikimedia Commons: photos of places, not along streets.
     Commons,
+    /// A file on this computer (`own`).
+    Own,
 }
 
 impl PhotoSource {
@@ -67,9 +73,42 @@ impl PhotoSource {
             Self::Panoramax => "Panoramax",
             Self::Mapillary => "Mapillary",
             Self::Commons => "Wikimedia Commons",
+            Self::Own => "GlobeCraft",
         }
     }
+
+    /// Its name in commands and links.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Panoramax => "panoramax",
+            Self::Mapillary => "mapillary",
+            Self::Commons => "commons",
+            Self::Own => "own",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        let code = code.to_ascii_lowercase();
+        [Self::Panoramax, Self::Mapillary, Self::Commons, Self::Own]
+            .into_iter()
+            .find(|source| source.code() == code)
+    }
 }
+
+/// How one looks at a photo, for a link to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Looking {
+    /// Degrees clockwise from north, when that is known.
+    pub bearing_deg: Option<f64>,
+    /// Degrees right of the photo's middle, and up from the horizon.
+    pub yaw_deg: f64,
+    pub pitch_deg: f64,
+    /// From top to bottom of the view, degrees.
+    pub field_deg: f64,
+}
+
+/// The widest and narrowest view of Panoramax's own viewer (degrees).
+const VIEWER_FIELD_DEG: (f64, f64) = (90.0, 30.0);
 
 /// Where one photo was taken.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,7 +126,38 @@ pub struct Photo {
 }
 
 impl Photo {
-    /// The photo on its service's own web page.
+    /// A photo of `source` known by its id alone, somewhere near a place.
+    pub fn named(source: PhotoSource, id: &str, (lat, lon): (f64, f64)) -> Option<Self> {
+        neighbour(source, id, (lat, lon))
+    }
+
+    /// Its page, looked at as `looking` (as the services' own web viewers write it).
+    pub fn page_looking(&self, looking: Looking) -> String {
+        let page = self.page();
+        if !self.panorama {
+            return page;
+        }
+        match self.source {
+            PhotoSource::Panoramax => {
+                let Some(bearing) = looking.bearing_deg else {
+                    return page;
+                };
+                let (wide, narrow) = VIEWER_FIELD_DEG;
+                let zoom = ((wide - looking.field_deg) / (wide - narrow)).clamp(0.0, 1.0);
+                let (bearing, pitch) = (bearing.rem_euclid(360.0), looking.pitch_deg);
+                format!("{page}&xyz={bearing:.1}/{pitch:.1}/{:.0}", zoom * 100.0)
+            }
+            PhotoSource::Mapillary => {
+                let across = (looking.yaw_deg / 360.0 + 0.5).rem_euclid(1.0);
+                let down = (0.5 - looking.pitch_deg / 180.0).clamp(0.0, 1.0);
+                format!("{page}&focus=photo&x={across:.4}&y={down:.4}")
+            }
+            PhotoSource::Commons | PhotoSource::Own => page,
+        }
+    }
+
+    /// The photo on its service's own web page; of one's own the page it was sent to, or
+    /// nothing.
     pub fn page(&self) -> String {
         match self.source {
             PhotoSource::Panoramax => {
@@ -95,6 +165,9 @@ impl Photo {
             }
             PhotoSource::Mapillary => format!("https://www.mapillary.com/app/?pKey={}", self.id),
             PhotoSource::Commons => format!("https://commons.wikimedia.org/?curid={}", self.id),
+            PhotoSource::Own => (own::get(&self.id))
+                .and_then(|photo| photo.sent)
+                .unwrap_or_default(),
         }
     }
 }
@@ -252,6 +325,11 @@ impl PhotoTiles {
             self.commons.error(),
             self.commons.loading(),
         )
+    }
+
+    /// The user's own photos.
+    pub fn own(&self) -> Option<Arc<PhotoSnapshot>> {
+        own::snapshot()
     }
 
     fn layers(&self) -> [&TiledLayer<PhotoTile>; 3] {
@@ -625,6 +703,9 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
     if !valid_id(&photo.id) {
         return Err(crate::Error::msg("not a photo id"));
     }
+    if photo.source == PhotoSource::Own {
+        return own_details(photo).await;
+    }
     let client = crate::http::client(crate::http::Policy::StreetPhotos)?;
     let json = |address: String| {
         let client = client.clone();
@@ -691,6 +772,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
             (found.previous, found.next) = tokio::join!(placed(previous), placed(next));
             found
         }
+        PhotoSource::Own => return own_details(photo).await,
         PhotoSource::Commons => {
             let found = json(commons::address(&photo.id)).await?;
             commons::details(&found, &photo)
@@ -709,6 +791,28 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
         previous: found.previous,
         next: found.next,
         near,
+    })
+}
+
+/// One of the user's own photos, from its file.
+async fn own_details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
+    let own = own::get(&photo.id).ok_or_else(|| crate::Error::msg("no such photo"))?;
+    let path = own.path.clone();
+    let picture = crate::cpu::run(crate::cpu::Service::Files, move || {
+        picture(&std::fs::read(path)?)
+    })
+    .await?;
+    let (previous, next) = own::neighbours(&photo);
+    Ok(PhotoDetails {
+        picture,
+        sharp: Some(Sharp::File { path: own.path }),
+        author: None,
+        licence: String::new(),
+        field_deg: None,
+        photo,
+        previous,
+        next,
+        near: Vec::new(),
     })
 }
 

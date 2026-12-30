@@ -4,6 +4,7 @@
 //! itself is drawn once, wherever tracks run along it. What leads through a park or along
 //! a beach has no road and keeps its own line. From higher up the tracks alone, one for
 //! each strip of the map.
+use super::filter::PhotoFilter;
 use super::{
     METRES_PER_DEGREE, STRAIGHT_MAX_M, STRAIGHT_WITHIN_M, straightened, straightened_within,
 };
@@ -54,6 +55,22 @@ pub struct CoverageLine {
     pub points: Vec<(f64, f64)>,
     /// With 360° photos.
     pub panorama: bool,
+    /// When the newest photo along it was taken (Unix milliseconds), and the newest 360°
+    /// one, as far as that is known.
+    pub newest_ms: Option<i64>,
+    pub newest_round_ms: Option<i64>,
+}
+
+impl CoverageLine {
+    /// A line of photos of one kind and day.
+    fn of(points: Vec<(f64, f64)>, panorama: bool, taken_ms: Option<i64>) -> Self {
+        Self {
+            points,
+            panorama,
+            newest_ms: taken_ms,
+            newest_round_ms: taken_ms.filter(|_| panorama),
+        }
+    }
 }
 
 type Lines = Vec<CoverageLine>;
@@ -93,6 +110,17 @@ static MAPILLARY: Spec<Lines> = spec(
     "https://tiles.mapillary.com/maps/vtp/mly1_public/2/{z}/{x}/{y}?access_token={key:mapillary}",
 );
 
+/// The day a track was taken: Panoramax's `date` (2023-09-15), Mapillary's `captured_at`
+/// (Unix milliseconds).
+fn taken_ms(layer: &mvt::Layer, feature: &mvt::Feature) -> Option<i64> {
+    if let Some(taken) = (layer.tag(feature, "captured_at")).and_then(mvt::Value::as_number) {
+        return Some(taken as i64);
+    }
+    let day = (layer.tag(feature, "date")).and_then(mvt::Value::as_text)?;
+    let day = day.get(..10)?.parse::<chrono::NaiveDate>().ok()?;
+    Some(day.and_hms_opt(12, 0, 0)?.and_utc().timestamp_millis())
+}
+
 /// The tracks of a tile: Panoramax's layer `sequences` (`type`), Mapillary's `sequence`
 /// (`is_pano`).
 fn decode(key: TileKey, bytes: &[u8]) -> Option<Lines> {
@@ -110,6 +138,7 @@ fn decode(key: TileKey, bytes: &[u8]) -> Option<Lines> {
                 || (layer.tag(feature, "is_pano"))
                     .and_then(mvt::Value::as_number)
                     .is_some_and(|round| round > 0.0);
+            let taken_ms = taken_ms(layer, feature);
             for part in &feature.parts {
                 let Some(rest) = left.checked_sub(part.len()) else {
                     return Some(once_each(key, lines));
@@ -119,10 +148,7 @@ fn decode(key: TileKey, bytes: &[u8]) -> Option<Lines> {
                     .map(|&(x, y)| key.point(x / extent, y / extent))
                     .collect();
                 if points.len() >= 2 {
-                    lines.push(CoverageLine {
-                        points: straightened(&points),
-                        panorama: round,
-                    });
+                    lines.push(CoverageLine::of(straightened(&points), round, taken_ms));
                 }
             }
         }
@@ -140,10 +166,12 @@ fn once_each(key: TileKey, lines: Lines) -> Lines {
     let plane = Plane::at(north);
     let cell_m =
         (plane.metres((north, east)).0 - plane.metres((north, west)).0) / CELLS_ACROSS_TILE;
-    let samples = lines
-        .iter()
-        .map(|line| (plane.samples(&line.points, cell_m / 2.0), line.panorama));
-    strips(&plane, samples.collect(), cell_m)
+    let tracks = lines.iter().map(|line| Track {
+        samples: plane.samples(&line.points, cell_m / 2.0),
+        panorama: line.panorama,
+        taken_ms: line.newest_ms,
+    });
+    strips(&plane, tracks.collect(), cell_m)
 }
 
 /// The earth flat around a place, in metres east and north.
@@ -268,47 +296,59 @@ impl Index {
     }
 }
 
-/// `lines` (their points, and whether they have 360° photos) without what runs within
-/// about `cell_m` of another: those with 360° photos first, then the longer ones.
-fn strips(plane: &Plane, mut lines: Vec<(Vec<Sample>, bool)>, cell_m: f64) -> Lines {
-    lines.sort_by_key(|(samples, panorama)| (!panorama, usize::MAX - samples.len()));
+/// One drive's or walk's line.
+struct Track {
+    samples: Vec<Sample>,
+    panorama: bool,
+    taken_ms: Option<i64>,
+}
+
+/// `tracks` without what runs within about `cell_m` of another: those with 360° photos
+/// first, then the longer ones. What stays knows the newest day of those left out.
+fn strips(plane: &Plane, mut tracks: Vec<Track>, cell_m: f64) -> Lines {
+    tracks.sort_by_key(|track| (!track.panorama, usize::MAX - track.samples.len()));
     // Coarse lines are straightened as coarsely: no more points than show.
     let within_m = (cell_m / 5.0).max(STRAIGHT_WITHIN_M);
     let longest_m = (cell_m * 8.0).max(STRAIGHT_MAX_M);
-    let mut taken: HashMap<Cell, Vec<(f64, f64)>> = HashMap::new();
-    let mut strips = Vec::new();
-    for (samples, panorama) in lines {
+    // Each point of a strip, and which strip it is of.
+    let mut taken: HashMap<Cell, Vec<((f64, f64), usize)>> = HashMap::new();
+    let mut strips: Lines = Vec::new();
+    for track in tracks {
+        let (panorama, taken_ms) = (track.panorama, track.taken_ms);
         let mut own = Vec::new();
         let mut piece: Vec<(f64, f64)> = Vec::new();
-        let mut end = |piece: &mut Vec<(f64, f64)>| {
+        let end = |piece: &mut Vec<(f64, f64)>, strips: &mut Lines| {
             if piece.len() >= 2 {
-                strips.push(CoverageLine {
-                    points: straightened_within(piece, within_m, longest_m),
-                    panorama,
-                });
+                let points = straightened_within(piece, within_m, longest_m);
+                strips.push(CoverageLine::of(points, panorama, taken_ms));
             }
             piece.clear();
         };
-        for sample in samples {
+        for sample in track.samples {
             let place = plane.place(sample.at);
             let there = cells_around(sample.at, cell_m)
                 .filter_map(|cell| taken.get(&cell))
                 .flatten()
-                .any(|at| (at.0 - sample.at.0).hypot(at.1 - sample.at.1) < 0.8 * cell_m);
-            if there {
+                .find(|(at, _)| (at.0 - sample.at.0).hypot(at.1 - sample.at.1) < 0.8 * cell_m);
+            if let Some(&(_, strip)) = there {
+                if let Some(strip) = strips.get_mut(strip) {
+                    strip.newest_ms = strip.newest_ms.max(taken_ms);
+                    let round_ms = taken_ms.filter(|_| panorama);
+                    strip.newest_round_ms = strip.newest_round_ms.max(round_ms);
+                }
                 // Up to the line that is there already.
                 if !piece.is_empty() {
                     piece.push(place);
                 }
-                end(&mut piece);
+                end(&mut piece, &mut strips);
             } else {
-                own.push(sample.at);
+                own.push((sample.at, strips.len()));
                 piece.push(place);
             }
         }
-        end(&mut piece);
-        for at in own {
-            taken.entry(cell(at, cell_m)).or_default().push(at);
+        end(&mut piece, &mut strips);
+        for (at, strip) in own {
+            taken.entry(cell(at, cell_m)).or_default().push((at, strip));
         }
     }
     strips
@@ -354,26 +394,28 @@ impl Network {
                 let points: Vec<(f64, f64)> = (samples[stretch].iter())
                     .map(|sample| plane.place(sample.at))
                     .collect();
-                lines.push(CoverageLine {
-                    points: straightened(&points),
-                    panorama,
-                });
+                lines.push(CoverageLine::of(straightened(&points), panorama, None));
             }
         }
         // What goes its own way.
         let mut own = Vec::new();
         for track in tracks {
+            let of = |samples| Track {
+                samples,
+                panorama: track.panorama,
+                taken_ms: track.newest_ms,
+            };
             let mut piece = Vec::new();
             for sample in plane.samples(&track.points, STEP_M) {
                 if on_road.beside(sample, OFF_ROAD_M, false).is_none() {
                     piece.push(sample);
                 } else if !piece.is_empty() {
-                    own.push((std::mem::take(&mut piece), track.panorama));
+                    own.push(of(std::mem::take(&mut piece)));
                 }
             }
-            own.push((piece, track.panorama));
+            own.push(of(piece));
         }
-        own.retain(|(piece, _)| piece.len() >= MIN_STRETCH_STEPS);
+        own.retain(|track| track.samples.len() >= MIN_STRETCH_STEPS);
         lines.extend(strips(&plane, own, OWN_WAY_CELL_M));
         let cells = (lines.iter())
             .flat_map(|line| plane.samples(&line.points, STEP_M))
@@ -468,13 +510,15 @@ fn nearest_name<'a>(roads: impl Iterator<Item = &'a Road>, place: (f64, f64)) ->
 struct Sources {
     tracks: Vec<TracksSnapshot>,
     roads: Option<RoadsSnapshot>,
+    filter: PhotoFilter,
 }
 
 impl Sources {
     fn network(&self) -> Network {
         let tracks = (self.tracks.iter())
             .flat_map(|snapshot| &snapshot.0.tiles)
-            .flat_map(|tile| tile.iter());
+            .flat_map(|tile| tile.iter())
+            .filter(|line| self.filter.takes_line(line));
         match &self.roads {
             Some(roads) => {
                 let roads = (roads.0.tiles.iter())
@@ -497,6 +541,7 @@ pub struct Coverage {
     panoramax: TiledLayer<Lines>,
     mapillary: TiledLayer<Lines>,
     roads: RoadTiles,
+    filter: PhotoFilter,
     /// What is being laid out, and what was.
     laying: Option<Sources>,
     laid: Arc<Mutex<Done>>,
@@ -509,6 +554,7 @@ impl Default for Coverage {
             panoramax: TiledLayer::with_spec(&PANORAMAX),
             mapillary: TiledLayer::with_spec(&MAPILLARY),
             roads: RoadTiles::default(),
+            filter: PhotoFilter::default(),
             laying: None,
             laid: Arc::default(),
             shown: None,
@@ -517,6 +563,11 @@ impl Default for Coverage {
 }
 
 impl Coverage {
+    /// Shows only the roads with photos `filter` wants.
+    pub fn set_filter(&mut self, filter: PhotoFilter) {
+        self.filter = filter;
+    }
+
     /// Loads the coverage around the view while `wanted`.
     pub fn update(
         &mut self,
@@ -545,6 +596,7 @@ impl Coverage {
                 .map(|snapshot| Held::of(&snapshot))
                 .collect(),
             roads: (self.roads.snapshot().filter(|_| near)).map(|roads| Held::of(&roads)),
+            filter: self.filter,
         };
         let new = self.shown.as_ref().is_none_or(|(made, _)| *made != from);
         if self.laying.is_some() || !new || from.tracks.is_empty() {
@@ -612,10 +664,7 @@ mod tests {
     }
 
     fn track(points: &[(f64, f64)], panorama: bool) -> CoverageLine {
-        CoverageLine {
-            points: line(points),
-            panorama,
-        }
+        CoverageLine::of(line(points), panorama, None)
     }
 
     fn metres(line: &CoverageLine) -> Vec<(f64, f64)> {

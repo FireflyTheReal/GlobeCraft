@@ -8,7 +8,7 @@ const MIN_STEP_M: f64 = 2.5;
 const MAX_STEP_M: f64 = 35.0;
 /// The next photo of the same drive is a way even this far on: a drive that takes one now
 /// and then has no nearer one (metres).
-const MAX_DRIVE_STEP_M: f64 = 250.0;
+pub(super) const MAX_DRIVE_STEP_M: f64 = 250.0;
 /// Photos this near are kept to choose from (metres).
 pub const AROUND_M: f64 = 60.0;
 /// Two ways are at least this far apart (degrees), and there are at most this many.
@@ -43,7 +43,7 @@ pub struct Way {
 }
 
 /// From `from` to `to`: metres east and north.
-fn offset(from: &Photo, to: &Photo) -> (f64, f64) {
+pub(super) fn offset(from: &Photo, to: &Photo) -> (f64, f64) {
     let east = (to.lon - from.lon + 180.0).rem_euclid(360.0) - 180.0;
     (
         east * from.lat.to_radians().cos() * METRES_PER_DEGREE,
@@ -76,7 +76,7 @@ pub fn apart(a: f64, b: f64) -> f64 {
 }
 
 /// How much worse than its distance says `to` is after `from` (metres).
-fn handicap(from: &Photo, to: &Photo) -> f64 {
+pub(super) fn handicap(from: &Photo, to: &Photo) -> f64 {
     if let (Some(here), Some(there)) = (from.taken_ms, to.taken_ms)
         && from.source == to.source
         && from.panorama == to.panorama
@@ -159,6 +159,55 @@ pub fn ways(from: &Photo, near: &[Photo], same_drive: &[&Photo]) -> Vec<Way> {
         }
     }
     ways
+}
+
+/// Driving along by itself goes on within this angle of the way so far (degrees); each
+/// degree aside counts as so many metres.
+const ONWARD_WITHIN_DEG: f64 = 80.0;
+const ASIDE_M_PER_DEG: f64 = 0.3;
+/// A step of a drive is best this long (metres).
+const DRIVE_STEP_M: f64 = 11.0;
+
+/// The photo a drive toward `bearing_deg` goes on to from `from`: straight on rather than
+/// aside, on the same drive rather than another, and none it has `been` at.
+pub fn onward(
+    from: &Photo,
+    near: &[Photo],
+    same_drive: &[&Photo],
+    bearing_deg: f64,
+    been: &[std::sync::Arc<str>],
+) -> Option<Way> {
+    (near.iter())
+        .chain(same_drive.iter().copied())
+        .filter(|photo| !been.contains(&photo.id))
+        .filter_map(|photo| {
+            let to = offset(from, photo);
+            let metres = to.0.hypot(to.1);
+            let neighbour = same_drive.iter().any(|next| next.id == photo.id);
+            let farthest = if neighbour {
+                MAX_DRIVE_STEP_M
+            } else {
+                MAX_STEP_M
+            };
+            let aside = apart(bearing(to), bearing_deg);
+            if !(MIN_STEP_M..=farthest).contains(&metres) || aside > ONWARD_WITHIN_DEG {
+                return None;
+            }
+            let extra = if neighbour {
+                SAME_DRIVE_M
+            } else {
+                handicap(from, photo)
+            };
+            let rating = (metres - DRIVE_STEP_M).abs() + aside * ASIDE_M_PER_DEG + extra;
+            let way = Way {
+                photo: photo.clone(),
+                bearing_deg: bearing(to),
+                metres,
+            };
+            Some((rating, way))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, way)| way)
 }
 
 /// The photo of `near` meant by the point `metres` away in the direction `bearing_deg`.
