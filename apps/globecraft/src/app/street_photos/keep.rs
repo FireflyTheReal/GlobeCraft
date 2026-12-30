@@ -419,8 +419,13 @@ mod tests {
         // The photo itself is untouched, and light letters stand in the strip.
         assert_eq!(saved.rgba[..picture.rgba.len()], picture.rgba);
         let strip = &saved.rgba[picture.rgba.len()..];
-        let light = strip.iter().step_by(4).filter(|&&red| red > 150).count();
-        assert!(light > 200, "{light} light pixels");
+        // So small most of a letter is its soft edge: what counts is that all of them are there.
+        let written = strip.iter().step_by(4).filter(|&&red| red > 60).count();
+        let brightest = strip.iter().step_by(4).max();
+        assert!(
+            written > 400 && brightest > Some(&200),
+            "{written} {brightest:?}"
+        );
         // A very long line of names still fits.
         assert!(with_credit(picture, &text.repeat(9), crate::app::fonts::OPEN_SANS).is_ok());
     }
