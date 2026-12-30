@@ -400,8 +400,8 @@ impl Globe {
     }
 
     /// The place on a road with photos nearest to the point (`x`, `y`), within `reach`
-    /// points of it.
-    pub fn street_at(&self, x: f32, y: f32, reach: f32) -> Option<(f64, f64)> {
+    /// points of it, and where it is on the screen.
+    pub fn street_at(&self, x: f32, y: f32, reach: f32) -> Option<((f64, f64), Pos2)> {
         let placer = self.placer()?;
         let at = Pos2::new(x, y);
         let on_screen = |&(lat, lon): &(f64, f64)| {
@@ -420,7 +420,7 @@ impl Globe {
             })
             .filter(|on| on.distance(at) <= reach)
             .min_by(|a, b| a.distance_sq(at).total_cmp(&b.distance_sq(at)))?;
-        placer.pick(nearest)
+        Some((placer.pick(nearest)?, nearest))
     }
 
     pub fn close_street(&mut self) {

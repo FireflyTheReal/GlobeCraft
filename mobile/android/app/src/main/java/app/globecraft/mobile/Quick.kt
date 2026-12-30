@@ -2,8 +2,9 @@ package app.globecraft.mobile
 
 
 /*
- * The quick buttons under the compass: up to four layers, views or tools, always there,
- * chosen in Settings or by holding one down (Julien, 25 Dec 2026).
+ * The quick buttons under the compass: up to five layers, views or tools, always there,
+ * chosen in Settings or by holding one down (Julien, 25 Dec 2026; these five first,
+ * 30 Dec 2026).
  */
 
 /** A quick button: outlined while off, filled while on; a view ([mode]) shows on a light disc. */
@@ -20,8 +21,12 @@ class Quick(
 class QuickIcon(val line: String, val fill: String = "")
 
 private const val NOTHING = "none"
-private const val QUICK_BUTTONS = 4
-private val FIRST_QUICK = listOf("look", "light", "relief", "mountains")
+private const val QUICK_BUTTONS = 5
+private val FIRST_QUICK = listOf("light", "relief", "mountains", "night", STREET_QUICK)
+/** Named anew when there were five: what was chosen of four does not hide the fifth. */
+private const val CHOSEN = "quick_buttons"
+/** While on, the figure to be dragged onto a road (StreetMan.kt). */
+internal const val STREET_QUICK = "street"
 
 private const val HILLS = "M2.500 19 9 7.500l3.800 6.300 2.700-4.300 6 9.500z"
 private const val CLOUD = "M7.500 18.500a4 4 0 0 1-.4-8 5.500 5.500 0 0 1 10.500-1 4.500 4.500 0 0 1-.6 9z"
@@ -49,6 +54,7 @@ internal fun MainActivity.quickChoices(): List<Quick> {
         Quick("look", getString(R.string.look_around), QuickIcon(Icons.LOOK), ui.looking, mode = true) { setLookAround(!ui.looking) },
         Quick("mountains", getString(R.string.mountains), QuickIcon(Icons.MOUNTAINS)) { mountains.begin() },
         Quick("night", getString(R.string.night_sky), QuickIcon(Icons.DIPPER)) { night.begin() },
+        Quick(STREET_QUICK, getString(R.string.street_view), QuickIcon(Icons.FIGURE), ui.streets, mode = true) { if (ui.streets) letGo() else chooseStreet() },
         layers("light", R.string.sun_and_night, QuickIcon("$DISC$RAYS", "M12 6.500a5.500 5.500 0 0 0 0 11z"), "sunlight", "night_lights"),
         layers("relief", R.string.relief, QuickIcon(HILLS, HILLS), "relief"),
         layers("clouds", R.string.clouds, QuickIcon(CLOUD, CLOUD), "clouds"),
@@ -64,17 +70,18 @@ internal fun MainActivity.quickChoices(): List<Quick> {
 }
 
 private fun MainActivity.quickIds() =
-    (prefs().getString("quick", null)?.split(',') ?: FIRST_QUICK).let { ids -> List(QUICK_BUTTONS) { ids.getOrNull(it) ?: NOTHING } }
+    (prefs().getString(CHOSEN, null)?.split(',') ?: FIRST_QUICK).let { ids -> List(QUICK_BUTTONS) { ids.getOrNull(it) ?: NOTHING } }
 
 /** The chosen ones, read anew as the layers change. */
 internal fun MainActivity.refreshQuick() {
     val all = (ui.away?.let(::quickThere) ?: quickChoices()).associateBy { it.id }
-    ui.quick = quickIds().map { all[it] }
+    val chosen = quickIds()
+    ui.quick = chosen.map { all[it] } + listOfNotNull(all[STREET_QUICK].takeIf { ui.streets && STREET_QUICK !in chosen })
 }
 
 internal const val QUICK_PAGE = "quick"
 
-/** The four places and what stands in each. */
+/** The places and what stands in each. */
 internal fun MainActivity.quickPage(): Page {
     val all = quickChoices().associateBy { it.id }
     val lines = quickIds().mapIndexed { place, id ->
@@ -95,7 +102,7 @@ internal fun MainActivity.quickPlace(place: Int, from: (() -> Page)? = null): Pa
         val other = ids.indexOf(id).takeIf { id != NOTHING && it >= 0 }
         other?.let { ids[it] = ids[place] }
         ids[place] = id
-        prefs().edit().putString("quick", ids.joinToString(",")).apply()
+        prefs().edit().putString(CHOSEN, ids.joinToString(",")).apply()
         refreshQuick()
         if (from == null) ui.rest() else open(from())
     }

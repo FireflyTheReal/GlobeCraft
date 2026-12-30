@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -169,6 +170,10 @@ class ChromeState {
     var panelTop by mutableFloatStateOf(Float.MAX_VALUE)
     /** The view looks where the phone points. */
     var looking by mutableStateOf(false)
+    /** A road is being chosen for street view. */
+    var streets by mutableStateOf(false)
+    /** Street view's figure while it is dragged. */
+    var man by mutableStateOf<StreetMan?>(null)
     /** The mountain view, while it is open over everything. */
     var mountains by mutableStateOf<MountainsState?>(null)
     /** The night sky, while it is open over everything. */
@@ -221,6 +226,10 @@ interface ChromeHost {
     fun northUp()
     /** A quick button held down: what may stand there. */
     fun chooseQuick(place: Int)
+    /** The blue road by a point of the screen (px): where on it the figure would stand. */
+    fun roadUnder(at: Offset): Offset?
+    /** The figure is let go there. */
+    fun dropMan(at: Offset)
     fun locate()
     fun letGo()
     fun markProfile(share: Float)
@@ -286,6 +295,7 @@ fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, 
                 trayMax,
             )
         }
+        ui.man?.let { HeldMan(it) }
         SidePane(ui, host, maxWidth, lying)
         // Back closes the last thing opened, and at last leaves another world.
         BackHandler(enabled = ui.away != null) { host.backToEarth() }
@@ -337,13 +347,14 @@ private fun SideButtons(ui: ChromeState, host: ChromeHost, lying: Boolean) {
     var top by remember { mutableFloatStateOf(0f) }
     val button = with(LocalDensity.current) { MAP_BUTTON.toPx() }
     val chosen = ui.quick.withIndex().filter { it.value != null }
-    // A tall card covers the place of the quick buttons: they make way.
-    val room = top + button * (if (lying) 1 else (if (ui.away == null) 2 else 1) + chosen.size) <= ui.panelTop
+    // A card covers the place of the last ones: as many show as fit, a view that is on first.
+    val fit = if (lying) (if (top + button <= ui.panelTop) chosen.size else 0) else ((ui.panelTop - top) / button).toInt() - (if (ui.away == null) 2 else 1)
+    val shown = chosen.sortedByDescending { it.value!!.mode && it.value!!.on }.take(fit.coerceAtLeast(0)).map { it.index }
     val buttons = @Composable {
         if (ui.away == null) MapButton(stringResource(R.string.locate), { host.locate() }) { MapIcon(Icons.LOCATE) }
         MapButton(stringResource(R.string.compass), { host.northUp() }) { MapCompass { ui.heading } }
-        for ((place, quick) in chosen) AnimatedVisibility(visible = room, enter = fadeIn(), exit = fadeOut()) {
-            QuickButton(quick!!) { host.chooseQuick(place) }
+        for ((place, quick) in chosen) AnimatedVisibility(visible = place in shown, enter = fadeIn(), exit = fadeOut()) {
+            if (quick!!.id == STREET_QUICK && quick.on) ManButton(quick, ui, host) else QuickButton(quick) { host.chooseQuick(place) }
         }
     }
     val space = Modifier.padding(end = 4.dp).keptClear(ui, "buttons").onGloballyPositioned { top = it.positionInRoot().y }

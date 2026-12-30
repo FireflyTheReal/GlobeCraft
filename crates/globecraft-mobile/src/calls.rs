@@ -468,8 +468,8 @@ impl Globe {
             }
             "street_at" => {
                 let at = |key: &str| number(&args, key).map(|value| value as f32);
-                let (lat, lon) = self.street_at(at("x")?, at("y")?, at("reach")?)?;
-                json!({ "lat": lat, "lon": lon })
+                let ((lat, lon), on) = self.street_at(at("x")?, at("y")?, at("reach")?)?;
+                json!({ "lat": lat, "lon": lon, "x": on.x, "y": on.y })
             }
             "street_go" => {
                 let at = |key: &str| number(&args, key).map(|value| value as f32);

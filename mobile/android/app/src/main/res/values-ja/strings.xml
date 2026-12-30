@@ -389,7 +389,7 @@
     </string-array>
     <string name="street_view">ストリートビュー</string>
     <string name="street_choose">青い道路をタップするとそこに立ちます</string>
-    <string name="street_about">青い道路には写真があります。濃い青は360°写真、薄い青は通常の写真です。写真のない場所では街のモデルの中を歩きます。</string>
+    <string name="street_about">青い道路には写真があります。濃い青は360°写真、薄い青は通常の写真です。コンパスの下の人形を道路までドラッグすることもできます。写真のない場所では街のモデルの中を歩きます。</string>
     <string name="street_plan">地図：青い道路をタップして移動</string>
     <string name="street_looking">写真を探しています…</string>
     <string name="street_none">この近くにストリート写真はありません。</string>

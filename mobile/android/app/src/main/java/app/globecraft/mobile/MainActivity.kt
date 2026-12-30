@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ComposeView
 import org.json.JSONArray
@@ -644,6 +645,17 @@ class MainActivity : ComponentActivity(), ChromeHost {
         open(quickPlace(place))
     }
 
+    override fun roadUnder(at: Offset): Offset? {
+        val dp = resources.displayMetrics.density
+        return blueRoad(at.x / dp, at.y / dp, MAN_REACH_DP)?.let { Offset(it.getDouble("x").toFloat() * dp, it.getDouble("y").toFloat() * dp) }
+    }
+
+    override fun dropMan(at: Offset) {
+        val dp = resources.displayMetrics.density
+        val place = blueRoad(at.x / dp, at.y / dp, MAN_REACH_DP) ?: globe.call("pick", "x" to at.x / dp, "y" to at.y / dp)?.let { JSONObject(it) } ?: return
+        standOnStreet(place.getDouble("lat"), place.getDouble("lon"))
+    }
+
     // --- Location and compass ------------------------------------------------------------------
 
     /** Brings the globe to where the phone is, and no more (Julien, 25 Dec 2026). */
@@ -823,6 +835,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
         const val POLL_MS = 400L
         /** Longer than the pause within a double tap. */
         const val LET_GO_MS = 350L
+        /** The dragged figure steps onto a blue road this near. */
+        const val MAN_REACH_DP = 32f
         const val KEPT_VIEW = "view"
         const val KEPT_PAGE = "page"
         const val FEED_REFRESH_MS = 3_000L

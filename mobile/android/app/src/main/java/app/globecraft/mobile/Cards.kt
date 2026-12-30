@@ -41,8 +41,7 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
     }
     // Choosing where to stand: a road with photos, else what is touched.
     if (marker == null || choosing && marker.words("photo") == null) {
-        val road = globe.call("street_at", "x" to x, "y" to y, "reach" to ROAD_REACH_DP)
-        val place = (road ?: if (choosing) globe.call("pick", "x" to x, "y" to y) else null)?.let { JSONObject(it) }
+        val place = blueRoad(x, y, ROAD_REACH_DP) ?: if (choosing) globe.call("pick", "x" to x, "y" to y)?.let { JSONObject(it) } else null
         if (place != null) return unlessTappedAgain { standOnStreet(place.getDouble("lat"), place.getDouble("lon")) }
         if (choosing) return
     }
@@ -158,8 +157,12 @@ internal fun MainActivity.chooseStreet(near: Pair<Double, Double>? = null) {
     wake()
 }
 
+/** The place on a blue road by a point of the screen (dp), and where it is on it. */
+internal fun MainActivity.blueRoad(x: Float, y: Float, reach: Float) =
+    globe.call("street_at", "x" to x, "y" to y, "reach" to reach)?.let { JSONObject(it) }
+
 /** Street view from there; from high up the map comes closer first. */
-private fun MainActivity.standOnStreet(lat: Double, lon: Double) {
+internal fun MainActivity.standOnStreet(lat: Double, lon: Double) {
     feel(HapticFeedbackConstants.CLOCK_TICK)
     if (ui.height > STAND_FROM_KM) goTo(lat, lon, CHOOSE_AT_KM) else street.begin(lat, lon)
 }
@@ -167,6 +170,9 @@ private fun MainActivity.standOnStreet(lat: Double, lon: Double) {
 /** The roads with photos, which come in bit by bit. */
 internal fun MainActivity.showStreets(on: Boolean) {
     globe.call("street_choose", "on" to on)
+    ui.streets = on
+    ui.man = null
+    refreshQuick()
     keepLiveMoving(layersNow())
     ui.credits = shortCredits()
     wake()
