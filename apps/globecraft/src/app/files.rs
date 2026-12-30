@@ -261,7 +261,12 @@ impl App {
                         path,
                     });
                 }
-                Ok(FileOutcome::KmlLoaded { path, placemarks }) => {
+                Ok(FileOutcome::KmlLoaded {
+                    path,
+                    placemarks,
+                    left_out,
+                }) => {
+                    self.tell_taken_over(&path, &placemarks, left_out);
                     self.places.kml_session.remember(path.clone());
                     self.saved.writer.kml_paths(&self.places.kml_session.paths);
                     self.status = self.lang.format(
@@ -512,7 +517,7 @@ impl App {
                     .lang
                     .format("add-data-added-status", &[("name", name.into())]);
             } else if let (Some(format), Some(location)) = (format, path.to_str()) {
-                // GeoJSON, GPX and CSV become a layer, as from Add Data → File.
+                // GeoJSON, GPX, CSV and Shapefiles become a layer, as from Add Data → File.
                 let name = path
                     .file_stem()
                     .and_then(|stem| stem.to_str())

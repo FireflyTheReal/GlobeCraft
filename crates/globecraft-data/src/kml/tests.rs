@@ -634,3 +634,32 @@ fn places_stay_on_their_world_and_their_data_are_told() {
     assert!(!text.contains("hint="), "{text}");
     assert!(marker(&back, Body::Mars).is_some() && marker(&back, Body::Earth).is_some());
 }
+
+#[test]
+fn what_a_file_holds_besides_its_places_is_told_by_name() {
+    let text = r#"<kml><Document><name>Mine</name>
+        <Placemark><name>Here</name><Point><coordinates>11,50</coordinates></Point></Placemark>
+        <Placemark><name>Church</name><Model><Location><longitude>11</longitude>
+            <latitude>50</latitude></Location><Link><href>church.dae</href></Link></Model></Placemark>
+        <Folder><name>Views</name>
+            <PhotoOverlay><name>The valley</name></PhotoOverlay>
+            <ScreenOverlay><name>Legend</name></ScreenOverlay>
+            <Placemark><name>A note</name><description>No place</description></Placemark>
+            <Placemark><name>Off the map</name><Point><coordinates>0,91</coordinates></Point></Placemark>
+        </Folder></Document></kml>"#;
+    let (places, left_out) = read_tree(text, Lang::En).unwrap();
+    assert_eq!(places.len(), 1);
+    let told: Vec<(Why, &str)> = (left_out.iter())
+        .map(|entry| (entry.why, entry.name.as_str()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (Why::Model, "Church"),
+            (Why::PhotoOverlay, "The valley"),
+            (Why::ScreenOverlay, "Legend"),
+            (Why::NoPlace, "A note"),
+            (Why::Broken, "Off the map"),
+        ]
+    );
+}

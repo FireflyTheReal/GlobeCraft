@@ -7,6 +7,7 @@ use globecraft_core::commands::PhotoCommand;
 use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
+use globecraft_data::buildings::BuildingTiles;
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::near::NearPick;
 use globecraft_data::street_photos::{
@@ -18,6 +19,8 @@ use std::sync::Arc;
 
 pub(super) mod figure;
 mod large;
+mod logo;
+use large::Taken;
 
 /// A marker's radius, and how far from it a click still picks it (points).
 const MARKER_RADIUS_POINTS: f32 = 4.5;
@@ -29,6 +32,7 @@ const PICKED_RING_POINTS: f32 = 8.0;
 /// Each service's colour.
 const PANORAMAX_COLOUR: Color32 = Color32::from_rgb(255, 170, 40);
 const MAPILLARY_COLOUR: Color32 = Color32::from_rgb(5, 203, 99);
+const COMMONS_COLOUR: Color32 = Color32::from_rgb(178, 112, 255);
 const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
 /// The lines photos were taken along, where a tile is too dense to hold them: width
 /// (points) and how much of the service's colour shows.
@@ -36,6 +40,9 @@ const PATH_WIDTH_POINTS: f32 = 2.0;
 const PATH_OPACITY: f32 = 0.6;
 /// Walking on in a direction takes an arrow within this angle of it (degrees).
 const WALK_ASIDE_DEG: f64 = 60.0;
+
+/// The buildings around a photo are read as for a view this high over it (km).
+const HOUSES_FROM_KM: f64 = 0.12;
 
 /// The photo tiles, the markers last drawn, and the picked photo.
 #[derive(Default)]
@@ -54,6 +61,9 @@ pub(super) struct StreetPhotoState {
     figure: Option<Pos2>,
     /// The photo nearest to a place is looked for.
     landing: Option<NearPick>,
+    /// The buildings around the photo looked around in, which going on to the next one
+    /// passes by; read whether or not the globe shows them.
+    houses: BuildingTiles,
 }
 
 /// The view, the tiles and the relief markers were placed for.
@@ -132,6 +142,7 @@ impl StreetPhotoState {
                 texture,
                 author: Some("Sample".into()),
                 licence: "CC0".into(),
+                field_deg: None,
                 sharp: None,
                 since: None,
                 previous: None,
@@ -155,6 +166,8 @@ struct Shown {
     since: Option<f64>,
     author: Option<String>,
     licence: String,
+    /// What a flat photo takes in along its longer side (degrees), when known.
+    field_deg: Option<f32>,
     /// The photos before and after it.
     previous: Option<Photo>,
     next: Option<Photo>,
@@ -167,7 +180,7 @@ impl StreetPhotoState {
         runtime: &globecraft_data::runtime::ServiceRuntime,
         ctx: &egui::Context,
         on_earth: bool,
-        enabled: bool,
+        (street, commons): (bool, bool),
         view: globecraft_data::ViewQuery,
     ) {
         let wake = {
@@ -178,13 +191,29 @@ impl StreetPhotoState {
         let held = on_earth && self.figure.is_some();
         self.tiles
             .update_coverage(runtime, held, view, wake.clone());
-        let enabled = on_earth && enabled || held;
-        self.tiles.update(runtime, enabled, view, wake);
-        self.current = if enabled {
+        let street = on_earth && street || held;
+        self.tiles.update(runtime, street, view, wake.clone());
+        let commons = on_earth && commons;
+        self.tiles
+            .update_commons(runtime, commons, view, wake.clone());
+        let around = (self.selected.as_ref())
+            .filter(|selected| on_earth && selected.large && selected.photo.panorama)
+            .map(|selected| globecraft_data::ViewQuery {
+                latitude: selected.photo.lat,
+                longitude: selected.photo.lon,
+                altitude_km: HOUSES_FROM_KM,
+                tilt_deg: 0.0,
+                heading_deg: 0.0,
+            });
+        self.houses
+            .update(runtime, around.is_some(), around.unwrap_or(view), wake);
+        self.current = if street {
             self.tiles.shared_snapshots()
         } else {
             Vec::new()
         };
+        self.current
+            .extend(self.tiles.commons().filter(|_| commons));
         let now = std::time::Instant::now();
         if self.current.iter().any(|snapshot| snapshot.fading(now)) {
             ctx.request_repaint();
@@ -196,6 +225,7 @@ fn colour(source: PhotoSource) -> Color32 {
     match source {
         PhotoSource::Panoramax => PANORAMAX_COLOUR,
         PhotoSource::Mapillary => MAPILLARY_COLOUR,
+        PhotoSource::Commons => COMMONS_COLOUR,
     }
 }
 
@@ -203,13 +233,16 @@ fn source_code(source: PhotoSource) -> &'static str {
     match source {
         PhotoSource::Panoramax => "panoramax",
         PhotoSource::Mapillary => "mapillary",
+        PhotoSource::Commons => "commons",
     }
 }
 
 impl App {
     /// Whether the photo markers show now.
     fn street_photos_shown(&self) -> bool {
-        (self.layer(MapLayer::StreetPhotos) || self.map_data.photos.figure.is_some())
+        (self.layer(MapLayer::StreetPhotos)
+            || self.layer(MapLayer::CommonsPhotos)
+            || self.map_data.photos.figure.is_some())
             && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
             && self.explorer.on_earth()
             && !self.flat_earth.open
@@ -338,6 +371,7 @@ impl App {
                 let source = match source.to_ascii_lowercase().as_str() {
                     "panoramax" => PhotoSource::Panoramax,
                     "mapillary" => PhotoSource::Mapillary,
+                    "commons" => PhotoSource::Commons,
                     _ => return Err("source: panoramax or mapillary".into()),
                 };
                 // Only a photo around the view: its place and time come from its tile.
@@ -513,6 +547,9 @@ impl App {
     /// the photo before it, looks the same way, and the camera goes along.
     pub(super) fn receive_photo(&mut self, ctx: &egui::Context) {
         let still = self.reduce_motion();
+        let houses = (self.map_data.photos.houses.shared_snapshot())
+            .map(|houses| houses.tiles.clone())
+            .unwrap_or_default();
         let Some(selected) = &mut self.map_data.photos.selected else {
             return;
         };
@@ -528,10 +565,21 @@ impl App {
             if let Ok(details) = &arrived {
                 if stepped {
                     let from = match &selected.shown {
-                        Some(Ok(shown)) => Some((&shown.texture, &selected.photo)),
+                        Some(Ok(shown)) => {
+                            let photo = &selected.photo;
+                            let (before, after) = (shown.previous.as_ref(), shown.next.as_ref());
+                            let facing_deg = walk::facing(photo, before, after);
+                            Some((&shown.texture, Taken { photo, facing_deg }))
+                        }
                         _ => None,
                     };
-                    selected.view.step(from, &details.photo, !still);
+                    let photo = &details.photo;
+                    let (before, after) = (details.previous.as_ref(), details.next.as_ref());
+                    let to = Taken {
+                        photo,
+                        facing_deg: walk::facing(photo, before, after),
+                    };
+                    selected.view.step(from, to, &houses, !still);
                     self.motion.fly = None;
                     (self.cam.lat, self.cam.lon) = (details.photo.lat, details.photo.lon);
                 }
@@ -560,6 +608,7 @@ impl App {
                         since: None,
                         author: details.author.clone(),
                         licence: details.licence.clone(),
+                        field_deg: details.field_deg,
                         previous: details.previous.clone(),
                         next: details.next.clone(),
                     })
@@ -602,6 +651,7 @@ impl App {
                             .sense(Sense::click()),
                     )
                     .on_hover_cursor(egui::CursorIcon::ZoomIn);
+                logo::paint(ui, picture.rect, &photo);
                 let label = if photo.panorama {
                     "photo-look-around"
                 } else {

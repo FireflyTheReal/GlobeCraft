@@ -37,6 +37,25 @@ impl Cam {
         model: EarthModel,
         ground_km: f64,
     ) -> bool {
+        self.look_around_within(
+            turn_deg,
+            raise_deg,
+            model,
+            ground_km,
+            MIN_CAMERA_ALTITUDE_KM,
+        )
+    }
+
+    /// [`Self::look_around`] for an eye that may stand nearer to what it looks at than the
+    /// globe is flown over: as near as `closest_km`.
+    pub(super) fn look_around_within(
+        &mut self,
+        turn_deg: f64,
+        raise_deg: f64,
+        model: EarthModel,
+        ground_km: f64,
+        closest_km: f64,
+    ) -> bool {
         if !turn_deg.is_finite() || !raise_deg.is_finite() {
             return false;
         }
@@ -48,7 +67,9 @@ impl Cam {
         let raised = looked_up + raise_deg;
         // Above the ground's view already, or come down only part of the way.
         if looked_up > 0.0 && raised >= 0.0 {
-            if turn_deg != 0.0 && !orbit.look_over_ground(turn_deg, 0.0, model, ground_km) {
+            if turn_deg != 0.0
+                && !orbit.look_over_ground(turn_deg, 0.0, model, ground_km, closest_km)
+            {
                 return false;
             }
             orbit.look_up = raised.min(orbit.max_look_up());
@@ -57,7 +78,7 @@ impl Cam {
         }
         // From the sky down onto the ground, or over the ground all along.
         let over_ground = if looked_up > 0.0 { raised } else { raise_deg };
-        if orbit.look_over_ground(turn_deg, over_ground, model, ground_km) {
+        if orbit.look_over_ground(turn_deg, over_ground, model, ground_km, closest_km) {
             *self = orbit;
             return true;
         }
@@ -67,13 +88,13 @@ impl Cam {
         // Raised past what the ground allows: as far as it does, the rest about the eye.
         let (mut low, mut high) = (0.0, over_ground);
         let mut best = orbit;
-        if !best.look_over_ground(turn_deg, 0.0, model, ground_km) {
+        if !best.look_over_ground(turn_deg, 0.0, model, ground_km, closest_km) {
             return false;
         }
         for _ in 0..RAISE_HALVINGS {
             let middle = 0.5 * (low + high);
             let mut tried = orbit;
-            if tried.look_over_ground(turn_deg, middle, model, ground_km) {
+            if tried.look_over_ground(turn_deg, middle, model, ground_km, closest_km) {
                 (low, best) = (middle, tried);
             } else {
                 high = middle;
@@ -86,13 +107,14 @@ impl Cam {
 
     /// [`Self::look_around`] for a view on the ground (`look_up` zero): false where
     /// the new line of sight misses the ground, leans past the steepest tilt there or
-    /// comes closer than the closest camera distance.
+    /// comes closer than `closest_km`.
     fn look_over_ground(
         &mut self,
         turn_deg: f64,
         raise_deg: f64,
         model: EarthModel,
         ground_km: f64,
+        closest_km: f64,
     ) -> bool {
         let basis = self.basis_over_ground(1.0, model, ground_km);
         let geometry = model.geometry();
@@ -152,7 +174,13 @@ impl Cam {
             tilt,
             look_up: 0.0,
         };
-        if alt < MIN_CAMERA_ALTITUDE_KM || tilt > next.max_tilt().min(MAX_TILT_DEG) {
+        // An eye that stands lower than one flies keeps its height by itself.
+        let steepest = if closest_km < MIN_CAMERA_ALTITUDE_KM {
+            MAX_TILT_DEG
+        } else {
+            next.max_tilt().min(MAX_TILT_DEG)
+        };
+        if alt < closest_km || tilt > steepest {
             return false;
         }
         *self = next;

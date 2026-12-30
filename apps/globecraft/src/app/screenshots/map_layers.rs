@@ -424,6 +424,104 @@ fn street_view_live() {
     save(&mut h, &dir, "62-street-view-oldest");
 }
 
+/// Walking among the houses (`67-walk-<n>`) at `PROBE_AT` (`lat,lon`), looking towards
+/// `PROBE_HEADING`: level, on ahead, a little down and up.
+#[test]
+#[ignore = "manual: loads tiles and buildings from the network"]
+fn walking_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let at = std::env::var("PROBE_AT").unwrap_or_else(|_| "48.5812,7.7503".into());
+    let (lat, lon) = at.split_once(',').expect("lat,lon");
+    let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+    let heading = std::env::var("PROBE_HEADING").map_or(0.0, |deg| deg.parse().expect("degrees"));
+    let wait = |h: &mut Harness<'_, App>, seconds: f32| {
+        for _ in 0..(seconds * 10.0) as usize {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            h.step();
+        }
+    };
+    let mut h = harness(ThemePreference::Dark);
+    (h.state_mut().settings).set_layer_visible(globecraft_core::layers::MapLayer::Terrain, true);
+    let start = json!({"lat": lat, "lon": lon, "heading_deg": heading});
+    println!("{:?}", h.state_mut().run("camera.walk", start));
+    wait(&mut h, 45.0);
+    save(&mut h, &dir, "67-walk-1");
+    for (n, step) in [
+        json!({"ahead_m": 30.0}),
+        json!({"turn_deg": 90.0}),
+        json!({"turn_deg": 90.0, "ahead_m": 20.0}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        println!("{:?}", h.state_mut().run("camera.walk", step));
+        wait(&mut h, 15.0);
+        println!("{:?} over {}", h.state().cam, h.state().motion.ground_km);
+        save(&mut h, &dir, &format!("67-walk-{}", n + 2));
+    }
+}
+
+/// The way from one photo to the next, frame by frame (`66-step-<n>`): 360° photos, or
+/// with `PROBE_FLAT` set flat ones, near `PROBE_AT` (`lat,lon`).
+#[test]
+#[ignore = "manual: loads street-level photos and buildings from the network"]
+fn street_view_steps_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let flat = std::env::var_os("PROBE_FLAT").is_some();
+    let at = std::env::var("PROBE_AT").unwrap_or_else(|_| "48.5812,7.7503".into());
+    let (lat, lon) = at.split_once(',').expect("lat,lon");
+    let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+    let wait = |h: &mut Harness<'_, App>, seconds: f32| {
+        for _ in 0..(seconds * 10.0) as usize {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            h.step();
+        }
+    };
+    let mut h = harness(ThemePreference::Dark);
+    let camera = json!({"lat": lat, "lon": lon, "altitude_km": 0.3});
+    h.state_mut().run("camera.set", camera).expect("camera.set");
+    (h.state_mut().settings)
+        .set_layer_visible(globecraft_core::layers::MapLayer::StreetPhotos, true);
+    wait(&mut h, 20.0);
+    let away = |photo: &globecraft_data::street_photos::Photo| {
+        globecraft_core::math::haversine_km((lat, lon), (photo.lat, photo.lon))
+    };
+    let nearest = (h.state().map_data.photos.current.iter())
+        .flat_map(|snapshot| &snapshot.tiles)
+        .flat_map(|tile| &tile.photos)
+        .filter(|photo| photo.panorama != flat)
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .cloned()
+        .expect("a photo around the view");
+    println!("{nearest:?}");
+    let picked = json!({"source": "panoramax", "id": &*nearest.id});
+    h.state_mut().run("photo.select", picked).expect("photo");
+    h.state_mut()
+        .run("photo.large", json!({"on": true}))
+        .expect("photo.large");
+    wait(&mut h, 10.0);
+    save(&mut h, &dir, "66-step-0");
+    let (_, _, heading) = h.state().photo_place().expect("a photo");
+    let ahead = json!({"bearing_deg": heading.unwrap_or(0.0)});
+    println!("{:?}", h.state_mut().run("photo.walk", ahead));
+    while h.state().map_data.photos.stepping() {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        h.step();
+    }
+    for frame in 1..=8 {
+        h.step();
+        save(&mut h, &dir, &format!("66-step-{frame}"));
+    }
+    wait(&mut h, 6.0);
+    save(&mut h, &dir, "66-step-there");
+}
+
 /// Photo markers in a low view along Strasbourg's streets: with the blocks on, those
 /// behind a house are left out (`64-photo-markers-<blocks>`).
 #[test]

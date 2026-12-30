@@ -446,7 +446,7 @@ pub(super) fn shortened(text: &str) -> String {
 }
 
 /// HTML as plain text on one line: tags dropped, the common entities read.
-pub(super) fn plain_text(html: &str) -> String {
+pub(crate) fn plain_text(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     let mut in_tag = false;
     let mut characters = html.chars().peekable();

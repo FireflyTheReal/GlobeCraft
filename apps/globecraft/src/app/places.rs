@@ -13,6 +13,8 @@ pub(super) struct PlacesState {
     pub(super) new_name: String,
     pub(super) kml_path: String,
     pub(super) kml_session: files::KmlSession,
+    /// The file being opened whose contents are told once it is read.
+    pub(super) tell_of: Option<std::path::PathBuf>,
     /// What reopening the session would bring back: the places as their files hold
     /// them (read, or saved). Differing from `items` means unsaved changes (E1).
     pub(super) saved: Places,
@@ -166,6 +168,7 @@ impl Default for PlacesState {
             new_name: String::new(),
             kml_path: "placemarks.kml".into(),
             kml_session: files::KmlSession::default(),
+            tell_of: None,
             saved: Places::default(),
             pending_saves: Default::default(),
             quit: QuitAsk::Idle,

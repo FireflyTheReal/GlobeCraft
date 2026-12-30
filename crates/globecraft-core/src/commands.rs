@@ -226,6 +226,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"turn_deg":{"type":"number","description":"Degrees to turn the view to the right (negative: left), about the camera. Without either angle the command switches look-around dragging on or off"},"raise_deg":{"type":"number","description":"Degrees to raise the view (negative: lower it), about the camera: past the horizon toward the sky"}}}"#
     ),
     command!(
+        "camera.walk",
+        "camera-walk",
+        "walk",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number","description":"Where to start (with lon); omit for the view's middle, or to go on from where one walks"},"lon":{"type":"number"},"heading_deg":{"type":"number","description":"Which way to look, clockwise from north"},"ahead_m":{"type":"number","description":"Metres to walk ahead (negative: back), at most 80; houses stop"},"right_m":{"type":"number","description":"Metres to walk to the right (negative: left)"},"turn_deg":{"type":"number","description":"Degrees to turn to the right before walking"},"on":{"type":"boolean","description":"false leaves. Without any parameter the command starts, and while one walks leaves"}}}"#
+    ),
+    command!(
         "camera.follow",
         "camera-follow",
         "fly",
@@ -300,6 +308,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name; omit for the selected place"}}}"#
     ),
     command!("places.open", "places-open", "open", File, Files, NO_PARAMS),
+    command!(
+        "places.googleEarth",
+        "places-google-earth",
+        "open",
+        File,
+        Files,
+        NO_PARAMS
+    ),
     command!("places.save", "places-save", "save", File, Files, NO_PARAMS),
     command!(
         "places.saveAs",
@@ -705,7 +721,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         Network,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","light_pollution","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","light_pollution","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv","shapefile"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
     ),
     command!(
         "data.source",
@@ -843,7 +859,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "eye",
         Map,
         View,
-        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","point_clouds","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","cyclones","lightning","air_quality","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
+        r#"{"type":"object","properties":{"layer":{"type":"string","enum":["country_borders","state_borders","place_labels","municipal_borders","coastlines","terrain","point_clouds","grid","grid_labels","time_zones","atmosphere","sunlight","stars","milky_way","radar","clouds","aurora","cyclones","lightning","air_quality","flights","vessels","satellites","webcams","roads","buildings","traffic","night_lights","railways","ferries","airports","points_of_interest","peaks","waters","sea_names","parks","street_photos","commons_photos","wind","temperature","pressure","precipitation"]},"visible":{"type":"boolean","description":"Omit to toggle"}},"required":["layer"]}"#
     ),
     command!(
         "layer.windHeight",
@@ -1305,7 +1321,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "camera",
         Map,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary","commons"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
     command!(
         "photo.near",

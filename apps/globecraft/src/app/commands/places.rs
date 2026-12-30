@@ -107,6 +107,7 @@ impl App {
                 }
                 json!({"removed": name})
             }
+            PlacesCommand::GoogleEarth => self.take_over_google_earth()?,
             PlacesCommand::Open => {
                 self.pick_kml_open();
                 json!({})

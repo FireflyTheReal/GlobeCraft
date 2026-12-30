@@ -836,6 +836,51 @@ fn looking_around_turns_the_view_about_the_eye() {
     assert_eq!(mode["look_mode"], false);
 }
 
+/// `camera.walk` puts the eye a person's height over the ground among the buildings,
+/// walks and turns it there, and leaves it to whatever else takes the camera. No rendering.
+#[test]
+fn walking_keeps_the_eye_over_the_street_until_something_else_takes_it() {
+    use globecraft_core::layers::MapLayer;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1000.0, 760.0))
+        .build_eframe(|cc| App::new(cc, Settings::default(), Arc::new(RestartRequest::default())));
+    let app = h.state_mut();
+    app.settings.set_layer_visible(MapLayer::Buildings, false);
+    app.settings.set_layer_visible(MapLayer::Terrain, false);
+    let start = json!({"lat": 48.0, "lon": 11.0, "heading_deg": 90.0});
+    app.run("camera.walk", start).expect("walk");
+    let height_m = |app: &App| app.eye_height_km() * 1000.0;
+    assert!((height_m(app) - 1.7).abs() < 0.05, "{} m", height_m(app));
+    assert!(app.layer(MapLayer::Buildings));
+    app.run("camera.walk", json!({"ahead_m": 20.0}))
+        .expect("on");
+    h.run_steps(40);
+    let app = h.state_mut();
+    let on = app
+        .run("camera.walk", json!({"turn_deg": 90.0}))
+        .expect("turn");
+    let east_m = (on["lon"].as_f64().unwrap() - 11.0)
+        * globecraft_core::METERS_PER_DEGREE
+        * 48.0_f64.to_radians().cos();
+    assert!((east_m - 20.0).abs() < 0.1, "{east_m} m");
+    assert_eq!(on["heading_deg"], 180.0);
+    assert!((height_m(app) - 1.7).abs() < 0.05, "{} m", height_m(app));
+    app.run(
+        "camera.set",
+        json!({"lat": 40.0, "lon": -74.0, "altitude_km": 10.0}),
+    )
+    .expect("camera");
+    h.run_steps(2);
+    assert!(!h.state().walks() && !h.state().layer(MapLayer::Buildings));
+    // Escape leaves, back up over the place.
+    let app = h.state_mut();
+    app.run("camera.walk", json!({})).expect("walk");
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().walks());
+}
+
 /// The status bar's camera altitude is the camera's height above sea level, and
 /// entering one puts the camera there along its line of sight. No rendering.
 #[test]

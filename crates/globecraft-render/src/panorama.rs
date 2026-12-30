@@ -7,6 +7,7 @@ use glam::DVec3;
 use globecraft_data::street_photos::{Grid, Piece};
 
 pub mod ground;
+pub mod step;
 
 /// The narrowest and widest views (degrees, from top to bottom of the view).
 pub const MIN_FIELD_DEG: f64 = 25.0;
@@ -153,6 +154,23 @@ pub fn part(grid: Grid, (column, row): Piece) -> Rect {
 /// in `rect`: corners (screen point, place in the part) and triangles over them. Only
 /// cells in front of the camera and in view are kept.
 pub fn mesh(look: Look, rect: Rect, part: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u32>) {
+    let (corners, triangles) = mesh_from(look, rect, part, None);
+    let corners = corners.into_iter().map(|(at, uv, _)| (at, uv)).collect();
+    (corners, triangles)
+}
+
+/// A corner of a picture's mesh: its screen point, its place in the picture's part, and how
+/// much of the picture shows there (0 to 1).
+pub type Corner = (Pos2, [f32; 2], f32);
+
+/// As [`mesh`], seen from beside the place the photo was taken at (`moved`), on the way to
+/// or from another photo.
+pub fn mesh_from(
+    look: Look,
+    rect: Rect,
+    part: Rect,
+    moved: Option<step::Moved<'_>>,
+) -> (Vec<Corner>, Vec<u32>) {
     let (right, up, forward) = look.axes();
     let focal = look.focal(rect);
     let centre = rect.center();
@@ -167,6 +185,7 @@ pub fn mesh(look: Look, rect: Rect, part: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u
             let across = column as f64 / columns as f64;
             let u = f64::from(part.min.x) + across * f64::from(part.width());
             let toward = direction(u, v);
+            let (toward, shows) = moved.map_or((toward, 1.0), |moved| moved.seen(toward));
             let depth = toward.dot(forward);
             ahead.push(depth >= MIN_FORWARD);
             let scale = focal / depth.max(MIN_FORWARD);
@@ -176,6 +195,7 @@ pub fn mesh(look: Look, rect: Rect, part: Rect) -> (Vec<(Pos2, [f32; 2])>, Vec<u
                     centre.y - (toward.dot(up) * scale) as f32,
                 ),
                 [across as f32, down as f32],
+                shows,
             ));
         }
     }

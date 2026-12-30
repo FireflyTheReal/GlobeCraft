@@ -79,6 +79,9 @@ cargo run --release
 
 On Linux you may first need `sudo apt install build-essential pkg-config libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev`.
 
+Coming from Google Earth Pro? [Where everything is](docs/FROM_GOOGLE_EARTH_PRO.md), and how to bring
+your places.
+
 Developers: start with [the architecture](docs/ARCHITECTURE.md),
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 The [network policy](docs/NETWORK_POLICY.md) lists every built-in host, cadence and

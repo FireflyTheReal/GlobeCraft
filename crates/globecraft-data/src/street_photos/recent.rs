@@ -106,6 +106,7 @@ mod tests {
                 sharp: None,
                 author: None,
                 licence: String::new(),
+                field_deg: None,
                 photo: photo(&index.to_string()),
                 previous: None,
                 next: None,

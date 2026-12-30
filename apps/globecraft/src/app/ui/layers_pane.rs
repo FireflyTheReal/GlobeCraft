@@ -961,6 +961,17 @@ impl App {
                 credit(ui, "Panoramax", "https://panoramax.fr/");
                 credit(ui, "Mapillary", "https://www.mapillary.com/");
             }
+            MapLayer::CommonsPhotos => {
+                let status = (self.map_data.photos.tiles).commons_status(self.cam.alt);
+                if let Some(status) = self.tiled_status(
+                    status,
+                    "street-photos-zoom-help",
+                    Some("commons-photos-help"),
+                ) {
+                    note(ui, t, &status);
+                }
+                credit(ui, "Wikimedia Commons", "https://commons.wikimedia.org/");
+            }
             MapLayer::Traffic => {
                 ui.horizontal(|ui| {
                     ui.add_space(INDENT + 46.0);

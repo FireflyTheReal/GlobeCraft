@@ -1,11 +1,14 @@
 //! Walking from photo to photo: which ones lie around the one shown, one for each
 //! direction, and which is meant by a point on the street.
-use super::{METRES_PER_DEGREE, Photo};
+use super::{METRES_PER_DEGREE, Photo, PhotoSource};
 
 /// Photos nearer than this stand on the same spot (metres), and farther than this
 /// are not a step away.
 const MIN_STEP_M: f64 = 2.5;
 const MAX_STEP_M: f64 = 35.0;
+/// The next photo of the same drive is a way even this far on: a drive that takes one now
+/// and then has no nearer one (metres).
+const MAX_DRIVE_STEP_M: f64 = 250.0;
 /// Photos this near are kept to choose from (metres).
 pub const AROUND_M: f64 = 60.0;
 /// Two ways are at least this far apart (degrees), and there are at most this many.
@@ -52,6 +55,21 @@ fn bearing((east, north): (f64, f64)) -> f64 {
     east.atan2(north).to_degrees().rem_euclid(360.0)
 }
 
+/// Which way the camera of `photo` looked: as its service says, else along the drive or
+/// walk between the photos before and after it, as cameras mostly do.
+pub fn facing(photo: &Photo, previous: Option<&Photo>, next: Option<&Photo>) -> Option<f64> {
+    if let Some(heading) = photo.heading_deg {
+        return Some(heading.into());
+    }
+    let along = |from: &Photo, to: &Photo| {
+        let way = offset(from, to);
+        // Some services name a neighbour without its place.
+        (way.0.hypot(way.1) >= 1.0).then(|| bearing(way))
+    };
+    next.and_then(|next| along(photo, next))
+        .or_else(|| previous.and_then(|previous| along(previous, photo)))
+}
+
 /// How far apart two bearings are (0 to 180 degrees).
 pub fn apart(a: f64, b: f64) -> f64 {
     ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
@@ -80,12 +98,14 @@ fn handicap(from: &Photo, to: &Photo) -> f64 {
     metres
 }
 
-/// Those of `photos` near enough to `from` to walk to.
+/// Those of `photos` near enough to `from` to walk to. Commons' are of places, some of
+/// them indoors: nobody walks from one to the next.
 pub fn around<'a>(from: &Photo, photos: impl Iterator<Item = &'a Photo>) -> Vec<Photo> {
     photos
         .filter(|photo| {
             let (east, north) = offset(from, photo);
-            east.hypot(north) <= AROUND_M && photo.id != from.id
+            let walked = |photo: &Photo| photo.source != PhotoSource::Commons;
+            east.hypot(north) <= AROUND_M && photo.id != from.id && walked(photo) && walked(from)
         })
         .cloned()
         .collect()
@@ -100,10 +120,15 @@ pub fn ways(from: &Photo, near: &[Photo], same_drive: &[&Photo]) -> Vec<Way> {
         .filter_map(|photo| {
             let to = offset(from, photo);
             let metres = to.0.hypot(to.1);
-            if !(MIN_STEP_M..=MAX_STEP_M).contains(&metres) {
+            let neighbour = same_drive.iter().any(|next| next.id == photo.id);
+            let farthest = if neighbour {
+                MAX_DRIVE_STEP_M
+            } else {
+                MAX_STEP_M
+            };
+            if !(MIN_STEP_M..=farthest).contains(&metres) {
                 return None;
             }
-            let neighbour = same_drive.iter().any(|next| next.id == photo.id);
             // A neighbour known by its place alone has no more to rate.
             let short = (GOOD_STEP_M - metres).max(0.0);
             let stride = metres + 3.0 * short;
@@ -216,6 +241,9 @@ mod tests {
         assert_eq!(ids(&ways(&here, &near, &[])), ["round"]);
         let next = photo("next", 1.0, 14.0);
         assert_eq!(ids(&ways(&here, &near, &[&next])), ["next"]);
+        // A drive that takes a photo every 50 m has a way on, too.
+        let far = photo("far", 0.0, -50.0);
+        assert_eq!(ids(&ways(&here, &[], &[&far])), ["far"]);
     }
 
     #[test]
@@ -233,6 +261,18 @@ mod tests {
         assert_eq!(meant(-5.0, 6.0).as_deref(), Some("ten"));
         assert_eq!(meant(80.0, 12.0).as_deref(), Some("east"));
         assert_eq!(meant(200.0, 12.0), None);
+    }
+
+    #[test]
+    fn a_photo_without_a_heading_looks_along_its_drive() {
+        let mut here = photo("here", 0.0, 0.0);
+        let (before, after) = (photo("before", -10.0, 0.0), photo("after", 0.0, 10.0));
+        assert_eq!(facing(&here, Some(&before), Some(&after)), Some(0.0));
+        here.heading_deg = None;
+        let looks = |previous, next| facing(&here, previous, next);
+        assert!(looks(None, Some(&after)).unwrap() < 0.1);
+        assert!((looks(Some(&before), None).unwrap() - 90.0).abs() < 0.1);
+        assert_eq!(looks(Some(&here), None), None);
     }
 
     #[test]

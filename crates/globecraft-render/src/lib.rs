@@ -1303,6 +1303,7 @@ pub mod space_paint;
 pub mod space_view;
 pub mod still;
 pub mod street_photos;
+pub mod stroll;
 pub mod surface_weather;
 pub mod symbols;
 pub mod view;

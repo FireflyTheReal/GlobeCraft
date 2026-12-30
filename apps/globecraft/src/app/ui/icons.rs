@@ -1548,6 +1548,15 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.arc(12.0, 6.0, 10.0, 30.0, 150.0, 1.5, ink);
             p.circle(12.0, 12.0, 3.0, Some(accent), None);
         }
+        // Someone walking: head, body, a leg and an arm each way.
+        "walk" => {
+            p.circle(13.0, 4.2, 2.3, Some(accent), None);
+            p.line(&[(12.6, 8.2), (11.4, 14.0)], 2.6, ink);
+            p.line(&[(11.4, 14.0), (14.6, 17.0), (15.6, 21.5)], 1.9, ink);
+            p.line(&[(11.4, 14.0), (9.6, 18.0), (6.6, 21.3)], 1.9, ink);
+            p.line(&[(12.6, 8.4), (15.4, 11.4), (18.2, 12.4)], 1.6, ink);
+            p.line(&[(12.2, 8.4), (8.6, 10.2), (7.4, 13.4)], 1.6, ink);
+        }
         "close" => {
             p.line(&[(6.0, 6.0), (18.0, 18.0)], 1.8, ink);
             p.line(&[(18.0, 6.0), (6.0, 18.0)], 1.8, ink);

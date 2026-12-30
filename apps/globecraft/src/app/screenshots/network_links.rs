@@ -164,3 +164,66 @@ fn network_links_load_and_refresh() {
     // Asked once per view the camera rested at, not on every frame of the move.
     assert!(asked.len() <= 3, "{asked:?}");
 }
+
+/// Google Earth's places are opened as a copy, and what is not read is told by name
+/// (`65-taken-over`).
+#[test]
+fn places_of_google_earth_are_taken_over_as_a_copy() {
+    let folder = std::env::temp_dir().join(format!("gc-taken-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let from = folder.join("myplaces.kml");
+    let entry =
+        |name: &str, inside: &str| format!("<Placemark><name>{name}</name>{inside}</Placemark>");
+    let text = format!(
+        "<kml><Document><name>My Places</name>{}{}{}{}<ScreenOverlay><name>Compass rose</name></ScreenOverlay></Document></kml>",
+        entry(
+            "Jena",
+            "<Point><coordinates>11.586,50.927</coordinates></Point>"
+        ),
+        entry(
+            "Weimar",
+            "<Point><coordinates>11.329,50.979</coordinates></Point>"
+        ),
+        entry(
+            "Way to Weimar",
+            "<LineString><coordinates>11.586,50.927 11.329,50.979</coordinates></LineString>"
+        ),
+        entry(
+            "Town church",
+            "<Model><Link><href>church.dae</href></Link></Model>"
+        ),
+    );
+    std::fs::write(&from, &text).expect("a file");
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.settings.kml_dir = folder.join("Documents").to_string_lossy().into_owned();
+    app.take_over(&from).expect("taken over");
+    for _ in 0..200 {
+        if h.state().windows.taken_over.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    let app = h.state();
+    assert!(app.windows.taken_over.is_some());
+    assert_eq!(
+        (
+            app.places.items.len(),
+            app.places.items.paths(false).count()
+        ),
+        (2, 1)
+    );
+    // Saving goes to the copy, never into Google Earth's own file.
+    assert!(
+        app.places
+            .kml_path
+            .ends_with("My Places from Google Earth.kml")
+    );
+    settle(&mut h, 0.5);
+    if let Ok(dir) = std::env::var("GLOBECRAFT_SHOTS") {
+        save(&mut h, std::path::Path::new(&dir), "65-taken-over");
+    }
+    assert_eq!(std::fs::read_to_string(&from).expect("still there"), text);
+    std::fs::remove_dir_all(folder).expect("removed");
+}

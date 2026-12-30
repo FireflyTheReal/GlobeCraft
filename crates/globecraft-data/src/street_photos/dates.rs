@@ -84,6 +84,8 @@ async fn look(photo: &Photo) -> Result<Vec<Photo>, crate::Error> {
                 MAX_PHOTOS,
             )
         }
+        // Photos of places are not taken again from the same spot.
+        PhotoSource::Commons => return Ok(vec![photo.clone()]),
     };
     let address = crate::keys::fill(&address)?;
     let bytes = crate::http::body(client.get(&address), MAX_BYTES)
@@ -93,6 +95,7 @@ async fn look(photo: &Photo) -> Result<Vec<Photo>, crate::Error> {
     let photos = match photo.source {
         PhotoSource::Panoramax => panoramax(&answer),
         PhotoSource::Mapillary => mapillary(&answer),
+        PhotoSource::Commons => Vec::new(),
     };
     Ok(one_a_day(photo, photos))
 }

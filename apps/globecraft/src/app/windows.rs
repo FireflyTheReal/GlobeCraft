@@ -19,6 +19,8 @@ pub(super) struct WindowsState {
     pub(super) add_data: Option<ui::add_data::AddDataDialog>,
     /// The window that asks for a service's key, while open.
     pub(super) key: Option<ui::key_window::KeyAsk>,
+    /// What came with a KML file, while told.
+    pub(super) taken_over: Option<ui::taken_over::TakenOver>,
     /// The Offline Regions window, while open.
     pub(super) offline: Option<ui::offline::OfflineDialog>,
 }
@@ -35,6 +37,7 @@ impl WindowsState {
             altitude_editor: None,
             add_data: None,
             key: None,
+            taken_over: None,
             offline: None,
         }
     }

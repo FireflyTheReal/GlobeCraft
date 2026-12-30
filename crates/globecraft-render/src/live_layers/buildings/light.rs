@@ -1,6 +1,9 @@
 //! How a face is coloured and lit: the imagery's tones and the sun.
 use super::*;
 
+/// What the ground gives back of the sky's light to a face over it.
+const FROM_THE_GROUND: f32 = 0.35;
+
 /// Whether a ring of (latitude, longitude) runs anticlockwise seen from above.
 pub(in crate::live_layers) fn anticlockwise(ring: &[(f64, f64)]) -> bool {
     let mut sum = 0.0;
@@ -80,7 +83,9 @@ impl Light {
         match self.sun {
             Some((daylight, tint)) => {
                 // A wall sees half the sky; the sky's light is mostly from above.
-                let sky = (0.5 + 0.5 * normal.dot(up)) as f32;
+                // What looks down (a tree's crown over one who walks) has the ground's
+                // back: black, it was a hole in the sky.
+                let sky = ((0.5 + 0.5 * normal.dot(up)) as f32).max(FROM_THE_GROUND);
                 daylight
                     .light(tint, cosine as f32, seen, sky)
                     .truncate()

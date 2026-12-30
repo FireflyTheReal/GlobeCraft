@@ -44,7 +44,9 @@ fn jobs_preserve_order_snapshot_inputs_and_wake_after_success_and_failure() {
             .result,
         Ok(FileOutcome::KmlSaved { .. })
     ));
-    let FileOutcome::KmlLoaded { path, placemarks } = results
+    let FileOutcome::KmlLoaded {
+        path, placemarks, ..
+    } = results
         .recv_timeout(Duration::from_secs(10))
         .unwrap()
         .result

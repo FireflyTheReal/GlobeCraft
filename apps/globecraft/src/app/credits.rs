@@ -177,6 +177,12 @@ impl App {
         {
             credits.push(lg.text("street-photos-credit").to_owned());
         }
+        if earth
+            && self.layer(MapLayer::CommonsPhotos)
+            && self.map_data.photos.tiles.commons().is_some()
+        {
+            credits.push(lg.text("commons-photos-credit").to_owned());
+        }
         if earth && self.layer(MapLayer::SeaNames) && self.live.marine_names.names().is_some() {
             credits.push(lg.text("sea-names-credit").to_owned());
         }

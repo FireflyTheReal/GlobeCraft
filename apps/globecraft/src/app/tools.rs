@@ -204,6 +204,7 @@ pub(in crate::app) const EXTRAS: &[(&str, &str)] = &[
     ("explore.navigate", "camera.zoomOut"),
     ("explore.navigate", "camera.autoRotate"),
     ("explore.navigate", "camera.lookAround"),
+    ("explore.navigate", "camera.walk"),
     ("explore.navigate", "camera.follow"),
     ("explore.navigate", "ui.explorer"),
     ("explore.places", "places.addPath"),

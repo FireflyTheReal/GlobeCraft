@@ -6,8 +6,8 @@ use crate::app::App;
 use crate::app::here::Card;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use globecraft_core::layers::MapLayer;
-use globecraft_data::street_photos::Photo;
 use globecraft_data::street_photos::near::{self, NearPick};
+use globecraft_data::street_photos::{Photo, PhotoSource};
 use serde_json::{Value, json};
 
 /// The figure's button (points).
@@ -153,7 +153,12 @@ impl App {
 
     /// The photo whose marker the figure snaps to at `at`, and where that is on screen.
     fn photo_under(&self, at: Pos2) -> Option<(Pos2, Photo)> {
-        let markers = &self.map_data.photos.markers;
+        // One stands in the street, not in a photo of a place.
+        let markers: Vec<_> = (self.map_data.photos.markers.iter())
+            .filter(|marker| marker.photo.source != PhotoSource::Commons)
+            .cloned()
+            .collect();
+        let markers = &markers;
         let round: Vec<_> = (markers.iter())
             .filter(|marker| marker.photo.panorama)
             .cloned()
@@ -172,7 +177,7 @@ impl App {
             return Err("street-level photos show on the Earth, online".into());
         }
         let here = Photo {
-            source: globecraft_data::street_photos::PhotoSource::Panoramax,
+            source: PhotoSource::Panoramax,
             id: "".into(),
             lat,
             lon,
@@ -201,13 +206,22 @@ impl App {
         let Some(found) = (self.map_data.photos.landing.as_ref()).and_then(NearPick::take) else {
             return;
         };
-        self.map_data.photos.landing = None;
+        let place = (self.map_data.photos.landing.take())
+            .map(|landing| landing.place())
+            .unwrap_or((self.cam.lat, self.cam.lon));
         match found {
             Ok(Some(photo)) => {
                 self.status.clear();
                 self.land_on(photo);
             }
-            Ok(None) => self.status = self.lang.text("street-none-near").into(),
+            // Nobody took a photo there: the model of the streets is what there is.
+            Ok(None) => {
+                let heading = self.cam.heading;
+                self.status = match self.start_walk(place, heading) {
+                    Ok(()) => self.lang.text("walk-status").into(),
+                    Err(error) => error,
+                };
+            }
             Err(error) => {
                 self.status = self
                     .lang

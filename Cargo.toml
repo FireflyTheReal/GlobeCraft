@@ -67,6 +67,10 @@ kml = { version = "0.14.0", default-features = false }
 # Reads KMZ imports (bounded) and writes KMZ exports; kml decodes the extracted text.
 # The version self_update uses, so one zip is built.
 zip = { version = "9.7.0", default-features = false, features = ["deflate"] }
+# Shapefiles (their shapes and DBF tables) and the national grids they come in; approved by
+# Julien, 2026-12-29.
+shapefile = { version = "0.9.0", default-features = false }
+proj4rs = { version = "0.3.1", default-features = false }
 rayon = "1.12.0"
 rstar = "0.13.0"
 geo-index = "0.4.0"

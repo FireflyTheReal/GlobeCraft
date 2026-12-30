@@ -11,6 +11,8 @@ use glam::DVec3;
 const LEAN_DEG: f64 = 60.0;
 /// Times the place straight below the eye is found again; it settles within a few.
 const FOOT_REFINEMENTS: usize = 6;
+/// The lowest an eye stands over the ground, km: one who walks along a street.
+const LOWEST_KM: f64 = 0.0015;
 
 /// Where an eye stands, and which way along the ground it began to look.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,13 +57,29 @@ impl StandingEye {
                 lat,
                 lon,
                 heading: along.dot(east).atan2(along.dot(north)).to_degrees(),
-                alt: (above_sea_km - ground_km).max(MIN_CAMERA_ALTITUDE_KM),
+                alt: (above_sea_km - ground_km).max(LOWEST_KM),
                 tilt: 0.0,
                 look_up: 0.0,
             },
             ground_km,
         };
         (eye, down.acos().to_degrees())
+    }
+
+    /// An eye `height_km` over the ground at (`lat`, `lon`), which lies `ground_km` up,
+    /// turned to `heading`.
+    pub fn at((lat, lon): (f64, f64), height_km: f64, ground_km: f64, heading: f64) -> Self {
+        Self {
+            down: Cam {
+                lat,
+                lon,
+                heading,
+                alt: height_km.max(LOWEST_KM),
+                tilt: 0.0,
+                look_up: 0.0,
+            },
+            ground_km,
+        }
     }
 
     /// The place it stands over.
@@ -86,7 +104,7 @@ impl StandingEye {
 
     /// Goes up or down to `km` over the ground.
     pub fn set_height_km(&mut self, km: f64) {
-        self.down.alt = km.max(MIN_CAMERA_ALTITUDE_KM);
+        self.down.alt = km.max(LOWEST_KM);
     }
 
     /// Lifts it to `clearance_km` over ground that turned out `under_km` high.
@@ -106,7 +124,9 @@ impl StandingEye {
             .max(pitch_deg - super::MAX_LOOK_UP_DEG)
             .clamp(0.0, MAX_TILT_DEG);
         // Where the ground ends before that, this raises the rest about the eye.
-        cam.look_around(0.0, lean, model, self.ground_km);
+        // It stands as low as it does: rounding alone brings it no nearer.
+        let closest_km = (0.99 * self.down.alt).min(MIN_CAMERA_ALTITUDE_KM);
+        cam.look_around_within(0.0, lean, model, self.ground_km, closest_km);
         cam.look_up = (cam.look_up + (pitch_deg - lean).max(0.0)).min(cam.max_look_up());
         cam
     }
@@ -169,6 +189,19 @@ mod tests {
                     assert!(alt > 100.0 || pitch > 150.0 || cam.alt < stand.height_km() * 2.1);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_walker_sees_level_over_the_street() {
+        let stand = StandingEye::at((48.58, 7.75), 0.0017, 0.14, 40.0);
+        let stood = eye(&stand.view(0.0, 0.0, MODEL), 0.14);
+        for pitch in [5.0, 60.0, 90.0, 130.0] {
+            let cam = stand.view(0.0, pitch, MODEL);
+            assert!(eye(&cam, 0.14).distance(stood) * EARTH_RADIUS_KM < 1e-6);
+            let (bearing, seen) = sight(&cam, 0.14);
+            assert!((seen - pitch).abs() < 0.1, "{pitch}: {seen}");
+            assert!(wrap_lon(bearing - 40.0).abs() < 0.1, "{pitch}: {bearing}");
         }
     }
 

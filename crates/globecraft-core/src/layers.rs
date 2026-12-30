@@ -76,6 +76,8 @@ pub enum MapLayer {
     /// Airborne LiDAR points close up, coloured by what they hit (IGN LiDAR HD:
     /// France).
     PointClouds,
+    /// Photos on Wikimedia Commons with their places, close up.
+    CommonsPhotos,
 }
 
 /// Where a layer is listed in the Layers pane and the ribbon.
@@ -112,7 +114,7 @@ impl LayerGroup {
 }
 
 impl MapLayer {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::CountryBorders,
         Self::StateBorders,
         Self::PlaceLabels,
@@ -150,6 +152,7 @@ impl MapLayer {
         Self::SeaNames,
         Self::Parks,
         Self::StreetPhotos,
+        Self::CommonsPhotos,
         Self::Wind,
         Self::Temperature,
         Self::Pressure,
@@ -191,6 +194,7 @@ impl MapLayer {
             Self::Waters => "waters",
             Self::Parks => "parks",
             Self::StreetPhotos => "street_photos",
+            Self::CommonsPhotos => "commons_photos",
             Self::Wind => "wind",
             Self::Temperature => "temperature",
             Self::Pressure => "pressure",
@@ -242,6 +246,7 @@ impl MapLayer {
             Self::Waters => "layers-waters-toggle",
             Self::Parks => "layers-parks-toggle",
             Self::StreetPhotos => "layers-street-photos-toggle",
+            Self::CommonsPhotos => "layers-commons-photos-toggle",
             Self::Wind => "layers-wind-toggle",
             Self::Temperature => "layers-temperature-toggle",
             Self::Pressure => "layers-pressure-toggle",
@@ -287,7 +292,7 @@ impl MapLayer {
             Self::Waters => "river",
             Self::SeaNames => "river",
             Self::Parks => "park",
-            Self::StreetPhotos => "camera",
+            Self::StreetPhotos | Self::CommonsPhotos => "camera",
             Self::Wind => "wind",
             Self::Temperature => "thermometer",
             Self::Pressure => "barometer",
@@ -312,7 +317,8 @@ impl MapLayer {
             | Self::Waters
             | Self::SeaNames
             | Self::Parks
-            | Self::StreetPhotos => LayerGroup::Geography,
+            | Self::StreetPhotos
+            | Self::CommonsPhotos => LayerGroup::Geography,
             Self::Terrain | Self::PointClouds | Self::Grid | Self::GridLabels | Self::TimeZones => {
                 LayerGroup::Globe
             }
@@ -367,6 +373,7 @@ impl MapLayer {
                 | Self::Terrain
                 | Self::PointClouds
                 | Self::StreetPhotos
+                | Self::CommonsPhotos
                 | Self::Wind
                 | Self::Temperature
                 | Self::Pressure

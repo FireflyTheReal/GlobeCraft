@@ -3,7 +3,7 @@
 kml-open-dialog-title = KML oder KMZ öffnen
 kml-save-dialog-title = KML oder KMZ sichern unter
 screenshot-empty-error = Es gibt noch nichts zu sichern.
-kml-drop-type-error = Hier lassen sich nur KML-, KMZ-, GeoJSON-, GPX-, CSV-, MBTiles- und PMTiles-Dateien ablegen.
+kml-drop-type-error = Hier lassen sich nur KML-, KMZ-, GeoJSON-, GPX-, Shapefile-, CSV-, MBTiles- und PMTiles-Dateien ablegen.
 globe-placemark-action = Ortsmarke hier setzen
 globe-fly-to-action = Hierhin fliegen
 globe-ruler-point-action = Linealpunkt setzen
@@ -629,6 +629,7 @@ sea-names-help = Ozeane, Meere, Golfe und Meerengen, ausschließliche Wirtschaft
 sea-names-source = Marine Regions Gazetteer (Flanders Marine Institute, CC BY 4.0); IHO-IOC GEBCO Gazetteer of Undersea Feature Names
 sea-names-credit = Namen: MarineRegions.org, IHO-IOC GEBCO Gazetteer
 street-photos-credit = Fotos: Mitwirkende bei Panoramax und Mapillary
+commons-photos-credit = Fotos: Wikimedia Commons
 ribbon-layer-timezones = Zeitzonen
 timezones-loading-status = Zeitzonen werden geladen …
 timezones-loaded-status = { $count } Zeitzonen • die Ortszeit unter dem Mauszeiger steht in der Statusleiste
@@ -641,6 +642,7 @@ layers-traffic-key = TomTom-Schlüssel
 layers-roads-toggle = Straßen (OSM)
 layers-buildings-toggle = Gebäude
 layers-street-photos-toggle = Straßenfotos (Panoramax, Mapillary)
+layers-commons-photos-toggle = Fotos von Orten (Wikimedia Commons)
 layers-street-photos-key = Mapillary-Schlüssel (optional)
 layers-railways-toggle = Eisenbahnen, U-Bahnen und Straßenbahnen (OSM)
 layers-ferries-toggle = Fährlinien (OSM)
@@ -658,6 +660,7 @@ roads-legend = Grau = Verkehr unbekannt; rot = Baustelle (KEIN Stau)
 buildings-legend = Blöcke aus Overture Maps: OpenStreetMap, dann Grundrisse von Microsoft und Google. Höhen sind kartiert, aus Stockwerken gezählt oder angenommen (zwei Stockwerke).
 street-photos-zoom-help = Straßenfotos erscheinen unter { $altitude }.
 street-photos-help = Punkte zeigen, wo Fotos entstanden, mit der Blickrichtung der Kamera; ein Ring steht für ein 360°-Foto. Zum Ansehen anklicken. Orange: Panoramax; grün: Mapillary, mit Schlüssel (kostenlos auf mapillary.com).
+commons-photos-help = Violette Punkte: Fotos von Orten, Gebäuden und Landschaften, die Menschen auf Wikimedia Commons geteilt haben. Klicke einen an, um das Foto mit Urheber und Lizenz zu sehen; jedes hat seine eigene.
 vessels-loading-status = AIS-Schiffe weltweit werden geladen …
 vessels-world-status = { $count } Schiffe weltweit von Open Waters AIS • lückenhafter Empfang, Meldungen bis 90 min alt; aus der Nähe erscheinen alle
 vessels-custom-status = { $count } Schiffe • eigenes AIS-GeoJSON • Abdeckung des Anbieters
@@ -1097,6 +1100,8 @@ cmd-camera-field-of-view-help = Wie viel die Ansicht von oben bis unten erfasst:
 cmd-camera-look-around = Umsehen
 cmd-camera-look-around-help = Dreht die Ansicht um die Kamera, wie man den Kopf dreht: Die Kamera bleibt, wo sie ist, und schaut woandershin (Strg+Ziehen, auf dem Mac ⌘+Ziehen; der Knopf lässt jedes Ziehen umsehen, bis er wieder gedrückt wird). Über dem Horizont steigt der Blick in den Himmel, bis nahe an den Zenit; gesenkt kommt er zurück zum Boden.
 cmd-camera-tilt-help = Neigt die Ansicht zum Horizont oder zurück (Umschalt+Scrollen, Umschalt+Ziehen oder Ziehen mit rechts nach oben und unten, Umschalt+Auf/Ab). Nahe am Boden weicht die Kamera so weit zurück, wie die Neigung braucht.
+cmd-camera-walk = Zu Fuß gehen
+cmd-camera-walk-help = In Augenhöhe durch ein Modell der Straßen gehen, wo es kein Foto gibt: die 3D-Gebäude auf dem Luftbild. Ziehen zum Umsehen; auf den Boden klicken, scrollen oder die Pfeiltasten oder W, A, S, D drücken zum Gehen (Umschalt: schneller); Escape beendet es.
 cmd-camera-follow = Folgen
 cmd-camera-follow-help = Mit dem gewählten Flugzeug, Schiff oder Satelliten mitreisen und mitdrehen; ziehe den Globus oder drücke Escape, um auszusteigen.
 cmd-camera-top-down = Senkrecht von oben
@@ -1115,6 +1120,8 @@ cmd-places-fly-to = Zu Ort fliegen
 cmd-places-fly-to-help = Fliegt zu einer Ortsmarke mit diesem Namen.
 cmd-places-remove = Ort entfernen
 cmd-places-remove-help = Entfernt eine Ortsmarke oder einen Ordner nach Namen oder den gewählten; auf dem Globus lässt sich eine Ortsmarke in den Papierkorb ziehen.
+cmd-places-google-earth = Orte aus Google Earth
+cmd-places-google-earth-help = Öffnet eine Kopie der Orte, die Google Earth Pro auf diesem Computer aufbewahrt, in Meine Orte und nennt, was nicht übernommen werden konnte. Die Datei von Google Earth bleibt unverändert.
 cmd-places-open = KML öffnen
 cmd-places-open-help = Öffnet eine KML- oder KMZ-Datei in Meine Orte.
 cmd-places-save = Sichern
@@ -1207,7 +1214,7 @@ cmd-offline-remove-help = Löscht ein Offline-Gebiet und seine Kacheln von diese
 cmd-ui-add-data = Datenquellen
 cmd-ui-add-data-help = Jede Quelle, die GlobeCraft zeigen kann, mit einem Schalter, und die Schlüssel für die, die einen brauchen; für Fortgeschrittene auch eine eigene Webkarte oder eigene Punkte und Linien.
 cmd-data-add = Datenebene hinzufügen
-cmd-data-add-help = Fügt eine Quelle der Bibliothek, eine Webkarte oder einen GeoJSON-, GPX- oder CSV-Feed als Ebene hinzu.
+cmd-data-add-help = Fügt eine Quelle der Bibliothek, eine Webkarte oder einen GeoJSON-, GPX-, Shapefile- oder CSV-Feed als Ebene hinzu.
 cmd-data-atlas = ArcGIS Living Atlas durchsuchen
 cmd-data-atlas-help = Findet Karten- und Bilddienste in Esris Living Atlas of the World und fügt sie als Ebenen hinzu; ohne Konto.
 cmd-data-services = Offene Dienste durchsuchen
@@ -1334,9 +1341,13 @@ photo-look-around-help = Ziehen zum Umsehen, scrollen zum Zoomen, auf die Straß
 street-view-here = Straßenansicht hier
 street-figure-tooltip = Auf die Karte ziehen, um dort auf der Straße zu stehen. Ein Klick zeigt oder verbirgt, wo Fotos sind.
 street-looking = Straßenfotos werden gesucht…
-street-none-near = Keine Straßenfotos in der Nähe.
+walk-here = Hier zu Fuß gehen
+walk-help = Ein Modell der Straßen, kein Foto. Ziehen zum Umsehen, klicken oder Pfeiltasten zum Gehen.
+walk-leave = Verlassen
+walk-status = Keine Straßenfotos in der Nähe: Du gehst zwischen den 3D-Gebäuden auf dem Luftbild.
 photo-dates-help = Fotos dieser Stelle von anderen Tagen
 photo-zoom-help = Scrollen zum Zoomen, Ziehen zum Bewegen.
+photo-flat-help = Scrollen zum Zoomen, ziehen zum Verschieben, auf die Straße klicken zum Weitergehen.
 pane-webcam-title = Webcam
 webcam-loading = Bild wird geladen …
 webcam-error = Das Bild wurde nicht geladen: { $error }
@@ -1668,6 +1679,7 @@ ribbon-layer-satellites = Satelliten
 ribbon-layer-roads = Straßen
 ribbon-layer-buildings = Gebäude
 ribbon-layer-street-photos = Straßenfotos
+ribbon-layer-commons-photos = Commons-Fotos
 ribbon-layer-railways = Eisenbahnen
 ribbon-layer-ferries = Fähren
 ribbon-layer-airports = Flughäfen
@@ -1845,12 +1857,13 @@ add-data-attribution-hint = Was die Lizenz der Daten zu zeigen verlangt
 add-data-location-label = Datei oder URL
 add-data-location-hint = Ein Pfad auf diesem Computer oder https://…
 add-data-browse-action = Auswählen …
-add-data-file-filter = GeoJSON, GPX oder CSV
+add-data-file-filter = GeoJSON, GPX, Shapefile oder CSV
 add-data-format-label = Format
 add-data-format-auto = Nach dem Dateinamen
 add-data-format-geojson = GeoJSON
 add-data-format-gpx = GPX
 add-data-format-csv = CSV mit Koordinaten
+add-data-format-shapefile = Shapefile (.shp oder als ZIP)
 add-data-format-unknown = Wähle das Format: Der Dateiname verrät es nicht.
 add-data-refresh-label = Neu laden alle
 add-data-refresh-help = Für laufende Daten: wie oft neu gelesen wird. 0 liest einmal.
@@ -2498,3 +2511,70 @@ night-moon-article-27 = Janus (Mond)
 night-moon-article-28 = Telesto (Mond)
 night-moon-article-29 = Calypso (Mond)
 night-moon-article-30 = Helene (Mond)
+
+kml-google-earth-none = Auf diesem Computer wurden keine Orte von Google Earth Pro gefunden. Exportiere dort Meine Orte als KML- oder KMZ-Datei und öffne diese.
+kml-taken-title = Übernommen
+kml-came-places = 
+    { $count ->
+        [1] { $count } Ortsmarke
+       *[other] { $count } Ortsmarken
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } Pfad oder Polygon
+       *[other] { $count } Pfade und Polygone
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } Bild auf dem Boden
+       *[other] { $count } Bilder auf dem Boden
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } Tour
+       *[other] { $count } Touren
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } Netzwerklink
+       *[other] { $count } Netzwerklinks
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } Ordner
+       *[other] { $count } Ordner
+    }
+kml-taken-all = Alles aus der Datei wurde übernommen.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } Eintrag wurde nicht übernommen
+       *[other] { $count } Einträge wurden nicht übernommen
+    }
+kml-left-help = Sie bleiben in der Datei. Beim Speichern über die Datei gingen sie verloren: nutze „Speichern unter“.
+kml-left-models = 
+    { $count ->
+        [1] { $count } 3D-Modell
+       *[other] { $count } 3D-Modelle
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } Foto in der Landschaft
+       *[other] { $count } Fotos in der Landschaft
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } Bild auf dem Bildschirm
+       *[other] { $count } Bilder auf dem Bildschirm
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } Text ohne Ort
+       *[other] { $count } Texte ohne Ort
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } Eintrag, der nicht gelesen werden konnte
+       *[other] { $count } Einträge, die nicht gelesen werden konnten
+    }
+kml-left-unnamed = Ohne Namen
+kml-left-more = …und { $count } weitere

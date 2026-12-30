@@ -7,6 +7,7 @@ use crate::tile_grid::TileKey;
 use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
+mod commons;
 pub mod dates;
 pub mod near;
 mod recent;
@@ -55,6 +56,8 @@ const MAPILLARY_LICENCE: &str = "CC BY-SA 4.0";
 pub enum PhotoSource {
     Panoramax,
     Mapillary,
+    /// Wikimedia Commons: photos of places, not along streets.
+    Commons,
 }
 
 impl PhotoSource {
@@ -62,6 +65,7 @@ impl PhotoSource {
         match self {
             Self::Panoramax => "Panoramax",
             Self::Mapillary => "Mapillary",
+            Self::Commons => "Wikimedia Commons",
         }
     }
 }
@@ -89,6 +93,7 @@ impl Photo {
                 format!("https://api.panoramax.xyz/?focus=pic&pic={}", self.id)
             }
             PhotoSource::Mapillary => format!("https://www.mapillary.com/app/?pKey={}", self.id),
+            PhotoSource::Commons => format!("https://commons.wikimedia.org/?curid={}", self.id),
         }
     }
 }
@@ -256,6 +261,8 @@ pub struct PhotoTiles {
     panoramax: TiledLayer<PhotoTile>,
     panoramax_fine: TiledLayer<PhotoTile>,
     mapillary: TiledLayer<PhotoTile>,
+    /// A layer of its own, with its own switch.
+    commons: TiledLayer<PhotoTile>,
     coverage: TiledLayer<Vec<CoverageCell>>,
 }
 
@@ -265,6 +272,7 @@ impl Default for PhotoTiles {
             panoramax: TiledLayer::with_spec(&PANORAMAX),
             panoramax_fine: TiledLayer::with_spec(&PANORAMAX_FINE),
             mapillary: TiledLayer::with_spec(&MAPILLARY),
+            commons: TiledLayer::with_spec(&commons::COMMONS),
             coverage: TiledLayer::with_spec(&COVERAGE),
         }
     }
@@ -309,6 +317,32 @@ impl PhotoTiles {
             .update(runtime, enabled && dense, view, repaint.clone());
         self.mapillary
             .update(runtime, enabled && keyed, view, repaint);
+    }
+
+    /// Loads the photos on Wikimedia Commons around the view.
+    pub fn update_commons(
+        &mut self,
+        runtime: &crate::runtime::ServiceRuntime,
+        enabled: bool,
+        view: crate::ViewQuery,
+        repaint: impl Fn() + Send + Sync + Clone + 'static,
+    ) {
+        self.commons.update(runtime, enabled, view, repaint);
+    }
+
+    /// Those photos, while they are asked for.
+    pub fn commons(&self) -> Option<Arc<PhotoSnapshot>> {
+        self.commons.shared_snapshot()
+    }
+
+    /// What the wiki has of a view from `altitude_km`.
+    pub fn commons_status(&self, altitude_km: f64) -> crate::vector_tiles::LayerStatus {
+        crate::vector_tiles::LayerStatus::of(
+            MAX_ALTITUDE_KM,
+            altitude_km,
+            self.commons.error(),
+            self.commons.loading(),
+        )
     }
 
     fn layers(&self) -> [&TiledLayer<PhotoTile>; 3] {
@@ -610,6 +644,8 @@ pub struct PhotoDetails {
     /// Who took or shared it, as the service names them.
     pub author: Option<String>,
     pub licence: String,
+    /// How much a flat photo takes in along its longer side (degrees), when known.
+    pub field_deg: Option<f32>,
     /// The photo as its service describes it: a neighbour stepped to comes with only
     /// its id.
     pub photo: Photo,
@@ -625,6 +661,7 @@ struct Found {
     sharp: Option<Sharp>,
     author: Option<String>,
     licence: String,
+    field_deg: Option<f32>,
     photo: Photo,
     previous: Option<Photo>,
     next: Option<Photo>,
@@ -694,7 +731,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
         }
         PhotoSource::Mapillary => {
             let found = json(format!(
-                "https://graph.mapillary.com/{}?fields=thumb_2048_url,thumb_original_url,creator,sequence,computed_geometry,geometry,computed_compass_angle,compass_angle,camera_type,captured_at&access_token={{key:mapillary}}",
+                "https://graph.mapillary.com/{}?fields=thumb_2048_url,thumb_original_url,creator,sequence,computed_geometry,geometry,computed_compass_angle,compass_angle,camera_type,camera_parameters,captured_at&access_token={{key:mapillary}}",
                 photo.id
             ))
             .await?;
@@ -716,6 +753,11 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
             }
             found
         }
+        PhotoSource::Commons => {
+            let found = json(commons::address(&photo.id)).await?;
+            commons::details(&found, &photo)
+                .ok_or_else(|| crate::Error::msg("Wikimedia Commons does not have this photo"))?
+        }
     };
     let bytes = crate::http::body(client.get(&found.address), MAX_PICTURE_BYTES).await?;
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || picture(&bytes)).await?;
@@ -724,6 +766,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
         sharp: found.sharp,
         author: found.author,
         licence: found.licence,
+        field_deg: found.field_deg,
         photo: found.photo,
         previous: found.previous,
         next: found.next,
@@ -803,9 +846,9 @@ fn panoramax_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> 
     }
     photo.heading_deg =
         heading(property("view:azimuth").and_then(serde_json::Value::as_f64)).or(photo.heading_deg);
-    if let Some(field) =
-        property("pers:interior_orientation").and_then(|lens| lens.get("field_of_view")?.as_f64())
-    {
+    let field =
+        property("pers:interior_orientation").and_then(|lens| lens.get("field_of_view")?.as_f64());
+    if let Some(field) = field {
         photo.panorama = field >= 360.0;
     }
     photo.taken_ms = property("datetime")
@@ -839,6 +882,7 @@ fn panoramax_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> 
         licence,
         previous: linked("prev"),
         next: linked("next"),
+        field_deg: field.and_then(flat_field),
         photo,
     })
 }
@@ -881,10 +925,21 @@ fn mapillary_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> 
         sharp,
         author,
         licence: MAPILLARY_LICENCE.to_owned(),
+        // The first is the focal length, as a share of the picture's longer side.
+        field_deg: found
+            .get("camera_parameters")
+            .and_then(|parameters| parameters.get(0)?.as_f64())
+            .filter(|_| !photo.panorama)
+            .and_then(|focal| flat_field(2.0 * (0.5 / focal).atan().to_degrees())),
         photo,
         previous: None,
         next: None,
     })
+}
+
+/// An angle a flat photo can take in.
+fn flat_field(degrees: f64) -> Option<f32> {
+    (10.0..=150.0).contains(&degrees).then_some(degrees as f32)
 }
 
 /// A JPEG (or PNG, WebP) as RGBA pixels, scaled down to [`MAX_PICTURE_SIDE`].
@@ -1165,6 +1220,7 @@ mod tests {
             "creator": {"username": "someone", "id": "1"},
             "computed_geometry": {"type": "Point", "coordinates": [7.0, 50.0]},
             "computed_compass_angle": 90.0, "camera_type": "spherical",
+            "camera_parameters": [0.5, 0.0, 0.0],
             "captured_at": 1_700_000_000_000_i64
         });
         let details = mapillary_details(&found, &asked(PhotoSource::Mapillary, "2")).unwrap();
@@ -1172,6 +1228,12 @@ mod tests {
         assert_eq!(details.licence, MAPILLARY_LICENCE);
         assert_eq!((details.photo.lat, details.photo.lon), (50.0, 7.0));
         assert!(details.photo.panorama);
+        assert_eq!(details.field_deg, None);
+        // Half the longer side away from the lens: a quarter turn.
+        let mut flat = found.clone();
+        flat["camera_type"] = "perspective".into();
+        let flat = mapillary_details(&flat, &asked(PhotoSource::Mapillary, "2")).unwrap();
+        assert!((flat.field_deg.unwrap() - 90.0).abs() < 1e-3);
         let ids = serde_json::json!({"data": [{"id": "1"}, {"id": "2"}, {"id": "3"}]});
         let (previous, next) = mapillary_neighbours(&ids, &details.photo);
         assert_eq!((&*previous.unwrap().id, &*next.unwrap().id), ("1", "3"));

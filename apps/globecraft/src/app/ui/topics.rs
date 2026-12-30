@@ -93,6 +93,7 @@ pub(in crate::app) const TOPICS: &[Topic] = &[
                 "Panoramax, Mapillary",
                 Some(keys::MAPILLARY),
             ),
+            downloaded(MapLayer::CommonsPhotos, "Wikimedia Commons", None),
         ],
         buttons: &[],
         menu: &[],

@@ -909,6 +909,7 @@ pub(in crate::app) fn short_layer_label(
         MapLayer::SeaNames => "ribbon-layer-sea-names",
         MapLayer::Parks => "ribbon-layer-parks",
         MapLayer::StreetPhotos => "ribbon-layer-street-photos",
+        MapLayer::CommonsPhotos => "ribbon-layer-commons-photos",
         MapLayer::Wind => "ribbon-layer-wind",
         MapLayer::Temperature => "ribbon-layer-temperature",
         MapLayer::Pressure => "ribbon-layer-pressure",
