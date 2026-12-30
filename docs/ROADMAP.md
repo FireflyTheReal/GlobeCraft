@@ -42,33 +42,30 @@ Sizes: **S** one part of the code, **M** several parts, **L** a new subsystem or
 
 ## 0.9 Street view
 
-Today: Panoramax without a key and Mapillary with the user's, on the desktop. Three faults:
-360° photos are loaded 2,048 pixels wide (originals mostly 5,760, some 12,288), the camera's
-pitch and roll are ignored, and ◀ ▶ follow one recording only, so one cannot turn at a crossing.
+On `main` since 2026-12-30: sharp 360° photos in pieces, arrows on the ground, a click on the
+street to go there (↑ and ↓ too), the fade from photo to photo, the same spot on other days,
+"Open in Google Maps", and a window that asks for a key when a feature needs one. How they work:
+`crates/globecraft-data/src/street_photos/` and `apps/globecraft/src/app/street_photos/large.rs`.
+
+Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
+Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,
+whatever pitch is recorded (up to 44°). Turning them by it would tilt them.
 
 | # | Item | How | Size |
 | --- | --- | --- | --- |
-| 1 | Sharp 360° photos | Show the `sd` picture at once, then only the pieces in view (`asset_templates.tiles`, `tiles:tile_matrix_sets`: 8 × 4 of 720 pixels, or 16 × 8) over it, on the mesh of `panorama.rs`. About 12 pieces, 25 MB instead of 66 MB. A piece's size can be a fraction (687.5): place it by fractions of the picture | M |
-| 2 | Level horizon | Turn the sphere by `pers:pitch` and `pers:roll` | S |
-| 3 | Arrows on the ground | Neighbours from the photo tiles in memory, and the links `prev`, `next`, `related` of the photo's own address (`/collections/{id}/items/{id}`; `/search` has no `related`). The nearest per direction gets an arrow, flat on the street | M |
-| 4 | Click to go there | The click's line meets ground or building; the nearest photo opens, turned the same way | S |
-| 5 | The figure | Dragged from the navigator; while held, blue lines show where photos are and it snaps to the nearest. On letting go the camera flies to eye height and the photo fades in | M |
-| 6 | Smooth steps | First zoom and cross-fade (S). Then both photos projected onto terrain and buildings with the camera moving between, as MapillaryJS (MIT) does (L) | S, L |
-| 7 | Time | Older and newer photos of a spot as a row of dates | S |
-| 8 | On the phone | Steps 1 to 4 come with the engine; new are the screen and turning the phone to look (the night sky's camera mode reads that sensor) | M |
+| 5 | The figure | Dragged from the navigator; while held, blue marks show where photos are and it snaps to the nearest. On letting go the camera flies down and the photo opens | M |
+| 6 | Smoother steps | Both photos projected onto terrain and buildings with the camera moving between, as MapillaryJS (MIT) does | L |
+| 8 | On the phone | The engine is shared; new are the screen and turning the phone to look (the night sky's camera mode reads that sensor) | M |
 | 9 | Markers hidden by houses | Tested against buildings as against ridges | S |
 | 10 | Walking where there is no photo | Eye height through terrain and buildings, with collision, along streets; says that it is a model | M |
-| 11 | Mapillary without typing a key | One key for the app, put in at build time from a secret of the release workflow, never in the repository. The user's own key goes first. Show Mapillary's logo with a link | S |
+| 11 | Mapillary without typing a key | Built: the release puts in `MAPILLARY_APP_TOKEN` (a repository secret, `keys::BUILT_IN`); the user's own key goes first. Left: the secret itself, and Mapillary's logo with a link beside its photos | S |
 | 12 | Amsterdam's panoramas | No key, 8,000 pixels, `adjacencies` gives the neighbours; CC BY 4.0 | S |
 | 13 | Wikimedia Commons photos | A layer of its own, the licence with each photo | S |
-| 14 | "Open in Google Maps" | `google.com/maps/@?api=1&map_action=pano&viewpoint=…` in the browser; on the phone the Maps app | S |
-
-**Order:** 1, 2, 14, 3, 4, 7, 11, 5, 6 (fade), 8, 9, 12, 13, 10, 6 (projection).
 
 **Coverage** decides how it feels. Photos in a box about 1.5 km wide in the centre, 360° ones in
 brackets (an answer holds 1,000 at most): Amsterdam 1,000+ (999), Lyon 1,000+ (865), Brussels
 1,000+ (747), Paris 1,000+ (499), Taipei 1,000+ (343), Munich 774 (17), Tokyo 377 (56), Madrid 68
-(48), London 51 (0), Berlin 19 (1), New York 4 (0). Step 11 matters most outside France, Belgium
+(48), London 51 (0), Berlin 19 (1), New York 4 (0). Mapillary (11) matters most outside France, Belgium
 and the Netherlands.
 
 **Terms**

@@ -111,6 +111,7 @@ pub enum RulerCommand {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FileCommand {
     CopyLink,
+    GoogleMaps(GoogleMapsPlace),
     OpenLink(OpenLink),
     Screenshot(Screenshot),
     Poster(Poster),
@@ -261,6 +262,8 @@ pub enum AirportCommand {
 pub enum PhotoCommand {
     Select(SelectPhoto),
     Step(StepPhoto),
+    Walk(WalkPhoto),
+    Date(PhotoDate),
     Clear,
     Large(Switch),
 }
@@ -443,6 +446,7 @@ command_table! {
     "edit.undo" => Ruler(RulerCommand::Undo),
     "edit.redo" => Ruler(RulerCommand::Redo),
     "view.copyLink" => Files(FileCommand::CopyLink),
+    "view.googleMaps" => Files(FileCommand::GoogleMaps(GoogleMapsPlace)),
     "view.openLink" => Files(FileCommand::OpenLink(OpenLink)),
     "file.screenshot" => Files(FileCommand::Screenshot(Screenshot)),
     "file.poster" => Files(FileCommand::Poster(Poster)),
@@ -534,6 +538,8 @@ command_table! {
     "flight.clear" => Flights(FlightCommand::Clear),
     "photo.select" => Photos(PhotoCommand::Select(SelectPhoto)),
     "photo.step" => Photos(PhotoCommand::Step(StepPhoto)),
+    "photo.walk" => Photos(PhotoCommand::Walk(WalkPhoto)),
+    "photo.date" => Photos(PhotoCommand::Date(PhotoDate)),
     "photo.clear" => Photos(PhotoCommand::Clear),
     "photo.large" => Photos(PhotoCommand::Large(Switch)),
     "webcam.select" => Webcams(WebcamCommand::Select(SelectWebcam)),

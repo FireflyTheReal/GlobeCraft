@@ -7,6 +7,13 @@ use crate::tile_grid::TileKey;
 use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
+pub mod dates;
+mod recent;
+mod sharp;
+pub mod walk;
+pub use recent::{forget_recent, prefetch};
+pub use sharp::{Grid, Piece, Sharp, SharpPhoto};
+
 /// Photos are shown only below this altitude: higher, their markers crowd the view.
 pub const MAX_ALTITUDE_KM: f64 = 2.0;
 /// Panoramax's tiles carry each photo from this level (coarser ones a grid of counts)
@@ -436,10 +443,21 @@ pub(crate) fn decode_mapillary(key: TileKey, bytes: &[u8]) -> Option<PhotoTile> 
 }
 
 /// A picture as RGBA pixels, row by row.
+#[derive(Clone)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl From<image::RgbaImage> for Picture {
+    fn from(image: image::RgbaImage) -> Self {
+        Self {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        }
+    }
 }
 
 impl std::fmt::Debug for Picture {
@@ -452,6 +470,8 @@ impl std::fmt::Debug for Picture {
 #[derive(Debug)]
 pub struct PhotoDetails {
     pub picture: Picture,
+    /// Where it is had sharper than `picture`.
+    pub sharp: Option<Sharp>,
     /// Who took or shared it, as the service names them.
     pub author: Option<String>,
     pub licence: String,
@@ -467,6 +487,7 @@ pub struct PhotoDetails {
 #[derive(Debug, PartialEq)]
 struct Found {
     address: String,
+    sharp: Option<Sharp>,
     author: Option<String>,
     licence: String,
     photo: Photo,
@@ -480,7 +501,7 @@ pub struct PhotoPick {
     arrived: Arc<std::sync::Mutex<Arrived>>,
 }
 
-type Arrived = Option<Result<PhotoDetails, crate::Error>>;
+type Arrived = Option<Result<Arc<PhotoDetails>, crate::Error>>;
 
 impl PhotoPick {
     /// Starts fetching `photo`; `repaint` is called when it is done, either way.
@@ -492,7 +513,7 @@ impl PhotoPick {
         let arrived: Arc<std::sync::Mutex<Arrived>> = Arc::default();
         let slot = Arc::clone(&arrived);
         runtime.spawn(async move {
-            let result = details(photo).await;
+            let result = recent::or_fetch(photo).await;
             if let Err(error) = &result {
                 crate::log_line!("A street-level photo did not load: {error}");
             }
@@ -505,7 +526,7 @@ impl PhotoPick {
     }
 
     /// The details once they have arrived, handed over once.
-    pub fn take(&self) -> Option<Result<PhotoDetails, crate::Error>> {
+    pub fn take(&self) -> Option<Result<Arc<PhotoDetails>, crate::Error>> {
         self.arrived.lock().ok()?.take()
     }
 }
@@ -538,7 +559,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
         }
         PhotoSource::Mapillary => {
             let found = json(format!(
-                "https://graph.mapillary.com/{}?fields=thumb_2048_url,creator,sequence,computed_geometry,geometry,computed_compass_angle,compass_angle,camera_type,captured_at&access_token={{key:mapillary}}",
+                "https://graph.mapillary.com/{}?fields=thumb_2048_url,thumb_original_url,creator,sequence,computed_geometry,geometry,computed_compass_angle,compass_angle,camera_type,captured_at&access_token={{key:mapillary}}",
                 photo.id
             ))
             .await?;
@@ -565,6 +586,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || picture(&bytes)).await?;
     Ok(PhotoDetails {
         picture,
+        sharp: found.sharp,
         author: found.author,
         licence: found.licence,
         photo: found.photo,
@@ -668,7 +690,15 @@ fn panoramax_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> 
             place(link.get("geometry"))?,
         )
     };
+    // A flat photo's original comes in one; a 360° one in pieces.
+    let original = || {
+        let address = assets.get("hd")?.get("href")?.as_str()?;
+        (address.starts_with("https://") && !photo.panorama).then(|| Sharp::Whole {
+            address: address.to_owned(),
+        })
+    };
     Some(Found {
+        sharp: Sharp::from_stac(feature).or_else(original),
         address,
         author: (!names.is_empty()).then(|| names.join(", ")),
         licence,
@@ -704,8 +734,16 @@ fn mapillary_details(found: &serde_json::Value, asked: &Photo) -> Option<Found> 
         .get("captured_at")
         .and_then(serde_json::Value::as_i64)
         .or(photo.taken_ms);
+    let sharp = found
+        .get("thumb_original_url")
+        .and_then(serde_json::Value::as_str)
+        .filter(|address| address.starts_with("https://"))
+        .map(|address| Sharp::Whole {
+            address: address.to_owned(),
+        });
     Some(Found {
         address,
+        sharp,
         author,
         licence: MAPILLARY_LICENCE.to_owned(),
         photo,
@@ -719,20 +757,17 @@ fn picture(bytes: &[u8]) -> Result<Picture, crate::Error> {
     // Within the size limit of every untrusted picture: the address comes from any
     // server of the federation (audit 2026-12-01). A 360° photo is at most a world's
     // picture.
-    let mut image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
-    if image.width().max(image.height()) > MAX_PICTURE_SIDE {
-        image = image.resize(
-            MAX_PICTURE_SIDE,
-            MAX_PICTURE_SIDE,
-            image::imageops::FilterType::Triangle,
-        );
+    let image = crate::bounded::image(bytes, crate::bounded::ImageLimit::WORLD)?;
+    Ok(within(image, MAX_PICTURE_SIDE).to_rgba8().into())
+}
+
+/// `image`, scaled down where its longer side is over `side` pixels.
+fn within(image: image::DynamicImage, side: u32) -> image::DynamicImage {
+    if image.width().max(image.height()) > side {
+        image.resize(side, side, image::imageops::FilterType::Triangle)
+    } else {
+        image
     }
-    let rgba = image.to_rgba8();
-    Ok(Picture {
-        width: rgba.width(),
-        height: rgba.height(),
-        rgba: rgba.into_raw(),
-    })
 }
 
 #[cfg(test)]

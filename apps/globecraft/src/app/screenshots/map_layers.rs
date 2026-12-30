@@ -341,6 +341,89 @@ fn street_photo_large_screenshot() {
     save(&mut h, &dir, "61-street-photo-360");
 }
 
+/// Street view with Panoramax's own photos, from the network: a 360° photo in
+/// Strasbourg sharp, then two steps on (`62-street-view-<n>`).
+#[test]
+#[ignore = "manual: loads street-level photos from the network"]
+fn street_view_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let at = std::env::var("PROBE_AT").unwrap_or_else(|_| "48.5812,7.7503".into());
+    let (lat, lon) = at.split_once(',').expect("lat,lon");
+    let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+    let mut h = harness(ThemePreference::Dark);
+    let app = h.state_mut();
+    app.run(
+        "camera.set",
+        json!({"lat": lat, "lon": lon, "altitude_km": 0.3}),
+    )
+    .expect("camera.set");
+    app.run(
+        "layer.show",
+        json!({"layer": "street_photos", "visible": true}),
+    )
+    .expect("layer.show");
+    app.windows.key = None;
+    settle(&mut h, 12.0);
+    save(&mut h, &dir, "62-street-view-0");
+    let nearest = {
+        let photos = h.state().map_data.photos.current.iter();
+        photos
+            .flat_map(|snapshot| &snapshot.tiles)
+            .flat_map(|tile| &tile.photos)
+            .filter(|photo| photo.panorama && photo.heading_deg.is_some())
+            .min_by(|a, b| {
+                let away = |photo: &globecraft_data::street_photos::Photo| {
+                    globecraft_core::math::haversine_km((lat, lon), (photo.lat, photo.lon))
+                };
+                away(a).total_cmp(&away(b))
+            })
+            .cloned()
+            .expect("a 360° photo around the view")
+    };
+    println!("{nearest:?}");
+    let app = h.state_mut();
+    app.run(
+        "photo.select",
+        json!({"source": "panoramax", "id": &*nearest.id}),
+    )
+    .expect("photo.select");
+    app.run("photo.large", json!({"on": true}))
+        .expect("photo.large");
+    for step in 1..=3 {
+        settle(&mut h, 8.0);
+        save(&mut h, &dir, &format!("62-street-view-{step}"));
+        let (_, _, heading) = h.state().photo_place().expect("a photo");
+        let walked = h.state_mut().run(
+            "photo.walk",
+            json!({"bearing_deg": heading.expect("a heading")}),
+        );
+        println!("{step}: {walked:?}");
+    }
+    settle(&mut h, 6.0);
+    let days = h.state_mut().run("photo.date", Value::Null);
+    println!("{days:?}");
+    settle(&mut h, 6.0);
+    let days = h
+        .state_mut()
+        .run("photo.date", Value::Null)
+        .expect("photo.date");
+    println!("{days}");
+    let oldest = days["dates"].as_array().and_then(|days| days.last());
+    let oldest = oldest.expect("a day").clone();
+    let step = h.state_mut().run("photo.date", json!({"date": oldest}));
+    println!("{step:?}");
+    let start = std::time::Instant::now();
+    while h.state().map_data.photos.stepping() && start.elapsed().as_secs() < 60 {
+        settle(&mut h, 0.5);
+    }
+    println!("there after {:?}", start.elapsed());
+    settle(&mut h, 3.0);
+    save(&mut h, &dir, "62-street-view-oldest");
+}
+
 /// The aurora layer (roadmap 5, `HAZ-01`) with a forecast of the usual shape: a ring
 /// about 20° around each geomagnetic pole, strongest on its night side. Manual.
 #[test]

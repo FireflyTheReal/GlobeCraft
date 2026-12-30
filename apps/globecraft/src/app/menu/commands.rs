@@ -104,6 +104,7 @@ const COMMANDS: &[Action] = &[
     item(Edit, "edit.undo", Some("edit-undo-action")),
     item(Edit, "edit.redo", Some("edit-redo-action")),
     item(Edit, "view.copyLink", None),
+    item(View, "view.googleMaps", None),
     toggle(View, "ui.leftPane", Some("menu-sidebar-toggle")),
     toggle(View, "ui.pane.layers", Some("layers-section-title")),
     toggle(View, "ui.pane.places", Some("sidebar-places-title")),

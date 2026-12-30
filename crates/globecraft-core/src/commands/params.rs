@@ -698,6 +698,24 @@ params! {
         pub direction: String,
     }
 
+    /// `photo.walk`: a direction (degrees clockwise from north), and how far.
+    pub struct WalkPhoto {
+        pub bearing_deg: f64,
+        pub metres: Option<f64>,
+    }
+
+    /// `photo.date`: the day whose photo of the same spot to show.
+    pub struct PhotoDate {
+        pub date: Option<String>,
+    }
+
+    /// `view.googleMaps`: a place, and which way to look there.
+    pub struct GoogleMapsPlace {
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub heading_deg: Option<f64>,
+    }
+
     /// `webcam.select`: a camera by its service and id, and which of its views.
     pub struct SelectWebcam {
         pub source: String,

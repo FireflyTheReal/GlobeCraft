@@ -117,6 +117,7 @@ impl App {
             menu_item(ui, self, "tour.exportMovie", Value::Null);
             menu_item(ui, self, "time.exportMovie", Value::Null);
             menu_item(ui, self, "view.copyLink", Value::Null);
+            menu_item(ui, self, "view.googleMaps", Value::Null);
             ui.separator();
             menu_item(ui, self, "ui.settings", Value::Null);
             menu_item(ui, self, "file.exportSettings", Value::Null);

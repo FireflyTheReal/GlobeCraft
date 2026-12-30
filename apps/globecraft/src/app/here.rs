@@ -403,7 +403,13 @@ impl App {
                     action = Some(("places.add", at.clone()));
                 }
                 if super::ui::icons::button(ui, "fly", lang.text("globe-fly-to-action")).clicked() {
-                    action = Some(("camera.flyTo", at));
+                    action = Some(("camera.flyTo", at.clone()));
+                }
+                if super::ui::icons::button(ui, "eye", lang.text("cmd-view-google-maps"))
+                    .on_hover_text(lang.text("cmd-view-google-maps-help"))
+                    .clicked()
+                {
+                    action = Some(("view.googleMaps", at));
                 }
             });
         }
