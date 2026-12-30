@@ -16,8 +16,10 @@ use quick_xml::{
 
 mod guard;
 mod kmz;
+mod left_out;
 mod link;
 pub(crate) use kmz::entry as kmz_entry;
+pub use left_out::{LeftOut, Why};
 pub use link::MIN_REFRESH_SECS;
 mod overlay;
 mod shape;
@@ -326,6 +328,33 @@ struct Context {
     styles: style::Shared,
     /// The world its places lie on where they do not say.
     world: Body,
+    /// What is not taken over.
+    left_out: std::cell::RefCell<Vec<LeftOut>>,
+    /// The first entry that could not be read: the file's error when no other could.
+    failed: std::cell::RefCell<Option<crate::Error>>,
+}
+
+impl Context {
+    fn leave_out(&self, entry: LeftOut) {
+        self.left_out.borrow_mut().push(entry);
+    }
+
+    /// What reading an entry called `name` gave; one that cannot be read is left out
+    /// alone, not the file with it.
+    fn read<T>(&self, name: String, read: Result<T, crate::Error>) -> Option<T> {
+        match read {
+            Ok(read) => Some(read),
+            Err(error) => {
+                crate::log_line!("A KML entry could not be read: {error}");
+                self.leave_out(LeftOut {
+                    why: Why::Broken,
+                    name,
+                });
+                self.failed.borrow_mut().get_or_insert(error);
+                None
+            }
+        }
+    }
 }
 
 fn collect(
@@ -382,24 +411,45 @@ fn collect(
             out.push(node);
         }
         Kml::Element(element) if element.name == "Tour" => {
-            out.push(PlaceNode::tour(tour::decode(&element, lg)?));
+            let name = left_out::name_of(&element.children);
+            let tour = context.read(name, tour::decode(&element, lg));
+            out.extend(tour.map(PlaceNode::tour));
         }
         Kml::Element(element) if element.name == "NetworkLink" => {
-            let (name, description, visible, link) =
-                link::decode(&element, lg.text("places-link-fallback-name"))?;
+            let name = left_out::name_of(&element.children);
+            let link = link::decode(&element, lg.text("places-link-fallback-name"));
+            let Some((name, description, visible, link)) = context.read(name, link) else {
+                return Ok(());
+            };
             let mut node = PlaceNode::link(name, description, link);
             node.visible = visible;
             out.push(node);
         }
         Kml::Element(element) if element.name == "GroundOverlay" => {
-            let (picture, visible) =
-                overlay::decode(&element, lg.text("places-overlay-fallback-name"))?;
+            let name = left_out::name_of(&element.children);
+            let picture = overlay::decode(&element, lg.text("places-overlay-fallback-name"));
+            let Some((picture, visible)) = context.read(name, picture) else {
+                return Ok(());
+            };
             let world = world::decode(&element.children).unwrap_or(context.world);
             let mut node = PlaceNode::overlay(picture).on(world);
             node.visible = visible;
             out.push(node);
         }
-        Kml::Placemark(pm) => out.extend(placemark(pm, context)?),
+        Kml::Placemark(pm) => {
+            let name = pm.name.as_deref().unwrap_or_default().trim().to_owned();
+            let nothing = left_out::placeless(&name, &pm);
+            match context.read(name, placemark(pm, context)) {
+                Some(None) => context.leave_out(nothing),
+                Some(Some(node)) => out.push(node),
+                None => {}
+            }
+        }
+        Kml::Element(element) => {
+            if let Some(entry) = left_out::unread(&element) {
+                context.leave_out(entry);
+            }
+        }
         _ => {}
     }
     Ok(())
@@ -472,10 +522,14 @@ fn placemark(pm: KmlPlacemark<f64>, context: &Context) -> Result<Option<PlaceNod
 }
 
 pub(crate) fn parse_tree(txt: &str, lg: Lang) -> Result<Places, crate::Error> {
+    read_tree(txt, lg).map(|(places, _)| places)
+}
+
+fn read_tree(txt: &str, lg: Lang) -> Result<(Places, Vec<LeftOut>), crate::Error> {
     let xml = guard::prepare(txt)?;
     let document = match KmlReader::<_, f64>::from_reader(xml.as_slice()).read() {
         Ok(document) => document,
-        Err(::kml::Error::NoElements) => return Ok(Places::default()),
+        Err(::kml::Error::NoElements) => return Ok(Default::default()),
         Err(error) => return Err(error.into()),
     };
     places_from_document(document, lg)
@@ -487,17 +541,30 @@ pub(crate) fn parse_kmz(bytes: &[u8], lg: Lang) -> Result<Places, crate::Error> 
     parse_tree(&kmz::decode_from(std::io::Cursor::new(bytes))?, lg)
 }
 
-fn places_from_document(document: Kml<f64>, lg: Lang) -> Result<Places, crate::Error> {
+fn places_from_document(
+    document: Kml<f64>,
+    lg: Lang,
+) -> Result<(Places, Vec<LeftOut>), crate::Error> {
     let mut styles = style::Shared::default();
     styles.collect(&document);
     let context = Context {
         lg,
         styles,
         world: world::hinted(&document),
+        left_out: Default::default(),
+        failed: Default::default(),
     };
     let mut out = Vec::new();
     collect(document, &context, &mut out)?;
-    Ok(Places { roots: out })
+    let places = Places { roots: out };
+    let mut read_some = false;
+    places.walk(|_, node| {
+        read_some |= !matches!(&node.item, PlaceItem::Folder { link: None, .. });
+    });
+    match context.failed.into_inner() {
+        Some(error) if !read_some => Err(error),
+        _ => Ok((places, context.left_out.into_inner())),
+    }
 }
 
 fn is_kmz(path: &str) -> bool {
@@ -507,7 +574,13 @@ fn is_kmz(path: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("kmz"))
 }
 
+/// The places of a KML or KMZ file.
 pub fn load_kml(path: &str, lg: Lang) -> Result<Places, crate::Error> {
+    read_kml(path, lg).map(|(places, _)| places)
+}
+
+/// The places of a KML or KMZ file, and what it holds besides them.
+pub fn read_kml(path: &str, lg: Lang) -> Result<(Places, Vec<LeftOut>), crate::Error> {
     // Both formats pass through the guard: kml 0.14 can panic, loop or recurse
     // without bound on unprepared XML. Missing files stay `Error::Io(NotFound)`
     // for startup pruning of missing sources.
@@ -517,9 +590,9 @@ pub fn load_kml(path: &str, lg: Lang) -> Result<Places, crate::Error> {
     } else {
         text_of(std::fs::read(path)?)
     };
-    let mut places = parse_tree(&txt, lg)?;
+    let (mut places, left_out) = read_tree(&txt, lg)?;
     resolve_relative(&mut places.roots, path, kmz);
-    Ok(places)
+    Ok((places, left_out))
 }
 
 /// Pictures on the ground, icons and network links named relatively, found beside

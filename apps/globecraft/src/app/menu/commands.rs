@@ -89,6 +89,7 @@ const COMMANDS: &[Action] = &[
     item(Application, "ui.settings", Some("menu-settings-action")),
     item(Application, "app.quit", Some("menu-quit-action")),
     item(File, "places.open", Some("menu-kml-open")),
+    item(File, "places.googleEarth", None),
     item(File, "ui.addData", Some("menu-add-data")),
     item(File, "places.save", Some("menu-kml-save")),
     item(File, "places.saveAs", Some("menu-kml-save-as")),

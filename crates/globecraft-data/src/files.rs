@@ -31,6 +31,8 @@ pub enum FileOutcome {
     KmlLoaded {
         path: PathBuf,
         placemarks: Places,
+        /// What the file holds that is not among them.
+        left_out: Vec<crate::kml::LeftOut>,
     },
     KmlSaved {
         path: PathBuf,
@@ -137,8 +139,12 @@ impl Job {
             Self::Restore(path, lang) => session::restore(&path, lang),
             Self::Open(path, lang) => {
                 let path = std::path::absolute(path)?;
-                let placemarks = crate::kml::load_kml(&path.to_string_lossy(), lang)?;
-                Ok(FileOutcome::KmlLoaded { path, placemarks })
+                let (placemarks, left_out) = crate::kml::read_kml(&path.to_string_lossy(), lang)?;
+                Ok(FileOutcome::KmlLoaded {
+                    path,
+                    placemarks,
+                    left_out,
+                })
             }
             Self::Save(path, marks) => {
                 let path = std::path::absolute(path)?;

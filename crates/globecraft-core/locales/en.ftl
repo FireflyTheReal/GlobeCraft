@@ -1244,6 +1244,8 @@ cmd-places-fly-to = Fly To Place
 cmd-places-fly-to-help = Fly to a placemark by its name.
 cmd-places-remove = Remove Place
 cmd-places-remove-help = Remove a placemark or folder by its name, or the selected one; on the globe, drag a placemark into the bin.
+cmd-places-google-earth = Google Earth’s Places
+cmd-places-google-earth-help = Opens a copy of the places Google Earth Pro keeps on this computer in My Places, and tells what could not be taken over. Google Earth’s own file is not changed.
 cmd-places-open = Open KML
 cmd-places-open-help = Open a KML or KMZ file into My Places.
 cmd-places-save = Save
@@ -2645,3 +2647,70 @@ night-moon-article-27 = Janus (moon)
 night-moon-article-28 = Telesto (moon)
 night-moon-article-29 = Calypso (moon)
 night-moon-article-30 = Helene (moon)
+
+kml-google-earth-none = No places of Google Earth Pro were found on this computer. Export My Places there as a KML or KMZ file and open that.
+kml-taken-title = Taken Over
+kml-came-places = 
+    { $count ->
+        [1] { $count } placemark
+       *[other] { $count } placemarks
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } path or polygon
+       *[other] { $count } paths and polygons
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } picture on the ground
+       *[other] { $count } pictures on the ground
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } tour
+       *[other] { $count } tours
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } network link
+       *[other] { $count } network links
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } folder
+       *[other] { $count } folders
+    }
+kml-taken-all = Everything in the file was taken over.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } entry was not taken over
+       *[other] { $count } entries were not taken over
+    }
+kml-left-help = They stay in the file. Saving over it would drop them: use Save As.
+kml-left-models = 
+    { $count ->
+        [1] { $count } 3D model
+       *[other] { $count } 3D models
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } photo in the landscape
+       *[other] { $count } photos in the landscape
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } picture on the screen
+       *[other] { $count } pictures on the screen
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } text without a place
+       *[other] { $count } texts without a place
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } entry that could not be read
+       *[other] { $count } entries that could not be read
+    }
+kml-left-unnamed = Without a name
+kml-left-more = …and { $count } more

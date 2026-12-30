@@ -22,6 +22,7 @@ pub mod files;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
 pub mod gfs;
+pub mod google_earth;
 mod http;
 mod json_fields;
 pub mod keys;

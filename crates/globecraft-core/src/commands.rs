@@ -300,6 +300,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Placemark or folder name; omit for the selected place"}}}"#
     ),
     command!("places.open", "places-open", "open", File, Files, NO_PARAMS),
+    command!(
+        "places.googleEarth",
+        "places-google-earth",
+        "open",
+        File,
+        Files,
+        NO_PARAMS
+    ),
     command!("places.save", "places-save", "save", File, Files, NO_PARAMS),
     command!(
         "places.saveAs",

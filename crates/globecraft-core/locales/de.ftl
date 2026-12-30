@@ -1115,6 +1115,8 @@ cmd-places-fly-to = Zu Ort fliegen
 cmd-places-fly-to-help = Fliegt zu einer Ortsmarke mit diesem Namen.
 cmd-places-remove = Ort entfernen
 cmd-places-remove-help = Entfernt eine Ortsmarke oder einen Ordner nach Namen oder den gewählten; auf dem Globus lässt sich eine Ortsmarke in den Papierkorb ziehen.
+cmd-places-google-earth = Orte aus Google Earth
+cmd-places-google-earth-help = Öffnet eine Kopie der Orte, die Google Earth Pro auf diesem Computer aufbewahrt, in Meine Orte und nennt, was nicht übernommen werden konnte. Die Datei von Google Earth bleibt unverändert.
 cmd-places-open = KML öffnen
 cmd-places-open-help = Öffnet eine KML- oder KMZ-Datei in Meine Orte.
 cmd-places-save = Sichern
@@ -2498,3 +2500,70 @@ night-moon-article-27 = Janus (Mond)
 night-moon-article-28 = Telesto (Mond)
 night-moon-article-29 = Calypso (Mond)
 night-moon-article-30 = Helene (Mond)
+
+kml-google-earth-none = Auf diesem Computer wurden keine Orte von Google Earth Pro gefunden. Exportiere dort Meine Orte als KML- oder KMZ-Datei und öffne diese.
+kml-taken-title = Übernommen
+kml-came-places = 
+    { $count ->
+        [1] { $count } Ortsmarke
+       *[other] { $count } Ortsmarken
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } Pfad oder Polygon
+       *[other] { $count } Pfade und Polygone
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } Bild auf dem Boden
+       *[other] { $count } Bilder auf dem Boden
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } Tour
+       *[other] { $count } Touren
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } Netzwerklink
+       *[other] { $count } Netzwerklinks
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } Ordner
+       *[other] { $count } Ordner
+    }
+kml-taken-all = Alles aus der Datei wurde übernommen.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } Eintrag wurde nicht übernommen
+       *[other] { $count } Einträge wurden nicht übernommen
+    }
+kml-left-help = Sie bleiben in der Datei. Beim Speichern über die Datei gingen sie verloren: nutze „Speichern unter“.
+kml-left-models = 
+    { $count ->
+        [1] { $count } 3D-Modell
+       *[other] { $count } 3D-Modelle
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } Foto in der Landschaft
+       *[other] { $count } Fotos in der Landschaft
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } Bild auf dem Bildschirm
+       *[other] { $count } Bilder auf dem Bildschirm
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } Text ohne Ort
+       *[other] { $count } Texte ohne Ort
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } Eintrag, der nicht gelesen werden konnte
+       *[other] { $count } Einträge, die nicht gelesen werden konnten
+    }
+kml-left-unnamed = Ohne Namen
+kml-left-more = …und { $count } weitere

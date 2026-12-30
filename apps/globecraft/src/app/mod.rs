@@ -818,6 +818,7 @@ impl eframe::App for App {
         self.menu_windows(ui);
         self.welcome_window(ui);
         self.key_window(ui);
+        self.taken_over_window(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
         self.offline_window(ui);

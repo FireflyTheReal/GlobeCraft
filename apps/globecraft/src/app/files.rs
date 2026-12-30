@@ -261,7 +261,12 @@ impl App {
                         path,
                     });
                 }
-                Ok(FileOutcome::KmlLoaded { path, placemarks }) => {
+                Ok(FileOutcome::KmlLoaded {
+                    path,
+                    placemarks,
+                    left_out,
+                }) => {
+                    self.tell_taken_over(&path, &placemarks, left_out);
                     self.places.kml_session.remember(path.clone());
                     self.saved.writer.kml_paths(&self.places.kml_session.paths);
                     self.status = self.lang.format(

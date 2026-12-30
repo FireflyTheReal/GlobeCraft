@@ -105,6 +105,7 @@ impl App {
             ui.set_min_width(220.0);
             for id in [
                 "places.open",
+                "places.googleEarth",
                 "places.save",
                 "places.saveAs",
                 "places.export",

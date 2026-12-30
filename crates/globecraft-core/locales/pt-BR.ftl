@@ -1244,6 +1244,8 @@ cmd-places-fly-to = Voar até o lugar
 cmd-places-fly-to-help = Voa até um marcador pelo nome.
 cmd-places-remove = Remover lugar
 cmd-places-remove-help = Remove um marcador ou pasta pelo nome, ou o selecionado; no globo, arraste um marcador para a lixeira.
+cmd-places-google-earth = Lugares do Google Earth
+cmd-places-google-earth-help = Abre em Meus lugares uma cópia dos lugares que o Google Earth Pro guarda neste computador e mostra o que não pôde ser trazido. O arquivo do Google Earth não é alterado.
 cmd-places-open = Abrir KML
 cmd-places-open-help = Abre um arquivo KML ou KMZ em Meus lugares.
 cmd-places-save = Salvar
@@ -2645,3 +2647,70 @@ night-moon-article-27 = Jano (satélite)
 night-moon-article-28 = Telesto (satélite)
 night-moon-article-29 = Calipso (satélite)
 night-moon-article-30 = Helena (satélite)
+
+kml-google-earth-none = Nenhum lugar do Google Earth Pro foi encontrado neste computador. Exporte Meus lugares de lá como arquivo KML ou KMZ e abra-o.
+kml-taken-title = Lugares trazidos
+kml-came-places = 
+    { $count ->
+        [1] { $count } marcador
+       *[other] { $count } marcadores
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } caminho ou polígono
+       *[other] { $count } caminhos e polígonos
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } imagem no solo
+       *[other] { $count } imagens no solo
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } passeio
+       *[other] { $count } passeios
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } link de rede
+       *[other] { $count } links de rede
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } pasta
+       *[other] { $count } pastas
+    }
+kml-taken-all = Tudo o que há no arquivo foi trazido.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } item não foi trazido
+       *[other] { $count } itens não foram trazidos
+    }
+kml-left-help = Eles continuam no arquivo. Salvar por cima dele os apagaria: use Salvar como.
+kml-left-models = 
+    { $count ->
+        [1] { $count } modelo 3D
+       *[other] { $count } modelos 3D
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } foto na paisagem
+       *[other] { $count } fotos na paisagem
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } imagem na tela
+       *[other] { $count } imagens na tela
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } texto sem lugar
+       *[other] { $count } textos sem lugar
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } item que não pôde ser lido
+       *[other] { $count } itens que não puderam ser lidos
+    }
+kml-left-unnamed = Sem nome
+kml-left-more = …e mais { $count }

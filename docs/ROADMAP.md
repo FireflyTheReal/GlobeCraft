@@ -50,6 +50,9 @@ Here" in the globe's menu). Behind a house the photos' markers and lines are lef
 (`live_layers/house_view.rs`), and markers no longer pile up in a low view. How they work: `crates/globecraft-data/src/street_photos/`,
 `large.rs` and `figure.rs` in `apps/globecraft/src/app/street_photos/`.
 
+On the phone (`mobile/phase0`, build 53): the same photos to look around in by finger or by turning
+the phone, with arrows, other days and Google Maps (`crates/globecraft-mobile/src/street.rs`).
+
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,
 whatever pitch is recorded (up to 44°). Turning them by it would tilt them.
@@ -60,8 +63,7 @@ Dropped: a source of its own for Amsterdam's panoramas. The city puts them on Pa
 | # | Item | How | Size |
 | --- | --- | --- | --- |
 | 6 | Smoother steps | Both photos projected onto terrain and buildings with the camera moving between, as MapillaryJS (MIT) does | L |
-| 8 | On the phone | The engine is shared; new are the screen and turning the phone to look (the night sky's camera mode reads that sensor) | M |
-| 10 | Walking where there is no photo | Eye height through terrain and buildings, with collision, along streets; says that it is a model | M |
+| 10 | Walking where there is no photo | Eye height through terrain and buildings, with collision, along streets; says that it is a model. First the camera has to come below its 10 m over the ground (`MIN_GROUND_CLEARANCE_KM`: lower, a slope was seen from inside), with the phone branch's `StandingEye` | L |
 | 11 | Mapillary without typing a key | Built: the release puts in `MAPILLARY_APP_TOKEN` (a repository secret, `keys::BUILT_IN`); the user's own key goes first. Left: the secret itself, and Mapillary's logo with a link beside its photos | S |
 | 13 | Wikimedia Commons photos | A layer of its own, the licence with each photo | S |
 
@@ -92,16 +94,18 @@ and the Netherlands.
 installed copies keep working. People miss measuring, overlays, the flight simulator and the speed
 of a desktop app in the web version.
 
+On `main` since 2026-12-30: File › Google Earth's Places opens a copy of `myplaces.kml` and names what
+was not taken over (as opening any KML file does now; one broken entry no longer refuses the file),
+and [the page](FROM_GOOGLE_EARTH_PRO.md) that tells where everything is.
+
 | Item | How | Size |
 | --- | --- | --- |
-| Take over My Places | Find Google Earth's `myplaces.kml` in its usual folder on each system, show what is in it, import it whole, then list by name what could not be read | S |
 | 3D models in KML (left out now) | COLLADA with `quick-xml`, glTF with `gltf`; drawn by the building pass with position, heading, scale | M |
 | Photo and screen overlays (left out now) | PhotoOverlay opens in the street view viewer; ScreenOverlay lies over the globe | S |
 | Shapefile, GeoPackage | `shapefile`, `rusqlite`; `proj4rs` for other projections; then drawn as GeoJSON is | M |
 | Tables with addresses | Nominatim, one a second, with progress and stop, answers kept | S |
 | Flight simulator | Lift, drag, thrust, stall at a fixed step over our terrain; cockpit view and controllers are there; starts on a runway or in the air | M |
 | Volume | Earth to add or remove in a measured area, against a level or a plane through its edge, with the terrain's resolution | S |
-| "Coming from Google Earth Pro" | A help page: where each thing is, what differs | S |
 
 ## 0.11 Newer and sharper pictures
 

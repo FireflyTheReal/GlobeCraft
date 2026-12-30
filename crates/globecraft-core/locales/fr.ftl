@@ -1102,6 +1102,8 @@ cmd-places-fly-to = Voler vers un lieu
 cmd-places-fly-to-help = Vole vers un repère d'après son nom.
 cmd-places-remove = Supprimer un lieu
 cmd-places-remove-help = Supprime un repère ou un dossier d'après son nom, ou celui qui est sélectionné ; sur le globe, faites glisser un repère dans la corbeille.
+cmd-places-google-earth = Lieux de Google Earth
+cmd-places-google-earth-help = Ouvre dans Mes lieux une copie des lieux que Google Earth Pro garde sur cet ordinateur et indique ce qui n’a pas pu être repris. Le fichier de Google Earth reste inchangé.
 cmd-places-open = Ouvrir un KML
 cmd-places-open-help = Ouvre un fichier KML ou KMZ dans Mes lieux.
 cmd-places-save = Enregistrer
@@ -2471,3 +2473,70 @@ night-moon-article-27 = Janus (lune)
 night-moon-article-28 = Télesto (lune)
 night-moon-article-29 = Calypso (lune)
 night-moon-article-30 = Hélène (lune)
+
+kml-google-earth-none = Aucun lieu de Google Earth Pro n’a été trouvé sur cet ordinateur. Exportez-y Mes lieux en fichier KML ou KMZ, puis ouvrez-le.
+kml-taken-title = Lieux repris
+kml-came-places = 
+    { $count ->
+        [1] { $count } repère
+       *[other] { $count } repères
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } trajet ou polygone
+       *[other] { $count } trajets et polygones
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } image au sol
+       *[other] { $count } images au sol
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } visite
+       *[other] { $count } visites
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } lien réseau
+       *[other] { $count } liens réseau
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } dossier
+       *[other] { $count } dossiers
+    }
+kml-taken-all = Tout le contenu du fichier a été repris.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } élément n’a pas été repris
+       *[other] { $count } éléments n’ont pas été repris
+    }
+kml-left-help = Ils restent dans le fichier. L’enregistrer par-dessus les supprimerait : utilisez Enregistrer sous.
+kml-left-models = 
+    { $count ->
+        [1] { $count } modèle 3D
+       *[other] { $count } modèles 3D
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } photo dans le paysage
+       *[other] { $count } photos dans le paysage
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } image à l’écran
+       *[other] { $count } images à l’écran
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } texte sans lieu
+       *[other] { $count } textes sans lieu
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } élément illisible
+       *[other] { $count } éléments illisibles
+    }
+kml-left-unnamed = Sans nom
+kml-left-more = …et { $count } de plus

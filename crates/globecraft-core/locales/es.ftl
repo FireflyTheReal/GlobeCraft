@@ -1102,6 +1102,8 @@ cmd-places-fly-to = Volar a un lugar
 cmd-places-fly-to-help = Vuela a un marcador por su nombre.
 cmd-places-remove = Quitar un lugar
 cmd-places-remove-help = Quita un marcador o una carpeta por su nombre, o el seleccionado; en el globo, arrastra un marcador a la papelera.
+cmd-places-google-earth = Lugares de Google Earth
+cmd-places-google-earth-help = Abre en Mis lugares una copia de los lugares que Google Earth Pro guarda en este ordenador e indica lo que no se pudo incorporar. El archivo de Google Earth no cambia.
 cmd-places-open = Abrir KML
 cmd-places-open-help = Abre un archivo KML o KMZ en Mis lugares.
 cmd-places-save = Guardar
@@ -2471,3 +2473,70 @@ night-moon-article-27 = Jano (satélite)
 night-moon-article-28 = Telesto (satélite)
 night-moon-article-29 = Calipso (satélite)
 night-moon-article-30 = Helena (satélite)
+
+kml-google-earth-none = No se encontraron lugares de Google Earth Pro en este ordenador. Exporta allí Mis lugares como archivo KML o KMZ y ábrelo.
+kml-taken-title = Incorporado
+kml-came-places = 
+    { $count ->
+        [1] { $count } marcador
+       *[other] { $count } marcadores
+    }
+kml-came-paths = 
+    { $count ->
+        [1] { $count } ruta o polígono
+       *[other] { $count } rutas y polígonos
+    }
+kml-came-pictures = 
+    { $count ->
+        [1] { $count } imagen sobre el terreno
+       *[other] { $count } imágenes sobre el terreno
+    }
+kml-came-tours = 
+    { $count ->
+        [1] { $count } recorrido
+       *[other] { $count } recorridos
+    }
+kml-came-links = 
+    { $count ->
+        [1] { $count } enlace de red
+       *[other] { $count } enlaces de red
+    }
+kml-came-folders = 
+    { $count ->
+        [1] { $count } carpeta
+       *[other] { $count } carpetas
+    }
+kml-taken-all = Se incorporó todo el contenido del archivo.
+kml-left-heading = 
+    { $count ->
+        [1] { $count } elemento no se incorporó
+       *[other] { $count } elementos no se incorporaron
+    }
+kml-left-help = Siguen en el archivo. Si guardas sobre él se perderían: usa Guardar como.
+kml-left-models = 
+    { $count ->
+        [1] { $count } modelo 3D
+       *[other] { $count } modelos 3D
+    }
+kml-left-photos = 
+    { $count ->
+        [1] { $count } foto en el paisaje
+       *[other] { $count } fotos en el paisaje
+    }
+kml-left-screen = 
+    { $count ->
+        [1] { $count } imagen en la pantalla
+       *[other] { $count } imágenes en la pantalla
+    }
+kml-left-no-place = 
+    { $count ->
+        [1] { $count } texto sin lugar
+       *[other] { $count } textos sin lugar
+    }
+kml-left-broken = 
+    { $count ->
+        [1] { $count } elemento que no se pudo leer
+       *[other] { $count } elementos que no se pudieron leer
+    }
+kml-left-unnamed = Sin nombre
+kml-left-more = …y { $count } más
