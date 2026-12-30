@@ -50,7 +50,9 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
   compare), and 3D terrain you can tilt to the horizon
 - Country, state and municipal borders with names, streamed in as you zoom
 - Live aircraft, ships, satellites, rain radar, clouds and traffic
-- Placemarks and KML/KMZ files, a distance ruler, coordinates in many formats
+- Street view: free 360° photos from Panoramax and Mapillary to walk through, with names,
+  the same spot on other days, driving along, measuring, and your own photos
+- Placemarks and KML/KMZ files, Shapefiles, a distance ruler, coordinates in many formats
 - The night sky over any place at any time: 9,000 stars (and those a telescope shows),
   1,581 galaxies, nebulae and clusters, the Moon, the planets and their moons up close,
   passes of the ISS, the land's outline and the place's light pollution

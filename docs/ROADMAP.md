@@ -8,7 +8,7 @@ How each feature works is in [features/](features/), every command in
 
 | Release | What people get | Why in this place |
 | --- | --- | --- |
-| [0.9](#09-street-view) Street view | Sharp 360° photos, arrows on the ground, a figure to drop on the map, on computer and phone | The most asked for, and half of it is there |
+| [0.9](#09-street-view) Street view | Sharp 360° photos, arrows on the ground, a figure to drop on the map, on computer and phone | Built; the release waits for its tag |
 | [0.10](#010-coming-from-google-earth-pro) Coming from Google Earth Pro | My Places taken over, 3D models, Shapefile, GeoPackage, flight simulator | Out before **2027-06-25**, when Google ends its downloads |
 | [0.11](#011-newer-and-sharper-pictures) Newer and sharper pictures | Satellite pictures days old, countries' own aerial photos, pictures after disasters | Free, no key |
 | [0.12](#012-getting-around) Getting around | Directions, how far in 15 minutes, buses and trains | Rests on free servers of others |
@@ -21,7 +21,8 @@ Sizes: **S** one part of the code, **M** several parts, **L** a new subsystem or
 
 - The order of 0.9 to 0.13 (Julien, 2026-12-29). 0.14 gathers the data that belongs to none of them.
 - "Open in Google Maps" comes: a link into the browser, nothing of Google's in the app.
-- New libraries: `shapefile`, `proj4rs`, `kamadak-exif`, `rmcp`.
+- New libraries: `shapefile`, `proj4rs`, `kamadak-exif`, `rmcp`; `openxr` for headsets on the computer
+  (2026-12-30).
 - Transitous is used without asking first; the app's traffic is small (0.12 has the limits).
 - Mapillary: one key for the whole app is what its terms describe (0.9, step 11).
 
@@ -96,10 +97,14 @@ computer's side is in `apps/globecraft/src/app/street_photos/`:
 - **One's own photos** (`own.rs`, `upload.rs`, `photo.own`): from files, placed by their GPS or by
   hand. They stay on the computer unless they are sent to Panoramax with an account of one's own.
   Sending follows Panoramax's documented interface and was tested on made-up answers only.
-- **Two eyes** (`eyes.rs`): the phone in a cardboard viewer. Headsets on a computer would need the
-  OpenXR library, which is not decided.
+- **Two eyes** (`eyes.rs`): the phone in a cardboard viewer, for ordinary photos too: they stand
+  in the direction they were taken.
 
-On the phone (`mobile/phase0`, build 55): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
+On the phone (`mobile/phase0`, build 57): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
+A touch on the plan opens the map over the photo, each in half of the screen.
+
+**Next: headsets on the computer** (M): 360° photos through OpenXR, on Windows and Linux (macOS has
+no runtime for it), with `eyes.rs` for both eyes.
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,
@@ -286,10 +291,11 @@ reality (360° photos would suit it best), a version for the browser.
 | **Solar system** | From outside in true size: planets, 31 moons, 11,848 small bodies, 28 true shapes, Saturn's rings | The same, without the passing asteroids and the Sun's picture of the day |
 | **Other worlds** | 29 globes with maps, nine with relief and the LiDAR view, 15,800 names, every landing site, day and night, sunsets; one's own places, tours and offline regions there | The same without the LiDAR view; a tour is played there, not made |
 | **Sun and eclipses** | The Sun today, eclipses 1900 to 2100 with path and calendar | |
+| **Street view** | Photos of Panoramax and Mapillary with arrows, names, the plan, driving along, two days, measuring, one's own; through the 3D buildings where there is none | The same, and a cardboard viewer |
 | **My Places** | Placemarks, paths, areas, pictures on the ground, folders, network links, tours; KML and KMZ with icons, styles, holes, tracks and other worlds, GeoJSON, GPX; undo | Placemarks on any world; KML's places, lines and tours |
 | **Measuring** | Lines, areas, height profile, line of sight, viewshed | The same; on other worlds lines, areas, profile |
 | **Tours** | Recorded or built stop by stop, with the time, over several worlds and space; saved as MP4 | |
-| **Your own data** | A library of 25 sources; any WMS, WMTS, XYZ, ArcGIS service or OGC API looked into by its address; nine open data portals searched (CKAN, STAC); Living Atlas; GeoJSON, CSV, GPX, MBTiles, PMTiles | |
+| **Your own data** | A library of 25 sources; any WMS, WMTS, XYZ, ArcGIS service or OGC API looked into by its address; nine open data portals searched (CKAN, STAC); Living Atlas; GeoJSON, CSV, GPX, Shapefile, MBTiles, PMTiles | |
 | **Offline** | Regions with imagery, terrain, map, buildings and models | Areas with imagery, terrain, buildings; of other worlds, too |
 | **Assistant** | Runs every command, answers about the data in view, sees the picture when asked to, keeps its conversations; Anthropic, OpenAI, Gemini, OpenRouter, Ollama on this computer | |
 | **Out of it** | Screenshots to 8 times the screen, posters (PNG, PDF), movies, view links | Share the view |
