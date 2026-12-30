@@ -5,12 +5,15 @@
 //! settings. KML and KMZ keep their own path: they open into My Places.
 mod arcgis;
 pub(crate) mod capabilities;
+mod dbf;
 mod legend;
 pub mod presets;
+mod projection;
 mod properties;
 pub(crate) mod raster;
 mod saved;
 pub mod services;
+mod shapefile;
 mod vector;
 mod wmts;
 
@@ -33,15 +36,18 @@ pub enum FeatureFormat {
     GeoJson,
     Gpx,
     Csv,
+    /// A `.shp` with the files beside it, or a ZIP file of them.
+    Shapefile,
 }
 
 impl FeatureFormat {
-    pub const ALL: [Self; 3] = [Self::GeoJson, Self::Gpx, Self::Csv];
+    pub const ALL: [Self; 4] = [Self::GeoJson, Self::Gpx, Self::Csv, Self::Shapefile];
     pub fn code(self) -> &'static str {
         match self {
             Self::GeoJson => "geojson",
             Self::Gpx => "gpx",
             Self::Csv => "csv",
+            Self::Shapefile => "shapefile",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {
@@ -55,6 +61,7 @@ impl FeatureFormat {
             "geojson" | "json" => Some(Self::GeoJson),
             "gpx" => Some(Self::Gpx),
             "csv" | "tsv" | "txt" => Some(Self::Csv),
+            "shp" | "zip" => Some(Self::Shapefile),
             _ => None,
         }
     }

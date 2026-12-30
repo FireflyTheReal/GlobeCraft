@@ -35,6 +35,7 @@ Not read yet: 3D models, photos standing in the landscape and pictures fixed to 
 | Sky, Moon, Mars | Space › Night Sky, and the worlds with their own maps and places |
 | Layers | The Layers pane, and Data Sources for a library of open data |
 | Network link | Network Link, refreshed as often as you say |
+| Import of Shapefiles and tables | Drop a Shapefile (`.shp` or its ZIP), CSV with coordinates, GPX or GeoJSON on the window |
 
 ## What is different
 
@@ -45,5 +46,4 @@ Not read yet: 3D models, photos standing in the landscape and pictures fixed to 
   Belgium and the Netherlands are covered well, many other places little. A photo has a button that
   opens Google's Street View of the same spot in the browser.
 - **Older pictures** go back to 2014, not to the 1930s.
-- **Not there yet:** the flight simulator, opening Shapefiles, addresses from a table (all in 0.10),
-  directions (0.12).
+- **Not there yet:** the flight simulator and addresses from a table (0.10), directions (0.12).

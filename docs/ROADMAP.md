@@ -97,12 +97,14 @@ of a desktop app in the web version.
 On `main` since 2026-12-30: File › Google Earth's Places opens a copy of `myplaces.kml` and names what
 was not taken over (as opening any KML file does now; one broken entry no longer refuses the file),
 and [the page](FROM_GOOGLE_EARTH_PRO.md) that tells where everything is.
+Shapefiles become layers (dropped on the window, or Data Sources › File; the `.shp` with the files
+beside it, or their ZIP file), from national grids too: 66 descriptions of 33 grids agree with PROJ.
 
 | Item | How | Size |
 | --- | --- | --- |
 | 3D models in KML (left out now) | COLLADA with `quick-xml`, glTF with `gltf`; drawn by the building pass with position, heading, scale | M |
 | Photo and screen overlays (left out now) | PhotoOverlay opens in the street view viewer; ScreenOverlay lies over the globe | S |
-| Shapefile, GeoPackage | `shapefile`, `rusqlite`; `proj4rs` for other projections; then drawn as GeoJSON is | M |
+| GeoPackage | `rusqlite`; its grids go through `user_data/projection.rs`, as Shapefiles do | S |
 | Tables with addresses | Nominatim, one a second, with progress and stop, answers kept | S |
 | Flight simulator | Lift, drag, thrust, stall at a fixed step over our terrain; cockpit view and controllers are there; starts on a runway or in the air | M |
 | Volume | Earth to add or remove in a measured area, against a level or a plane through its edge, with the terrain's resolution | S |

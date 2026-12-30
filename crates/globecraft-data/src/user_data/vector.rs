@@ -50,10 +50,10 @@ pub struct FeatureSet {
 }
 
 impl FeatureSet {
-    fn room(&self) -> bool {
+    pub(super) fn room(&self) -> bool {
         self.vertices < MAX_VERTICES
     }
-    fn point(&mut self, lat: f64, lon: f64, name: String, properties: PointProperties) {
+    pub(super) fn point(&mut self, lat: f64, lon: f64, name: String, properties: PointProperties) {
         if !valid(lat, lon) {
             return;
         }
@@ -77,7 +77,7 @@ impl FeatureSet {
         });
         self.vertices += 1;
     }
-    fn line(&mut self, line: Vec<(f64, f64)>) {
+    pub(super) fn line(&mut self, line: Vec<(f64, f64)>) {
         let line: Vec<(f64, f64)> = line
             .into_iter()
             .filter(|&(lat, lon)| valid(lat, lon))
@@ -137,6 +137,7 @@ pub fn parse_features(
         FeatureFormat::GeoJson => geojson(bytes, &mut reader)?,
         FeatureFormat::Gpx => gpx(bytes)?,
         FeatureFormat::Csv => csv(bytes, &mut reader)?,
+        FeatureFormat::Shapefile => super::shapefile::read(bytes, MAX_BYTES, &mut reader)?,
     };
     set.value_field = reader.value_field().map(str::to_owned);
     let set = set.finish();
@@ -650,6 +651,14 @@ pub async fn load(
     } else {
         crate::cpu::run(crate::cpu::Service::Files, move || {
             use std::io::Read;
+            // A Shapefile is several files beside each other.
+            let path = std::path::Path::new(&location);
+            if path
+                .extension()
+                .is_some_and(|ending| ending.eq_ignore_ascii_case("shp"))
+            {
+                return super::shapefile::packed(path, MAX_BYTES);
+            }
             let mut bytes = Vec::new();
             std::fs::File::open(&location)?
                 .take(MAX_BYTES + 1)

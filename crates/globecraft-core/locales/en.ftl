@@ -6,7 +6,7 @@ kml-save-dialog-title = Save KML or KMZ as
 
 screenshot-empty-error = Nothing to save yet.
 
-kml-drop-type-error = Only KML, KMZ, GeoJSON, GPX, CSV, MBTiles or PMTiles files can be dropped here.
+kml-drop-type-error = Only KML, KMZ, GeoJSON, GPX, Shapefile, CSV, MBTiles or PMTiles files can be dropped here.
 
 globe-placemark-action = Add Placemark Here
 
@@ -1338,7 +1338,7 @@ cmd-offline-remove-help = Delete an offline region and its tiles from this compu
 cmd-ui-add-data = Data Sources
 cmd-ui-add-data-help = Every source GlobeCraft can show, each with a switch, and the keys of those that need one; in advanced use, a web map or points and lines of your own.
 cmd-data-add = Add Data Layer
-cmd-data-add-help = Add a library source, a web map or a GeoJSON, GPX or CSV feed as a layer.
+cmd-data-add-help = Add a library source, a web map or a GeoJSON, GPX, Shapefile or CSV feed as a layer.
 cmd-data-atlas = Search ArcGIS Living Atlas
 cmd-data-atlas-help = Find map and image services in Esri's Living Atlas of the World and add them as layers; no account needed.
 cmd-data-services = Search Open Services
@@ -1994,12 +1994,13 @@ add-data-attribution-hint = What the data's licence asks you to show
 add-data-location-label = File or URL
 add-data-location-hint = A path on this computer or https://…
 add-data-browse-action = Browse…
-add-data-file-filter = GeoJSON, GPX or CSV
+add-data-file-filter = GeoJSON, GPX, Shapefile or CSV
 add-data-format-label = Format
 add-data-format-auto = From the file name
 add-data-format-geojson = GeoJSON
 add-data-format-gpx = GPX
 add-data-format-csv = CSV with coordinates
+add-data-format-shapefile = Shapefile (.shp or its ZIP)
 add-data-format-unknown = Choose the format: the file name does not say it.
 add-data-refresh-label = Reload every
 add-data-refresh-help = For a live feed: how often it is read again. 0 reads it once.

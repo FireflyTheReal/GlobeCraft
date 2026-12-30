@@ -6,7 +6,7 @@ kml-save-dialog-title = Salvar KML ou KMZ como
 
 screenshot-empty-error = Nada para salvar ainda.
 
-kml-drop-type-error = Só é possível soltar arquivos KML, KMZ, GeoJSON, GPX, CSV, MBTiles ou PMTiles aqui.
+kml-drop-type-error = Só é possível soltar arquivos KML, KMZ, GeoJSON, GPX, Shapefile, CSV, MBTiles ou PMTiles aqui.
 
 globe-placemark-action = Adicionar local aqui
 
@@ -1338,7 +1338,7 @@ cmd-offline-remove-help = Apaga deste computador uma região offline e seus bloc
 cmd-ui-add-data = Fontes de dados
 cmd-ui-add-data-help = Todas as fontes que o GlobeCraft pode mostrar, cada uma com um interruptor, e as chaves das que precisam de uma; no uso avançado, um mapa da web ou pontos e linhas seus.
 cmd-data-add = Adicionar camada de dados
-cmd-data-add-help = Adiciona como camada uma fonte da biblioteca, um mapa da web ou um feed GeoJSON, GPX ou CSV.
+cmd-data-add-help = Adiciona como camada uma fonte da biblioteca, um mapa da web ou um feed GeoJSON, GPX, Shapefile ou CSV.
 cmd-data-atlas = Pesquisar no ArcGIS Living Atlas
 cmd-data-atlas-help = Encontra serviços de mapas e imagens no Living Atlas of the World da Esri e os adiciona como camadas; não precisa de conta.
 cmd-data-services = Pesquisar em serviços abertos
@@ -1994,12 +1994,13 @@ add-data-attribution-hint = O que a licença dos dados pede para mostrar
 add-data-location-label = Arquivo ou URL
 add-data-location-hint = Um caminho neste computador ou https://…
 add-data-browse-action = Procurar…
-add-data-file-filter = GeoJSON, GPX ou CSV
+add-data-file-filter = GeoJSON, GPX, Shapefile ou CSV
 add-data-format-label = Formato
 add-data-format-auto = Pelo nome do arquivo
 add-data-format-geojson = GeoJSON
 add-data-format-gpx = GPX
 add-data-format-csv = CSV com coordenadas
+add-data-format-shapefile = Shapefile (.shp ou o ZIP dele)
 add-data-format-unknown = Escolha o formato: o nome do arquivo não o indica.
 add-data-refresh-label = Recarregar a cada
 add-data-refresh-help = Para um feed ao vivo: com que frequência é lido de novo. 0 lê uma vez.
