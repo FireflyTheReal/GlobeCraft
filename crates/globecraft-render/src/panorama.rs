@@ -4,6 +4,9 @@
 //! picture as its texture.
 use emath::{Pos2, Rect};
 use glam::DVec3;
+use globecraft_data::street_photos::{Grid, Piece};
+
+pub mod ground;
 
 /// The narrowest and widest views (degrees, from top to bottom of the view).
 pub const MIN_FIELD_DEG: f64 = 25.0;
@@ -131,6 +134,20 @@ fn direction(u: f64, v: f64) -> DVec3 {
 
 /// The whole picture, for [`mesh`]; a part of it is a smaller rectangle within.
 pub const WHOLE: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+
+/// The pieces of a sharp photo, row after row.
+pub fn pieces(grid: Grid) -> impl Iterator<Item = Piece> {
+    (0..grid.rows).flat_map(move |row| (0..grid.columns).map(move |column| (column, row)))
+}
+
+/// Where a piece lies in the picture (0 to 1 across and down).
+pub fn part(grid: Grid, (column, row): Piece) -> Rect {
+    let share = emath::vec2(1.0 / grid.columns as f32, 1.0 / grid.rows as f32);
+    Rect::from_min_size(
+        Pos2::new(column as f32 * share.x, row as f32 * share.y),
+        share,
+    )
+}
 
 /// The `part` of the picture (0 to 1 across and down) on the sphere as seen with `look`
 /// in `rect`: corners (screen point, place in the part) and triangles over them. Only
@@ -281,6 +298,16 @@ mod tests {
         // The piece behind the camera is not in view.
         let behind = Rect::from_min_size(Pos2::ZERO, Vec2::new(0.125, 0.25));
         assert!(mesh(Look::default(), rect(), behind).1.is_empty());
+    }
+
+    #[test]
+    fn pieces_cover_the_picture() {
+        let grid = Grid {
+            columns: 8,
+            rows: 4,
+        };
+        assert_eq!(pieces(grid).count(), 32);
+        assert_eq!(part(grid, (7, 3)).max, Pos2::new(1.0, 1.0));
     }
 
     #[test]
