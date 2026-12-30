@@ -139,7 +139,7 @@ enum Stream {
 }
 
 /// The built-in live layers: id, label key (the desktop's), group.
-const LIVE: [(&str, &str, &str); 23] = [
+const LIVE: [(&str, &str, &str); 24] = [
     ("traffic", "layers-traffic-toggle", "live"),
     ("wind", "layers-wind-toggle", "weather"),
     ("marine", "layers-sea-names-toggle", "map"),
@@ -151,6 +151,7 @@ const LIVE: [(&str, &str, &str); 23] = [
     ("waters", "layers-waters-toggle", "map"),
     ("parks", "layers-parks-toggle", "map"),
     ("photos", "layers-street-photos-toggle", "map"),
+    ("commons", "layers-commons-photos-toggle", "map"),
     ("temperature", "layers-temperature-toggle", "weather"),
     ("pressure", "layers-pressure-toggle", "weather"),
     ("precipitation", "layers-precipitation-toggle", "weather"),
@@ -299,6 +300,7 @@ impl Extras {
             waters: self.on.contains("waters"),
             parks: self.on.contains("parks"),
             photos: self.on.contains("photos"),
+            commons: self.on.contains("commons"),
         };
         self.vectors.update(runtime, shown, view);
         self.marine
@@ -755,6 +757,7 @@ impl Extras {
             ("waters", "© OpenStreetMap contributors"),
             ("parks", "© OpenStreetMap contributors"),
             ("photos", "Photos: Panoramax (CC BY-SA), Mapillary"),
+            ("commons", "Photos: Wikimedia Commons"),
             ("marine", "Sea names: Marine Regions"),
             ("wind", "Wind: NOAA GFS"),
             ("time_zones", "Time zones: timezone-boundary-builder"),

@@ -9,7 +9,7 @@ use globecraft_data::{
     poi::{PoiLineKind, PoiTiles, PointKind},
     roads::RoadTiles,
     runtime::ServiceRuntime,
-    street_photos::PhotoTiles,
+    street_photos::{PhotoSnapshot, PhotoSource, PhotoTiles},
     transport::{LineKind, TransportQuery, TransportTiles},
 };
 use std::sync::Arc;
@@ -30,6 +30,7 @@ pub(crate) struct Shown {
     pub(crate) waters: bool,
     pub(crate) parks: bool,
     pub(crate) photos: bool,
+    pub(crate) commons: bool,
 }
 
 #[derive(Default)]
@@ -40,6 +41,15 @@ pub(crate) struct Vectors {
     poi: PoiTiles,
     photos: PhotoTiles,
     shown: Shown,
+}
+
+/// Each source's own colour, as on the desktop: Panoramax's, Mapillary's, Commons'.
+fn photo_colour(source: PhotoSource) -> [u8; 3] {
+    match source {
+        PhotoSource::Panoramax => [255, 170, 40],
+        PhotoSource::Mapillary => [5, 203, 99],
+        PhotoSource::Commons => [178, 112, 255],
+    }
 }
 
 impl Vectors {
@@ -63,14 +73,23 @@ impl Vectors {
         let poi = shown.poi || shown.peaks || shown.waters || shown.parks;
         self.poi.update(runtime, poi, view, || {});
         self.photos.update(runtime, shown.photos, view, || {});
+        self.photos
+            .update_commons(runtime, shown.commons, view, || {});
+    }
+
+    /// The tiles of the photo layers that are on.
+    fn photo_snapshots(&self) -> Vec<std::sync::Arc<PhotoSnapshot>> {
+        let street = self.shown.photos.then(|| self.photos.shared_snapshots());
+        let commons = self.photos.commons().filter(|_| self.shown.commons);
+        street.into_iter().flatten().chain(commons).collect()
     }
 
     /// The street-level photos round the view, while their layer is on.
     pub(crate) fn photos(&self) -> Vec<globecraft_data::street_photos::Photo> {
-        if !self.shown.photos {
+        if !self.shown.photos && !self.shown.commons {
             return Vec::new();
         }
-        (self.photos.shared_snapshots().iter())
+        (self.photo_snapshots().iter())
             .flat_map(|snapshot| &snapshot.tiles)
             .flat_map(|tile| tile.photos.iter().cloned())
             .collect()
@@ -137,8 +156,8 @@ impl Vectors {
                 });
             }
         }
-        if shown.photos {
-            for snapshot in self.photos.shared_snapshots() {
+        if shown.photos || shown.commons {
+            for snapshot in self.photo_snapshots() {
                 for photo in snapshot.tiles.iter().flat_map(|tile| &tile.photos) {
                     if marks.len() >= MAX_POINTS * 2 {
                         break;
@@ -146,7 +165,7 @@ impl Vectors {
                     marks.push(Mark {
                         lat: photo.lat,
                         lon: photo.lon,
-                        colour: [52, 199, 89],
+                        colour: photo_colour(photo.source),
                         size: 3.0,
                         label: None,
                         info: Info {
@@ -241,7 +260,8 @@ impl Vectors {
                 {
                     paths.push(Path {
                         points: track.clone(),
-                        colour: [52, 199, 89],
+                        // Lines come from Panoramax's dense tiles alone.
+                        colour: photo_colour(PhotoSource::Panoramax),
                         width: 1.5,
                         dashed: false,
                     });

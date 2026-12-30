@@ -131,6 +131,9 @@
     <string name="view_from_here">Vista daqui</string>
     <string name="seen_from_here">Terreno visto daqui</string>
     <string name="stand_help">Arraste para olhar, use dois dedos para subir</string>
+    <string name="walk">A pé</string>
+    <string name="walk_help">Arraste para olhar, toque no chão para caminhar</string>
+    <string name="walk_about">Ninguém compartilhou uma foto de rua por perto. Isto é um modelo: prédios 3D sobre a imagem aérea.</string>
     <string name="share">Compartilhar</string>
     <string name="following">Seguindo</string>
     <string name="up_and_down">%1$,d m de subida, %2$,d m de descida</string>

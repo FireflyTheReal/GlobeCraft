@@ -131,6 +131,9 @@
     <string name="view_from_here">Blick von hier</string>
     <string name="seen_from_here">Von hier sichtbarer Boden</string>
     <string name="stand_help">Ziehen zum Umsehen, mit zwei Fingern höher</string>
+    <string name="walk">Zu Fuß</string>
+    <string name="walk_help">Ziehen zum Umsehen, auf den Boden tippen zum Gehen</string>
+    <string name="walk_about">Hier in der Nähe hat niemand ein Straßenfoto geteilt. Das ist ein Modell: 3D-Gebäude auf dem Luftbild.</string>
     <string name="share">Teilen</string>
     <string name="following">Folge ich</string>
     <string name="up_and_down">%1$,d m bergauf, %2$,d m bergab</string>

@@ -73,6 +73,11 @@ impl Buildings {
     }
 
     /// Whether national models are still on their way.
+    /// The tiles of blocks around, which stop who walks.
+    pub(crate) fn houses(&self) -> Vec<Arc<globecraft_data::buildings::BuildingTile>> {
+        (self.blocks.as_ref()).map_or_else(Vec::new, |blocks| blocks.tiles.clone())
+    }
+
     pub fn loading(&self) -> bool {
         self.models.loading()
     }

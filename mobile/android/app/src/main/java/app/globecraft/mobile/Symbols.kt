@@ -386,6 +386,7 @@ private val SYMBOLS = mapOf(
     "waters" to Rivers,
     "parks" to Parks,
     "photos" to StreetPhotos,
+    "commons" to StreetPhotos,
     "time_zones" to TimeZones,
     "marine" to SeaNames,
     "lib:iho_sea_areas" to SeaNames,

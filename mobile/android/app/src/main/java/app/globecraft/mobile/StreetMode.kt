@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
+import androidx.compose.ui.geometry.Offset
 import org.json.JSONObject
 import java.util.Locale
 
@@ -17,6 +18,8 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     private var revision = 0
     /** The photo one came in by: walked away from, the map goes along. */
     private var first: String? = null
+    /** Where a photo was looked for. */
+    private var asked = 0.0 to 0.0
     val open get() = state != null
 
     /** Opens at the photo nearest to a place, or at the one the map shows there ([id]). */
@@ -25,6 +28,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         state = StreetState().also { it.note = app.getString(R.string.street_looking) }
         revision = 0
         first = null
+        asked = lat to lon
         app.ui.rest()
         app.ui.street = state
         app.keepAwake(true)
@@ -81,6 +85,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         override fun run() {
             val state = state ?: return
             app.globe.call("street_state")?.let { read(state, JSONObject(it)) }
+            if (!open) return
             sharpen(state)
             if (state.days?.isEmpty() == true) askDays()
             main.postDelayed(this, ASK_MS)
@@ -92,9 +97,14 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         val told = answer.optJSONObject("photo")
         if (told != null && answer.optInt("revision") != revision) {
             revision = answer.optInt("revision")
-            show(state, told)
+            show(state, told, answer.optBoolean("steps"))
         }
         val trouble = answer.words("trouble")
+        // Nobody took a photo there: the model of the streets is what there is.
+        if (trouble == "none" && state.photo == null) {
+            endStreet()
+            return app.walkAt(asked.first, asked.second)
+        }
         state.note = when {
             trouble == "none" -> app.getString(R.string.street_none)
             trouble != null -> app.getString(R.string.street_failed)
@@ -103,7 +113,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         }
     }
 
-    private fun show(state: StreetState, told: JSONObject) {
+    private fun show(state: StreetState, told: JSONObject, steps: Boolean) {
         val picture = GlobeNative.streetPicture(app.globe.handle, WHOLE_PICTURE)?.let(::bitmap) ?: return
         val photo = StreetPhoto(
             told.optString("source"), told.optString("page"), told.getDouble("lat"), told.getDouble("lon"),
@@ -114,14 +124,18 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         val before = state.photo
         if (first == null) first = photo.page
         val (was, from) = (state.picture to state.look)
-        state.leaving = if (was != null && before?.round == true && photo.round) was to from else null
+        state.leaving = if (was != null && before != null && before.round == photo.round) was to before.round else null
+        state.steps = steps
         state.gone = 0f
+        // A photo that is not all round looks where its camera did.
+        val yaw = if (before?.round == true) from.yaw else 0.0
         // The same way on: only the photo's own middle looks elsewhere.
         state.look = when {
-            before?.heading != null && photo.heading != null -> from.copy(yaw = (from.yaw + before.heading - photo.heading).mod(360.0))
+            before?.heading != null && photo.heading != null -> from.copy(yaw = (yaw + before.heading - photo.heading).mod(360.0))
             else -> from.copy(yaw = 0.0)
         }
         state.zoom = 1.0
+        state.centre = Offset(0.5f, 0.5f)
         state.pieces.clear()
         state.days = state.days?.takeIf { days -> photo.day in days }
         state.photo = photo
@@ -147,9 +161,9 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     private fun bitmap(told: IntArray): Bitmap? =
         if (told.size < 3) null else Bitmap.createBitmap(told, 2, told[0], told[0], told[1], Bitmap.Config.ARGB_8888)
 
-    override fun mesh(piece: Int, look: StreetLook): FloatArray? {
+    override fun mesh(piece: Int, look: StreetLook, gone: Float): FloatArray? {
         val state = state ?: return null
-        return GlobeNative.streetMesh(app.globe.handle, piece, look.yaw, look.pitch, look.field, state.wide, state.high)
+        return GlobeNative.streetMesh(app.globe.handle, piece, look.yaw, look.pitch, look.field, state.wide, state.high, gone.toDouble())
     }
 
     override fun arrows(look: StreetLook): FloatArray? {
@@ -159,8 +173,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
 
     override fun tapStreet(x: Float, y: Float) {
         val state = state ?: return
-        if (state.photo?.round != true) return
-        val look = state.look
+        val look = state.seen
         val went = app.globe.call(
             "street_tap", "yaw" to look.yaw, "pitch" to look.pitch, "field" to look.field, "w" to state.wide.toDouble(), "h" to state.high.toDouble(),
             "x" to x.toDouble(), "y" to y.toDouble(), "reach" to (TAP_REACH_DP * app.resources.displayMetrics.density).toDouble(),

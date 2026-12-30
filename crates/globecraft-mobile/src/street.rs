@@ -6,6 +6,7 @@ use crate::Globe;
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::math::wrap_lon;
 use globecraft_data::ViewQuery;
+use globecraft_data::buildings::BuildingTiles;
 use globecraft_data::runtime::ServiceRuntime;
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::near::NearPick;
@@ -13,6 +14,7 @@ use globecraft_data::street_photos::walk::{self, Way};
 use globecraft_data::street_photos::{
     self, Photo, PhotoDetails, PhotoPick, PhotoSource, PhotoTiles, Picture, Piece, SharpPhoto,
 };
+use globecraft_render::panorama::step::{Stand, Step};
 use globecraft_render::panorama::{self, Look, ground};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,14 +37,16 @@ const MAX_HELD_PIECES: usize = 24;
 /// within this angle of where one looks (degrees).
 const AHEAD_AFTER: Duration = Duration::from_millis(400);
 const AHEAD_WITHIN_DEG: f64 = 50.0;
-/// The number of the whole picture among the pieces.
+/// The number of the whole picture among the pieces, and of the photo come from.
 const WHOLE: i32 = -1;
+const LEAVING: i32 = -2;
 
 /// Where the host looks, and how large it shows it.
 #[derive(Clone, Copy)]
 pub struct Seen {
     /// Degrees right of the picture's middle, up from the horizon, and from top to
-    /// bottom of the view.
+    /// bottom of the view. In a photo that is not all round: the place of it in the
+    /// view's middle (0 to 1 across and down), and how many times it is enlarged.
     pub yaw_deg: f64,
     pub pitch_deg: f64,
     pub field_deg: f64,
@@ -65,6 +69,23 @@ impl Seen {
             Vec2::new(self.width.max(1.0), self.height.max(1.0)),
         )
     }
+
+    /// Where the whole of a flat photo of `size` lies, most of it off screen enlarged.
+    fn flat_rect(self, size: Vec2) -> Rect {
+        let view = self.rect();
+        let fit = (view.width() / size.x.max(1.0)).min(view.height() / size.y.max(1.0));
+        let whole = size * fit * self.field_deg.max(1.0) as f32;
+        let middle = Vec2::new(self.yaw_deg as f32, self.pitch_deg as f32);
+        Rect::from_min_size(view.center() - middle * whole, whole)
+    }
+}
+
+/// The photo come from, while it goes.
+struct Leaving {
+    /// Where its middle looked, and where the new one's looks.
+    facing: (f64, f64),
+    /// The way between the two, when it is shown.
+    step: Option<Step>,
 }
 
 /// The photo shown and what is known of it.
@@ -97,6 +118,29 @@ impl Shown {
 
     fn photo(&self) -> &Photo {
         &self.details.photo
+    }
+
+    /// Where its middle looks, clockwise from north, as far as that is known.
+    fn facing(&self) -> Option<f64> {
+        let details = &self.details;
+        walk::facing(
+            self.photo(),
+            details.previous.as_ref(),
+            details.next.as_ref(),
+        )
+    }
+
+    /// How the host sees it: the look and the rectangle the street in it is laid out for.
+    fn laid(&self, seen: Seen) -> (Look, Rect) {
+        if self.photo().panorama {
+            return (seen.look(), seen.rect());
+        }
+        let picture = &self.details.picture;
+        let size = Vec2::new(picture.width as f32, picture.height as f32);
+        (
+            ground::flat_look(size, self.details.field_deg),
+            seen.flat_rect(size),
+        )
     }
 
     fn ways(&self) -> Vec<Way> {
@@ -189,6 +233,9 @@ pub(crate) struct Street {
     /// The next photo is on its way.
     coming: Option<PhotoPick>,
     shown: Option<Shown>,
+    leaving: Option<Leaving>,
+    /// The buildings around, which going on to the next photo passes by.
+    houses: BuildingTiles,
     /// What went wrong last: "none" (no photos here) or the error.
     trouble: Option<String>,
     /// Counts the photos shown: the host takes the picture again when it changes.
@@ -221,8 +268,10 @@ impl Street {
             match arrived {
                 Ok(details) => {
                     let mut shown = Shown::new(details);
+                    let before = self.shown.take();
+                    self.leaving = (before.as_ref()).and_then(|before| self.leave(before, &shown));
                     // The other days of a spot stay known on that spot.
-                    if let Some(before) = self.shown.take()
+                    if let Some(before) = before
                         && before.photo().id == shown.photo().id
                     {
                         shown.dates = before.dates;
@@ -245,11 +294,34 @@ impl Street {
             heading_deg: 0.0,
         };
         self.tiles.update(runtime, true, view, || {});
+        self.houses.update(runtime, photo.panorama, view, || {});
         let snapshots = self.tiles.shared_snapshots();
         let photos = (snapshots.iter())
             .flat_map(|snapshot| &snapshot.tiles)
             .flat_map(|tile| &tile.photos);
         shown.near = walk::around(&photo, photos);
+    }
+
+    /// How one goes from a 360° photo to the next.
+    fn leave(&self, before: &Shown, shown: &Shown) -> Option<Leaving> {
+        if !before.photo().panorama || !shown.photo().panorama {
+            return None;
+        }
+        let facing = (before.facing()?, shown.facing()?);
+        let houses = (self.houses.shared_snapshot())
+            .map(|houses| houses.tiles.clone())
+            .unwrap_or_default();
+        let stand = |photo: &Photo, facing_deg| Stand {
+            lat: photo.lat,
+            lon: photo.lon,
+            facing_deg,
+        };
+        let step = Step::new(
+            stand(before.photo(), facing.0),
+            stand(shown.photo(), facing.1),
+            &houses,
+        );
+        Some(Leaving { facing, step })
     }
 
     /// Goes on to `photo`, unless one is on its way.
@@ -302,7 +374,7 @@ impl Globe {
                 "page": photo.page(),
                 "lat": photo.lat,
                 "lon": photo.lon,
-                "heading": photo.heading_deg,
+                "heading": shown.facing(),
                 "round": photo.panorama,
                 "day": day(photo),
                 "author": shown.details.author,
@@ -315,6 +387,7 @@ impl Globe {
             "revision": street.revision,
             "busy": street.finding.is_some() || street.coming.is_some(),
             "trouble": street.trouble,
+            "steps": street.leaving.as_ref().is_some_and(|leaving| leaving.step.is_some()),
             "photo": photo,
         }))
     }
@@ -370,15 +443,10 @@ impl Globe {
         }
         shown.looks += 1;
         shown.sharpen(&self.runtime, seen);
-        if let Some(heading) = shown.photo().heading_deg
+        if let Some(heading) = shown.facing()
             && shown.since.elapsed() >= AHEAD_AFTER
             && let Some(ahead) = (shown.ways().into_iter())
-                .map(|way| {
-                    (
-                        walk::apart(way.bearing_deg, f64::from(heading) + seen.yaw_deg),
-                        way,
-                    )
-                })
+                .map(|way| (walk::apart(way.bearing_deg, heading + seen.yaw_deg), way))
                 .filter(|(aside, _)| *aside <= AHEAD_WITHIN_DEG)
                 .min_by(|a, b| a.0.total_cmp(&b.0))
         {
@@ -396,18 +464,29 @@ impl Globe {
             .collect()
     }
 
-    /// The photo (-1) or one of its pieces as `seen` shows it: triangles, first all
-    /// their corners on the screen (x, y), then the corners' places in the picture (0 to
-    /// 1 across and down). Empty out of view.
-    pub fn street_mesh(&self, piece: i32, seen: Seen) -> Vec<f32> {
-        let Some(shown) = self
-            .street
-            .as_ref()
-            .and_then(|street| street.shown.as_ref())
+    /// The photo (-1) or one of its pieces as `seen` shows it, when `gone` (0 to 1) of
+    /// the way to it is behind one: triangles, first all their corners on the screen (x,
+    /// y), then the corners' places in the picture (0 to 1 across and down). For the
+    /// photo come from (-2) then how much of it still shows at each corner. Empty out of
+    /// view.
+    pub fn street_mesh(&self, piece: i32, seen: Seen, gone: f64) -> Vec<f32> {
+        let Some((street, shown)) =
+            (self.street.as_ref()).and_then(|street| Some((street, street.shown.as_ref()?)))
         else {
             return Vec::new();
         };
-        let part = if piece == WHOLE {
+        let leaving = street.leaving.as_ref();
+        let step = leaving.and_then(|leaving| leaving.step.as_ref());
+        let mut look = seen.look();
+        let mut moved = step.filter(|_| gone < 1.0).map(|step| step.to(gone));
+        if piece == LEAVING {
+            let Some(leaving) = leaving else {
+                return Vec::new();
+            };
+            look = look.in_photo_facing(leaving.facing.1, leaving.facing.0);
+            moved = step.map(|step| step.from(gone));
+        }
+        let part = if piece == WHOLE || piece == LEAVING {
             panorama::WHOLE
         } else {
             let Some(grid) = shown.sharp.as_ref().and_then(SharpPhoto::grid) else {
@@ -419,16 +498,22 @@ impl Globe {
             let at = (piece % grid.columns, piece / grid.columns);
             panorama::part(grid, at)
         };
-        let (corners, triangles) = panorama::mesh(seen.look(), seen.rect(), part);
-        let mut out = Vec::with_capacity(triangles.len() * 4);
+        let (corners, triangles) = panorama::mesh_from(look, seen.rect(), part, moved);
+        let mut out = Vec::with_capacity(triangles.len() * 5);
         let corner = |index: &u32| corners[*index as usize];
         out.extend(
             triangles
                 .iter()
                 .map(corner)
-                .flat_map(|(at, _)| [at.x, at.y]),
+                .flat_map(|(at, _, _)| [at.x, at.y]),
         );
-        out.extend(triangles.iter().map(corner).flat_map(|(_, place)| place));
+        out.extend(triangles.iter().map(corner).flat_map(|(_, place, _)| place));
+        if piece == LEAVING {
+            // Without a way between them the whole of it fades.
+            let even = (1.0 - gone) as f32;
+            let shows = triangles.iter().map(corner).map(|(_, _, shows)| shows);
+            out.extend(shows.map(|shows| if step.is_some() { shows } else { even }));
+        }
         out
     }
 
@@ -447,18 +532,18 @@ impl Globe {
             .street
             .as_ref()
             .and_then(|street| street.shown.as_ref());
-        let Some((shown, heading)) = shown.and_then(|shown| {
-            let photo = shown.photo();
-            Some((
-                shown,
-                f64::from(photo.heading_deg.filter(|_| photo.panorama)?),
-            ))
-        }) else {
+        let Some((shown, heading)) = shown.and_then(|shown| Some((shown, shown.facing()?))) else {
             return Vec::new();
         };
+        let (look, rect) = shown.laid(seen);
         (shown.ways().into_iter())
             .filter_map(|way| {
-                let corners = ground::arrow(seen.look(), seen.rect(), way.bearing_deg - heading)?;
+                let yaw_deg = way.bearing_deg - heading;
+                let corners = if shown.photo().panorama {
+                    ground::arrow(look, rect, yaw_deg)?
+                } else {
+                    ground::flat_arrow(look, rect, yaw_deg)?
+                };
                 Some((way, corners))
             })
             .collect()
@@ -468,19 +553,22 @@ impl Globe {
     /// An arrow within `reach` of it is meant. Whether there is a photo to go to.
     pub fn tap_street(&mut self, seen: Seen, x: f32, y: f32, reach: f32) -> bool {
         let at = Pos2::new(x, y);
-        let meant = (self.arrows(seen).into_iter())
-            .find(|(_, corners)| ground::means(corners, at, reach))
-            .map(|(way, _)| way.photo);
+        let mut arrows = self.arrows(seen);
+        let meant = ground::meant(arrows.iter().map(|(_, corners)| corners), at, reach)
+            .map(|index| arrows.swap_remove(index).0.photo);
         let Some(street) = &mut self.street else {
             return false;
         };
         let to = meant.or_else(|| {
             let shown = street.shown.as_ref()?;
-            let photo = shown.photo();
-            let heading = f64::from(photo.heading_deg.filter(|_| photo.panorama)?);
-            let (yaw_deg, pitch_deg) = seen.look().toward(seen.rect(), at);
+            let (look, rect) = shown.laid(seen);
+            if !rect.contains(at) {
+                return None;
+            }
+            let (yaw_deg, pitch_deg) = look.toward(rect, at);
             let metres = ground::street(pitch_deg)?;
-            Some(walk::toward(photo, &shown.near, yaw_deg + heading, metres)?.photo)
+            let bearing_deg = yaw_deg + shown.facing()?;
+            Some(walk::toward(shown.photo(), &shown.near, bearing_deg, metres)?.photo)
         });
         street.go(&self.runtime, to)
     }
@@ -562,7 +650,7 @@ mod tests {
             width: 400.0,
             height: 800.0,
         };
-        assert!(globe.street_mesh(WHOLE, seen).is_empty());
+        assert!(globe.street_mesh(WHOLE, seen, 1.0).is_empty());
         assert!(!globe.open_street(f64::NAN, 0.0, ""));
         let details = PhotoDetails {
             picture: Picture {
@@ -573,6 +661,7 @@ mod tests {
             sharp: None,
             author: None,
             licence: "CC0".into(),
+            field_deg: None,
             photo: photo("here", 0.0),
             previous: None,
             next: Some(photo("north", 10.0)),
@@ -586,7 +675,7 @@ mod tests {
             [2, 1, 0xff01_0203_u32 as i32, 0xff04_0506_u32 as i32]
         );
         // Triangles: six numbers of corners for each, and as many of places.
-        let mesh = globe.street_mesh(WHOLE, seen);
+        let mesh = globe.street_mesh(WHOLE, seen, 1.0);
         assert!(!mesh.is_empty() && mesh.len().is_multiple_of(12));
         assert!(
             mesh[mesh.len() / 2..]
@@ -601,6 +690,106 @@ mod tests {
         assert!(globe.tap_street(seen, arrow[0], arrow[1] + 5.0, 20.0));
         // One on its way, the next touch waits.
         assert!(!globe.step_street(true));
+    }
+
+    #[test]
+    fn a_photo_that_is_not_all_round_has_its_arrow_too() {
+        let dir = std::env::temp_dir().join(format!("gc-street-flat-{}", std::process::id()));
+        let mut globe = Globe::new(dir, 4 << 30, "en").unwrap();
+        let flat = |id, north_m| Photo {
+            panorama: false,
+            heading_deg: Some(0.0),
+            ..photo(id, north_m)
+        };
+        let details = PhotoDetails {
+            picture: Picture {
+                width: 4,
+                height: 3,
+                rgba: vec![0; 48],
+            },
+            sharp: None,
+            author: None,
+            licence: "CC0".into(),
+            field_deg: Some(70.0),
+            photo: flat("here", 0.0),
+            previous: None,
+            next: Some(flat("north", 10.0)),
+        };
+        globe.street = Some(Street {
+            shown: Some(Shown::new(Arc::new(details))),
+            ..Street::default()
+        });
+        // Its middle in the middle of the screen, as it comes: 400 by 300.
+        let seen = Seen {
+            yaw_deg: 0.5,
+            pitch_deg: 0.5,
+            field_deg: 1.0,
+            width: 400.0,
+            height: 800.0,
+        };
+        let arrow = globe.street_arrows(seen);
+        assert_eq!(arrow.len(), 12);
+        let (x, y) = (arrow[0], arrow[1]);
+        assert!(
+            (x - 200.0).abs() < 1.0 && (400.0..550.0).contains(&y),
+            "{y}"
+        );
+        // Enlarged, it lies where the photo's street does.
+        let nearer = Seen {
+            field_deg: 2.0,
+            pitch_deg: 0.75,
+            ..seen
+        };
+        let large = globe.street_arrows(nearer);
+        assert!((large[1] - (400.0 + 2.0 * (y - 475.0))).abs() < 1.0);
+        // Beside the photo nothing is meant.
+        assert!(!globe.tap_street(seen, 200.0, 700.0, 5.0));
+        assert!(globe.tap_street(seen, x, y + 3.0, 20.0));
+    }
+
+    #[test]
+    fn the_photo_come_from_goes_past_on_the_way() {
+        let dir = std::env::temp_dir().join(format!("gc-street-step-{}", std::process::id()));
+        let mut globe = Globe::new(dir, 4 << 30, "en").unwrap();
+        let shown = |id, north_m| {
+            Shown::new(Arc::new(PhotoDetails {
+                picture: Picture {
+                    width: 2,
+                    height: 1,
+                    rgba: vec![0; 8],
+                },
+                sharp: None,
+                author: None,
+                licence: "CC0".into(),
+                field_deg: None,
+                photo: photo(id, north_m),
+                previous: None,
+                next: None,
+            }))
+        };
+        let (here, north) = (shown("here", 0.0), shown("north", 10.0));
+        let mut street = Street::default();
+        street.leaving = street.leave(&here, &north);
+        street.shown = Some(north);
+        globe.street = Some(street);
+        let state = globe.street_state().unwrap();
+        assert_eq!(state["steps"], true);
+        let seen = Seen {
+            yaw_deg: -90.0,
+            pitch_deg: -10.0,
+            field_deg: 88.0,
+            width: 400.0,
+            height: 800.0,
+        };
+        // Five numbers a corner: where, which place, how much of it shows.
+        let going = globe.street_mesh(LEAVING, seen, 0.4);
+        assert!(!going.is_empty() && going.len().is_multiple_of(15));
+        let shows = &going[going.len() / 5 * 4..];
+        assert!(shows.iter().all(|shows| (0.0..=1.0).contains(shows)));
+        assert!(shows.iter().any(|shows| (shows - 0.6).abs() < 1e-6));
+        // The one gone to is seen from behind its place until one is there.
+        let near = globe.street_mesh(WHOLE, seen, 0.4);
+        assert_ne!(near, globe.street_mesh(WHOLE, seen, 1.0));
     }
 
     #[test]

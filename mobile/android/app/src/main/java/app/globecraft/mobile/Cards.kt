@@ -33,6 +33,11 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
         return
     }
     val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) }
+    // Who walks goes there, unless into a photo.
+    if (marker?.words("photo") == null && globe.call("walk_to", "x" to x, "y" to y)?.let { JSONObject(it).optBoolean("ok") } == true) {
+        feel(HapticFeedbackConstants.CLOCK_TICK)
+        return wake()
+    }
     if (marker == null) return if (ui.opened) ui.rest() else letGoUnlessTappedAgain()
     feel(HapticFeedbackConstants.CLOCK_TICK)
     when (marker.optString("k")) {
@@ -119,6 +124,18 @@ internal fun MainActivity.standAt(lat: Double, lon: Double, name: String, about:
     if (globe.call("stand", "lat" to lat, "lon" to lon)?.let { JSONObject(it).optBoolean("ok") } != true) return
     pick(Card(
         id = STAND_CARD, title = name, sub = getString(R.string.stand_help), lines = listOfNotNull(about),
+        main = Act(getString(R.string.back)) { letGo() },
+        acts = listOf(Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!looksAround()) }),
+    ))
+    wake()
+}
+
+/** Down into the streets' model, where nobody took a photo: a touch on the ground walks there. */
+internal fun MainActivity.walkAt(lat: Double, lon: Double) {
+    letGo()
+    if (globe.call("walk", "lat" to lat, "lon" to lon)?.let { JSONObject(it).optBoolean("ok") } != true) return
+    pick(Card(
+        id = STAND_CARD, title = getString(R.string.walk), sub = getString(R.string.walk_help), lines = listOf(getString(R.string.walk_about)),
         main = Act(getString(R.string.back)) { letGo() },
         acts = listOf(Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!looksAround()) }),
     ))

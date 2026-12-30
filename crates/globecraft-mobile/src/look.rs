@@ -18,8 +18,9 @@ const STILL: Duration = Duration::from_millis(400);
 /// Looking around over, the view turns level again: this much nearer in this time.
 const LEVEL_E_FOLD_SECS: f64 = 0.1;
 const LEVEL_DEG: f64 = 0.05;
-/// The eye keeps this far over the ground below it.
+/// The eye keeps this far over the ground below it; who walks stands on it.
 const CLEARANCE_KM: f64 = 0.01;
+const WALKER_CLEARANCE_KM: f64 = 0.0015;
 
 /// How the phone is held, degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +35,7 @@ pub(crate) struct Held {
 
 /// Where the eye stands, and how the phone was held as it began.
 pub(crate) struct Look {
-    eye: StandingEye,
+    pub(crate) eye: StandingEye,
     /// How far to the right of the phone the view looked as it began.
     aside_deg: f64,
     from_pitch_deg: f64,
@@ -133,8 +134,13 @@ impl Globe {
     /// Finer relief may rise over the eye.
     pub(crate) fn keep_eye_over_ground(&self, look: &mut Look) {
         let (lat, lon) = look.eye.place();
+        let clearance_km = if self.walks() {
+            WALKER_CLEARANCE_KM
+        } else {
+            CLEARANCE_KM
+        };
         if let Some(km) = self.ground_under(lat, lon) {
-            look.eye.keep_over(km, CLEARANCE_KM);
+            look.eye.keep_over(km, clearance_km);
         }
     }
 

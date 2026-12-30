@@ -717,6 +717,95 @@ fn the_buildings_layer_is_a_layer_switch() {
     assert!(g.layers().three_d() && !g.layers().buildings);
 }
 
+/// Walking puts the eye down in the street, goes to a touched place, and leaves the
+/// globe and its layers as they were.
+#[test]
+fn walking_goes_where_the_ground_is_touched() {
+    let mut g = globe();
+    g.call(
+        "set_layers",
+        r#"{"relief":false,"borders":false,"labels":false,"buildings":false}"#,
+    );
+    g.set_size(1_000, 2_000, 2.0);
+    g.cam = Cam {
+        lat: 48.0,
+        lon: 11.0,
+        heading: 0.0,
+        alt: 1.0,
+        tilt: 0.0,
+        look_up: 0.0,
+    };
+    assert!(!g.walk_to(250.0, 700.0));
+    assert_eq!(
+        g.call("walk", r#"{"lat":48.0,"lon":11.0}"#).unwrap(),
+        r#"{"ok":true}"#
+    );
+    assert!(g.stands() && g.walks() && g.layers.buildings);
+    assert!((g.looking_from_km().unwrap() - 0.0017).abs() < 1e-6);
+    // Pinched, one stays on the ground; dragged, one looks around.
+    g.pinch(0.5, 250.0, 500.0);
+    assert!((g.looking_from_km().unwrap() - 0.0017).abs() < 1e-6);
+    // Below the middle of the screen lies the street ahead, once that view shows.
+    let until = Instant::now() + Duration::from_secs(20);
+    while !g.walk_to(250.0, 600.0) && Instant::now() < until {
+        g.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(g.walk_to(250.0, 600.0) && !g.walk_to(250.0, 10.0));
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(3) {
+        g.tick();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let place = g.stand.as_ref().unwrap().walk.as_ref().unwrap().place();
+    let north_m = (place.0 - 48.0) * globecraft_core::METERS_PER_DEGREE;
+    assert!((5.0..40.0).contains(&north_m), "{north_m} m");
+    assert!((place.1 - 11.0).abs() < 1e-6);
+    g.call("stand_end", "");
+    assert!(!g.walks() && !g.layers.buildings && !g.layers.relief);
+}
+
+/// Live pictures of a walk (`--ignored live_walk`), with and without relief, to
+/// GLOBECRAFT_SHOTS.
+#[test]
+#[ignore = "asks public map services"]
+fn live_walk_among_houses() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    for relief in [false, true] {
+        let mut g = globe();
+        g.set_size(1080, 2340, 2.0);
+        g.call(
+            "set_layers",
+            &format!(r#"{{"borders":false,"labels":false,"relief":{relief},"trees":true}}"#),
+        );
+        let now = Globe::now_unix();
+        let midday = (now / 86_400.0).floor() * 86_400.0 + 11.5 * 3_600.0;
+        g.call("time_offset", &format!(r#"{{"secs":{}}}"#, midday - now));
+        assert!(g.walk_at(48.5803, 7.7503));
+        for part in ["start", "on"] {
+            let until = Instant::now() + Duration::from_secs(40);
+            while Instant::now() < until {
+                g.tick();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let frame = g.frame();
+            image::RgbaImage::from_raw(
+                frame.width as u32,
+                frame.height as u32,
+                frame.pixels.to_vec(),
+            )
+            .unwrap()
+            .save(dir.join(format!("walk-{relief}-{part}.png")))
+            .unwrap();
+            println!("{relief} {part}: {:?} over {} km", g.cam, g.ground.km);
+            g.walk_to(270.0, 660.0);
+        }
+    }
+}
+
 /// Live check (`cargo test -p globecraft-mobile live_buildings -- --ignored
 /// --nocapture`): the phone paints Delft's buildings into its frames. Writes the frame
 /// with and without them to GLOBECRAFT_SHOTS (default `target/screenshots`).

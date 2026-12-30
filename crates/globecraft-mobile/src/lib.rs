@@ -77,6 +77,7 @@ mod stand;
 mod street;
 mod vectors;
 mod view;
+mod walk;
 pub mod wind;
 mod worlds;
 mod worlds_gpu;
@@ -1791,7 +1792,7 @@ impl Globe {
         if self.flight.is_some() {
             self.momentum = None;
         }
-        self.tend_stand();
+        self.tend_stand(dt);
         self.coast(dt);
         self.level_out(dt);
         if let Some(flight) = &mut self.flight {

@@ -54,7 +54,18 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build the Rust globe
-        run: mobile/android/build-rust.sh
+        env:
+          MAPILLARY_APP_TOKEN: ${{ secrets.MAPILLARY_APP_TOKEN }}
+        run: |
+          mobile/android/build-rust.sh
+          # Street-level photos need a key that works: told here, or nobody would notice.
+          if [ -z "$MAPILLARY_APP_TOKEN" ]; then
+            echo "::warning::MAPILLARY_APP_TOKEN is not set; this build shows Panoramax's photos only."
+          else
+            answer="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: OAuth $MAPILLARY_APP_TOKEN" 'https://graph.mapillary.com/images?fields=id&bbox=11.57,48.13,11.58,48.14&limit=1' || true)"
+            echo "Mapillary answers the app's key with $answer"
+            [ "$answer" = 200 ] || echo "::warning::Mapillary refused the app's key ($answer)."
+          fi
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.9.2'

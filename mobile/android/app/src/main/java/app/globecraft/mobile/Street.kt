@@ -14,8 +14,10 @@ import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -109,8 +113,10 @@ class StreetState {
     var following by mutableStateOf(false)
     /** The days there are photos of this spot from, once asked for. */
     var days by mutableStateOf<List<String>?>(null)
-    /** The photo walked from, while it goes: how far it has. */
-    var leaving: Pair<StreetPicture, StreetLook>? = null
+    /** The photo walked from, whether it is all round, and how far it has gone. */
+    var leaving: Pair<StreetPicture, Boolean>? = null
+    /** The way between the two is shown, not only one fading into the other. */
+    var steps = false
     var gone by mutableFloatStateOf(1f)
     /** A photo that is not all round: how large, and the point of it in the middle (0 to 1). */
     var zoom by mutableDoubleStateOf(1.0)
@@ -119,7 +125,10 @@ class StreetState {
     var high = 1f
 
     /** Which way one looks, degrees from north. */
-    val bearing get() = ((photo?.heading ?: 0f) + look.yaw.toFloat()).mod(360f)
+    val bearing get() = ((photo?.heading ?: 0f) + (if (photo?.round == true) look.yaw.toFloat() else 0f)).mod(360f)
+
+    /** What Rust is told of it: in a photo that is not all round, its place in the middle and how large. */
+    val seen get() = if (photo?.round != false) look else StreetLook(centre.x.toDouble(), centre.y.toDouble(), zoom)
 
     /** The picture follows the finger. */
     fun drag(x: Float, y: Float) {
@@ -139,9 +148,10 @@ class StreetState {
     }
 
     /** How large the flat photo is drawn, px. */
-    fun fitted(): Pair<Float, Float>? {
-        val bitmap = picture?.bitmap ?: return null
-        val scale = minOf(wide / bitmap.width, high / bitmap.height) * zoom.toFloat()
+    fun fitted(): Pair<Float, Float>? = picture?.let { fitted(it.bitmap, zoom.toFloat()) }
+
+    fun fitted(bitmap: Bitmap, zoom: Float): Pair<Float, Float> {
+        val scale = minOf(wide / bitmap.width, high / bitmap.height) * zoom
         return bitmap.width * scale to bitmap.height * scale
     }
 
@@ -156,7 +166,7 @@ class StreetState {
 /** What street view asks of the activity. */
 interface StreetHost {
     fun endStreet()
-    fun mesh(piece: Int, look: StreetLook): FloatArray?
+    fun mesh(piece: Int, look: StreetLook, gone: Float): FloatArray?
     fun arrows(look: StreetLook): FloatArray?
     fun tapStreet(x: Float, y: Float)
     fun stepStreet(forward: Boolean)
@@ -168,14 +178,17 @@ interface StreetHost {
 }
 
 const val WHOLE_PICTURE = -1
+/** The photo walked from, among the pieces. */
+const val LEAVING_PICTURE = -2
 private const val STREET_FIELD_DEG = 88.0
 private const val LEAST_FIELD = 25.0
 private const val MOST_FIELD = 100.0
 private const val MOST_PITCH = 89.0
 private const val MOST_FLAT_ZOOM = 8.0
-/** The photo walked from fades this long, drawn this much nearer at the end. */
-private const val WALK_MS = 350
-private const val WALK_ZOOM = 0.35
+/** Going from one photo to the next takes this long; one fades into the other faster. */
+private const val WALK_MS = 700
+private const val FADE_MS = 350
+private const val MAPILLARY = "Mapillary"
 private val ARROW_OUTLINE = Color(0x96000000)
 private val ARROW = Color(0xE6FFFFFF)
 
@@ -186,8 +199,9 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
     val glide = remember { arrayOfNulls<Job>(1) }
     LaunchedEffect(state.picture) {
         if (state.leaving == null) return@LaunchedEffect
-        animate(0f, 1f, animationSpec = tween(WALK_MS)) { gone, _ -> state.gone = gone }
+        animate(0f, 1f, animationSpec = tween(if (state.steps) WALK_MS else FADE_MS)) { gone, _ -> state.gone = gone }
         state.leaving = null
+        state.revision++
     }
     Canvas(
         Modifier
@@ -218,11 +232,10 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
             }
         }
         val shape = RoundedCornerShape(30.dp)
+        Column(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()) {
+        if (photo?.source == MAPILLARY) MapillaryLogo { host.openPage() }
         Column(
             Modifier
-                .align(Alignment.BottomCenter)
-                .padding(12.dp)
-                .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Ink)
@@ -237,9 +250,24 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
                 if (photo?.next == true) IconButton(Icons.ON, stringResource(R.string.photo_after), 48.dp, 60.dp) { host.stepStreet(true) }
             }
         }
+        }
     }
     BackHandler { if (state.days != null) state.days = null else host.endStreet() }
 }
+
+/** Mapillary's own logo on its photos, unchanged, which leads to the photo there, as its terms ask. */
+@Composable
+private fun MapillaryLogo(open: () -> Unit) = Image(
+    painterResource(R.drawable.mapillary_logo),
+    MAPILLARY,
+    Modifier
+        .padding(start = 8.dp, bottom = 8.dp)
+        .clip(RoundedCornerShape(6.dp))
+        .background(Color.Black.copy(alpha = 0.5f))
+        .clickable(onClick = open)
+        .padding(horizontal = 10.dp, vertical = 8.dp)
+        .size(76.dp, 17.5.dp),
+)
 
 /** The photo's day, whose it is, and the other days there are photos of its spot from. */
 @Composable
@@ -266,16 +294,20 @@ private fun DrawScope.drawStreet(state: StreetState, host: StreetHost) {
     val (look, _) = state.look to state.revision
     drawIntoCanvas {
         val canvas = it.nativeCanvas
-        if (state.photo?.round != true) return@drawIntoCanvas drawFlat(canvas, state, picture)
-        canvas.draw(picture, host.mesh(WHOLE_PICTURE, look))
-        for ((piece, sharp) in state.pieces) canvas.draw(sharp, host.mesh(piece, look))
-        val gone = state.gone
-        state.leaving?.let { (before, from) ->
-            before.paint.alpha = ((1 - gone) * 255).toInt()
-            canvas.draw(before, host.mesh(WHOLE_PICTURE, from.copy(field = from.field / (1 + WALK_ZOOM * gone))))
+        val leaving = state.leaving
+        val gone = if (leaving == null) 1f else state.gone
+        if (state.photo?.round == true) {
+            canvas.draw(picture, host.mesh(WHOLE_PICTURE, look, gone))
+            for ((piece, sharp) in state.pieces) canvas.draw(sharp, host.mesh(piece, look, gone))
+            leaving?.let { canvas.draw(it.first, host.mesh(LEAVING_PICTURE, look, gone), shows = true) }
+        } else {
+            drawFlat(canvas, state, picture.bitmap, state.centre, state.zoom.toFloat(), 1f)
+            leaving?.let { drawFlat(canvas, state, it.first.bitmap, Offset(0.5f, 0.5f), 1f, 1 - gone) }
         }
     }
-    val corners = host.arrows(look) ?: return
+    // On the way they would lie somewhere between.
+    if (state.leaving != null) return
+    val corners = host.arrows(state.seen) ?: return
     for (first in corners.indices step ARROW_NUMBERS) {
         val arrow = Path()
         for (corner in first until first + ARROW_NUMBERS step 2) {
@@ -290,24 +322,29 @@ private fun DrawScope.drawStreet(state: StreetState, host: StreetHost) {
 /** Six corners, across and down each. */
 private const val ARROW_NUMBERS = 12
 
-/** [mesh]: triangles, first where they stand on the screen, then their places in the picture. */
-private fun Canvas.draw(picture: StreetPicture, mesh: FloatArray?) {
+/**
+ * [mesh]: triangles, first where they stand on the screen, then their places in the picture;
+ * with [shows] then how much of it shows at each corner.
+ */
+private fun Canvas.draw(picture: StreetPicture, mesh: FloatArray?, shows: Boolean = false) {
     if (mesh == null || mesh.isEmpty()) return
-    val half = mesh.size / 2
+    val half = if (shows) mesh.size / 5 * 2 else mesh.size / 2
+    val colours = if (shows) IntArray(half / 2) { ((mesh[2 * half + it] * 255).toInt() shl 24) or 0xFFFFFF } else null
     // The picture's own pixels, in an array of their own: an offset into a shared one is
     // not heeded everywhere.
     val (wide, high) = picture.bitmap.width.toFloat() to picture.bitmap.height.toFloat()
     val places = FloatArray(half) { mesh[half + it] * if (it % 2 == 0) wide else high }
-    drawVertices(Canvas.VertexMode.TRIANGLES, half, mesh, 0, places, 0, null, 0, null, 0, 0, picture.paint)
+    drawVertices(Canvas.VertexMode.TRIANGLES, half, mesh, 0, places, 0, colours, 0, null, 0, 0, picture.paint)
 }
 
-private fun drawFlat(canvas: Canvas, state: StreetState, picture: StreetPicture) {
-    val (across, down) = state.fitted() ?: return
+private fun drawFlat(canvas: Canvas, state: StreetState, bitmap: Bitmap, centre: Offset, zoom: Float, shows: Float) {
+    val (across, down) = state.fitted(bitmap, zoom)
     val place = Matrix().apply {
-        setScale(across / picture.bitmap.width, down / picture.bitmap.height)
-        postTranslate(state.wide / 2 - state.centre.x * across, state.high / 2 - state.centre.y * down)
+        setScale(across / bitmap.width, down / bitmap.height)
+        postTranslate(state.wide / 2 - centre.x * across, state.high / 2 - centre.y * down)
     }
-    canvas.drawBitmap(picture.bitmap, place, FLAT)
+    FLAT.alpha = (shows * 255).toInt()
+    canvas.drawBitmap(bitmap, place, FLAT)
 }
 
 private val FLAT = Paint(Paint.FILTER_BITMAP_FLAG)

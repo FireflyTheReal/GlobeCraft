@@ -131,6 +131,9 @@
     <string name="view_from_here">ここからの眺め</string>
     <string name="seen_from_here">ここから見える地面</string>
     <string name="stand_help">ドラッグで見回し、2本指で高さを変えます</string>
+    <string name="walk">歩く</string>
+    <string name="walk_help">ドラッグで見回し、地面をタップして歩きます</string>
+    <string name="walk_about">この近くにはストリート写真がありません。これは航空写真の上に3D建物を置いたモデルです。</string>
     <string name="share">共有</string>
     <string name="following">追跡中</string>
     <string name="up_and_down">上り %1$,d m、下り %2$,d m</string>

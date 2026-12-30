@@ -521,6 +521,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetMesh(
     field: jdouble,
     width: jfloat,
     height: jfloat,
+    gone: jdouble,
 ) -> jfloatArray {
     // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
     unsafe {
@@ -534,7 +535,7 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetMesh(
             width,
             height,
         };
-        float_array(env, &host.globe.street_mesh(piece, seen))
+        float_array(env, &host.globe.street_mesh(piece, seen, gone))
     }
 }
 

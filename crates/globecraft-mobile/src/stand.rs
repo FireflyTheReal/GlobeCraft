@@ -8,10 +8,11 @@ use globecraft_core::camera::{Cam, StandingEye};
 use globecraft_core::earth_model::EarthModel;
 use globecraft_core::flight::Flight;
 use globecraft_core::math::wrap_lon;
+use globecraft_render::stroll::Stroll;
 use std::time::{Duration, Instant};
 
 /// How high the eye stands at first, km: a little over what the elevation has no detail for.
-const EYE_KM: f64 = 0.012;
+const EYE_KM: f64 = 0.03;
 /// It may be raised so far, km.
 const HIGHEST_KM: f64 = 20.0;
 /// Up from straight down: a little under level, so that land fills the lower half.
@@ -26,6 +27,9 @@ pub(crate) struct Stand {
     /// The view and the relief as they were before.
     was: Cam,
     relief: bool,
+    buildings: bool,
+    /// Who stands there walks on (`walk`).
+    pub(crate) walk: Option<Stroll>,
     /// When the phone in hand last told where it points.
     by_phone: Option<Instant>,
 }
@@ -36,12 +40,7 @@ impl Globe {
         if !(lat.abs() <= 85.0 && lon.is_finite()) || self.away().is_some() || self.in_space() {
             return false;
         }
-        let (was, relief) = match self.stand.take() {
-            Some(before) => (before.was, before.relief),
-            None => (self.cam, self.layers.relief),
-        };
-        self.moved();
-        (self.momentum, self.looking) = (None, None);
+        let before = self.begin_stand();
         // Picked right beside a summit: on it.
         let (lat, lon) = globecraft_render::horizon::standing_place(&self.cache, (lat, lon));
         self.set_layers(Layers {
@@ -66,13 +65,26 @@ impl Globe {
         };
         let now = Instant::now();
         self.show_look(Look::at_rest(eye, held, now), held, now);
-        self.stand = Some(Stand {
-            was,
-            relief,
-            by_phone: None,
-        });
+        self.stand = Some(before);
         self.changed = true;
         true
+    }
+
+    /// The camera is taken over to stand somewhere: what it was before.
+    pub(crate) fn begin_stand(&mut self) -> Stand {
+        let (was, relief, buildings) = match self.stand.take() {
+            Some(before) => (before.was, before.relief, before.buildings),
+            None => (self.cam, self.layers.relief, self.layers.buildings),
+        };
+        self.moved();
+        (self.momentum, self.looking) = (None, None);
+        Stand {
+            was,
+            relief,
+            buildings,
+            walk: None,
+            by_phone: None,
+        }
     }
 
     /// Whether the view is one from a place stood on.
@@ -97,20 +109,26 @@ impl Globe {
     /// The place is stood on no longer: the relief shows as before.
     fn leave_stand(&mut self) -> Option<Stand> {
         let stand = self.stand.take()?;
-        if !stand.relief {
-            self.set_relief(false);
-        }
+        // What was off before, on for the view from there.
+        self.set_layers(Layers {
+            relief: self.layers.relief && stand.relief,
+            buildings: self.layers.buildings && stand.buildings,
+            ..self.layers
+        });
         Some(stand)
     }
 
     /// Called every tick: something else took the camera (a search, a tour, another world).
-    pub(crate) fn tend_stand(&mut self) {
+    pub(crate) fn tend_stand(&mut self, secs: f64) {
         if self.stand.is_none() {
             return;
         }
         let taken = self.flight.is_some() || self.tour.is_some() || self.following.is_some();
         if taken || self.looking.as_ref().is_none_or(|look| look.moved) {
             self.leave_stand();
+            return;
+        }
+        if self.walk_on(secs) {
             return;
         }
         // The ground under the eye may come, or come finer, while nobody moves.
@@ -166,6 +184,10 @@ impl Globe {
         let Some(height) = self.stand.as_ref().and(self.looking_from_km()) else {
             return false;
         };
+        // Who walks stays on the ground.
+        if self.walks() {
+            return true;
+        }
         let to = height / f64::from(scale);
         self.lift_look(to.clamp(EYE_KM.min(height), HIGHEST_KM));
         true

@@ -132,6 +132,9 @@
     <string name="view_from_here">View from here</string>
     <string name="seen_from_here">Ground seen from here</string>
     <string name="stand_help">Drag to look around, pinch to rise</string>
+    <string name="walk">Walk</string>
+    <string name="walk_help">Drag to look around, tap the ground to walk</string>
+    <string name="walk_about">Nobody shared a street-level photo near here. This is a model: 3D buildings on the aerial picture.</string>
     <string name="share">Share</string>
     <string name="following">Following</string>
     <string name="up_and_down">%1$,d m up, %2$,d m down</string>

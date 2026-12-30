@@ -415,6 +415,14 @@ impl Globe {
                 let place = number(&args, "lat").zip(number(&args, "lon"));
                 json!({ "ok": place.is_some_and(|(lat, lon)| self.stand_at(lat, lon)) })
             }
+            "walk" => {
+                let place = number(&args, "lat").zip(number(&args, "lon"));
+                json!({ "ok": place.is_some_and(|(lat, lon)| self.walk_at(lat, lon)) })
+            }
+            "walk_to" => {
+                let at = number(&args, "x").zip(number(&args, "y"));
+                json!({ "ok": at.is_some_and(|(x, y)| self.walk_to(x as f32, y as f32)) })
+            }
             "stand_end" => {
                 self.end_stand();
                 return None;
