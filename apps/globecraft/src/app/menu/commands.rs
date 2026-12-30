@@ -135,6 +135,7 @@ const COMMANDS: &[Action] = &[
     item(Go, "camera.zoomIn", None),
     item(Go, "camera.zoomOut", None),
     toggle(Go, "camera.lookAround", None),
+    toggle(Go, "camera.walk", None),
     toggle(Go, "camera.autoRotate", None),
     item(Go, "ui.here", None),
     toggle(Live, "ui.timeline", None),

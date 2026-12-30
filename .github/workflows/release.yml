@@ -348,6 +348,8 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build the Rust globe
+        env:
+          MAPILLARY_APP_TOKEN: ${{ secrets.MAPILLARY_APP_TOKEN }}
         run: phone/mobile/android/build-rust.sh
       - uses: gradle/actions/setup-gradle@v5
         with:

@@ -101,7 +101,11 @@ impl App {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(secs));
         }
-        let interacting = self.navigation_input(ui, &resp, rect, ruler_captured, press.swallow);
+        let interacting = if self.walks() {
+            self.walk_input(ui, &resp, rect)
+        } else {
+            self.navigation_input(ui, &resp, rect, ruler_captured, press.swallow)
+        };
         // While the side pane slides or its edge is dragged the globe renders at the
         // width it has with the pane shut, centred: the view's vertical angle is
         // fixed, so that one frame is exact for every narrower width, and the slide
@@ -269,6 +273,14 @@ impl App {
         }
         if press.swallow {
             // The long press's own release is not a click.
+        } else if self.walks()
+            && resp.clicked()
+            && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
+            && self.street_photo_at(at).is_none()
+        {
+            if let Some(place) = pick(at) {
+                self.walk_to(place);
+            }
         } else if !ruler_captured && !start_ruler_path && resp.double_clicked() {
             if let Some((la, lo)) = resp
                 .interact_pointer_pos()
@@ -602,6 +614,9 @@ impl App {
             && let Some((centre, scale)) = self.nav.figure_at
         {
             self.street_figure(ui, viewport, centre, scale);
+        }
+        if !self.capturing_globe() {
+            self.walk_bar(ui, viewport);
         }
         // The controls on the globe (timeline, scale bar, note, credits, navigator)
         // stand in the globe's area on screen, not on the frame's picture: a frame of
@@ -1199,6 +1214,10 @@ impl App {
         display_basis: &Basis,
         display_cam: Cam,
     ) {
+        // Level over a street no one length fits what is seen.
+        if self.walks() {
+            return;
+        }
         if let Some(scale_bar) = self.frame.scale_bar.for_view(
             display_basis,
             rect,
@@ -1273,10 +1292,11 @@ impl App {
                     ),
                     ("copy", "globe-copy-coordinates-action", "copy", at.clone()),
                     ("identify", "globe-whats-here-action", "ui.here", at.clone()),
-                    ("camera", "street-view-here", "photo.near", at),
+                    ("camera", "street-view-here", "photo.near", at.clone()),
+                    ("walk", "walk-here", "camera.walk", at),
                     ("stars", "night-from-here", "world.sky", up),
                 ] {
-                    if id == "photo.near" && !self.explorer.on_earth() {
+                    if matches!(id, "photo.near" | "camera.walk") && !self.explorer.on_earth() {
                         continue;
                     }
                     if super::ui::icons::button(ui, icon, lg.text(key)).clicked() {

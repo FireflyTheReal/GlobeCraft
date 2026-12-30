@@ -5,6 +5,8 @@ use crate::{MAX_CAMERA_LATITUDE_DEG, METERS_PER_KM, METERS_PER_LATITUDE_DEGREE};
 use emath::{Pos2, Rect};
 use glam::{DMat2, DMat3, DMat4, DQuat, DVec2, DVec3, dcamera::rh};
 mod look;
+mod stand;
+pub use stand::StandingEye;
 // Reject near-zero projection depths and rotation axes; bound pan amplification near poles.
 const PROJECTION_DEPTH_EPSILON: f64 = 1e-9;
 const ROTATION_AXIS_EPSILON: f64 = 1e-13;
@@ -145,6 +147,19 @@ impl Basis {
     /// How far below the screen's view this view reaches (share of its height).
     pub fn below(&self) -> f64 {
         self.below
+    }
+    /// The same camera turned `degrees` clockwise about its line of sight, as a phone
+    /// tilted onto its right side is: what it sees turns the other way on its screen.
+    pub fn rolled(&self, degrees: f64) -> Basis {
+        if degrees == 0.0 {
+            return *self;
+        }
+        let world_from_view = self.world_from_view * DMat3::from_rotation_z(-degrees.to_radians());
+        Basis {
+            world_from_view,
+            view_from_world: world_from_view.transpose(),
+            ..*self
+        }
     }
     /// The screen's part of this view.
     pub fn screen(&self) -> Basis {

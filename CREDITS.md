@@ -83,7 +83,8 @@ the app shows the matching attribution on screen while a source is in use.
 | [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) | Time zones (from OpenStreetMap), simplified by the time zone workflow | ODbL |
 | [Overture Maps Foundation](https://docs.overturemaps.org/attribution/) buildings: OpenStreetMap contributors, Microsoft ML Building Footprints, Google Open Buildings, Esri Community Maps and national sources | The Buildings layer: outlines, heights and floor counts, streamed from Overture's PMTiles | ODbL; attribution shown in the app |
 | [Panoramax](https://panoramax.fr/) contributors | The Street-level photos layer: where photos were taken, and a picked photo | Mostly CC BY-SA 4.0 (each photo's licence and producers are shown with it) |
-| [Mapillary](https://www.mapillary.com/) contributors | The same layer, with the user's key | CC BY-SA 4.0; Mapillary's terms |
+| [Mapillary](https://www.mapillary.com/) contributors | The same layer, with the user's key | CC BY-SA 4.0; Mapillary's terms. Their logo on each photo is their own artwork, taken unchanged from [mapillary-js](https://github.com/mapillary/mapillary-js) (MIT) |
+| [Wikimedia Commons](https://commons.wikimedia.org/) contributors | The Photos of places layer: where photos were taken, and a picked photo | Each photo's own licence, shown with its author and a link to its page |
 | [Panomax](https://www.panomax.com/) and the cameras' owners | Live webcams layer: 360° and wide panoramas | © Panomax and the camera's owner; shown live with a link to the camera |
 | [Foto-Webcam.eu](https://www.foto-webcam.eu/) | Live webcams layer: Alpine cameras | © Foto-Webcam.eu and the operators; each picture links to its camera's page |
 | [Fintraffic Digitraffic](https://www.digitraffic.fi/en/road-traffic/) | Live webcams layer: Finnish road-weather cameras | CC BY 4.0 |

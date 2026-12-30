@@ -63,7 +63,7 @@ pub(crate) const SATELLITES_USER_AGENT: &str = user_agent!("satellite orbits; Ce
 pub(crate) const WIND_USER_AGENT: &str = user_agent!("wind; NOAA GFS");
 pub(crate) const WEBCAMS_USER_AGENT: &str = user_agent!("live webcams");
 pub(crate) const STREET_PHOTOS_USER_AGENT: &str =
-    user_agent!("street-level photos; Panoramax / Mapillary");
+    user_agent!("street-level photos; +https://github.com/FireflyTheReal/GlobeCraft");
 pub const USER_DATA_USER_AGENT: &str =
     user_agent!("3D globe; user-added layer; +https://github.com/FireflyTheReal/GlobeCraft");
 pub const ASSISTANT_USER_AGENT: &str = user_agent!("AI assistant");
@@ -224,6 +224,15 @@ pub static SERVICES: &[Service] = &[
         category: Category::MapData,
         // The photos themselves come from the instance that holds each one.
         hosts: &["api.panoramax.xyz"],
+        user_agent: Some(STREET_PHOTOS_USER_AGENT),
+        limit: RequestLimit::OnDemand,
+    },
+    Service {
+        id: "commons",
+        name: "Wikimedia Commons",
+        name_key: None,
+        category: Category::MapData,
+        hosts: &["commons.wikimedia.org", "upload.wikimedia.org"],
         user_agent: Some(STREET_PHOTOS_USER_AGENT),
         limit: RequestLimit::OnDemand,
     },

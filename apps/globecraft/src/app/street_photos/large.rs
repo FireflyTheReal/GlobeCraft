@@ -1,14 +1,16 @@
 //! The picked photo large over the globe: a 360° one to look around in and to walk on
 //! from (arrows on the ground, or a click on the street), a flat one to zoom into. The
 //! 2,048-pixel picture shows at once, its sharper pieces as they arrive.
-use super::{Shown, colour, step_buttons};
+use super::{Shown, colour, logo, step_buttons};
 use crate::app::App;
 use crate::app::ui::surface::{Surface, Width};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2, vec2};
 use globecraft_core::held::Held;
+use globecraft_data::buildings::BuildingTile;
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::walk::{self, Way};
-use globecraft_data::street_photos::{self, Photo, PhotoSnapshot, Piece, SharpPhoto};
+use globecraft_data::street_photos::{self, Photo, PhotoSnapshot, PhotoSource, Piece, SharpPhoto};
+use globecraft_render::panorama::step::{Moved, Stand, Step};
 use globecraft_render::panorama::{self, Look, ground};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,10 +39,10 @@ const MAX_HELD_PIECES: usize = 48;
 const AHEAD_AFTER_S: f64 = 0.4;
 const AHEAD_WITHIN_DEG: f64 = 50.0;
 
-/// The photo walked from fades out over this time, drawn this much nearer at the end.
+/// Going from one 360° photo to the next takes this long; where the way between is not to
+/// be shown (a flat photo, the same spot on another day) one fades into the other.
+const STEP_S: f64 = 0.7;
 const FADE_S: f64 = 0.35;
-const FADE_ZOOM: f64 = 0.35;
-const SAME_SPOT_M: f64 = 2.5;
 
 /// A click this near an arrow means it (points).
 const ARROW_REACH_POINTS: f32 = 8.0;
@@ -89,11 +91,31 @@ impl Default for View {
 
 struct Leaving {
     texture: egui::TextureHandle,
-    look: Look,
-    /// How much nearer it comes while it fades: one walks into it.
-    nearer: f64,
-    /// When it began to fade (the interface's time).
+    /// It is a 360° photo.
+    round: bool,
+    /// Where its middle looked, and where the new one's looks: clockwise from north.
+    facing: Option<(f64, f64)>,
+    /// The way between the two, when it is shown.
+    step: Option<Step>,
+    /// When it began to go (the interface's time).
     since: Option<f64>,
+}
+
+impl Leaving {
+    /// How much of the way is gone at `now` (0 to 1): slow at both ends.
+    fn gone(&mut self, now: f64) -> f64 {
+        let whole = if self.step.is_some() { STEP_S } else { FADE_S };
+        let gone = ((now - *self.since.get_or_insert(now)) / whole).clamp(0.0, 1.0);
+        gone * gone * (3.0 - 2.0 * gone)
+    }
+}
+
+/// A photo one comes from or goes to.
+#[derive(Clone, Copy)]
+pub(super) struct Taken<'a> {
+    pub(super) photo: &'a Photo,
+    /// Where its middle looks, as far as that is known.
+    pub(super) facing_deg: Option<f64>,
 }
 
 /// The sharp pieces of the photo shown.
@@ -217,25 +239,27 @@ impl SharpView {
     }
 }
 
-/// `part` of a 360° picture as `look` sees it in `rect`, or `None` out of view.
+/// `part` of a 360° picture as `look` sees it in `rect`, from beside its place while one
+/// goes from photo to photo (`moved`); `None` out of view.
 fn sphere(
     look: Look,
     rect: Rect,
     part: Rect,
     texture: egui::TextureId,
     colour: Color32,
+    moved: Option<Moved<'_>>,
 ) -> Option<egui::Mesh> {
-    let (corners, triangles) = panorama::mesh(look, rect, part);
+    let (corners, triangles) = panorama::mesh_from(look, rect, part, moved);
     if triangles.is_empty() {
         return None;
     }
     let mut mesh = egui::Mesh::with_texture(texture);
     mesh.vertices = corners
         .into_iter()
-        .map(|(pos, uv)| egui::epaint::Vertex {
+        .map(|(pos, uv, shows)| egui::epaint::Vertex {
             pos,
             uv: Pos2::new(uv[0], uv[1]),
-            color: colour,
+            color: colour.gamma_multiply(shows),
         })
         .collect();
     mesh.indices = triangles;
@@ -249,10 +273,6 @@ struct Arrow {
 }
 
 impl Arrow {
-    fn meant_by(&self, pointer: Pos2) -> bool {
-        ground::means(&self.corners, pointer, ARROW_REACH_POINTS)
-    }
-
     fn paint(&self, painter: &egui::Painter, hovered: bool) {
         let fill = if hovered {
             colour(self.way.photo.source)
@@ -287,6 +307,9 @@ fn dates_menu(
     photo: &Photo,
     dates: Option<&Dates>,
 ) -> Option<Option<String>> {
+    if photo.source == PhotoSource::Commons {
+        return None;
+    }
     let shown = day(photo)?;
     let mut outcome = None;
     let menu = ui.menu_button(format!("{shown} ⏷"), |ui| {
@@ -319,38 +342,41 @@ fn dates_menu(
 }
 
 impl View {
-    /// The photo gives way to the one stepped or walked to: it keeps the bearing, and
-    /// the old one fades. `to` is where the new photo's camera looked.
+    /// The photo `from` gives way to the one stepped or walked `to`: it keeps the
+    /// bearing, and the old one goes. `houses` stand around them.
     pub(super) fn step(
         &mut self,
-        from: Option<(&egui::TextureHandle, &Photo)>,
-        to: &Photo,
-        fade: bool,
+        from: Option<(&egui::TextureHandle, Taken<'_>)>,
+        to: Taken<'_>,
+        houses: &[std::sync::Arc<BuildingTile>],
+        animated: bool,
     ) {
-        let before = self.look;
-        if let Some((texture, photo)) = from
-            && let (Some(old), Some(new)) = (photo.heading_deg, to.heading_deg)
-        {
-            self.look = before.in_photo_facing(f64::from(old), f64::from(new));
-            self.leaving = (fade && photo.panorama && to.panorama).then(|| {
-                let (east, north) = (
-                    (to.lon - photo.lon) * photo.lat.to_radians().cos(),
-                    to.lat - photo.lat,
-                );
-                let moved_deg = east.atan2(north).to_degrees();
-                // The same spot on another day comes no nearer.
-                let moved = east.hypot(north) * globecraft_core::METERS_PER_DEGREE > SAME_SPOT_M;
-                let looked_deg = f64::from(old) + before.yaw_deg;
-                Leaving {
-                    texture: texture.clone(),
-                    look: before,
-                    nearer: if moved {
-                        (moved_deg - looked_deg).to_radians().cos().max(0.0)
-                    } else {
-                        0.0
-                    },
-                    since: None,
-                }
+        self.leaving = None;
+        if let Some((texture, from)) = from {
+            let facing = from.facing_deg.zip(to.facing_deg);
+            // A flat photo looks where its camera did.
+            let before = if from.photo.panorama {
+                self.look
+            } else {
+                Look::default()
+            };
+            if let Some((old, new)) = facing {
+                self.look = before.in_photo_facing(old, new);
+            }
+            let stand = |taken: Taken<'_>, facing_deg| Stand {
+                lat: taken.photo.lat,
+                lon: taken.photo.lon,
+                facing_deg,
+            };
+            let step = facing
+                .filter(|_| from.photo.panorama && to.photo.panorama)
+                .and_then(|(old, new)| Step::new(stand(from, old), stand(to, new), houses));
+            self.leaving = animated.then(|| Leaving {
+                texture: texture.clone(),
+                round: from.photo.panorama,
+                facing,
+                step,
+                since: None,
             });
         }
         self.flat = FlatView::default();
@@ -386,12 +412,18 @@ impl View {
         }
         self.look = self.look.zoomed(zoom(ui, response));
         let look = self.look;
+        let gone = self.leave(ui);
+        let leaving = self.leaving.as_ref();
+        let moved = leaving
+            .and_then(|leaving| leaving.step.as_ref())
+            .map(|step| step.to(gone));
         if let Some(mesh) = sphere(
             look,
             rect,
             panorama::WHOLE,
             shown.texture.id(),
             Color32::WHITE,
+            moved,
         ) {
             painter.add(Shape::mesh(mesh));
         }
@@ -411,18 +443,43 @@ impl View {
                     zoomed_in: look.field_deg <= WHOLE_BELOW_DEG,
                     middle,
                 },
-                |part, texture| sphere(look, rect, part, texture, Color32::WHITE),
+                |part, texture| sphere(look, rect, part, texture, Color32::WHITE, moved),
             );
         }
-        self.fade_out(ui, &painter, rect);
-
+        self.paint_leaving(&painter, rect, gone);
         // Without the way its camera looked nobody knows where the streets are.
-        let heading = f64::from(photo.heading_deg?);
+        let facing_deg = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref())?;
+        self.ways_on(ui, rect, response, app, photo, shown, (look, facing_deg))
+    }
+
+    /// The arrows on the street of a photo seen with `look`, its middle facing
+    /// `facing_deg`; where a click on one of them or on the street goes.
+    #[expect(clippy::too_many_arguments, reason = "one view's parts")]
+    fn ways_on(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        response: &egui::Response,
+        app: Beside<'_>,
+        photo: &Photo,
+        shown: &Shown,
+        (look, facing_deg): (Look, f64),
+    ) -> Option<(f64, Option<f64>)> {
+        // On the way they would lie somewhere between.
+        if self.leaving.is_some() {
+            return None;
+        }
+        let painter = ui.painter_at(response.rect);
         let same_drive: Vec<&Photo> = shown.previous.iter().chain(&shown.next).collect();
         let arrows: Vec<Arrow> = walk::ways(photo, &self.near, &same_drive)
             .into_iter()
             .filter_map(|way| {
-                let corners = ground::arrow(look, rect, way.bearing_deg - heading)?;
+                let yaw_deg = way.bearing_deg - facing_deg;
+                let corners = if photo.panorama {
+                    ground::arrow(look, rect, yaw_deg)?
+                } else {
+                    ground::flat_arrow(look, rect, yaw_deg)?
+                };
                 Some(Arrow { way, corners })
             })
             .collect();
@@ -430,9 +487,8 @@ impl View {
             && let Some(next) = arrows
                 .iter()
                 .map(|arrow| {
-                    let aside = arrow.way.bearing_deg - heading - look.yaw_deg;
-                    let aside = (aside + 180.0).rem_euclid(360.0) - 180.0;
-                    (aside.abs(), &arrow.way.photo)
+                    let toward = facing_deg + look.yaw_deg;
+                    (walk::apart(arrow.way.bearing_deg, toward), &arrow.way.photo)
                 })
                 .filter(|(aside, _)| *aside <= AHEAD_WITHIN_DEG)
                 .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -442,7 +498,8 @@ impl View {
         let pointer = response
             .hover_pos()
             .filter(|_| !response.dragged() && !app.busy);
-        let hovered = pointer.and_then(|at| arrows.iter().position(|arrow| arrow.meant_by(at)));
+        let corners = || arrows.iter().map(|arrow| &arrow.corners);
+        let hovered = pointer.and_then(|at| ground::meant(corners(), at, ARROW_REACH_POINTS));
         for (index, arrow) in arrows.iter().enumerate() {
             arrow.paint(&painter, hovered == Some(index));
         }
@@ -455,7 +512,7 @@ impl View {
         }
         let (yaw_deg, pitch_deg) = look.toward(rect, at);
         let metres = ground::street(pitch_deg)?;
-        let bearing_deg = yaw_deg + heading;
+        let bearing_deg = yaw_deg + facing_deg;
         walk::toward(photo, &self.near, bearing_deg, metres)?;
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if metres < ground::RING_WITHIN_M
@@ -469,44 +526,64 @@ impl View {
         response.clicked().then_some((bearing_deg, Some(metres)))
     }
 
-    /// The photo walked from, over the new one while it fades.
-    fn fade_out(&mut self, ui: &egui::Ui, painter: &egui::Painter, rect: Rect) {
-        let Some(leaving) = &mut self.leaving else {
-            return;
-        };
+    /// How much of the way from the photo before is gone (0 to 1); at its end that photo
+    /// is let go.
+    fn leave(&mut self, ui: &egui::Ui) -> f64 {
         let now = ui.input(|input| input.time);
-        let gone = (now - *leaving.since.get_or_insert(now)) / FADE_S;
+        let Some(leaving) = &mut self.leaving else {
+            return 1.0;
+        };
+        let gone = leaving.gone(now);
         if gone >= 1.0 {
             self.leaving = None;
-            return;
+        } else {
+            ui.ctx().request_repaint();
         }
-        let look = leaving.look.zoomed(1.0 + FADE_ZOOM * leaving.nearer * gone);
-        let left = ((1.0 - gone) * 255.0) as u8;
-        if let Some(mesh) = sphere(
-            look,
-            rect,
-            panorama::WHOLE,
-            leaving.texture.id(),
-            Color32::from_white_alpha(left),
-        ) {
-            painter.add(Shape::mesh(mesh));
-        }
-        ui.ctx().request_repaint();
+        gone
     }
 
-    /// A flat photo fitted to `rect`, zoomed by scrolling and moved by dragging.
+    /// The photo come from, over the new one while it goes.
+    fn paint_leaving(&self, painter: &egui::Painter, rect: Rect, gone: f64) {
+        let Some(leaving) = &self.leaving else {
+            return;
+        };
+        let colour = Color32::from_white_alpha(((1.0 - gone) * 255.0) as u8);
+        let texture = leaving.texture.id();
+        if !leaving.round {
+            let (frame, _) = fitted(rect, leaving.texture.size_vec2(), FlatView::default());
+            painter.image(texture, frame, panorama::WHOLE, colour);
+            return;
+        }
+        // It turns along when one looks around on the way.
+        let look = leaving
+            .facing
+            .map_or(self.look, |(old, new)| self.look.in_photo_facing(new, old));
+        let moved = leaving.step.as_ref().map(|step| step.from(gone));
+        // On the way each part of it goes in its own time.
+        let colour = if moved.is_some() {
+            Color32::WHITE
+        } else {
+            colour
+        };
+        if let Some(mesh) = sphere(look, rect, panorama::WHOLE, texture, colour, moved) {
+            painter.add(Shape::mesh(mesh));
+        }
+    }
+
+    /// A flat photo fitted to `rect`, zoomed by scrolling and moved by dragging, and walked
+    /// on from.
     fn flat(
         &mut self,
         ui: &egui::Ui,
         rect: Rect,
         response: &egui::Response,
         app: Beside<'_>,
+        photo: &Photo,
         shown: &mut Shown,
-    ) {
+    ) -> Option<(f64, Option<f64>)> {
         let painter = ui.painter_at(rect);
         let size = shown.texture.size_vec2();
-        let fit = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0));
-        let frame = Rect::from_center_size(rect.center(), size * fit);
+        let (frame, _) = fitted(rect, size, self.flat);
         let flat = &mut self.flat;
         flat.zoom = (flat.zoom * zoom(ui, response) as f32).clamp(1.0, MAX_FLAT_ZOOM);
         if response.dragged() {
@@ -519,11 +596,13 @@ impl View {
             flat.centre.x.clamp(half, 1.0 - half),
             flat.centre.y.clamp(half, 1.0 - half),
         );
+        let flat = *flat;
         let seen = Rect::from_center_size(flat.centre, Vec2::splat(2.0 * half));
         painter.image(shown.texture.id(), frame, seen, Color32::WHITE);
-        let (centre, zoomed) = (flat.centre, flat.zoom);
+        // The whole photo, most of it off screen when zoomed in.
+        let (_, whole) = fitted(rect, size, flat);
         if let Some(sharp) = &mut shown.sharp {
-            let drawn_px = f64::from(frame.width() * zoomed * ui.pixels_per_point());
+            let drawn_px = f64::from(whole.width() * ui.pixels_per_point());
             let painter = painter.with_clip_rect(frame.intersect(rect));
             sharp.paint(
                 ui,
@@ -532,11 +611,10 @@ impl View {
                 Need {
                     soft: f64::from(size.x) < drawn_px * SOFT,
                     zoomed_in: true,
-                    middle: centre,
+                    middle: flat.centre,
                 },
                 |part, texture| {
-                    let on_screen =
-                        |at: Pos2| frame.min + (at - seen.min) / seen.size() * frame.size();
+                    let on_screen = |at: Pos2| whole.min + at.to_vec2() * whole.size();
                     let place = Rect::from_min_max(on_screen(part.min), on_screen(part.max));
                     place.intersects(frame).then(|| {
                         let mut mesh = egui::Mesh::with_texture(texture);
@@ -546,7 +624,22 @@ impl View {
                 },
             );
         }
+        let gone = self.leave(ui);
+        self.paint_leaving(&painter, rect, gone);
+        let facing_deg = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref())?;
+        let look = ground::flat_look(size, shown.field_deg);
+        self.ways_on(ui, whole, response, app, photo, shown, (look, facing_deg))
     }
+}
+
+/// Where a flat photo of `size` shows in `rect`: the frame it fills, and the whole of it as
+/// `view` enlarges it.
+fn fitted(rect: Rect, size: Vec2, view: FlatView) -> (Rect, Rect) {
+    let fit = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0));
+    let frame = Rect::from_center_size(rect.center(), size * fit);
+    let whole = frame.size() * view.zoom;
+    let corner = frame.center() - view.centre.to_vec2() * whole;
+    (frame, Rect::from_min_size(corner, whole))
 }
 
 /// What the view needs of the app beside the photo.
@@ -625,8 +718,9 @@ impl App {
                 if photo.panorama {
                     outcome.walk = view.around(ui, rect, &response, beside, photo, shown);
                 } else {
-                    view.flat(ui, rect, &response, beside, shown);
+                    outcome.walk = view.flat(ui, rect, &response, beside, photo, shown);
                 }
+                logo::paint(ui, rect, photo);
                 ui.horizontal(|ui| {
                     outcome.step = step_buttons(ui, lang, shown, stepping);
                     let size = if view.fills_globe {
@@ -640,7 +734,7 @@ impl App {
                     ui.weak(lang.text(if photo.panorama {
                         "photo-look-around-help"
                     } else {
-                        "photo-zoom-help"
+                        "photo-flat-help"
                     }));
                     outcome.dates = dates_menu(ui, lang, photo, selected.dates.as_ref());
                     let mut credit = Vec::new();
@@ -652,10 +746,13 @@ impl App {
             });
         let mut outcome = outcome.unwrap_or_default();
         if !stepping && !ctx.egui_wants_keyboard_input() {
-            let bearing_deg = photo
-                .heading_deg
-                .filter(|_| photo.panorama)
-                .map(|heading| f64::from(heading) + view.look.yaw_deg);
+            let yaw_deg = if photo.panorama {
+                view.look.yaw_deg
+            } else {
+                0.0
+            };
+            let bearing_deg = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref())
+                .map(|facing_deg| facing_deg + yaw_deg);
             ctx.input_mut(|input| {
                 let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
                 if pressed(egui::Key::ArrowRight) && shown.next.is_some() {

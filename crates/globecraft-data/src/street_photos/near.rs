@@ -16,6 +16,7 @@ type Found = Option<Result<Option<Photo>, crate::Error>>;
 /// A search for the photo nearest to a place, in the background.
 pub struct NearPick {
     found: Arc<Mutex<Found>>,
+    place: (f64, f64),
 }
 
 impl NearPick {
@@ -34,7 +35,15 @@ impl NearPick {
             }
             repaint();
         });
-        Self { found }
+        Self {
+            found,
+            place: (lat, lon),
+        }
+    }
+
+    /// The place looked around.
+    pub fn place(&self) -> (f64, f64) {
+        self.place
     }
 
     /// The photo, or that there is none, once known; handed over once.

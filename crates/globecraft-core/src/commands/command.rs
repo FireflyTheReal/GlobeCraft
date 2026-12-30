@@ -50,6 +50,7 @@ pub enum CameraCommand {
     LookAround(LookAround),
     TopDown,
     Follow(Follow),
+    Walk(Walk),
     GlobalView,
     AutoRotate(Switch),
 }
@@ -402,6 +403,7 @@ command_table! {
     "camera.lookAround" => Camera(CameraCommand::LookAround(LookAround)),
     "camera.topDown" => Camera(CameraCommand::TopDown),
     "camera.follow" => Camera(CameraCommand::Follow(Follow)),
+    "camera.walk" => Camera(CameraCommand::Walk(Walk)),
     "camera.globalView" => Camera(CameraCommand::GlobalView),
     "camera.autoRotate" => Camera(CameraCommand::AutoRotate(Switch)),
     "places.addAtCenter" => Places(PlacesCommand::AddAtCenter(PlaceText)),

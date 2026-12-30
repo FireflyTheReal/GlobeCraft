@@ -323,6 +323,17 @@ params! {
         pub quality: Option<String>,
     }
 
+    /// `camera.walk`: where from, or how far on.
+    pub struct Walk {
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub heading_deg: Option<f64>,
+        pub ahead_m: Option<f64>,
+        pub right_m: Option<f64>,
+        pub turn_deg: Option<f64>,
+        pub on: Option<bool>,
+    }
+
     /// `camera.follow`: the craft (`flight` or `satellite`; the selected plane first)
     /// and the view (`behind`, or `cockpit` for a plane).
     pub struct Follow {

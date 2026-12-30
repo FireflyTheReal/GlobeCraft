@@ -112,6 +112,7 @@ mod ui;
 mod update_restart;
 mod user_layers;
 mod view_links;
+mod walking;
 mod wayback;
 mod webcams;
 mod wind;
@@ -273,7 +274,9 @@ impl App {
         }
         Self::offers(layer)
             && (self.explorer.world()).is_none_or(|world| worlds::shows(world, layer))
-            && self.settings.layer_visible(layer)
+            // The blocks are what one walks among, whatever their switch says.
+            && (self.settings.layer_visible(layer)
+                || (layer == MapLayer::Buildings && self.walks()))
             && layer
                 .parent()
                 .is_none_or(|parent| self.settings.layer_visible(parent))
@@ -651,6 +654,7 @@ impl eframe::App for App {
                 building_models: self.settings.layers.building_models_off.switches(),
                 building_photos: self.settings.layers.building_photos,
                 photos: self.layer(MapLayer::StreetPhotos),
+                commons: self.layer(MapLayer::CommonsPhotos),
             },
         );
         let scene = self.imagery_time();
@@ -891,7 +895,10 @@ impl eframe::App for App {
         self.poll_screen_capture(&ui.ctx().clone());
         self.poll_prerender(&ui.ctx().clone());
         self.poll_still_shot();
-        self.follow_ground(ui);
+        self.step_walk(dt);
+        if !self.walks() {
+            self.follow_ground(ui);
+        }
         self.update_sun(&ui.ctx().clone());
         profile_checkpoint!(watchdog, "ui.slow.globe");
         egui::CentralPanel::default()

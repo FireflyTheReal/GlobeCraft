@@ -23,6 +23,8 @@ pub(super) struct MapDataQuery {
     pub(super) building_photos: bool,
     /// Street-level photos show.
     pub(super) photos: bool,
+    /// So do the photos on Wikimedia Commons.
+    pub(super) commons: bool,
 }
 
 /// Roads, buildings, transport and places of interest: their tiles around the view and the
@@ -96,8 +98,13 @@ impl MapDataState {
         } else {
             None
         };
-        self.photos
-            .update(runtime, ctx, query.earth, query.photos, query.view);
+        self.photos.update(
+            runtime,
+            ctx,
+            query.earth,
+            (query.photos, query.commons),
+            query.view,
+        );
         // Their tiles fade in and out: drawn again until they are done.
         let now = std::time::Instant::now();
         if self

@@ -89,11 +89,29 @@ pub(crate) enum Source {
     Manifest,
     /// Overture Maps' newest published tiles of this theme (`crate::buildings::overture`).
     Overture(&'static str),
-    /// A web service's tiles at this address (`{z}`, `{x}`, `{y}`, and `{key:<id>}`
+    /// A web service's tiles at this address ([`web_address`], and `{key:<id>}`
     /// filled in when a tile is asked for: `crate::keys`). Kept on disk for
     /// [`WEB_TILE_DAYS`] (the week's number joins the address as a fragment, which no
     /// request sends), then asked for again while the kept tile shows.
     Web(&'static str),
+}
+
+/// The address of tile `key` at a web service whose addresses look like `address`: by the
+/// tile's numbers, or by its edges in degrees.
+pub(crate) fn web_address(address: &str, key: TileKey) -> String {
+    let ((north, west), (south, east)) = (key.point(0.0, 0.0), key.point(1.0, 1.0));
+    let mut filled = (address.replace("{z}", &key.z.to_string()))
+        .replace("{x}", &key.x.to_string())
+        .replace("{y}", &key.y.to_string());
+    for (edge, degrees) in [
+        ("{north}", north),
+        ("{west}", west),
+        ("{south}", south),
+        ("{east}", east),
+    ] {
+        filled = filled.replace(edge, &format!("{degrees:.6}"));
+    }
+    filled
 }
 
 /// How long a web service's tile is kept before it is asked for again (days): new
@@ -832,10 +850,7 @@ async fn fetch_web<T: Send + 'static>(
     let address = template.split('#').next().unwrap_or(template);
     let mut jobs = tokio::task::JoinSet::new();
     for (index, key) in keys.iter().enumerate() {
-        let tile = address
-            .replace("{z}", &key.z.to_string())
-            .replace("{x}", &key.x.to_string())
-            .replace("{y}", &key.y.to_string());
+        let tile = web_address(address, *key);
         let client = client.clone();
         jobs.spawn(async move {
             let result = async {

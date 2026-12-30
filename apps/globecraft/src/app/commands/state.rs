@@ -30,6 +30,10 @@ impl App {
                 enabled: earth,
                 checked: self.motion.look_mode && params.as_object().is_none_or(|p| p.is_empty()),
             },
+            "camera.walk" => CommandState {
+                enabled: self.can_walk(),
+                checked: self.walks() && params.as_object().is_none_or(|p| p.is_empty()),
+            },
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
             "ruler.lineOfSight" => on(self.measure.sight.is_some()),

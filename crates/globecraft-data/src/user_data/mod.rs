@@ -17,6 +17,7 @@ mod shapefile;
 mod vector;
 mod wmts;
 
+pub(crate) use arcgis::plain_text;
 pub use arcgis::{ArcgisMap, AtlasItem, arcgis_map, search_atlas, service_address};
 pub use capabilities::{WmsLayer, wms_layers};
 pub use legend::{LegendEntry, LegendPicture, legend, legend_url, wms_legend_url};
