@@ -31,14 +31,3 @@ jobs:
             grep '^PRESET' check.txt || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      # Wikimedia answers development containers with "too many requests".
-      - name: Fetch a photo of a place from Wikimedia Commons
-        run: |
-          set -o pipefail
-          cargo test -p globecraft-data --locked --lib commons_live -- --ignored --nocapture | tee commons.txt
-          {
-            echo '## Wikimedia Commons'
-            echo '```'
-            grep -A1 ' photos: ' commons.txt || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"

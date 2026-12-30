@@ -630,7 +630,7 @@ buildings-zoom-help = 建物は高度{ $altitude }未満で表示されます。
 roads-legend = 灰色 = 交通状況は不明、赤 = 工事中 (渋滞ではありません)
 buildings-legend = Overture Mapsのブロック：OpenStreetMap、次にMicrosoftとGoogleの建物形状。高さは測られた値、階数からの計算、または仮の値 (2階建て) です。
 street-photos-zoom-help = ストリート写真は高度{ $altitude }未満で表示されます。
-street-photos-help = 点は写真の撮影地点とカメラの向き、輪は360°写真を示します。クリックで表示します。オレンジ：Panoramax、緑：Mapillary (キーが必要、mapillary.comで無料)。
+street-photos-help = 青い道路には写真があります。濃い青は360°写真、薄い青は通常の写真です。道路をクリックすると、そこからの眺めを表示します。点は道路から外れた写真で、カメラの向きも示します（オレンジ：Panoramax、緑：Mapillary）。
 commons-photos-help = 紫の点：Wikimedia Commonsで共有された場所、建物、風景の写真です。クリックすると、作者とライセンスとともに表示されます。ライセンスは写真ごとに異なります。
 vessels-loading-status = 世界中のAISの船を読み込み中…
 vessels-world-status = Open Waters AISによる世界の船{ $count }隻 • 受信は一部のみ、情報は最大90分前 • 近づくとすべての船が表示されます

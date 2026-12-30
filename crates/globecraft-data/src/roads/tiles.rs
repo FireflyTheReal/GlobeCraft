@@ -90,6 +90,11 @@ impl RoadTiles {
         self.layer.update(runtime, enabled, view, repaint);
     }
 
+    /// The tiles as they are.
+    pub(crate) fn snapshot(&self) -> Option<Arc<Snapshot<RoadTile>>> {
+        self.layer.shared_snapshot()
+    }
+
     pub fn error(&self) -> Option<String> {
         self.layer.error()
     }

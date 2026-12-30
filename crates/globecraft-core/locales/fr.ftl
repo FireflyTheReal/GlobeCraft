@@ -650,7 +650,7 @@ buildings-zoom-help = Les bâtiments s'affichent sous { $altitude }.
 roads-legend = Gris = trafic inconnu ; rouge = en travaux (PAS un embouteillage)
 buildings-legend = Blocs d'Overture Maps : OpenStreetMap, puis les emprises de Microsoft et Google. Les hauteurs sont relevées, comptées en étages, ou supposées (deux étages).
 street-photos-zoom-help = Les photos de rue s'affichent sous { $altitude }.
-street-photos-help = Des points là où des photos ont été prises, avec la direction de l'appareil ; un anneau marque une photo à 360°. Cliquez pour la voir. Orange : Panoramax ; vert : Mapillary, avec une clé (gratuite sur mapillary.com).
+street-photos-help = Les rues bleues ont des photos : bleu vif à 360°, bleu pâle ordinaires. Cliquez sur une rue pour la voir de là. Un point est une photo hors des rues, avec la direction de l’appareil (orange : Panoramax ; vert : Mapillary).
 commons-photos-help = Points violets : photos de lieux, de bâtiments et de paysages partagées sur Wikimedia Commons. Cliquez sur l’un d’eux pour voir la photo, son auteur et sa licence ; chacune a la sienne.
 vessels-loading-status = Chargement des navires AIS du monde entier…
 vessels-world-status = { $count } navires dans le monde, d'Open Waters AIS • réception partielle, positions de 90 min au plus ; de plus près, tous les navires s'affichent

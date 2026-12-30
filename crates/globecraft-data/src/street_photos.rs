@@ -8,6 +8,7 @@ use crate::vector_tiles::{Snapshot, Source, Spec, TiledLayer};
 use std::sync::Arc;
 
 mod commons;
+pub mod coverage;
 pub mod dates;
 pub mod near;
 mod recent;
@@ -43,7 +44,7 @@ const THIN_CELL_M: f64 = 8.0;
 const STRAIGHT_WITHIN_M: f64 = 1.5;
 const STRAIGHT_MAX_M: f64 = 120.0;
 /// The photos a tile keeps after thinning; a busier tile keeps the first.
-const MAX_PHOTOS_PER_TILE: usize = 8_000;
+const MAX_PHOTOS_PER_TILE: usize = 24_000;
 /// The sequence lines a tile without photos keeps, and their points each.
 const MAX_PATHS_PER_TILE: usize = 2_000;
 const MAX_PATH_POINTS: usize = 2_000;
@@ -179,79 +180,6 @@ static MAPILLARY: Spec<PhotoTile> = Spec {
     decode: decode_mapillary,
 };
 
-/// Panoramax's grid of where photos are, for views too high for the photos themselves:
-/// hexagons about 150 m across at this level.
-const COVERAGE_ZOOM: u8 = 11;
-const COVERAGE_MAX_ALTITUDE_KM: f64 = 60.0;
-/// A cell's middle to its corners (metres).
-pub const COVERAGE_CELL_M: f64 = 76.0;
-const MAX_CELLS_PER_TILE: usize = 40_000;
-
-/// Where there are photos.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CoverageCell {
-    pub lat: f64,
-    pub lon: f64,
-    /// Some of them are 360° photos.
-    pub panorama: bool,
-}
-
-static COVERAGE: Spec<Vec<CoverageCell>> = Spec {
-    set: "photos-coverage",
-    source: Source::Web(PANORAMAX_TILES),
-    bands: &[],
-    min_zoom: COVERAGE_ZOOM,
-    max_zoom: COVERAGE_ZOOM,
-    max_altitude_km: COVERAGE_MAX_ALTITUDE_KM,
-    skip_zoom: None,
-    tiles_across_view: 3.0,
-    min_radius_km: 3.0,
-    max_tiles: 12,
-    max_floor_tiles: 12,
-    max_cached_tiles: 24,
-    max_cached_bytes: crate::vector_tiles::MAX_VECTOR_CACHE_BYTES,
-    size_bytes: |cells| std::mem::size_of_val(cells.as_slice()),
-    decode: decode_coverage,
-};
-
-/// The middles of the cells of layer `grid` that lie in the tile.
-pub(crate) fn decode_coverage(key: TileKey, bytes: &[u8]) -> Option<Vec<CoverageCell>> {
-    let layers = mvt::decode(bytes, |name| name == "grid")?;
-    let mut cells = Vec::new();
-    for layer in &layers {
-        let extent = f64::from(layer.extent.max(1));
-        for feature in &layer.features {
-            let Some(ring) = feature.parts.first().filter(|ring| ring.len() >= 4) else {
-                continue;
-            };
-            // A closed ring has its first corner twice.
-            let ring = match ring.as_slice() {
-                [first, .., last] if first == last => &ring[1..],
-                ring => ring,
-            };
-            let count = ring.len() as f64;
-            let sum = (ring.iter()).fold((0.0, 0.0), |sum, at| (sum.0 + at.0, sum.1 + at.1));
-            let (x, y) = (sum.0 / count / extent, sum.1 / count / extent);
-            if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
-                continue;
-            }
-            let (lat, lon) = key.point(x, y);
-            let round = layer.tag(feature, "nb_360_pictures");
-            cells.push(CoverageCell {
-                lat,
-                lon,
-                panorama: round
-                    .and_then(mvt::Value::as_number)
-                    .is_some_and(|count| count > 0.0),
-            });
-            if cells.len() >= MAX_CELLS_PER_TILE {
-                return Some(cells);
-            }
-        }
-    }
-    Some(cells)
-}
-
 /// The photo tiles around the view, as the markers read them.
 pub type PhotoSnapshot = Snapshot<PhotoTile>;
 
@@ -263,7 +191,6 @@ pub struct PhotoTiles {
     mapillary: TiledLayer<PhotoTile>,
     /// A layer of its own, with its own switch.
     commons: TiledLayer<PhotoTile>,
-    coverage: TiledLayer<Vec<CoverageCell>>,
 }
 
 impl Default for PhotoTiles {
@@ -273,29 +200,11 @@ impl Default for PhotoTiles {
             panoramax_fine: TiledLayer::with_spec(&PANORAMAX_FINE),
             mapillary: TiledLayer::with_spec(&MAPILLARY),
             commons: TiledLayer::with_spec(&commons::COMMONS),
-            coverage: TiledLayer::with_spec(&COVERAGE),
         }
     }
 }
 
 impl PhotoTiles {
-    /// Loads where photos are around a view too high for the photos, while `wanted`.
-    pub fn update_coverage(
-        &mut self,
-        runtime: &crate::runtime::ServiceRuntime,
-        wanted: bool,
-        view: crate::ViewQuery,
-        repaint: impl Fn() + Send + Sync + Clone + 'static,
-    ) {
-        let high = view.altitude_km > MAX_ALTITUDE_KM;
-        self.coverage.update(runtime, wanted && high, view, repaint);
-    }
-
-    /// Where photos are, while asked for.
-    pub fn coverage(&self) -> Option<Arc<Snapshot<Vec<CoverageCell>>>> {
-        self.coverage.shared_snapshot()
-    }
-
     pub fn update(
         &mut self,
         runtime: &crate::runtime::ServiceRuntime,
@@ -539,6 +448,11 @@ fn lines(key: TileKey, layer: &mvt::Layer) -> Vec<Vec<(f64, f64)>> {
 /// 190,000 of them, projected again on every frame. No piece gets longer than
 /// `STRAIGHT_MAX_M`, so a line still follows the relief.
 fn straightened(path: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    straightened_within(path, STRAIGHT_WITHIN_M, STRAIGHT_MAX_M)
+}
+
+/// [`straightened`] within so many metres, in pieces of at most `longest_m`.
+fn straightened_within(path: &[(f64, f64)], within_m: f64, longest_m: f64) -> Vec<(f64, f64)> {
     let Some(&(first_lat, _)) = path.first() else {
         return Vec::new();
     };
@@ -560,8 +474,8 @@ fn straightened(path: &[(f64, f64)]) -> Vec<(f64, f64)> {
             })
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let split = match farthest {
-            Some((index, off)) if off > STRAIGHT_WITHIN_M => Some(index),
-            Some(_) if length > STRAIGHT_MAX_M => Some(start.midpoint(end)),
+            Some((index, off)) if off > within_m => Some(index),
+            Some(_) if length > longest_m => Some(start.midpoint(end)),
             _ => None,
         };
         match split {
@@ -652,6 +566,9 @@ pub struct PhotoDetails {
     /// The photos taken before and after it on the same drive or walk.
     pub previous: Option<Photo>,
     pub next: Option<Photo>,
+    /// Photos around it, as far as its service told along with it: the ways on do not
+    /// wait for the map's tiles, which are large where photos are many.
+    pub near: Vec<Photo>,
 }
 
 /// What a service says of a photo (`PhotoDetails` without its picture).
@@ -719,6 +636,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
             crate::http::parse_json(bytes).await
         }
     };
+    let mut near = Vec::new();
     let found = match photo.source {
         PhotoSource::Panoramax => {
             let found = json(format!(
@@ -742,15 +660,35 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
                 .map(str::to_owned);
             let mut found = mapillary_details(&found, &photo)
                 .ok_or_else(|| crate::Error::msg("Mapillary does not know this photo"))?;
-            // Its neighbours are a bonus: without them the photo still shows.
-            if let Some(sequence) = sequence
-                && let Ok(ids) = json(format!(
+            // What is around it is a bonus: without it the photo still shows.
+            let ids = async {
+                let sequence = sequence?;
+                json(format!(
                     "https://graph.mapillary.com/image_ids?sequence_id={sequence}&access_token={{key:mapillary}}"
                 ))
                 .await
-            {
-                (found.previous, found.next) = mapillary_neighbours(&ids, &found.photo);
+                .ok()
+            };
+            let (ids, around) = tokio::join!(ids, json(mapillary_around(&found.photo)));
+            if let Ok(around) = around {
+                near = dates::mapillary(&around);
             }
+            let (previous, next) =
+                ids.map_or((None, None), |ids| mapillary_neighbours(&ids, &found.photo));
+            // They come without their places: a way on needs one.
+            let placed = |id: Option<Arc<str>>| {
+                let known = near.iter().find(|photo| Some(&photo.id) == id.as_ref());
+                let known = known.cloned();
+                let json = &json;
+                async move {
+                    if known.is_some() {
+                        return known;
+                    }
+                    let found = json(mapillary_image(&id?)).await.ok()?;
+                    dates::mapillary_photo(&found)
+                }
+            };
+            (found.previous, found.next) = tokio::join!(placed(previous), placed(next));
             found
         }
         PhotoSource::Commons => {
@@ -770,6 +708,7 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
         photo: found.photo,
         previous: found.previous,
         next: found.next,
+        near,
     })
 }
 
@@ -793,9 +732,34 @@ fn place(geometry: Option<&serde_json::Value>) -> Option<(f64, f64)> {
     ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
 }
 
-/// The photos before and after `photo` in a Mapillary sequence's list of ids. Their
-/// places come with their details: until then they stand where `photo` does.
-fn mapillary_neighbours(ids: &serde_json::Value, photo: &Photo) -> (Option<Photo>, Option<Photo>) {
+/// How far around a photo Mapillary is asked for others (metres), and for how many.
+const MAPILLARY_AROUND_M: f64 = 40.0;
+const MAX_MAPILLARY_AROUND: usize = 400;
+
+/// The address of Mapillary's photos around `photo`.
+fn mapillary_around(photo: &Photo) -> String {
+    let up = MAPILLARY_AROUND_M / METRES_PER_DEGREE;
+    let aside = up / photo.lat.to_radians().cos().max(0.01);
+    let (lat, lon) = (photo.lat, photo.lon);
+    dates::mapillary_images(
+        [lon - aside, lat - up, lon + aside, lat + up],
+        MAX_MAPILLARY_AROUND,
+    )
+}
+
+/// The address of one of Mapillary's photos: where it is, and how it looks.
+fn mapillary_image(id: &str) -> String {
+    format!(
+        "https://graph.mapillary.com/{id}?fields={}&access_token={{key:mapillary}}",
+        dates::MAPILLARY_FIELDS
+    )
+}
+
+/// The ids before and after `photo` in a Mapillary sequence's list.
+fn mapillary_neighbours(
+    ids: &serde_json::Value,
+    photo: &Photo,
+) -> (Option<Arc<str>>, Option<Arc<str>>) {
     let ids: Vec<&str> = ids
         .get("data")
         .and_then(serde_json::Value::as_array)
@@ -806,8 +770,10 @@ fn mapillary_neighbours(ids: &serde_json::Value, photo: &Photo) -> (Option<Photo
     let Some(at) = ids.iter().position(|id| *id == &*photo.id) else {
         return (None, None);
     };
-    let known =
-        |index: Option<usize>| neighbour(photo.source, ids.get(index?)?, (photo.lat, photo.lon));
+    let known = |index: Option<usize>| {
+        let id = *ids.get(index?)?;
+        valid_id(id).then(|| id.into())
+    };
     (known(at.checked_sub(1)), known(Some(at + 1)))
 }
 
@@ -1029,27 +995,6 @@ mod tests {
     }
 
     #[test]
-    fn the_coverage_grid_gives_the_middle_of_each_cell_once() {
-        let cell = |x: i32, tags| TestFeature {
-            tags,
-            kind: 3,
-            parts: vec![vec![(x, 1000), (x + 200, 1000), (x + 200, 1200), (x, 1200)]],
-        };
-        let features = [
-            cell(1000, vec![("nb_360_pictures", TestValue::Int(4))]),
-            cell(2000, vec![("nb_360_pictures", TestValue::Int(0))]),
-            // Its middle is in the next tile, which has it too.
-            cell(4050, vec![("nb_360_pictures", TestValue::Int(4))]),
-        ];
-        let bytes = tile(&[layer("grid", 4096, &features)]);
-        let cells = decode_coverage(KEY, &bytes).unwrap();
-        assert_eq!(cells.len(), 2);
-        assert!(cells[0].panorama && !cells[1].panorama);
-        let (lat, lon) = KEY.point(1100.0 / 4096.0, 1100.0 / 4096.0);
-        assert!((cells[0].lat - lat).abs() < 1e-9 && (cells[0].lon - lon).abs() < 1e-9);
-    }
-
-    #[test]
     fn a_dense_panoramax_tile_shows_its_lines_and_a_low_view_takes_the_finest() {
         let line = [TestFeature {
             tags: vec![("id", TestValue::Text("73e58c8c"))],
@@ -1236,7 +1181,7 @@ mod tests {
         assert!((flat.field_deg.unwrap() - 90.0).abs() < 1e-3);
         let ids = serde_json::json!({"data": [{"id": "1"}, {"id": "2"}, {"id": "3"}]});
         let (previous, next) = mapillary_neighbours(&ids, &details.photo);
-        assert_eq!((&*previous.unwrap().id, &*next.unwrap().id), ("1", "3"));
+        assert_eq!((&*previous.unwrap(), &*next.unwrap()), ("1", "3"));
         let (first, _) = mapillary_neighbours(&ids, &asked(PhotoSource::Mapillary, "1"));
         assert_eq!(first, None);
         // A picture's address that is not HTTPS is refused.
@@ -1273,5 +1218,52 @@ mod tests {
             )
             .is_ok_and(|address| address.ends_with("access_token=secret"))
         );
+    }
+
+    /// Mapillary's own answers (`MAPILLARY_APP_TOKEN` set while building): a photo in each
+    /// of a few towns, and the ways on from it.
+    #[tokio::test]
+    #[ignore = "manual: asks Mapillary with the app's key"]
+    async fn mapillary_ways_live() {
+        let mut without = Vec::new();
+        for (town, lat, lon) in [
+            ("Jena", 50.9271, 11.5892),
+            ("Munich", 48.1372, 11.5756),
+            ("Berlin", 52.5163, 13.3777),
+            ("Amsterdam", 52.3731, 4.8926),
+        ] {
+            let address = mapillary_around(&Photo {
+                lat,
+                lon,
+                ..asked(PhotoSource::Mapillary, "1")
+            });
+            let client = crate::http::client(crate::http::Policy::StreetPhotos).unwrap();
+            let address = crate::keys::fill(&address).expect("a key");
+            let answer = crate::http::body(client.get(&address), 8 << 20).await;
+            let answer = answer.map_err(crate::keys::redact_error).unwrap();
+            let photos = dates::mapillary(&serde_json::from_slice(&answer).unwrap());
+            let round = photos.iter().find(|photo| photo.panorama);
+            for photo in round.into_iter().chain(photos.iter().find(|p| !p.panorama)) {
+                let details = details(photo.clone()).await.unwrap();
+                let here = &details.photo;
+                let near = walk::around(here, details.near.iter());
+                let drive: Vec<&Photo> = details.previous.iter().chain(&details.next).collect();
+                let ways = walk::ways(here, &near, &drive);
+                let facing = walk::facing(here, details.previous.as_ref(), details.next.as_ref());
+                println!(
+                    "{town}: 360° {}, {} around, before and after {}, facing {facing:?}, ways {:?}",
+                    here.panorama,
+                    near.len(),
+                    drive.len(),
+                    ways.iter()
+                        .map(|way| (way.bearing_deg.round(), way.metres.round()))
+                        .collect::<Vec<_>>()
+                );
+                if ways.is_empty() || facing.is_none() {
+                    without.push((town, here.panorama));
+                }
+            }
+        }
+        assert!(without.len() < 3, "no way on from {without:?}");
     }
 }

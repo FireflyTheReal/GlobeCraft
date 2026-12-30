@@ -172,7 +172,7 @@ impl App {
         }
         if earth
             && self.layer(MapLayer::StreetPhotos)
-            && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
+            && self.cam.alt <= globecraft_data::street_photos::coverage::MAX_ALTITUDE_KM
             && !self.map_data.photos.current.is_empty()
         {
             credits.push(lg.text("street-photos-credit").to_owned());

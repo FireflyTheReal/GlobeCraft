@@ -8,18 +8,22 @@ use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::buildings::BuildingTiles;
+use globecraft_data::street_photos::coverage::{Coverage, Network};
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::near::NearPick;
 use globecraft_data::street_photos::{
     Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles, SharpPhoto, walk,
 };
-use globecraft_render::street_photos::{PhotoMarker, Scene, marker_at, markers, paths};
+use globecraft_render::street_photos::{
+    PhotoMarker, RoadPiece, Scene, marker_at, markers, road_at, roads,
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub(super) mod figure;
 mod large;
 mod logo;
+mod plan;
 use large::Taken;
 
 /// A marker's radius, and how far from it a click still picks it (points).
@@ -34,10 +38,17 @@ const PANORAMAX_COLOUR: Color32 = Color32::from_rgb(255, 170, 40);
 const MAPILLARY_COLOUR: Color32 = Color32::from_rgb(5, 203, 99);
 const COMMONS_COLOUR: Color32 = Color32::from_rgb(178, 112, 255);
 const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
-/// The lines photos were taken along, where a tile is too dense to hold them: width
-/// (points) and how much of the service's colour shows.
-const PATH_WIDTH_POINTS: f32 = 2.0;
-const PATH_OPACITY: f32 = 0.6;
+/// The roads with photos: one blue whoever holds them, strong and wide where there are
+/// 360° ones (points, opacity).
+const ROAD_COLOUR: Color32 = Color32::from_rgb(40, 135, 255);
+const ROUND_ROAD: (f32, f32) = (3.2, 0.92);
+const FLAT_ROAD: (f32, f32) = (2.2, 0.5);
+/// Higher than this they get thinner, down to this share of their width.
+const THIN_FROM_KM: f64 = 4.0;
+const LEAST_ROAD_SHARE: f32 = 0.4;
+/// A click this near a road with photos means it, and a photo on it (points).
+const ROAD_PICK_POINTS: f32 = 9.0;
+const ON_ROAD_PICK_POINTS: f32 = 26.0;
 /// Walking on in a direction takes an arrow within this angle of it (degrees).
 const WALK_ASIDE_DEG: f64 = 60.0;
 
@@ -48,10 +59,12 @@ const HOUSES_FROM_KM: f64 = 0.12;
 #[derive(Default)]
 pub(super) struct StreetPhotoState {
     pub(super) tiles: PhotoTiles,
+    /// The roads there are photos of.
+    pub(super) coverage: Coverage,
     pub(super) current: Vec<Arc<PhotoSnapshot>>,
     markers: Vec<PhotoMarker>,
-    /// Lines of dense tiles on screen, each with its opacity.
-    paths: Vec<(Vec<Pos2>, f32)>,
+    /// Those roads on screen.
+    roads: Vec<RoadPiece>,
     /// What the markers were placed for: they are placed again only when it changes.
     placed_for: Option<Placed>,
     /// The markers were placed while tiles faded: their opacity is not final.
@@ -73,6 +86,7 @@ struct Placed {
     rect: Rect,
     /// The snapshots: a new snapshot is a new set of tiles.
     snapshots: Vec<Held<PhotoSnapshot>>,
+    network: Option<Held<Network>>,
     ground: Option<globecraft_render::overlays::OverlayGround>,
     /// The frame's drawn ground they were hidden by.
     depth: Option<Held<globecraft_render::overlays::DepthMap>>,
@@ -147,6 +161,7 @@ impl StreetPhotoState {
                 since: None,
                 previous: None,
                 next: None,
+                near: Vec::new(),
             })),
             stepping: false,
             large: true,
@@ -171,6 +186,8 @@ struct Shown {
     /// The photos before and after it.
     previous: Option<Photo>,
     next: Option<Photo>,
+    /// Those around it its service told along with it.
+    near: Vec<Photo>,
 }
 
 impl StreetPhotoState {
@@ -189,15 +206,14 @@ impl StreetPhotoState {
         };
         // Also while the figure is held, to show where it can stand.
         let held = on_earth && self.figure.is_some();
-        self.tiles
-            .update_coverage(runtime, held, view, wake.clone());
         let street = on_earth && street || held;
+        (self.coverage).update(runtime, street, view, wake.clone());
         self.tiles.update(runtime, street, view, wake.clone());
         let commons = on_earth && commons;
         self.tiles
             .update_commons(runtime, commons, view, wake.clone());
         let around = (self.selected.as_ref())
-            .filter(|selected| on_earth && selected.large && selected.photo.panorama)
+            .filter(|selected| on_earth && selected.large)
             .map(|selected| globecraft_data::ViewQuery {
                 latitude: selected.photo.lat,
                 longitude: selected.photo.lon,
@@ -229,7 +245,7 @@ fn colour(source: PhotoSource) -> Color32 {
     }
 }
 
-fn source_code(source: PhotoSource) -> &'static str {
+pub(super) fn source_code(source: PhotoSource) -> &'static str {
     match source {
         PhotoSource::Panoramax => "panoramax",
         PhotoSource::Mapillary => "mapillary",
@@ -238,12 +254,12 @@ fn source_code(source: PhotoSource) -> &'static str {
 }
 
 impl App {
-    /// Whether the photo markers show now.
+    /// Whether photos, or the roads with photos, show now.
     fn street_photos_shown(&self) -> bool {
         (self.layer(MapLayer::StreetPhotos)
             || self.layer(MapLayer::CommonsPhotos)
             || self.map_data.photos.figure.is_some())
-            && self.cam.alt <= globecraft_data::street_photos::MAX_ALTITUDE_KM
+            && self.cam.alt <= globecraft_data::street_photos::coverage::MAX_ALTITUDE_KM
             && self.explorer.on_earth()
             && !self.flat_earth.open
     }
@@ -260,10 +276,9 @@ impl App {
         basis: &globecraft_core::camera::Basis,
         rect: Rect,
     ) {
-        self.paint_coverage(painter, basis, rect);
         if !self.street_photos_shown() {
             self.map_data.photos.markers.clear();
-            self.map_data.photos.paths.clear();
+            self.map_data.photos.roads.clear();
             self.map_data.photos.placed_for = None;
             return;
         }
@@ -276,10 +291,12 @@ impl App {
             .flatten();
         let photos = &mut self.map_data.photos;
         let picked = photos.selected.as_ref().map(|selected| &selected.photo);
+        let network = photos.coverage.network();
         let placed = Placed {
             basis: *basis,
             rect,
             snapshots: photos.current.iter().map(Held::of).collect(),
+            network: network.as_ref().map(Held::of),
             ground: source.ground(),
             depth: depth.as_ref().map(Held::of),
             blocks: blocks.as_ref().map(Held::of),
@@ -302,22 +319,33 @@ impl App {
                 ground,
                 visibility: visibility.as_ref(),
                 houses: houses.as_ref(),
+                network: network.as_deref(),
             };
             photos.markers = markers(&scene, &photos.current, picked, now);
-            photos.paths = paths(&scene, &photos.current, now);
+            photos.roads = (network.as_deref())
+                .map(|network| roads(&scene, &network.lines))
+                .unwrap_or_default();
             photos.placed_for = Some(placed);
             photos.placed_fading = fading;
         }
         let scale = self.settings.map_scale;
-        // Dense Panoramax tiles: where its photos are, until the finest tiles show them.
-        for (path, opacity) in &photos.paths {
-            let colour = PANORAMAX_COLOUR.gamma_multiply(PATH_OPACITY * opacity);
+        // From high up a road is thinner, or a town would be one blue patch.
+        let high = (self.cam.alt / THIN_FROM_KM).max(1.0).log2() as f32;
+        let thinner = (1.0 - 0.15 * high).max(LEAST_ROAD_SHARE);
+        for road in &photos.roads {
+            let (width, opacity) = if road.panorama { ROUND_ROAD } else { FLAT_ROAD };
+            let share = thinner * road.near.max(LEAST_ROAD_SHARE);
+            let opacity = opacity * (0.35 + 0.65 * road.near);
             painter.add(egui::Shape::line(
-                path.clone(),
-                Stroke::new(PATH_WIDTH_POINTS * scale, colour),
+                road.points.clone(),
+                Stroke::new(width * share * scale, ROAD_COLOUR.gamma_multiply(opacity)),
             ));
         }
         for marker in &photos.markers {
+            // Its road says that it is there.
+            if marker.on_road && picked != Some(&marker.photo) {
+                continue;
+            }
             let fill = colour(marker.photo.source).gamma_multiply(marker.opacity);
             let outline = OUTLINE.gamma_multiply(marker.opacity);
             if let Some(heading) = marker.heading {
@@ -357,12 +385,33 @@ impl App {
         if !self.street_photos_shown() {
             return None;
         }
-        marker_at(
-            &self.map_data.photos.markers,
-            pointer,
-            PICK_RADIUS_POINTS * self.settings.map_scale,
-        )
-        .map(|marker| &marker.photo)
+        let scale = self.settings.map_scale;
+        let photos = &self.map_data.photos;
+        let marks = photos.markers.iter().filter(|marker| !marker.on_road);
+        let marked = marker_at(marks, pointer, PICK_RADIUS_POINTS * scale);
+        // On a road the nearest one, if any is known yet.
+        let on_road = || {
+            let round = photos.markers.iter().filter(|marker| marker.photo.panorama);
+            let reach = ON_ROAD_PICK_POINTS * scale;
+            (self.street_road_at(pointer))
+                .then(|| {
+                    marker_at(round, pointer, reach)
+                        .or_else(|| marker_at(&photos.markers, pointer, reach))
+                })
+                .flatten()
+        };
+        marked.or_else(on_road).map(|marker| &marker.photo)
+    }
+
+    /// Whether a road with photos is drawn under `pointer`.
+    pub(super) fn street_road_at(&self, pointer: Pos2) -> bool {
+        self.street_photos_shown()
+            && road_at(
+                &self.map_data.photos.roads,
+                pointer,
+                ROAD_PICK_POINTS * self.settings.map_scale,
+            )
+            .is_some()
     }
 
     pub(super) fn run_photo(&mut self, command: PhotoCommand) -> Result<Value, String> {
@@ -372,7 +421,7 @@ impl App {
                     "panoramax" => PhotoSource::Panoramax,
                     "mapillary" => PhotoSource::Mapillary,
                     "commons" => PhotoSource::Commons,
-                    _ => return Err("source: panoramax or mapillary".into()),
+                    _ => return Err("source: panoramax, mapillary or commons".into()),
                 };
                 // Only a photo around the view: its place and time come from its tile.
                 let photo = self
@@ -513,15 +562,19 @@ impl App {
         Some((photo.lat, photo.lon, heading))
     }
 
-    /// The photos around `photo`, of the tiles in memory.
+    /// The photos around `photo`: of the tiles in memory, and those that came with it.
     fn photos_around(&self, photo: &Photo) -> Vec<Photo> {
         let tiles = &self.map_data.photos.current;
+        let told = (self.map_data.photos.selected.as_ref())
+            .and_then(|selected| selected.shown.as_ref()?.as_ref().ok())
+            .map(|shown| shown.near.as_slice());
         walk::around(
             photo,
             tiles
                 .iter()
                 .flat_map(|snapshot| &snapshot.tiles)
-                .flat_map(|tile| &tile.photos),
+                .flat_map(|tile| &tile.photos)
+                .chain(told.unwrap_or_default()),
         )
     }
 
@@ -611,6 +664,7 @@ impl App {
                         field_deg: details.field_deg,
                         previous: details.previous.clone(),
                         next: details.next.clone(),
+                        near: details.near.clone(),
                     })
                 }
                 Err(error) => Err(error.to_string()),

@@ -1,6 +1,7 @@
 //! The picked photo large over the globe: a 360° one to look around in and to walk on
 //! from (arrows on the ground, or a click on the street), a flat one to zoom into. The
 //! 2,048-pixel picture shows at once, its sharper pieces as they arrive.
+use super::plan::Plan;
 use super::{Shown, colour, logo, step_buttons};
 use crate::app::App;
 use crate::app::ui::surface::{Surface, Width};
@@ -74,6 +75,7 @@ pub(super) struct View {
     /// The photos around the one shown, and for which photo and tiles they were found.
     near: Vec<Photo>,
     near_for: Option<(String, Vec<Held<PhotoSnapshot>>)>,
+    plan: Plan,
 }
 
 impl Default for View {
@@ -85,6 +87,7 @@ impl Default for View {
             leaving: None,
             near: Vec::new(),
             near_for: None,
+            plan: Plan::default(),
         }
     }
 }
@@ -298,6 +301,8 @@ struct Outcome {
     walk: Option<(f64, Option<f64>)>,
     /// The list of other days was opened, or one of them picked.
     dates: Option<Option<String>>,
+    /// To the place clicked on the plan.
+    there: Option<(f64, f64)>,
 }
 
 /// The day the photo was taken, as a menu of the days there are photos of its spot.
@@ -382,14 +387,32 @@ impl View {
         self.flat = FlatView::default();
     }
 
-    /// Finds the photos around `photo` again when it or the tiles changed.
-    fn look_around(&mut self, photo: &Photo, tiles: &[std::sync::Arc<PhotoSnapshot>]) {
+    /// Which way one looks, clockwise from north, as far as that is known.
+    fn bearing_deg(&self, photo: &Photo, shown: &Shown) -> Option<f64> {
+        let facing = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref())?;
+        let yaw = if photo.panorama {
+            self.look.yaw_deg
+        } else {
+            0.0
+        };
+        Some(facing + yaw)
+    }
+
+    /// Finds the photos around `photo` again when it or the tiles changed; `told` came
+    /// with it.
+    fn look_around(
+        &mut self,
+        photo: &Photo,
+        told: &[Photo],
+        tiles: &[std::sync::Arc<PhotoSnapshot>],
+    ) {
         let wanted = (photo.id.to_string(), tiles.iter().map(Held::of).collect());
         if self.near_for.as_ref() != Some(&wanted) {
             let photos = tiles
                 .iter()
                 .flat_map(|snapshot| &snapshot.tiles)
-                .flat_map(|tile| &tile.photos);
+                .flat_map(|tile| &tile.photos)
+                .chain(told);
             self.near = walk::around(photo, photos);
             self.near_for = Some(wanted);
         }
@@ -693,7 +716,7 @@ impl App {
         let photo = &selected.photo;
         let stepping = selected.stepping;
         let view = &mut selected.view;
-        view.look_around(photo, &photos.current);
+        view.look_around(photo, &shown.near, &photos.current);
         let beside = Beside {
             runtime: &self.runtime,
             busy: stepping,
@@ -705,6 +728,15 @@ impl App {
             "photo-large-title",
             &[("source", photo.source.name().into())],
         );
+        // On which street one stands.
+        let title = match photos.coverage.street(photo.lat, photo.lon) {
+            Some(street) => format!("{street} · {title}"),
+            None => title,
+        };
+        let houses = (photos.houses.shared_snapshot())
+            .map(|houses| houses.tiles.clone())
+            .unwrap_or_default();
+        let coverage = &photos.coverage;
         let (open, outcome) = Surface::dialog("street_photo_large", &title, Width::Large)
             .height(HEIGHT_POINTS)
             .resizable(MIN_SIZE)
@@ -721,6 +753,11 @@ impl App {
                     outcome.walk = view.flat(ui, rect, &response, beside, photo, shown);
                 }
                 logo::paint(ui, rect, photo);
+                if photo.source != PhotoSource::Commons {
+                    let bearing_deg = view.bearing_deg(photo, shown);
+                    outcome.there =
+                        (view.plan).show(ui, rect, photo, bearing_deg, coverage, &houses);
+                }
                 ui.horizontal(|ui| {
                     outcome.step = step_buttons(ui, lang, shown, stepping);
                     let size = if view.fills_globe {
@@ -746,13 +783,7 @@ impl App {
             });
         let mut outcome = outcome.unwrap_or_default();
         if !stepping && !ctx.egui_wants_keyboard_input() {
-            let yaw_deg = if photo.panorama {
-                view.look.yaw_deg
-            } else {
-                0.0
-            };
-            let bearing_deg = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref())
-                .map(|facing_deg| facing_deg + yaw_deg);
+            let bearing_deg = view.bearing_deg(photo, shown);
             ctx.input_mut(|input| {
                 let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
                 if pressed(egui::Key::ArrowRight) && shown.next.is_some() {
@@ -771,7 +802,9 @@ impl App {
         if !open {
             selected.large = false;
         }
-        if let Some(direction) = outcome.step {
+        if let Some((lat, lon)) = outcome.there {
+            self.run_reporting("photo.near", json!({"lat": lat, "lon": lon}));
+        } else if let Some(direction) = outcome.step {
             self.run_reporting("photo.step", json!({"direction": direction}));
         } else if let Some((bearing_deg, metres)) = outcome.walk {
             let mut way = json!({"bearing_deg": bearing_deg.rem_euclid(360.0)});

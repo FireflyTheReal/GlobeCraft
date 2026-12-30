@@ -57,10 +57,14 @@ pub fn day(photo: &Photo) -> Option<String> {
     Some(taken.date_naive().to_string())
 }
 
+/// What is asked of Mapillary about a photo's place.
+pub(super) const MAPILLARY_FIELDS: &str =
+    "id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano";
+
 /// The address of Mapillary's photos in a box (west, south, east, north).
 pub(super) fn mapillary_images([west, south, east, north]: [f64; 4], limit: usize) -> String {
     format!(
-        "https://graph.mapillary.com/images?bbox={west:.6},{south:.6},{east:.6},{north:.6}&fields=id,captured_at,computed_geometry,geometry,computed_compass_angle,compass_angle,is_pano&limit={limit}&access_token={{key:mapillary}}"
+        "https://graph.mapillary.com/images?bbox={west:.6},{south:.6},{east:.6},{north:.6}&fields={MAPILLARY_FIELDS}&limit={limit}&access_token={{key:mapillary}}"
     )
 }
 
@@ -128,25 +132,26 @@ pub(super) fn panoramax(answer: &serde_json::Value) -> Vec<Photo> {
 
 pub(super) fn mapillary(answer: &serde_json::Value) -> Vec<Photo> {
     let images = answer.get("data").and_then(serde_json::Value::as_array);
-    images
-        .into_iter()
-        .flatten()
-        .filter_map(|image| {
-            let number = |name: &str| image.get(name).and_then(serde_json::Value::as_f64);
-            let (lat, lon) =
-                place(image.get("computed_geometry")).or_else(|| place(image.get("geometry")))?;
-            let id = image.get("id")?.as_str().filter(|id| valid_id(id))?;
-            Some(Photo {
-                source: PhotoSource::Mapillary,
-                id: id.into(),
-                lat,
-                lon,
-                heading_deg: heading(number("computed_compass_angle").or(number("compass_angle"))),
-                panorama: image.get("is_pano").and_then(serde_json::Value::as_bool) == Some(true),
-                taken_ms: image.get("captured_at").and_then(serde_json::Value::as_i64),
-            })
-        })
+    (images.into_iter().flatten())
+        .filter_map(mapillary_photo)
         .collect()
+}
+
+/// One of Mapillary's photos, asked for with [`MAPILLARY_FIELDS`].
+pub(super) fn mapillary_photo(image: &serde_json::Value) -> Option<Photo> {
+    let number = |name: &str| image.get(name).and_then(serde_json::Value::as_f64);
+    let (lat, lon) =
+        place(image.get("computed_geometry")).or_else(|| place(image.get("geometry")))?;
+    let id = image.get("id")?.as_str().filter(|id| valid_id(id))?;
+    Some(Photo {
+        source: PhotoSource::Mapillary,
+        id: id.into(),
+        lat,
+        lon,
+        heading_deg: heading(number("computed_compass_angle").or(number("compass_angle"))),
+        panorama: image.get("is_pano").and_then(serde_json::Value::as_bool) == Some(true),
+        taken_ms: image.get("captured_at").and_then(serde_json::Value::as_i64),
+    })
 }
 
 /// For each day the photo nearest to `here` (`here` itself for its own day), a 360° one
