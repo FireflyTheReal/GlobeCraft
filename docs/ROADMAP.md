@@ -50,8 +50,23 @@ Here" in the globe's menu). Behind a house the photos' markers and lines are lef
 (`live_layers/house_view.rs`), and markers no longer pile up in a low view. How they work: `crates/globecraft-data/src/street_photos/`,
 `large.rs` and `figure.rs` in `apps/globecraft/src/app/street_photos/`.
 
-On the phone (`mobile/phase0`, build 53): the same photos to look around in by finger or by turning
-the phone, with arrows, other days and Google Maps (`crates/globecraft-mobile/src/street.rs`).
+Added later the same day, on computer and phone:
+
+- **Arrows in ordinary photos** (Julien): laid on the street for the angle the photo takes in
+  (`panorama/ground.rs`), with a click on the street in them.
+- **Smoother steps** (6): both 360° photos projected onto the ground and the 3D buildings while the
+  camera goes over (`panorama/step.rs`). Flat photos, the same spot and photos over 80 m apart fade.
+- **Walking where there is no photo** (10): `camera.walk`, eyes at 1.7 m, houses stop
+  (`crates/globecraft-render/src/stroll.rs`). It starts by itself where the figure finds no photo
+  within 400 m, and says that it is a model. Left out: keeping to the streets. On coarse terrain
+  data (most cities without a survey from the air) the ground is lumpy.
+- **Mapillary** (11): the app's own key in the computer's releases and the phone's builds, its logo
+  with a link on its photos, its photos green and Panoramax's orange.
+- **Photos of places** (13) from Wikimedia Commons, violet, a layer of their own, each with its
+  author and licence. Built from the wiki's documented interface and tested on made-up answers only:
+  it refuses the machine this is developed on, so the first real try is a user's.
+
+On the phone (`mobile/phase0`, build 54): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,
@@ -59,13 +74,6 @@ whatever pitch is recorded (up to 44°). Turning them by it would tilt them.
 
 Dropped: a source of its own for Amsterdam's panoramas. The city puts them on Panoramax itself (2025,
 8,000 pixels), so they show already; its own service would add the older years (2016 on).
-
-| # | Item | How | Size |
-| --- | --- | --- | --- |
-| 6 | Smoother steps | Both photos projected onto terrain and buildings with the camera moving between, as MapillaryJS (MIT) does | L |
-| 10 | Walking where there is no photo | Eye height through terrain and buildings, with collision, along streets; says that it is a model. First the camera has to come below its 10 m over the ground (`MIN_GROUND_CLEARANCE_KM`: lower, a slope was seen from inside), with the phone branch's `StandingEye` | L |
-| 11 | Mapillary without typing a key | Built: the release puts in `MAPILLARY_APP_TOKEN` (a repository secret, `keys::BUILT_IN`); the user's own key goes first. Left: the secret itself, and Mapillary's logo with a link beside its photos | S |
-| 13 | Wikimedia Commons photos | A layer of its own, the licence with each photo | S |
 
 **Coverage** decides how it feels. Photos in a box about 1.5 km wide in the centre, 360° ones in
 brackets (an answer holds 1,000 at most): Amsterdam 1,000+ (999), Lyon 1,000+ (865), Brussels
@@ -194,9 +202,8 @@ reality (360° photos would suit it best), a version for the browser.
 
 ## Waiting for Julien
 
-- For 0.9, step 11: register "GlobeCraft" at Mapillary's developer page (free) and store the client
-  token as a secret of this repository named `MAPILLARY_APP_TOKEN`. Until then the user's key works
-  as before.
+- For 0.9: a look at the "Photos of places" layer on his own computer or phone (it could not be
+  tried where it was built), then the release 0.9: he pushes the tag.
 - Whether other worlds are drawn by the phone's graphics chip for everybody; it is a switch, off at
   first.
 
