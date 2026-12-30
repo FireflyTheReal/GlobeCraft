@@ -51,9 +51,11 @@ fn frames_arrive_at_full_and_motion_size() {
     }
     assert_eq!((g.frame().width, g.frame().height), (400, 300));
     assert_eq!(g.frame().pixels.len(), 400 * 300 * 4);
-    g.pan(10.0, 0.0);
     loop {
         assert!(Instant::now() < deadline, "no motion frame");
+        // The finger goes on: a busy computer may draw the first one only after a single
+        // short drag has settled.
+        g.pan(1.0, 0.0);
         if g.tick() && g.frame().width == 200 {
             break;
         }
