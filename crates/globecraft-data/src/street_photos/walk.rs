@@ -163,18 +163,18 @@ pub fn ways(from: &Photo, near: &[Photo], same_drive: &[&Photo]) -> Vec<Way> {
 
 /// Driving along by itself goes on within this angle of the way so far (degrees); each
 /// degree aside counts as so many metres.
-const ONWARD_WITHIN_DEG: f64 = 80.0;
+pub(super) const ONWARD_WITHIN_DEG: f64 = 80.0;
 const ASIDE_M_PER_DEG: f64 = 0.3;
 /// A step of a drive is best this long (metres).
 const DRIVE_STEP_M: f64 = 11.0;
 
-/// The photo a drive toward `bearing_deg` goes on to from `from`: straight on rather than
-/// aside, on the same drive rather than another, and none it has `been` at.
+/// The photo a drive toward `bearing_deg` goes on to from `from`, within so many degrees
+/// of that: straight on rather than aside, on the same drive rather than another, and none it has `been` at.
 pub fn onward(
     from: &Photo,
     near: &[Photo],
     same_drive: &[&Photo],
-    bearing_deg: f64,
+    (bearing_deg, within_deg): (f64, f64),
     been: &[std::sync::Arc<str>],
 ) -> Option<Way> {
     (near.iter())
@@ -190,7 +190,7 @@ pub fn onward(
                 MAX_STEP_M
             };
             let aside = apart(bearing(to), bearing_deg);
-            if !(MIN_STEP_M..=farthest).contains(&metres) || aside > ONWARD_WITHIN_DEG {
+            if !(MIN_STEP_M..=farthest).contains(&metres) || aside > within_deg {
                 return None;
             }
             let extra = if neighbour {

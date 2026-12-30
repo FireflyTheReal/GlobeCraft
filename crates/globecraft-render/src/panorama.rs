@@ -94,6 +94,15 @@ impl Look {
         })
     }
 
+    /// Where what lies `yaw_deg` right of the picture's middle and `pitch_deg` over the
+    /// horizon shows in `rect`; `None` behind the camera or far aside.
+    pub fn spot(self, rect: Rect, yaw_deg: f64, pitch_deg: f64) -> Option<Pos2> {
+        self.project(
+            rect,
+            direction(yaw_deg / 360.0 + 0.5, 0.5 - pitch_deg / 180.0),
+        )
+    }
+
     /// The direction under `at`: degrees right of the picture's middle, and up from the
     /// horizon.
     pub fn toward(self, rect: Rect, at: Pos2) -> (f64, f64) {

@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::app::here::Card;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use globecraft_core::layers::MapLayer;
-use globecraft_data::street_photos::near::{self, NearPick};
+use globecraft_data::street_photos::near::{self, NearPick, Wish};
 use globecraft_data::street_photos::{Photo, PhotoSource};
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ const SNAP_POINTS: f32 = 45.0;
 const KNOWN_WITHIN_M: f64 = 40.0;
 /// The camera comes down to this height over the photo (km), where its street's photos
 /// are read.
-const LANDING_ALTITUDE_KM: f64 = 0.12;
+pub(super) const LANDING_ALTITUDE_KM: f64 = 0.12;
 /// The ring around the photo it would open.
 const FOUND_COLOUR: Color32 = Color32::from_rgb(50, 130, 245);
 
@@ -164,7 +164,10 @@ impl App {
 
     /// `photo.near`: opens the street-level photo nearest to a place. One in memory at
     /// once; else the services are asked, and `poll_landing` goes on.
-    pub(super) fn photo_near(&mut self, lat: f64, lon: f64) -> Result<Value, String> {
+    /// `photo.lookAt` for one that shows a place.
+    pub(super) fn photo_near(&mut self, wish: Wish) -> Result<Value, String> {
+        let (lat, lon) = wish.place;
+        self.map_data.photos.landing_drive = None;
         globecraft_core::coordinates::validate_coordinates(lat, lon)
             .map_err(|error| error.to_string())?;
         if !self.street_view_offered() {
@@ -183,14 +186,13 @@ impl App {
             globecraft_core::math::haversine_km((lat, lon), (photo.lat, photo.lon)) * 1000.0
                 <= KNOWN_WITHIN_M
         });
-        if let Some(photo) = near::best((lat, lon), known) {
+        if let Some(photo) = near::best(&wish, known) {
             return Ok(self.land_on(photo));
         }
         let ctx = self.ctx.clone();
-        self.map_data.photos.landing =
-            Some(NearPick::start(&self.runtime, (lat, lon), move || {
-                ctx.request_repaint()
-            }));
+        self.map_data.photos.landing = Some(NearPick::start(&self.runtime, wish, move || {
+            ctx.request_repaint()
+        }));
         self.status = self.lang.text("street-looking").into();
         Ok(json!({"looking": true}))
     }
@@ -200,13 +202,27 @@ impl App {
         let Some(found) = (self.map_data.photos.landing.as_ref()).and_then(NearPick::take) else {
             return;
         };
-        let place = (self.map_data.photos.landing.take())
-            .map(|landing| landing.place())
-            .unwrap_or((self.cam.lat, self.cam.lon));
+        let wish = (self.map_data.photos.landing.take())
+            .map(|landing| landing.wish())
+            .unwrap_or(Wish::stand((self.cam.lat, self.cam.lon)));
+        let place = wish.place;
+        let route = self.map_data.photos.landing_drive.take();
         match found {
             Ok(Some(photo)) => {
                 self.status.clear();
                 self.land_on(photo);
+                if let Some(selected) = &mut self.map_data.photos.selected {
+                    if wish.look {
+                        selected.aim = Some(super::Aim::at(place));
+                        selected.target = self.map_data.photos.looked_for.take();
+                    }
+                    if let Some(route) = route {
+                        selected.drive_along(route);
+                    }
+                }
+            }
+            Ok(None) if wish.look => {
+                self.status = self.lang.text("photo-look-none").into();
             }
             // Nobody took a photo there: the model of the streets is what there is.
             Ok(None) => {
@@ -225,7 +241,7 @@ impl App {
     }
 
     /// Flies down to `photo` and opens it large, with the photos around it to walk on to.
-    fn land_on(&mut self, photo: Photo) -> Value {
+    pub(super) fn land_on(&mut self, photo: Photo) -> Value {
         // Without the question for a key: one is on the way into a photo.
         self.settings
             .set_layer_visible(MapLayer::StreetPhotos, true);

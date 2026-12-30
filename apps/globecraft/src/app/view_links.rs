@@ -43,6 +43,7 @@ impl App {
                     .collect(),
             ),
             data,
+            photo: self.photo_link(),
         }
     }
 
@@ -158,6 +159,11 @@ impl App {
             }
         }
         self.status = self.lang.text("view-link-opened-status").to_owned();
+        if let Some(photo) = &link.photo
+            && self.open_photo_link(photo, (link.lat, link.lon)).is_err()
+        {
+            skipped.push(format!("{}:{}", photo.source, photo.id));
+        }
         Ok(json!({"opened": true, "data_added": added, "not_understood": skipped}))
     }
 }

@@ -87,6 +87,48 @@ pub fn still(look: Look, (width, height): (u32, u32), layers: &[Layer<'_>]) -> P
     }
 }
 
+/// The whole of a photo from all its pieces, `None` when some are missing.
+pub fn stitched(
+    grid: globecraft_data::street_photos::Grid,
+    pieces: &[(globecraft_data::street_photos::Piece, Picture)],
+) -> Option<Picture> {
+    let at = |column: u32, row: u32| {
+        (pieces.iter())
+            .find(|((c, r), _)| (*c, *r) == (column, row))
+            .map(|(_, picture)| picture)
+    };
+    let widths = (0..grid.columns)
+        .map(|column| Some(at(column, 0)?.width as usize))
+        .collect::<Option<Vec<_>>>()?;
+    let heights = (0..grid.rows)
+        .map(|row| Some(at(0, row)?.height as usize))
+        .collect::<Option<Vec<_>>>()?;
+    let (width, height): (usize, usize) = (widths.iter().sum(), heights.iter().sum());
+    let mut rgba = vec![0u8; width * height * 4];
+    let mut top = 0;
+    for row in 0..grid.rows {
+        let mut left = 0;
+        for column in 0..grid.columns {
+            let picture = at(column, row)?;
+            let (own_width, own_height) = (picture.width as usize, picture.height as usize);
+            // Pieces with a pixel more or less than their neighbours are cut to fit.
+            let across = own_width.min(width - left) * 4;
+            for line in 0..own_height.min(height - top) {
+                let from = line * own_width * 4;
+                let to = ((top + line) * width + left) * 4;
+                rgba[to..to + across].copy_from_slice(&picture.rgba[from..from + across]);
+            }
+            left += widths[column as usize];
+        }
+        top += heights[row as usize];
+    }
+    Some(Picture {
+        width: width as u32,
+        height: height as u32,
+        rgba,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +143,23 @@ mod tests {
             height,
             rgba: rgba.collect(),
         }
+    }
+
+    #[test]
+    fn pieces_make_the_whole_photo_again() {
+        let grid = globecraft_data::street_photos::Grid {
+            columns: 2,
+            rows: 1,
+        };
+        let pieces = [
+            ((1, 0), picture(3, 2, |_, _| [2, 0, 0])),
+            ((0, 0), picture(2, 2, |_, _| [1, 0, 0])),
+        ];
+        let whole = stitched(grid, &pieces).unwrap();
+        assert_eq!((whole.width, whole.height), (5, 2));
+        let reds: Vec<u8> = whole.rgba.iter().step_by(4).copied().collect();
+        assert_eq!(reds, [1, 1, 2, 2, 2, 1, 1, 2, 2, 2]);
+        assert!(stitched(grid, &pieces[..1]).is_none());
     }
 
     #[test]

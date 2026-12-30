@@ -9,7 +9,7 @@ const MAP_FAMILY: &str = "globecraft-map";
 /// comes with GlobeCraft and looks the same everywhere. What a system calls its default is
 /// missing on some Linux systems (Julien, 29 Dec 2026). Variable: one file for every weight.
 pub(super) const DEFAULT_FAMILY: &str = "Open Sans";
-const OPEN_SANS: &[u8] = include_bytes!("../../../../assets/fonts/OpenSans.ttf");
+pub(super) const OPEN_SANS: &[u8] = include_bytes!("../../../../assets/fonts/OpenSans.ttf");
 /// The setting for the system's own interface font.
 pub(super) const SYSTEM_FONT: &str = "system-ui";
 const SEMIBOLD_WEIGHT: f32 = 600.0;

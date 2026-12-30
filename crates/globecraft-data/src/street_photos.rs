@@ -19,7 +19,7 @@ mod sharp;
 pub mod upload;
 pub mod walk;
 pub use recent::{forget_recent, prefetch};
-pub use sharp::{Grid, Piece, Sharp, SharpPhoto};
+pub use sharp::{Grid, Piece, Sharp, SharpPhoto, gather};
 
 /// Photos are shown only below this altitude: higher, their markers crowd the view.
 pub const MAX_ALTITUDE_KM: f64 = 2.0;

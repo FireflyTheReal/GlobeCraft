@@ -6,6 +6,9 @@ use super::ground::CAMERA_HEIGHT_M;
 use crate::street_plan::PlanFrame;
 use emath::{Pos2, Rect, Vec2};
 use glam::DVec3;
+use globecraft_data::poi::{PoiTile, PointKind};
+use globecraft_data::roads::Road;
+use std::sync::Arc;
 
 /// A street's name lies this far away at least and at most, best at the third (metres).
 const STREET_NEAREST_M: f64 = 7.5;
@@ -221,6 +224,131 @@ fn lay(
         .iter()
         .all(|side| depth(Vec2::new(side * half.x, 0.0)) > 1.0);
     (before && view.seen.contains_rect(bounds(&laid))).then_some(laid)
+}
+
+/// What one goes to see, or finds one's way by.
+const SIGHTS: [&str; 16] = [
+    "attraction",
+    "art_gallery",
+    "castle",
+    "cathedral",
+    "church",
+    "college",
+    "library",
+    "monument",
+    "museum",
+    "place_of_worship",
+    "railway",
+    "stadium",
+    "theatre",
+    "town_hall",
+    "university",
+    "zoo",
+];
+/// Things with a name that nobody looks for in a photo.
+const LEFT_OUT: [&str; 14] = [
+    "atm",
+    "bicycle_parking",
+    "bicycle_rental",
+    "bollard",
+    "bus_stop",
+    "drinking_water",
+    "entrance",
+    "gate",
+    "information",
+    "parking",
+    "post_box",
+    "recycling",
+    "toilets",
+    "waste_basket",
+];
+
+/// The streets and places near a photo that have names: gathered once for it.
+#[derive(Clone, Debug, Default)]
+pub struct Nearby {
+    roads: Vec<(String, Vec<(f64, f64)>)>,
+    places: Vec<Owned>,
+}
+
+#[derive(Clone, Debug)]
+struct Owned {
+    name: String,
+    lat: f64,
+    lon: f64,
+    rank: u32,
+    sight: bool,
+}
+
+impl Nearby {
+    /// Those within sight of `at`.
+    pub fn new<'a>(
+        at: (f64, f64),
+        roads: impl Iterator<Item = &'a Road>,
+        tiles: &[Arc<PoiTile>],
+    ) -> Self {
+        let frame = PlanFrame::at(at);
+        let within = |place: (f64, f64), metres: f64| {
+            let at = frame.point(place);
+            f64::from(at.x).hypot(f64::from(at.y)) <= metres
+        };
+        // A long road's piece can pass by between two far points.
+        let passes = |line: &[(f64, f64)]| {
+            let points: Vec<Pos2> = line.iter().map(|&place| frame.point(place)).collect();
+            crate::street_photos::nearest_on(&points, Pos2::ZERO)
+                .is_some_and(|near| f64::from(near.to_vec2().length()) <= STREET_FARTHEST_M)
+        };
+        let roads = roads
+            .filter(|road| !road.name.is_empty() && passes(&road.points))
+            .map(|road| (road.name.clone(), road.points.clone()))
+            .collect();
+        let places = (tiles.iter())
+            .flat_map(|tile| &tile.points)
+            .filter(|point| {
+                let class = point.class.as_str();
+                let subclass = point.subclass.as_str();
+                point.kind == PointKind::Poi
+                    && !point.name.is_empty()
+                    && !LEFT_OUT.contains(&class)
+                    && !LEFT_OUT.contains(&subclass)
+                    && within((point.lat, point.lon), SIGHT_WITHIN_M)
+            })
+            .map(|point| Owned {
+                name: point.name.clone(),
+                lat: point.lat,
+                lon: point.lon,
+                rank: point.rank,
+                sight: SIGHTS.contains(&point.class.as_str())
+                    || SIGHTS.contains(&point.subclass.as_str()),
+            })
+            .collect();
+        Self { roads, places }
+    }
+
+    /// The streets' names on the ground.
+    pub fn streets(&self, view: &View<'_>) -> Vec<StreetName> {
+        let roads = self.roads.iter();
+        streets(view, roads.map(|(name, line)| (name.as_str(), &line[..])))
+    }
+
+    /// The places' names, points `scale` times as large as usual.
+    pub fn places(&self, view: &View<'_>, scale: f32) -> Vec<PlaceName> {
+        let all = self.places.iter().map(|place| Place {
+            name: &place.name,
+            lat: place.lat,
+            lon: place.lon,
+            rank: place.rank,
+            sight: place.sight,
+        });
+        places(view, all, scale)
+    }
+}
+
+/// Where a place looked for is seen, whatever stands before it: its middle, `over_m`
+/// metres over the street.
+pub fn spot(view: &View<'_>, place: (f64, f64), over_m: f64) -> Option<Pos2> {
+    let at = PlanFrame::at(view.at).point(place);
+    let point = view.toward(f64::from(at.x), -f64::from(at.y), over_m);
+    view.on_screen(point).filter(|at| view.seen.contains(*at))
 }
 
 /// A shop, a sight or another place with a name.

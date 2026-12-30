@@ -8,21 +8,31 @@ use globecraft_core::commands::params::SelectPhoto;
 use globecraft_core::held::Held;
 use globecraft_core::layers::MapLayer;
 use globecraft_data::buildings::BuildingTiles;
+use globecraft_data::poi::PoiTiles;
 use globecraft_data::street_photos::coverage::{Coverage, Network};
 use globecraft_data::street_photos::dates::{Dates, day};
-use globecraft_data::street_photos::near::NearPick;
+use globecraft_data::street_photos::drive::Route;
+use globecraft_data::street_photos::filter::PhotoFilter;
+use globecraft_data::street_photos::near::{NearPick, Wish, bearing};
 use globecraft_data::street_photos::{
-    Photo, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles, SharpPhoto, walk,
+    Photo, PhotoDetails, PhotoPick, PhotoSnapshot, PhotoSource, PhotoTiles, SharpPhoto, walk,
 };
+use globecraft_render::panorama;
+use globecraft_render::panorama::tone::Tone;
 use globecraft_render::street_photos::{
     PhotoMarker, RoadPiece, Scene, marker_at, markers, road_at, roads,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod choice;
+mod drive;
 pub(super) mod figure;
+mod keep;
 mod large;
 mod logo;
+mod overlay;
+mod own;
 mod plan;
 use large::Taken;
 
@@ -37,6 +47,7 @@ const PICKED_RING_POINTS: f32 = 8.0;
 const PANORAMAX_COLOUR: Color32 = Color32::from_rgb(255, 170, 40);
 const MAPILLARY_COLOUR: Color32 = Color32::from_rgb(5, 203, 99);
 const COMMONS_COLOUR: Color32 = Color32::from_rgb(178, 112, 255);
+const OWN_COLOUR: Color32 = Color32::from_rgb(255, 92, 150);
 const OUTLINE: Color32 = Color32::from_rgb(30, 30, 30);
 /// The roads with photos: one blue whoever holds them, strong and wide where there are
 /// 360° ones (points, opacity).
@@ -62,6 +73,8 @@ pub(super) struct StreetPhotoState {
     /// The roads there are photos of.
     pub(super) coverage: Coverage,
     pub(super) current: Vec<Arc<PhotoSnapshot>>,
+    /// The user's own photos show with them.
+    own_shown: bool,
     markers: Vec<PhotoMarker>,
     /// Those roads on screen.
     roads: Vec<RoadPiece>,
@@ -77,6 +90,19 @@ pub(super) struct StreetPhotoState {
     /// The buildings around the photo looked around in, which going on to the next one
     /// passes by; read whether or not the globe shows them.
     houses: BuildingTiles,
+    /// The shops and sights around it, for their names.
+    places: PoiTiles,
+    /// Which photos are wanted.
+    filter: PhotoFilter,
+    /// The names in the photo are wanted.
+    named: bool,
+    /// Once the photo looked for is here: the place it is to show, and the line to drive.
+    looked_for: Option<overlay::Target>,
+    landing_drive: Option<Route>,
+    /// A photo is being written to a file.
+    saving: Option<keep::Saving>,
+    /// The user's own photos: their window, and sending them.
+    pub(super) own: own::OwnPhotos,
 }
 
 /// The view, the tiles and the relief markers were placed for.
@@ -94,6 +120,38 @@ struct Placed {
     blocks: Option<Held<globecraft_data::buildings::BuildingSnapshot>>,
     /// The picked photo always has its marker.
     picked: Option<Photo>,
+    filter: PhotoFilter,
+}
+
+/// How a photo is looked at once it shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Aim {
+    /// Clockwise from north, up from the horizon, and from top to bottom of the view.
+    bearing_deg: Option<f64>,
+    pitch_deg: f64,
+    field_deg: Option<f64>,
+    /// Toward this place instead.
+    place: Option<(f64, f64)>,
+}
+
+impl Aim {
+    /// Toward `place`, a little over the street.
+    fn at(place: (f64, f64)) -> Self {
+        Self {
+            pitch_deg: 6.0,
+            place: Some(place),
+            ..Self::default()
+        }
+    }
+}
+
+/// The photo of the same spot from another day beside the one shown (`photo.compare`).
+struct Compare {
+    photo: Photo,
+    pick: PhotoPick,
+    shown: Option<Result<Shown, String>>,
+    /// Where the line between them stands (0 to 1 across the view).
+    split: f32,
 }
 
 /// The photo shown in the side pane.
@@ -111,6 +169,14 @@ pub(super) struct SelectedPhoto {
     dates: Option<Dates>,
     /// The camera flies to it: the large view opens on arrival.
     landing: bool,
+    /// How it is to be looked at first.
+    aim: Option<Aim>,
+    /// The place one came to look at.
+    target: Option<overlay::Target>,
+    driving: Option<drive::Driving>,
+    compare: Option<Compare>,
+    /// The neighbour on its way.
+    going: Option<Photo>,
 }
 
 impl SelectedPhoto {
@@ -130,6 +196,11 @@ impl SelectedPhoto {
             view: large::View::default(),
             dates: None,
             landing: false,
+            aim: None,
+            target: None,
+            driving: None,
+            compare: None,
+            going: None,
         }
     }
 }
@@ -150,10 +221,25 @@ impl StreetPhotoState {
     ) {
         let texture = ctx.load_texture("street-photo-sample", picture, Default::default());
         self.selected = Some(SelectedPhoto {
-            photo,
+            photo: photo.clone(),
             pick: PhotoPick::default(),
             shown: Some(Ok(Shown {
                 texture,
+                details: Arc::new(PhotoDetails {
+                    picture: globecraft_data::street_photos::Picture {
+                        width: 0,
+                        height: 0,
+                        rgba: Vec::new(),
+                    },
+                    sharp: None,
+                    author: None,
+                    licence: String::new(),
+                    field_deg: None,
+                    photo: photo.clone(),
+                    previous: None,
+                    next: None,
+                    near: Vec::new(),
+                }),
                 author: Some("Sample".into()),
                 licence: "CC0".into(),
                 field_deg: None,
@@ -168,6 +254,11 @@ impl StreetPhotoState {
             view: large::View::default(),
             dates: None,
             landing: false,
+            aim: None,
+            target: None,
+            driving: None,
+            compare: None,
+            going: None,
         });
     }
 }
@@ -175,6 +266,8 @@ impl StreetPhotoState {
 /// A photo that arrived: its picture on the GPU, and what its service says of it.
 struct Shown {
     texture: egui::TextureHandle,
+    /// As it came.
+    details: Arc<PhotoDetails>,
     /// Its sharper pieces, when it has any.
     sharp: Option<large::SharpView>,
     /// When it first showed large (the interface's time).
@@ -190,7 +283,46 @@ struct Shown {
     near: Vec<Photo>,
 }
 
+impl Shown {
+    /// `details` with their picture on the GPU, evened out when `even_light`.
+    fn new(ctx: &egui::Context, details: Arc<PhotoDetails>, even_light: bool) -> Self {
+        let picture = &details.picture;
+        let size = [picture.width as usize, picture.height as usize];
+        let tone = even_light.then(|| Tone::of(picture));
+        let image = match &tone {
+            Some(tone) => {
+                let mut rgba = picture.rgba.clone();
+                tone.apply(&mut rgba);
+                egui::ColorImage::from_rgba_unmultiplied(size, &rgba)
+            }
+            None => egui::ColorImage::from_rgba_unmultiplied(size, &picture.rgba),
+        };
+        Self {
+            texture: ctx.load_texture("street-photo", image, egui::TextureOptions::LINEAR),
+            sharp: (details.sharp.clone())
+                .map(|sharp| large::SharpView::new(SharpPhoto::new(sharp), tone)),
+            since: None,
+            author: details.author.clone(),
+            licence: details.licence.clone(),
+            field_deg: details.field_deg,
+            previous: details.previous.clone(),
+            next: details.next.clone(),
+            near: details.near.clone(),
+            details,
+        }
+    }
+}
+
 impl StreetPhotoState {
+    /// Which photos show, and whether names are written in them.
+    pub(super) fn prefer(
+        &mut self,
+        preferences: &globecraft_data::settings::street_view::StreetViewPreferences,
+    ) {
+        self.filter = preferences.filter;
+        self.named = preferences.names;
+    }
+
     /// Loads the tiles around the view while the layer shows.
     pub(super) fn update(
         &mut self,
@@ -207,6 +339,7 @@ impl StreetPhotoState {
         // Also while the figure is held, to show where it can stand.
         let held = on_earth && self.figure.is_some();
         let street = on_earth && street || held;
+        self.coverage.set_filter(self.filter);
         (self.coverage).update(runtime, street, view, wake.clone());
         self.tiles.update(runtime, street, view, wake.clone());
         let commons = on_earth && commons;
@@ -221,8 +354,9 @@ impl StreetPhotoState {
                 tilt_deg: 0.0,
                 heading_deg: 0.0,
             });
-        self.houses
-            .update(runtime, around.is_some(), around.unwrap_or(view), wake);
+        let (large, near) = (around.is_some(), around.unwrap_or(view));
+        self.houses.update(runtime, large, near, wake.clone());
+        self.places.update(runtime, large && self.named, near, wake);
         self.current = if street {
             self.tiles.shared_snapshots()
         } else {
@@ -230,10 +364,23 @@ impl StreetPhotoState {
         };
         self.current
             .extend(self.tiles.commons().filter(|_| commons));
+        self.own_shown = street;
+        self.own_changed();
         let now = std::time::Instant::now();
         if self.current.iter().any(|snapshot| snapshot.fading(now)) {
             ctx.request_repaint();
         }
+    }
+
+    /// Takes the user's own photos as they are now, for the commands of the same frame too.
+    fn own_changed(&mut self) {
+        let own = |snapshot: &Arc<PhotoSnapshot>| {
+            let first = snapshot.tiles.iter().flat_map(|tile| &tile.photos).next();
+            first.is_some_and(|photo| photo.source == PhotoSource::Own)
+        };
+        self.current.retain(|snapshot| !own(snapshot));
+        self.current
+            .extend(self.tiles.own().filter(|_| self.own_shown));
     }
 }
 
@@ -242,15 +389,12 @@ fn colour(source: PhotoSource) -> Color32 {
         PhotoSource::Panoramax => PANORAMAX_COLOUR,
         PhotoSource::Mapillary => MAPILLARY_COLOUR,
         PhotoSource::Commons => COMMONS_COLOUR,
+        PhotoSource::Own => OWN_COLOUR,
     }
 }
 
 pub(super) fn source_code(source: PhotoSource) -> &'static str {
-    match source {
-        PhotoSource::Panoramax => "panoramax",
-        PhotoSource::Mapillary => "mapillary",
-        PhotoSource::Commons => "commons",
-    }
+    source.code()
 }
 
 impl App {
@@ -301,6 +445,7 @@ impl App {
             depth: depth.as_ref().map(Held::of),
             blocks: blocks.as_ref().map(Held::of),
             picked: picked.cloned(),
+            filter: photos.filter,
         };
         let fading = photos.current.iter().any(|snapshot| snapshot.fading(now));
         if fading || photos.placed_fading || photos.placed_for.as_ref() != Some(&placed) {
@@ -320,6 +465,7 @@ impl App {
                 visibility: visibility.as_ref(),
                 houses: houses.as_ref(),
                 network: network.as_deref(),
+                filter: photos.filter,
             };
             photos.markers = markers(&scene, &photos.current, picked, now);
             photos.roads = (network.as_deref())
@@ -417,12 +563,8 @@ impl App {
     pub(super) fn run_photo(&mut self, command: PhotoCommand) -> Result<Value, String> {
         match command {
             PhotoCommand::Select(SelectPhoto { source, id }) => {
-                let source = match source.to_ascii_lowercase().as_str() {
-                    "panoramax" => PhotoSource::Panoramax,
-                    "mapillary" => PhotoSource::Mapillary,
-                    "commons" => PhotoSource::Commons,
-                    _ => return Err("source: panoramax, mapillary or commons".into()),
-                };
+                let source = PhotoSource::from_code(&source)
+                    .ok_or("source: panoramax, mapillary, commons or own")?;
                 // Only a photo around the view: its place and time come from its tile.
                 let photo = self
                     .map_data
@@ -436,7 +578,88 @@ impl App {
                     .ok_or("no such photo around the view (Layers → Street-level photos)")?;
                 Ok(self.select_photo(photo))
             }
-            PhotoCommand::Near(place) => self.photo_near(place.lat, place.lon),
+            PhotoCommand::Near(place) => self.photo_near(Wish {
+                filter: self.settings.street_view.filter,
+                ..Wish::stand((place.lat, place.lon))
+            }),
+            PhotoCommand::LookAt(target) => {
+                let place = (target.lat, target.lon);
+                let answer = self.photo_near(Wish {
+                    place,
+                    look: true,
+                    filter: self.settings.street_view.filter,
+                    within_m: None,
+                })?;
+                let target = overlay::Target {
+                    place,
+                    name: target.name.filter(|name| !name.is_empty()),
+                };
+                match &mut self.map_data.photos.selected {
+                    // One in memory is on its way at once.
+                    Some(selected) if self.map_data.photos.landing.is_none() => {
+                        selected.aim = Some(Aim::at(place));
+                        selected.target = Some(target);
+                    }
+                    _ => self.map_data.photos.looked_for = Some(target),
+                }
+                Ok(answer)
+            }
+            PhotoCommand::Drive(asked) => self.drive_photos(&asked),
+            PhotoCommand::Compare(asked) => self.compare_photo(asked.date.as_deref()),
+            PhotoCommand::Filter(asked) => {
+                let filter = &mut self.settings.street_view.filter;
+                if let Some(round) = asked.round_only {
+                    filter.round_only = round;
+                }
+                if let Some(year) = asked.since_year {
+                    filter.since_year = i32::try_from(year).ok().filter(|year| *year > 0);
+                }
+                *filter = filter.sane();
+                Ok(json!({"round_only": filter.round_only, "since_year": filter.since_year}))
+            }
+            PhotoCommand::CopyLink => self.copy_photo_link(),
+            PhotoCommand::Keep => self.keep_photo(),
+            PhotoCommand::Save(asked) => self.save_photo(asked.whole.unwrap_or(false)),
+            PhotoCommand::Names(switch) => {
+                let names = &mut self.settings.street_view.names;
+                *names = switch.on.unwrap_or(!*names);
+                Ok(json!({"on": *names}))
+            }
+            PhotoCommand::EvenLight(switch) => {
+                let even = &mut self.settings.street_view.even_light;
+                let before = *even;
+                *even = switch.on.unwrap_or(!before);
+                let on = *even;
+                let ctx = self.ctx.clone();
+                if on != before
+                    && let Some(selected) = &mut self.map_data.photos.selected
+                {
+                    // The same pictures anew, as they came.
+                    if let Some(Ok(shown)) = &mut selected.shown {
+                        let since = shown.since;
+                        *shown = Shown::new(&ctx, Arc::clone(&shown.details), on);
+                        shown.since = since;
+                    }
+                    if let Some(Ok(shown)) =
+                        (selected.compare.as_mut()).and_then(|compare| compare.shown.as_mut())
+                    {
+                        *shown = Shown::new(&ctx, Arc::clone(&shown.details), on);
+                    }
+                }
+                Ok(json!({"on": on}))
+            }
+            PhotoCommand::Measure(switch) => {
+                let selected = (self.map_data.photos.selected.as_mut())
+                    .filter(|selected| selected.large)
+                    .ok_or("no photo is shown large (photo.near)")?;
+                let on = switch.on.unwrap_or(selected.view.measuring.is_none());
+                selected.view.measuring = on.then(overlay::Measuring::default);
+                Ok(json!({"on": on}))
+            }
+            PhotoCommand::Own(switch) => Ok(self.own_photos_shown(switch.on)),
+            PhotoCommand::AddOwn(asked) => self.add_own_photos(asked.path),
+            PhotoCommand::PlaceOwn(asked) => self.place_own_photo(&asked),
+            PhotoCommand::RemoveOwn(asked) => self.remove_own_photo(&asked.id),
             PhotoCommand::Step(step) => {
                 let forward = match step.direction.as_str() {
                     "next" => true,
@@ -574,12 +797,49 @@ impl App {
                 .iter()
                 .flat_map(|snapshot| &snapshot.tiles)
                 .flat_map(|tile| &tile.photos)
-                .chain(told.unwrap_or_default()),
+                .chain(told.unwrap_or_default())
+                .filter(|photo| self.map_data.photos.filter.takes(photo)),
         )
     }
 
-    /// Shows `photo` in place of the one shown once it has arrived.
+    /// `photo.compare`: the photo of the same spot from another day beside the one shown.
+    fn compare_photo(&mut self, date: Option<&str>) -> Result<Value, String> {
+        let ctx = self.ctx.clone();
+        let selected =
+            (self.map_data.photos.selected.as_mut()).ok_or("no photo is shown (photo.select)")?;
+        let Some(date) = date else {
+            selected.compare = None;
+            return Ok(json!({"on": false}));
+        };
+        let photos = match selected.dates.as_ref().and_then(Dates::get) {
+            Some(photos) => photos?,
+            None => return Err("the days are not known yet (photo.date lists them)".into()),
+        };
+        let photo = (photos.into_iter())
+            .find(|photo| day(photo).is_some_and(|day| day == date))
+            .filter(|photo| photo.id != selected.photo.id)
+            .ok_or("no photo of this spot from that day")?;
+        selected.driving = None;
+        selected.view.measuring = None;
+        selected.compare = Some(Compare {
+            pick: PhotoPick::start(&self.runtime, photo.clone(), move || ctx.request_repaint()),
+            photo,
+            shown: None,
+            split: 0.5,
+        });
+        Ok(json!({"on": true, "date": date}))
+    }
+
+    /// The user goes on to `photo`: that ends driving along and comparing.
     fn step_to_photo(&mut self, photo: Option<Photo>) -> Result<Value, String> {
+        if let Some(selected) = &mut self.map_data.photos.selected {
+            selected.driving = None;
+        }
+        self.go_to_photo(photo)
+    }
+
+    /// Shows `photo` in place of the one shown once it has arrived.
+    fn go_to_photo(&mut self, photo: Option<Photo>) -> Result<Value, String> {
         let selected = self
             .map_data
             .photos
@@ -589,6 +849,7 @@ impl App {
         let photo = photo
             .filter(|_| !selected.stepping)
             .ok_or("no photo that way")?;
+        selected.going = Some(photo.clone());
         let ctx = self.ctx.clone();
         selected.pick =
             PhotoPick::start(&self.runtime, photo.clone(), move || ctx.request_repaint());
@@ -600,16 +861,35 @@ impl App {
     /// the photo before it, looks the same way, and the camera goes along.
     pub(super) fn receive_photo(&mut self, ctx: &egui::Context) {
         let still = self.reduce_motion();
+        let even_light = self.settings.street_view.even_light;
         let houses = (self.map_data.photos.houses.shared_snapshot())
             .map(|houses| houses.tiles.clone())
             .unwrap_or_default();
         let Some(selected) = &mut self.map_data.photos.selected else {
             return;
         };
+        if let Some(compare) = &mut selected.compare
+            && let Some(arrived) = compare.pick.take()
+        {
+            compare.shown = Some(match arrived {
+                Ok(details) => {
+                    compare.photo = details.photo.clone();
+                    Ok(Shown::new(ctx, details, even_light))
+                }
+                Err(error) => Err(error.to_string()),
+            });
+        }
         if let Some(arrived) = selected.pick.take() {
             let stepped = std::mem::take(&mut selected.stepping);
             // A step that fails leaves the photo one came from.
             if let (true, Err(error), Some(Ok(_))) = (stepped, &arrived, &selected.shown) {
+                let missed = selected.going.take();
+                if let (Some(driving), Some(photo)) = (&mut selected.driving, &missed)
+                    && driving.missed(photo)
+                {
+                    return;
+                }
+                selected.driving = None;
                 self.status = self
                     .lang
                     .format("photo-error", &[("error", error.to_string().into())]);
@@ -638,36 +918,38 @@ impl App {
                 }
                 if selected.photo.id != details.photo.id {
                     selected.dates = None;
+                    selected.compare = None;
+                    selected.view.measuring =
+                        (selected.view.measuring).map(|_| overlay::Measuring::default());
                 }
                 selected.photo = details.photo.clone();
+                if let Some(driving) = &mut selected.driving {
+                    driving.arrived(&selected.photo);
+                }
+                if let Some(aim) = selected.aim.take() {
+                    let (before, after) = (details.previous.as_ref(), details.next.as_ref());
+                    let photo = &details.photo;
+                    let facing_deg = walk::facing(photo, before, after);
+                    let toward = (aim.place)
+                        .map(|place| bearing((photo.lat, photo.lon), place))
+                        .or(aim.bearing_deg);
+                    if let Some((toward, facing)) = toward.zip(facing_deg) {
+                        selected.view.look.yaw_deg = (toward - facing).rem_euclid(360.0);
+                    }
+                    selected.view.look.pitch_deg = aim.pitch_deg;
+                    if let Some(field) = aim.field_deg {
+                        selected.view.look.field_deg =
+                            field.clamp(panorama::MIN_FIELD_DEG, panorama::MAX_FIELD_DEG);
+                    }
+                }
             }
             selected.shown = Some(match arrived {
-                Ok(details) => {
-                    let picture = &details.picture;
-                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                        [picture.width as usize, picture.height as usize],
-                        &picture.rgba,
-                    );
-                    Ok(Shown {
-                        texture: ctx.load_texture(
-                            "street-photo",
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        ),
-                        sharp: details
-                            .sharp
-                            .clone()
-                            .map(|sharp| large::SharpView::new(SharpPhoto::new(sharp))),
-                        since: None,
-                        author: details.author.clone(),
-                        licence: details.licence.clone(),
-                        field_deg: details.field_deg,
-                        previous: details.previous.clone(),
-                        next: details.next.clone(),
-                        near: details.near.clone(),
-                    })
+                Ok(details) => Ok(Shown::new(ctx, details, even_light)),
+                Err(error) => {
+                    // Nothing to drive on from.
+                    selected.driving = None;
+                    Err(error.to_string())
                 }
-                Err(error) => Err(error.to_string()),
             });
         }
     }
@@ -676,7 +958,7 @@ impl App {
     pub(super) fn photo_details(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         self.receive_photo(ui.ctx());
-        let mut step = None;
+        let (mut step, mut kept) = (None, None);
         let Some(selected) = &mut self.map_data.photos.selected else {
             return;
         };
@@ -720,23 +1002,41 @@ impl App {
                 if let Some(author) = &shown.author {
                     ui.label(lang.format("photo-author", &[("author", author.clone().into())]));
                 }
-                ui.label(lang.format(
-                    "photo-licence",
-                    &[
-                        ("licence", shown.licence.clone().into()),
-                        ("source", photo.source.name().into()),
-                    ],
-                ));
+                if photo.source == PhotoSource::Own {
+                    ui.label(lang.text("photo-save-own"));
+                } else {
+                    ui.label(lang.format(
+                        "photo-licence",
+                        &[
+                            ("licence", shown.licence.clone().into()),
+                            ("source", photo.source.name().into()),
+                        ],
+                    ));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (icon, id) in [
+                        ("copy", "photo.copyLink"),
+                        ("bookmark", "photo.keep"),
+                        ("save", "photo.save"),
+                    ] {
+                        let help = lang.text(help_key(id));
+                        if super::ui::icons::icon_button(ui, icon, help).clicked() {
+                            kept = Some(id);
+                        }
+                    }
+                });
             }
         }
         if let Some(date) = day(&photo) {
             ui.label(lang.format("photo-taken", &[("date", date.into())]));
         }
-        if ui
-            .button(lang.format("photo-open-page", &[("source", photo.source.name().into())]))
-            .clicked()
+        let page = photo.page();
+        if !page.is_empty()
+            && ui
+                .button(lang.format("photo-open-page", &[("source", photo.source.name().into())]))
+                .clicked()
         {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(photo.page()));
+            ui.ctx().open_url(egui::OpenUrl::new_tab(page));
         }
         if ui
             .button(lang.text("cmd-view-google-maps"))
@@ -745,12 +1045,29 @@ impl App {
         {
             self.run_reporting("view.googleMaps", Value::Null);
         }
+        if let Some(id) = kept {
+            self.run_reporting(id, json!({}));
+        }
         if open_large {
             self.run_reporting("photo.large", json!({"on": true}));
         }
         if let Some(direction) = step {
             self.run_reporting("photo.step", json!({"direction": direction}));
         }
+    }
+}
+
+/// The text that explains a `photo.*` command.
+fn help_key(id: &str) -> &'static str {
+    match id {
+        "photo.names" => "cmd-photo-names-help",
+        "photo.evenLight" => "cmd-photo-even-light-help",
+        "photo.measure" => "cmd-photo-measure-help",
+        "photo.copyLink" => "cmd-photo-copy-link-help",
+        "photo.keep" => "cmd-photo-keep-help",
+        "photo.save" => "cmd-photo-save-help",
+        "photo.drive" => "cmd-photo-drive-help",
+        _ => "cmd-photo-compare-help",
     }
 }
 

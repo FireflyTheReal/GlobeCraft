@@ -303,6 +303,9 @@ struct Track {
     taken_ms: Option<i64>,
 }
 
+/// A point of a strip (metres), and which strip it is of.
+type OfStrip = ((f64, f64), usize);
+
 /// `tracks` without what runs within about `cell_m` of another: those with 360° photos
 /// first, then the longer ones. What stays knows the newest day of those left out.
 fn strips(plane: &Plane, mut tracks: Vec<Track>, cell_m: f64) -> Lines {
@@ -310,8 +313,7 @@ fn strips(plane: &Plane, mut tracks: Vec<Track>, cell_m: f64) -> Lines {
     // Coarse lines are straightened as coarsely: no more points than show.
     let within_m = (cell_m / 5.0).max(STRAIGHT_WITHIN_M);
     let longest_m = (cell_m * 8.0).max(STRAIGHT_MAX_M);
-    // Each point of a strip, and which strip it is of.
-    let mut taken: HashMap<Cell, Vec<((f64, f64), usize)>> = HashMap::new();
+    let mut taken: HashMap<Cell, Vec<OfStrip>> = HashMap::new();
     let mut strips: Lines = Vec::new();
     for track in tracks {
         let (panorama, taken_ms) = (track.panorama, track.taken_ms);

@@ -640,6 +640,7 @@ impl eframe::App for App {
         self.update_time_zones(ctx, earth);
         self.update_marine_names(ctx, earth);
         let view = globecraft_data::ViewQuery::from(self.cam);
+        self.map_data.photos.prefer(&self.settings.street_view);
         self.map_data.update(
             &self.runtime,
             ctx,

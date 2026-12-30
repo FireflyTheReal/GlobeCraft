@@ -958,6 +958,7 @@ impl App {
                         self.store_key(globecraft_data::keys::MAPILLARY);
                     }
                 });
+                self.photo_filter_choice(ui);
                 credit(ui, "Panoramax", "https://panoramax.fr/");
                 credit(ui, "Mapillary", "https://www.mapillary.com/");
             }

@@ -12,6 +12,55 @@ pub const PREFIX: &str = "globecraft://view";
 /// rather than by a web address.
 pub const PRESET_PREFIX: &str = "preset:";
 
+/// A street-level photo, and how one looks at it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhotoLink {
+    /// The service holding it (`panoramax`, `mapillary`), checked by the app.
+    pub source: String,
+    pub id: String,
+    /// Which way one looks: degrees clockwise from north, up from the horizon, and from
+    /// top to bottom of the view.
+    pub bearing_deg: Option<f64>,
+    pub pitch_deg: f64,
+    pub field_deg: f64,
+}
+
+/// A photo is looked at like this when the link does not say.
+const PHOTO_FIELD_DEG: f64 = 75.0;
+
+impl PhotoLink {
+    /// `panoramax:<id>:<bearing>:<pitch>:<field>`, the bearing empty when unknown.
+    fn text(&self) -> String {
+        let bearing = (self.bearing_deg).map_or_else(String::new, |deg| {
+            // A drive turns on past north: links count from 0 to 359.
+            format!("{:.0}", deg.round().rem_euclid(360.0))
+        });
+        format!(
+            "{}:{}:{bearing}:{:.0}:{:.0}",
+            self.source, self.id, self.pitch_deg, self.field_deg
+        )
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let mut parts = text.split(':');
+        let (source, id) = (parts.next()?, parts.next()?);
+        if source.is_empty() || id.is_empty() {
+            return None;
+        }
+        let mut number = |range: std::ops::RangeInclusive<f64>| {
+            let value = parts.next()?.parse::<f64>().ok()?;
+            range.contains(&value).then_some(value)
+        };
+        Some(Self {
+            source: source.to_owned(),
+            id: id.to_owned(),
+            bearing_deg: number(-360.0..=360.0),
+            pitch_deg: number(-90.0..=90.0).unwrap_or_default(),
+            field_deg: number(5.0..=150.0).unwrap_or(PHOTO_FIELD_DEG),
+        })
+    }
+}
+
 /// What a view link carries. Only the position is required.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewLink {
@@ -29,6 +78,8 @@ pub struct ViewLink {
     pub layers: Option<Vec<String>>,
     /// Web data to add (tile templates, WMS addresses, GeoJSON/GPX/CSV files).
     pub data: Vec<String>,
+    /// A street-level photo to open there.
+    pub photo: Option<PhotoLink>,
 }
 
 impl ViewLink {
@@ -68,6 +119,9 @@ impl ViewLink {
         }
         for data in &self.data {
             link.push_str(&format!("&data={}", encode(data)));
+        }
+        if let Some(photo) = &self.photo {
+            link.push_str(&format!("&photo={}", encode(&photo.text())));
         }
         link
     }
@@ -113,6 +167,7 @@ impl ViewLink {
                     )
                 }
                 "data" if !value.is_empty() => link.data.push(value),
+                "photo" => link.photo = PhotoLink::read(&value),
                 _ => {}
             }
         }
@@ -185,6 +240,13 @@ mod tests {
             basemap: Some("satellite".into()),
             layers: Some(vec!["country_borders".into(), "time_zones".into()]),
             data: vec!["https://example.org/tiles/{z}/{x}/{y}.png?key=a b&c".into()],
+            photo: Some(PhotoLink {
+                source: "panoramax".into(),
+                id: "03b71596-f48a-460c-aafe-162edb8dd6a4".into(),
+                bearing_deg: Some(123.0),
+                pitch_deg: -4.0,
+                field_deg: 60.0,
+            }),
         };
         let link = view.to_link();
         assert!(link.starts_with(
@@ -195,6 +257,7 @@ mod tests {
         assert_eq!(back.data, view.data);
         assert_eq!(back.layers, view.layers);
         assert_eq!(back.world, view.world);
+        assert_eq!(back.photo, view.photo);
         assert_eq!(back.altitude_km, Some(12.5));
         assert!((back.lat - 48.1372).abs() < 1e-9);
     }
@@ -204,6 +267,14 @@ mod tests {
         let only = ViewLink::parse("  globecraft://view/?lon=2.35&lat=48.85&future=1 ").unwrap();
         assert_eq!((only.lat, only.lon, only.altitude_km), (48.85, 2.35, None));
         assert!(only.layers.is_none() && only.data.is_empty());
+        let photo = |text: &str| {
+            let link = format!("globecraft://view?lat=1&lon=2&photo={text}");
+            ViewLink::parse(&link).unwrap().photo
+        };
+        assert!(photo("").is_none() && photo("mapillary").is_none());
+        let bare = photo("mapillary:12").unwrap();
+        assert_eq!((bare.bearing_deg, bare.field_deg), (None, PHOTO_FIELD_DEG));
+        assert_eq!(photo("mapillary:12::500:900").unwrap(), bare);
         assert!(ViewLink::parse("globecraft://view?lat=48").is_err());
         assert!(ViewLink::parse("globecraft://view?lat=91&lon=0").is_err());
         assert!(ViewLink::parse("globecraft://view?lat=x&lon=0").is_err());

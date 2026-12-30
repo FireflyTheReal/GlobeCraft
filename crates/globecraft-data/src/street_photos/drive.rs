@@ -162,7 +162,14 @@ impl Drive {
     /// Where it goes on from `photo`, among those `near` and of the `same_drive`.
     pub fn next(&mut self, photo: &Photo, near: &[Photo], same_drive: &[&Photo]) -> Onward {
         let Some(route) = &self.route else {
-            return match walk::onward(photo, near, same_drive, self.bearing_deg, &self.been) {
+            // It begins whichever way there are photos: one may look at a house.
+            let within = if self.been.len() <= 1 {
+                180.0
+            } else {
+                walk::ONWARD_WITHIN_DEG
+            };
+            let toward = (self.bearing_deg, within);
+            return match walk::onward(photo, near, same_drive, toward, &self.been) {
                 Some(way) => {
                     self.bearing_deg = way.bearing_deg;
                     Onward::Photo(way)
@@ -266,6 +273,9 @@ mod tests {
             photo("behind", 0.0, -10.0),
         ];
         assert_eq!(driven(Drive::on(0.0), &photos), ["a", "b", "c", "d", "e"]);
+        // Begun while one looks at a house beside the street it still goes along it.
+        let along = driven(Drive::on(95.0), &photos[..5]);
+        assert_eq!(along, ["a", "b", "c", "d", "e"]);
     }
 
     #[test]

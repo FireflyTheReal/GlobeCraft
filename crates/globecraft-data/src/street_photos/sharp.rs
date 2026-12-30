@@ -273,6 +273,43 @@ async fn whole(sharp: Sharp) -> Result<(Grid, BTreeMap<Piece, Picture>), crate::
     .await
 }
 
+/// The pieces of a photo that `wanted` picks from its grid, for a picture to save: all at
+/// once, and without those that do not come.
+pub async fn gather(
+    sharp: Sharp,
+    wanted: impl FnOnce(Grid) -> Vec<Piece>,
+) -> Result<(Grid, Vec<(Piece, Picture)>), crate::Error> {
+    use futures_util::StreamExt;
+    let Sharp::Pieces { address, grid } = sharp else {
+        let (grid, mut cut) = whole(sharp).await?;
+        let pieces = wanted(grid).into_iter();
+        return Ok((
+            grid,
+            pieces
+                .filter_map(|piece| Some((piece, cut.remove(&piece)?)))
+                .collect(),
+        ));
+    };
+    let pieces = wanted(grid).into_iter().map(|piece| {
+        let address = address
+            .replace("{TileCol}", &piece.0.to_string())
+            .replace("{TileRow}", &piece.1.to_string());
+        async move {
+            let picture = match one(&address).await {
+                Ok(picture) => picture,
+                Err(_) => one(&address).await.ok()?,
+            };
+            Some((piece, picture))
+        }
+    });
+    let pieces = futures_util::stream::iter(pieces)
+        .buffer_unordered(MAX_REQUESTS)
+        .filter_map(std::future::ready)
+        .collect()
+        .await;
+    Ok((grid, pieces))
+}
+
 /// `image` in pieces of about [`CUT_SIDE`], each an equal share to the pixel.
 fn cut(image: image::RgbaImage) -> (Grid, BTreeMap<Piece, Picture>) {
     let (width, height) = image.dimensions();

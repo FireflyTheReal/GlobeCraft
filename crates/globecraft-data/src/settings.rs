@@ -12,6 +12,7 @@ pub mod render_quality;
 pub mod screenshot;
 pub mod sidebar;
 pub mod sky;
+pub mod street_view;
 pub mod workspace;
 mod writer;
 use crate::paths::{config_dir, default_out_dir};
@@ -76,6 +77,7 @@ pub struct Settings {
     pub sidebar: sidebar::SidebarLayout,
     pub workspace: workspace::WorkspaceLayout,
     pub layers: layers::LayerPreferences,
+    pub street_view: street_view::StreetViewPreferences,
     pub assistant: assistant::AssistantPreferences,
     #[serde(
         serialize_with = "coordinates::serialize",
@@ -179,6 +181,7 @@ impl Default for Settings {
             sidebar: sidebar::SidebarLayout::default(),
             workspace: workspace::WorkspaceLayout::default(),
             layers: layers::LayerPreferences::default(),
+            street_view: street_view::StreetViewPreferences::default(),
             assistant: assistant::AssistantPreferences::default(),
             coordinate_display: globecraft_core::coordinates::CoordinateDisplay::default(),
             screenshot_dir: default_out_dir("Pictures"),
@@ -332,6 +335,7 @@ impl Settings {
         }
         // Every plain setting, by its field's name and type.
         lenient::apply(self, &value, &OWN_RULES);
+        self.street_view = self.street_view.sane();
         self.ui_scale = self.ui_scale.clamp(MIN_UI_SCALE, MAX_UI_SCALE);
         self.map_scale = self.map_scale.clamp(MIN_MAP_SCALE, MAX_MAP_SCALE);
         self.state_max_altitude_km = self
@@ -957,6 +961,15 @@ mod tests {
             cache: cache::CachePreferences::default(),
             sidebar: sidebar::SidebarLayout::default(),
             workspace: workspace::WorkspaceLayout::default(),
+            street_view: street_view::StreetViewPreferences {
+                filter: crate::street_photos::filter::PhotoFilter {
+                    round_only: true,
+                    since_year: Some(2024),
+                },
+                names: false,
+                even_light: false,
+                speed: 3,
+            },
             layers: layers::LayerPreferences::default(),
             assistant: assistant::AssistantPreferences::default(),
             coordinate_display: globecraft_core::coordinates::CoordinateDisplay::default(),

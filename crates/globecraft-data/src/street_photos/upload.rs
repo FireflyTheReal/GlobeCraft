@@ -82,7 +82,12 @@ async fn new_token(base: &str) -> Result<(String, String), crate::Error> {
     let token = told.get("jwt_token").and_then(Value::as_str);
     let links = told.get("links").and_then(Value::as_array);
     let claim = (links.into_iter().flatten())
-        .find(|link| link.get("rel").and_then(Value::as_str) == Some("claim"))
+        // Its description calls the field `ref`, its examples `rel`.
+        .find(|link| {
+            ["rel", "ref"]
+                .iter()
+                .any(|field| link.get(field).and_then(Value::as_str) == Some("claim"))
+        })
         .and_then(|link| link.get("href")?.as_str())
         // The user is sent to the service's own page and to no other.
         .filter(|page| page.starts_with(&format!("{base}/")));

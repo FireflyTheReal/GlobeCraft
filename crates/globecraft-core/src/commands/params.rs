@@ -726,6 +726,49 @@ params! {
         pub date: Option<String>,
     }
 
+    /// `photo.lookAt`: the place to see, and its name.
+    pub struct PhotoTarget {
+        pub lat: f64,
+        pub lon: f64,
+        pub name: Option<String>,
+    }
+
+    /// `photo.drive`: driving along by itself.
+    pub struct DrivePhotos {
+        pub on: Option<bool>,
+        pub line: Option<bool>,
+        pub speed: Option<i64>,
+    }
+
+    /// `photo.filter`: which photos show.
+    pub struct FilterPhotos {
+        pub round_only: Option<bool>,
+        pub since_year: Option<i64>,
+    }
+
+    /// `photo.save`: what of the photo.
+    pub struct SavePhoto {
+        pub whole: Option<bool>,
+    }
+
+    /// `photo.addOwn`: a picture's file; left out, a dialog asks.
+    pub struct OwnPhotoFile {
+        pub path: Option<String>,
+    }
+
+    /// `photo.placeOwn`
+    pub struct PlaceOwnPhoto {
+        pub id: String,
+        pub lat: f64,
+        pub lon: f64,
+        pub heading_deg: Option<f64>,
+    }
+
+    /// `photo.removeOwn`
+    pub struct OwnPhotoId {
+        pub id: String,
+    }
+
     /// `view.googleMaps`: a place, and which way to look there.
     pub struct GoogleMapsPlace {
         pub lat: Option<f64>,

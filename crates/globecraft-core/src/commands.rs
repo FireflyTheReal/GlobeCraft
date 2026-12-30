@@ -1321,7 +1321,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "camera",
         Map,
         View,
-        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary","commons"],"description":"The service holding the photo"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
+        r#"{"type":"object","properties":{"source":{"type":"string","enum":["panoramax","mapillary","commons","own"],"description":"The service holding the photo; own: one's own on this computer"},"id":{"type":"string","description":"The photo's id at that service"}},"required":["source","id"]}"#
     ),
     command!(
         "photo.near",
@@ -1363,6 +1363,97 @@ pub const COMMANDS: &[CommandSpec] = &[
         Map,
         Interface,
         TOGGLE
+    ),
+    command!(
+        "photo.lookAt",
+        "photo-look-at",
+        "eye",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"},"name":{"type":"string","description":"What stands there, written over it in the photo"}},"required":["lat","lon"]}"#
+    ),
+    command!(
+        "photo.drive",
+        "photo-drive",
+        "run",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"on":{"type":"boolean","description":"Omit to toggle"},"line":{"type":"boolean","description":"Along the line drawn with the ruler, from its beginning, instead of straight on along the street"},"speed":{"type":"integer","description":"1 slow, 2 usual, 3 fast"}}}"#
+    ),
+    command!(
+        "photo.compare",
+        "photo-compare",
+        "history",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD, one of the days there are photos of this spot (photo.date lists them), shown beside the photo with a slider between; left out, the comparison ends"}}}"#
+    ),
+    command!(
+        "photo.filter",
+        "photo-filter",
+        "camera",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"round_only":{"type":"boolean","description":"Only 360° photos"},"since_year":{"type":"integer","description":"Only photos taken in this year or later; 0: of any year"}}}"#
+    ),
+    command!(
+        "photo.copyLink",
+        "photo-copy-link",
+        "copy",
+        Map,
+        View,
+        NO_PARAMS
+    ),
+    command!("photo.keep", "photo-keep", "bookmark", Map, View, NO_PARAMS),
+    command!(
+        "photo.save",
+        "photo-save",
+        "save",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"whole":{"type":"boolean","description":"The whole photo instead of what one looks at"}}}"#
+    ),
+    command!("photo.names", "photo-names", "label", Map, View, TOGGLE),
+    command!(
+        "photo.evenLight",
+        "photo-even-light",
+        "sun",
+        Map,
+        View,
+        TOGGLE
+    ),
+    command!(
+        "photo.measure",
+        "photo-measure",
+        "measure",
+        Map,
+        View,
+        TOGGLE
+    ),
+    command!("photo.own", "photo-own", "camera", Map, Interface, TOGGLE),
+    command!(
+        "photo.addOwn",
+        "photo-add-own",
+        "add_data",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"A picture's file on this computer; left out, a dialog asks for one or more"}}}"#
+    ),
+    command!(
+        "photo.placeOwn",
+        "photo-place-own",
+        "pin",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The photo's id"},"lat":{"type":"number"},"lon":{"type":"number"},"heading_deg":{"type":"number","description":"Which way the camera looked, degrees clockwise from north"}},"required":["id","lat","lon"]}"#
+    ),
+    command!(
+        "photo.removeOwn",
+        "photo-remove-own",
+        "delete",
+        Map,
+        View,
+        r#"{"type":"object","properties":{"id":{"type":"string","description":"The photo's id; its file stays"}},"required":["id"]}"#
     ),
     command!(
         "webcam.select",
