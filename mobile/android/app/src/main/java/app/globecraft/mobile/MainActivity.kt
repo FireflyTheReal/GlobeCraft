@@ -64,7 +64,11 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
     internal fun prefs() = getSharedPreferences("globecraft", MODE_PRIVATE)
     /** The globe has something new to draw. */
-    internal fun wake() { if (!mountains.open && !night.open && !street.open) globeView?.resume() }
+    internal fun wake() { if (!mountains.open && !night.open && (!street.open || street.mapped)) globeView?.resume() }
+    /** The globe takes this part of the screen from its corner (px), or all of it. */
+    internal fun placeGlobe(size: androidx.compose.ui.unit.IntSize?) {
+        for (view in listOfNotNull(globeView, overlay)) view.layoutParams = FrameLayout.LayoutParams(size?.width ?: -1, size?.height ?: -1, Gravity.TOP or Gravity.START)
+    }
     internal fun keepAwake(on: Boolean) {
         globeView?.keepScreenOn = on
         if (on) globeView?.pause()
@@ -223,10 +227,11 @@ class MainActivity : ComponentActivity(), ChromeHost {
         wake()
     }
 
-    /** Flies to a place of a [world], [km] there over it. */
-    internal fun goTo(lat: Double, lon: Double, km: Double, world: String = EARTH) {
+    /** Flies to a place of a [world], [km] there over it; a [pin] marks it. */
+    internal fun goTo(lat: Double, lon: Double, km: Double, world: String = EARTH, pin: Boolean = true) {
         enterWorld(world)
         globe.call("fly_to", "lat" to lat, "lon" to lon, "alt" to km)
+        if (!pin) globe.call("clear_pin")
         following = null
         wake()
     }
@@ -237,6 +242,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         ui.lon = camera.optDouble("lon")
         ui.height = camera.optDouble("alt")
         ui.heading = camera.optDouble("heading").toFloat()
+        tellStreets()
         // A search or a place led elsewhere.
         if (ui.card?.id == STAND_CARD && !camera.optBoolean("stands")) ui.card = null
     }
@@ -245,6 +251,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         overlay.take(handle, globe.call("names"))
         if (windy) overlay.updateWind(GlobeNative.wind(handle))
         readCamera()
+        street.mapMoved()
     }
 
     /** A finger on the globe takes over from the sensors and the craft followed. */

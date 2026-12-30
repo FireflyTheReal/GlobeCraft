@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.rememberSplineBasedDecay
@@ -30,10 +31,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -55,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -73,12 +77,15 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -147,6 +154,13 @@ class StreetState {
     var more by mutableStateOf<List<Line>?>(null)
     /** Where the plan covers the photo: no name is written under it. */
     var covered: Rect? = null
+    /** The map shows beside the photo; where the small plan was (px), and whose the map is. */
+    var map by mutableStateOf(false)
+    var planAt: Rect? = null
+    var mapCredits by mutableStateOf("")
+    /** Where the photo was taken on the map (px), and which way is up there (degrees). */
+    var here by mutableStateOf<Offset?>(null)
+    var mapHeading by mutableFloatStateOf(0f)
     /** What surrounds the photo changed: its names are drawn again. */
     var surroundings = 0
     var driving by mutableStateOf(false)
@@ -166,6 +180,9 @@ class StreetState {
     /** In the cardboard viewer: how the head leans, and how much of the look that leads on is done. */
     var viewer by mutableStateOf(false)
     var roll = 0f
+    /** Where the head points, and where it finds the photo's middle: north by the compass, unless one would miss the photo there. */
+    var head = 0f
+    var front = 0f
     var meant by mutableFloatStateOf(0f)
 
     /** Which way one looks, degrees from north. */
@@ -223,8 +240,10 @@ interface StreetHost {
     fun mesh(piece: Int, look: StreetLook, gone: Float): FloatArray?
     fun arrows(look: StreetLook): FloatArray?
     fun tapStreet(x: Float, y: Float)
-    /** To a road with photos on the plan, metres east and south of the photo. */
-    fun goOnPlan(east: Float, south: Float)
+    /** The map beside the photo, or the photo alone. */
+    fun showMap(on: Boolean)
+    /** The part of the screen the globe has there (px); null: all of it, behind the photo. */
+    fun placeMap(size: IntSize?)
     fun stepStreet(forward: Boolean)
     fun followPhone(on: Boolean)
     fun askDays()
@@ -263,6 +282,8 @@ private const val MOST_FILL = 2.2
 /** Going from one photo to the next takes this long; one fades into the other faster. */
 private const val WALK_MS = 700
 private const val FADE_MS = 350
+/** The map opens and closes in this time. */
+private const val MAP_MS = 420
 /** The view has turned after a drive around a corner in this time. */
 private const val TURN_MS = 1_100
 private const val MAPILLARY = "Mapillary"
@@ -270,7 +291,36 @@ private val ARROW_OUTLINE = Color(0x96000000)
 private val ARROW = Color(0xE6FFFFFF)
 
 @Composable
-fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesScreen(state, host) else Box(Modifier.fillMaxSize().background(Color.Black)) {
+fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesScreen(state, host) else {
+    var whole by remember { mutableStateOf(IntSize.Zero) }
+    val share by animateFloatAsState(if (state.map) 1f else 0f, tween(MAP_MS), label = "map")
+    val map = mapPart(whole, share)
+    LaunchedEffect(state.map, whole) {
+        if (whole == IntSize.Zero) return@LaunchedEffect
+        // Until the photo covers it again the globe keeps its place.
+        if (!state.map) delay(MAP_MS + 50L)
+        host.placeMap(if (state.map) mapPart(whole, 1f).let { IntSize(it.width.toInt(), it.height.toInt()) } else null)
+    }
+    Box(Modifier.fillMaxSize().onSizeChanged { whole = it }) {
+        val room = with(LocalDensity.current) { if (whole.width > whole.height) Modifier.padding(start = map.width.toDp()) else Modifier.padding(top = map.height.toDp()) }
+        PhotoPart(state, host, if (share == 0f) Modifier else room)
+        StreetMap(state, host, whole, share)
+    }
+    BackHandler {
+        when {
+            state.more != null -> state.more = null
+            state.measuring -> host.measure(false)
+            state.other != null -> host.compare(null)
+            state.days != null -> state.days = null
+            state.map -> host.showMap(false)
+            else -> host.endStreet()
+        }
+    }
+}
+
+/** The photo and what one does with it, in its part of the screen ([room]). */
+@Composable
+private fun PhotoPart(state: StreetState, host: StreetHost, room: Modifier) = Box(room.fillMaxSize().clipToBounds().background(Color.Black)) {
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
@@ -294,7 +344,11 @@ fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesS
     Canvas(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { state.wide = it.width.toFloat(); state.high = it.height.toFloat() }
+            .onSizeChanged {
+                state.wide = it.width.toFloat()
+                state.high = it.height.toFloat()
+                if (state.photo?.round == false) state.fill()
+            }
             .pointerInput(Unit) {
                 streetGestures(state, begun = { glide[0]?.cancel() }) { speed ->
                     // Let go in motion it glides on.
@@ -312,10 +366,11 @@ fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesS
     DayLine(state)
     // Bright skies run under the button and the note.
     Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.55f), Color.Transparent))))
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+    // Under the map there is no bar at the top to keep clear of.
+    Box(Modifier.fillMaxSize().windowInsetsPadding(if (state.map) WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal) else WindowInsets.safeDrawing)) {
         Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp, end = 76.dp)) {
             (state.hint ?: state.note ?: state.street)?.let { Words(it, 22.sp, weight = FontWeight.SemiBold, lines = 3, shadow = OnMap, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) }
-            state.plan?.takeIf { it.isNotEmpty() && state.other == null && !state.measuring }?.let { Box(Modifier.onGloballyPositioned { at -> state.covered = at.boundsInRoot() }) { StreetPlan(it, state, host) } } ?: run { state.covered = null }
+            state.plan?.takeIf { it.isNotEmpty() && state.other == null && !state.measuring && !state.map }?.let { Box(Modifier.onGloballyPositioned { at -> state.covered = at.boundsInRoot(); state.planAt = state.covered }) { StreetPlan(it, state) { host.showMap(true) } } } ?: run { state.covered = null }
         }
         val photo = state.photo
         Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
@@ -334,7 +389,7 @@ fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesS
                 .border(1.dp, Edge, shape),
         ) {
             val more = state.more
-            if (more != null) Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 8.dp)) { for (line in more) PageLine(line) }
+            if (more != null) Column(Modifier.heightIn(max = if (state.map) 240.dp else 380.dp).verticalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 8.dp)) { for (line in more) PageLine(line) }
             else photo?.let { PhotoLine(it, state, host) }
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { host.endStreet() }
@@ -344,15 +399,6 @@ fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesS
                 if (photo?.next == true) IconButton(Icons.ON, stringResource(R.string.photo_after), 48.dp, 60.dp) { host.stepStreet(true) }
             }
         }
-        }
-    }
-    BackHandler {
-        when {
-            state.more != null -> state.more = null
-            state.measuring -> host.measure(false)
-            state.other != null -> host.compare(null)
-            state.days != null -> state.days = null
-            else -> host.endStreet()
         }
     }
 }

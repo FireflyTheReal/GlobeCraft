@@ -23,6 +23,7 @@ internal fun JSONArray?.lines(): List<String> = this?.let { list -> (0 until lis
  * ground it closes what is open: a tray, a page or the pane first, then the card.
  */
 internal fun MainActivity.tapGlobe(x: Float, y: Float) {
+    if (street.open) return street.tapMap(x, y)
     if (ui.area != null) return
     keepPicked()
     if (ui.measured != null) {
@@ -74,7 +75,7 @@ internal fun MainActivity.link(url: String?, says: String = getString(R.string.o
 
 /** The place under a finger held on the globe. */
 internal fun MainActivity.holdGlobe(x: Float, y: Float) {
-    if (ui.area != null || ui.measured != null) return
+    if (street.open || ui.area != null || ui.measured != null) return
     val place = globe.call("pick", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
     feel(HapticFeedbackConstants.LONG_PRESS)
     if (place.optBoolean("world")) return holdThere(place)
@@ -146,21 +147,27 @@ internal fun MainActivity.standAt(lat: Double, lon: Double, name: String, about:
 internal fun MainActivity.chooseStreet(near: Pair<Double, Double>? = null) {
     letGo()
     showStreets(true)
-    when {
-        near != null -> goTo(near.first, near.second, minOf(ui.height, NEAR_PLACE_KM))
-        // From farther up no road shows.
-        ui.height > ROADS_BELOW_KM -> goTo(ui.lat, ui.lon, ROADS_BELOW_KM / 3)
-    }
-    pick(Card(
-        id = STREET_CARD, title = getString(R.string.street_view), sub = getString(R.string.street_choose), lines = listOf(getString(R.string.street_about)),
-        main = Act(getString(R.string.done)) { letGo() },
-        acts = listOf(
-            Act(getString(R.string.which_photos), Icons.CAMERA) { open(photosPage()) },
-            Act(getString(R.string.own_photos), Icons.ADD) { showOwnPhotos() },
-        ),
-    ))
+    // Without a place the map stays as it is: where to look is the user's to choose (Julien, 30 Dec 2026).
+    near?.let { goTo(it.first, it.second, minOf(ui.height, NEAR_PLACE_KM)) }
+    pick(streetCard())
     wake()
 }
+
+/** Tells what to do next as the camera comes near enough for roads to show, or leaves. */
+internal fun MainActivity.tellStreets() {
+    if (ui.card?.id == STREET_CARD && ui.card?.sub != streetsSay()) ui.card = streetCard()
+}
+
+private fun MainActivity.streetsSay() = getString(if (ui.height > ROADS_BELOW_KM) R.string.street_closer else R.string.street_choose)
+
+private fun MainActivity.streetCard() = Card(
+    id = STREET_CARD, title = getString(R.string.street_view), sub = streetsSay(), lines = listOf(getString(R.string.street_about)),
+    main = Act(getString(R.string.done)) { letGo() },
+    acts = listOf(
+        Act(getString(R.string.which_photos), Icons.CAMERA) { open(photosPage()) },
+        Act(getString(R.string.own_photos), Icons.ADD) { showOwnPhotos() },
+    ),
+)
 
 /** The place on a blue road by a point of the screen (dp), and where it is on it. */
 internal fun MainActivity.blueRoad(x: Float, y: Float, reach: Float) =
@@ -169,7 +176,7 @@ internal fun MainActivity.blueRoad(x: Float, y: Float, reach: Float) =
 /** Street view from there; from high up the map comes closer first. */
 internal fun MainActivity.standOnStreet(lat: Double, lon: Double) {
     feel(HapticFeedbackConstants.CLOCK_TICK)
-    if (ui.height > STAND_FROM_KM) goTo(lat, lon, CHOOSE_AT_KM) else street.begin(lat, lon)
+    if (ui.height > STAND_FROM_KM) goTo(lat, lon, CHOOSE_AT_KM, pin = false) else street.begin(lat, lon)
 }
 
 /** The roads with photos, which come in bit by bit. */
@@ -185,7 +192,7 @@ internal fun MainActivity.showStreets(on: Boolean) {
 
 internal const val STREET_CARD = "street"
 /** A road is meant by a touch this near. */
-private const val ROAD_REACH_DP = 24f
+internal const val ROAD_REACH_DP = 24f
 /** Higher than this a touch comes closer first: a finger covers a whole district. */
 private const val STAND_FROM_KM = 6.0
 private const val CHOOSE_AT_KM = 1.5

@@ -33,7 +33,7 @@ use globecraft_data::street_photos::{
 use globecraft_render::panorama::step::{Stand, Step};
 use globecraft_render::panorama::tone::Tone;
 use globecraft_render::panorama::{self, Look, ground};
-use globecraft_render::street_plan::{PlanFrame, StreetPlan, street_plan};
+use globecraft_render::street_plan::{StreetPlan, street_plan};
 use keep::{Compare, Still};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -906,24 +906,21 @@ impl Globe {
         out
     }
 
-    /// Goes to the road with photos meant by a touch on the plan (metres east and south
-    /// of the photo).
-    pub fn go_on_plan(&mut self, east: f32, south: f32) -> bool {
-        let Some(street) = &mut self.street else {
-            return false;
-        };
-        let Some(photo) = street.shown.as_ref().map(Shown::photo) else {
-            return false;
-        };
-        let frame = PlanFrame::at((photo.lat, photo.lon));
-        let meant = street.plan.meant(Pos2::new(east, south));
-        let Some(meant) = meant.filter(|_| street.coming.is_none()) else {
+    /// Goes to the photo nearest to a place picked on the map.
+    pub fn go_to_street(&mut self, lat: f64, lon: f64) -> bool {
+        let Some(street) = self.street.as_mut().filter(|street| street.coming.is_none()) else {
             return false;
         };
         street.trouble = None;
-        let place = frame.place(meant);
-        street.find(&self.runtime, Wish::stand(place));
+        street.find(&self.runtime, Wish::stand((lat, wrap_lon(lon))));
         true
+    }
+
+    /// Where the photo shown was taken on the map's frame (points), as far as it is before
+    /// the camera.
+    pub fn street_on_map(&self) -> Option<(f32, f32)> {
+        let photo = self.street.as_ref()?.shown.as_ref()?.photo();
+        self.placer()?.anywhere(photo.lat, photo.lon)
     }
 
     /// To the photo taken before or after the one shown.

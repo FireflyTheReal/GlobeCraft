@@ -389,8 +389,10 @@
     </string-array>
     <string name="street_view">Straßenansicht</string>
     <string name="street_choose">Tippe auf eine blaue Straße</string>
+    <string name="street_closer">Geh näher heran: Straßen mit Fotos erscheinen unter 300 km</string>
     <string name="street_about">Blaue Straßen haben Fotos: kräftig blau rundum, blass gewöhnliche. Du kannst auch die Figur unter dem Kompass auf eine ziehen. Wo es keine gibt, gehst du durch ein Modell der Straßen.</string>
-    <string name="street_plan">Plan: auf eine blaue Straße tippen, um dorthin zu gehen</string>
+    <string name="street_plan">Karte: antippen zum Öffnen</string>
+    <string name="street_map_close">Karte schließen</string>
     <string name="street_looking">Ein Foto wird gesucht…</string>
     <string name="street_none">In der Nähe gibt es keine Straßenfotos.</string>
     <string name="street_failed">Das Foto wurde nicht geladen.</string>

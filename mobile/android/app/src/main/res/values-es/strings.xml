@@ -389,8 +389,10 @@
     </string-array>
     <string name="street_view">Vista de calle</string>
     <string name="street_choose">Toca una calle azul para estar allí</string>
+    <string name="street_closer">Acércate: las calles con fotos aparecen por debajo de 300 km</string>
     <string name="street_about">Las calles azules tienen fotos: azul intenso, de 360°; pálido, normales. También puedes arrastrar la figura bajo la brújula hasta una. Donde no hay, caminas por un modelo de las calles.</string>
-    <string name="street_plan">Plano: toca una calle azul para ir allí</string>
+    <string name="street_plan">Mapa: toca para abrirlo</string>
+    <string name="street_map_close">Cerrar el mapa</string>
     <string name="street_looking">Buscando una foto…</string>
     <string name="street_none">No hay fotos a pie de calle cerca de este lugar.</string>
     <string name="street_failed">No se pudo cargar la foto.</string>

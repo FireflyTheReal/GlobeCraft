@@ -8,8 +8,10 @@ import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.abs
 
 /** Runs street view: asks the globe for photos, and tells it where one looks. */
 class StreetMode(private val app: MainActivity, private val sensors: Sensors) : StreetHost {
@@ -21,6 +23,9 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     /** Where a photo was looked for. */
     private var asked = 0.0 to 0.0
     val open get() = state != null
+    /** The map shows beside the photo: the globe goes on. */
+    val mapped get() = state?.map == true || placed
+    private var placed = false
     /** Which photos are wanted, and how they show: kept for next time. */
     var choice = StreetChoice()
         private set
@@ -87,13 +92,14 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     override fun endStreet() {
         val state = state ?: return
         if (state.viewer) viewer(false)
+        if (mapped) { showMap(false); placeMap(null) }
         followPhone(false)
         halt()
         this.state = null
         app.ui.street = null
         app.globe.call("street_end")
         app.keepAwake(false)
-        state.photo?.takeIf { it.page != first }?.let { app.goTo(it.lat, it.lon, minOf(app.ui.height, WALKED_TO_KM)) }
+        state.photo?.takeIf { it.page != first }?.let { app.goTo(it.lat, it.lon, minOf(app.ui.height, WALKED_TO_KM), pin = false) }
         app.wake()
     }
 
@@ -115,7 +121,8 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         val state = state ?: return
         if (!state.following) return
         sensors.closer = 1f
-        val middle = state.photo?.heading ?: return
+        state.head = held.heading
+        val middle = if (state.viewer) state.front else state.photo?.heading ?: return
         state.roll = held.roll
         state.look = state.look.copy(yaw = (held.heading - middle).mod(360f).toDouble(), pitch = (held.pitch - 90).coerceIn(-89f, 89f).toDouble())
     }
@@ -233,6 +240,8 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         state.pieces.clear()
         state.days = state.days?.takeIf { days -> photo.day in days }
         state.photo = photo
+        if (state.viewer) face(state)
+        if (state.map) app.goTo(photo.lat, photo.lon, app.ui.height, pin = false)
         state.picture = StreetPicture(picture)
         state.fill()
         state.revision++
@@ -335,7 +344,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
             go(R.string.share_photo_link, Icons.SHARE) { app.shareText(words(state), title(state)) },
             go(R.string.keep_photo, Icons.MARK) { app.askPlaceName(title(state), photo.lat, photo.lon) { app.toast(app.getString(R.string.saved)) } },
             if (photo.heading != null) go(R.string.photo_measure, Icons.RULER) { compare(null); drive(false); measure(true) } else null,
-            if (photo.round && photo.heading != null) go(R.string.viewer, Icons.VIEWER) { viewer(true) } else null,
+            go(R.string.viewer, Icons.VIEWER) { viewer(true) },
             Line.Toggle(app.getString(R.string.photo_names), choice.names) { set(choice.copy(names = it)) },
             Line.Toggle(app.getString(R.string.photo_even), choice.even) { set(choice.copy(even = it)) },
             Line.Heading(app.getString(R.string.drive_along)),
@@ -375,10 +384,25 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
 
     // --- The cardboard viewer ----------------------------------------------------------
 
+    /**
+     * Turns the photo so that the head finds it. One all round hangs where it was taken; an
+     * ordinary one too, unless one looks past it: then it comes before one's eyes.
+     */
+    private fun face(state: StreetState) {
+        val photo = state.photo ?: return
+        val middle = photo.heading
+        state.front = if (middle != null && (photo.round || abs(turned(state.head, middle)) < BEFORE_EYES_DEG)) middle else state.head
+        state.look = state.look.copy(yaw = (state.head - state.front).mod(360f).toDouble())
+    }
+
     override fun viewer(on: Boolean) {
         val state = state ?: return
         if (on == state.viewer) return
         compare(null)
+        if (on) {
+            state.head = state.bearing
+            face(state)
+        }
         if (on) {
             if (!state.following && !sensors.startOrientation(state.bearing)) return app.toast(app.getString(R.string.viewer_no_sensor))
             app.toast(app.getString(R.string.viewer_help))
@@ -408,9 +432,46 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         return (0 until marks.length()).map { marks.getJSONObject(it) }.map { EyeMark(it.getDouble("bearing"), it.getDouble("off"), at(it, "left"), at(it, "right")) }
     }
 
-    override fun goAhead(bearing: Double?) = felt(app.globe.call("street_go_ahead", "bearing" to (bearing ?: state?.bearing?.toDouble())))
+    override fun goAhead(bearing: Double?) {
+        val state = state ?: return
+        val ahead = state.photo?.heading?.let { it + state.look.yaw } ?: state.head.toDouble()
+        felt(app.globe.call("street_go_ahead", "bearing" to (bearing ?: ahead)))
+    }
 
-    override fun goOnPlan(east: Float, south: Float) = felt(app.globe.call("street_go", "east" to east, "south" to south))
+    // --- The map beside the photo --------------------------------------------------------
+
+    override fun showMap(on: Boolean) {
+        val state = state ?: return
+        if (on == state.map) return
+        app.feel(HapticFeedbackConstants.CLOCK_TICK)
+        app.globe.call("street_choose", "on" to (on || app.ui.streets))
+        state.here = null
+        state.mapCredits = app.shortCredits()
+        state.map = on
+        if (on) state.photo?.let { app.goTo(it.lat, it.lon, MAP_FROM_KM, pin = false) }
+    }
+
+    override fun placeMap(size: IntSize?) {
+        if (size == null && !placed) return
+        placed = size != null
+        app.placeGlobe(size)
+        // What stands over the globe elsewhere keeps no names away here.
+        if (placed) app.ui.taken.clear() else app.keepAwake(true)
+    }
+
+    /** The globe was drawn: where the photo is on it now. */
+    fun mapMoved() {
+        val state = state?.takeIf { it.map } ?: return
+        val density = app.resources.displayMetrics.density
+        state.here = app.globe.call("street_on_map")?.let { JSONObject(it) }?.let { Offset(it.getDouble("x").toFloat() * density, it.getDouble("y").toFloat() * density) }
+        state.mapHeading = app.ui.heading
+    }
+
+    /** A touch on the map: to the blue road there, or to the photo nearest to it. */
+    fun tapMap(x: Float, y: Float) {
+        val place = app.blueRoad(x, y, ROAD_REACH_DP) ?: app.globe.call("pick", "x" to x, "y" to y)?.let { JSONObject(it) } ?: return
+        felt(app.globe.call("street_go", "lat" to place.getDouble("lat"), "lon" to place.getDouble("lon")))
+    }
 
     override fun stepStreet(forward: Boolean) = felt(app.globe.call("street_step", "forward" to forward))
 
@@ -442,8 +503,12 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         const val ASK_MS = 80L
         /** An arrow is meant by a touch this near. */
         const val TAP_REACH_DP = 20f
+        /** The map beside the photo is seen from this high. */
+        const val MAP_FROM_KM = 0.45
         /** Labels against those on a desk. */
         const val LABEL_SCALE = 1.15f
+        /** An ordinary photo farther aside than this is not seen well in the viewer. */
+        const val BEFORE_EYES_DEG = 25f
         const val MM_PER_INCH = 25.4f
         /** Walked on, the map comes down to where one was, this high at most. */
         const val WALKED_TO_KM = 0.6

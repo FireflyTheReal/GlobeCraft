@@ -47,6 +47,8 @@ private const val MEANT_WITHIN_DEG = 7.0
 private const val MEANT_AFTER_MS = 1_600f
 private const val LOOK_EVERY_MS = 50L
 private val MARK = Color(0xE6FFFFFF)
+/** Around an ordinary photo. */
+private val DUSK = Color(0xFF18222C)
 private val MARK_FILLS = Color(0xFF2887FF)
 
 @Composable
@@ -74,7 +76,10 @@ fun EyesScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSize(
             val from = if (right) size.width / 2 else 0f
             clipRect(from, 0f, from + size.width / 2, size.height) {
                 val lens = Offset(center.x + (if (right) 1 else -1) * minOf(LENS_ASIDE_MM * host.perMm, size.width / 4), center.y)
-                clipPath(Path().apply { addOval(ComposeRect(lens, LENS_SHOWS_MM * host.perMm)) }) { eye(state, host, marks, right) }
+                clipPath(Path().apply { addOval(ComposeRect(lens, LENS_SHOWS_MM * host.perMm)) }) {
+                    drawRect(DUSK)
+                    eye(state, host, marks, right)
+                }
             }
         }
         // Where the phone's middle belongs in the viewer.

@@ -6,7 +6,7 @@ use emath::{Rect, Vec2};
 use glam::DVec3;
 use globecraft_data::street_photos::{SharpPhoto, walk};
 use globecraft_render::panorama::ground::CAMERA_HEIGHT_M;
-use globecraft_render::panorama::{self, Look, eyes};
+use globecraft_render::panorama::{self, Look, eyes, ground};
 use serde_json::{Value, json};
 
 /// The marks lie this far away on the street (metres).
@@ -48,7 +48,7 @@ fn eye(right: bool) -> eyes::Eye {
 impl Globe {
     fn eyes(&self, head: Head) -> Option<eyes::Seen<'_>> {
         let street = self.street.as_ref()?;
-        let shown = street.shown.as_ref().filter(|s| s.photo().panorama)?;
+        let shown = street.shown.as_ref()?;
         Some(eyes::Seen {
             look: head.look(),
             roll_deg: head.roll_deg,
@@ -63,12 +63,23 @@ impl Globe {
         let Some(seen) = self.eyes(head) else {
             return Vec::new();
         };
+        let shown = self.street.as_ref().and_then(|street| street.shown.as_ref());
+        let Some(shown) = shown else {
+            return Vec::new();
+        };
+        if !shown.photo().panorama {
+            if piece != super::WHOLE {
+                return Vec::new();
+            }
+            let picture = &shown.details.picture;
+            let size = Vec2::new(picture.width as f32, picture.height as f32);
+            let look = ground::flat_look(size, shown.details.field_deg);
+            return super::flat_mesh(&seen.flat(head.screen(), eye(right), look, size));
+        }
         let part: Rect = if piece == super::WHOLE {
             panorama::WHOLE
         } else {
-            let grid = (self.street.as_ref())
-                .and_then(|street| street.shown.as_ref()?.sharp.as_ref())
-                .and_then(SharpPhoto::grid);
+            let grid = shown.sharp.as_ref().and_then(SharpPhoto::grid);
             let (Some(grid), Ok(piece)) = (grid, u32::try_from(piece)) else {
                 return Vec::new();
             };
@@ -93,7 +104,10 @@ impl Globe {
                     pitch.sin(),
                     pitch.cos() * yaw.cos(),
                 );
-                let ways = street.shown.as_ref().map(|shown| shown.ways());
+                // Where the photo's middle is unknown, so is where its ways lead.
+                let ways = (street.shown.as_ref())
+                    .filter(|shown| shown.facing().is_some())
+                    .map(|shown| shown.ways());
                 (ways.into_iter().flatten())
                     .filter_map(|way| {
                         let yaw = (way.bearing_deg - seen.facing_deg).to_radians();
