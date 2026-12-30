@@ -8,8 +8,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2, vec2};
 use globecraft_core::held::Held;
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::walk::{self, Way};
-use globecraft_data::street_photos::{self, Grid, Photo, PhotoSnapshot, Piece, SharpPhoto};
-use globecraft_render::panorama::{self, Look};
+use globecraft_data::street_photos::{self, Photo, PhotoSnapshot, Piece, SharpPhoto};
+use globecraft_render::panorama::{self, Look, ground};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,24 +42,8 @@ const FADE_S: f64 = 0.35;
 const FADE_ZOOM: f64 = 0.35;
 const SAME_SPOT_M: f64 = 2.5;
 
-/// A camera's height over the street, on a car or in a hand (metres).
-const CAMERA_HEIGHT_M: f64 = 2.2;
-/// Arrows lie on the ground this far away (metres), and are drawn this large.
-const ARROW_AT_M: f64 = 4.6;
-const ARROW_HALF_WIDTH_M: f64 = 0.62;
-const ARROW_LENGTH_M: f64 = 0.95;
-const ARROW_THICK_M: f64 = 0.42;
 /// A click this near an arrow means it (points).
 const ARROW_REACH_POINTS: f32 = 8.0;
-/// A point on the street farther than this is taken as this far, and so is one up to
-/// this high over the horizon (metres, degrees).
-const FARTHEST_M: f64 = 30.0;
-const HIGHEST_DEG: f64 = 12.0;
-/// The ring under the pointer on the street: its radius (metres) and corners.
-const RING_M: f64 = 0.55;
-const RING_CORNERS: usize = 32;
-/// The ring shows nearer than this (metres); farther it would be a line.
-const RING_WITHIN_M: f64 = 18.0;
 
 /// A flat photo in the large view: zoomed (one: whole) around a point of it (0 to 1).
 #[derive(Clone, Copy)]
@@ -209,8 +193,8 @@ impl SharpView {
             return;
         };
         let mut wanted: Vec<(f32, Piece)> = Vec::new();
-        for piece in pieces(grid) {
-            let part = part(grid, piece);
+        for piece in panorama::pieces(grid) {
+            let part = panorama::part(grid, piece);
             match self.held.get_mut(&piece) {
                 Some(held) => {
                     if let Some(mesh) = shape(part, held.texture.id()) {
@@ -231,19 +215,6 @@ impl SharpView {
         let wanted: Vec<Piece> = wanted.into_iter().map(|(_, piece)| piece).collect();
         self.photo.want(runtime, &wanted, repaint);
     }
-}
-
-fn pieces(grid: Grid) -> impl Iterator<Item = Piece> {
-    (0..grid.rows).flat_map(move |row| (0..grid.columns).map(move |column| (column, row)))
-}
-
-/// Where a piece lies in the picture (0 to 1 across and down).
-fn part(grid: Grid, (column, row): Piece) -> Rect {
-    let share = vec2(1.0 / grid.columns as f32, 1.0 / grid.rows as f32);
-    Rect::from_min_size(
-        Pos2::new(column as f32 * share.x, row as f32 * share.y),
-        share,
-    )
 }
 
 /// `part` of a 360° picture as `look` sees it in `rect`, or `None` out of view.
@@ -271,66 +242,15 @@ fn sphere(
     Some(mesh)
 }
 
-/// The direction to a point on the ground: `ahead` metres along the bearing `yaw_deg`
-/// (degrees right of the picture's middle) and `aside` metres right of that line.
-fn on_the_ground(yaw_deg: f64, ahead: f64, aside: f64) -> glam::DVec3 {
-    let (sine, cosine) = yaw_deg.to_radians().sin_cos();
-    glam::DVec3::new(
-        sine * ahead + cosine * aside,
-        -CAMERA_HEIGHT_M,
-        cosine * ahead - sine * aside,
-    )
-}
-
-/// An arrow's corners on screen, around it: its tip, the right arm's end, the hollow,
-/// the left arm's end.
-type Corners = [Pos2; 6];
-/// The arrow's triangles over them.
-const ARROW_TRIANGLES: [u32; 12] = [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5];
-
-/// An arrow on the ground pointing away along `yaw_deg`; `None` when part of it is
-/// behind the camera.
-fn arrow(look: Look, rect: Rect, yaw_deg: f64) -> Option<Corners> {
-    let (tail, tip) = (ARROW_AT_M, ARROW_AT_M + ARROW_LENGTH_M);
-    let corners = [
-        (tip, 0.0),
-        (tail + ARROW_THICK_M, ARROW_HALF_WIDTH_M),
-        (tail, ARROW_HALF_WIDTH_M),
-        (tip - ARROW_THICK_M, 0.0),
-        (tail, -ARROW_HALF_WIDTH_M),
-        (tail + ARROW_THICK_M, -ARROW_HALF_WIDTH_M),
-    ];
-    let mut screen = [Pos2::ZERO; 6];
-    for (at, (ahead, aside)) in screen.iter_mut().zip(corners) {
-        *at = look.project(rect, on_the_ground(yaw_deg, ahead, aside))?;
-    }
-    Some(screen)
-}
-
-/// The street under a direction: how far away (metres), or `None` when it points up.
-fn street(pitch_deg: f64) -> Option<f64> {
-    if pitch_deg > HIGHEST_DEG {
-        return None;
-    }
-    let down = (-pitch_deg).to_radians().tan();
-    Some(if down <= CAMERA_HEIGHT_M / FARTHEST_M {
-        FARTHEST_M
-    } else {
-        CAMERA_HEIGHT_M / down
-    })
-}
-
 /// A way out of a photo as its arrow.
 struct Arrow {
     way: Way,
-    corners: Corners,
+    corners: ground::Corners,
 }
 
 impl Arrow {
     fn meant_by(&self, pointer: Pos2) -> bool {
-        Rect::from_points(&self.corners)
-            .expand(ARROW_REACH_POINTS)
-            .contains(pointer)
+        ground::means(&self.corners, pointer, ARROW_REACH_POINTS)
     }
 
     fn paint(&self, painter: &egui::Painter, hovered: bool) {
@@ -345,7 +265,7 @@ impl Arrow {
         for corner in self.corners {
             mesh.colored_vertex(corner, fill);
         }
-        mesh.indices = ARROW_TRIANGLES.to_vec();
+        mesh.indices = ground::ARROW_TRIANGLES.to_vec();
         painter.add(Shape::mesh(mesh));
     }
 }
@@ -502,7 +422,7 @@ impl View {
         let arrows: Vec<Arrow> = walk::ways(photo, &self.near, &same_drive)
             .into_iter()
             .filter_map(|way| {
-                let corners = arrow(look, rect, way.bearing_deg - heading)?;
+                let corners = ground::arrow(look, rect, way.bearing_deg - heading)?;
                 Some(Arrow { way, corners })
             })
             .collect();
@@ -534,27 +454,17 @@ impl View {
                 .then(|| (arrows[index].way.bearing_deg, None));
         }
         let (yaw_deg, pitch_deg) = look.toward(rect, at);
-        let metres = street(pitch_deg)?;
+        let metres = ground::street(pitch_deg)?;
         let bearing_deg = yaw_deg + heading;
         walk::toward(photo, &self.near, bearing_deg, metres)?;
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        if metres < RING_WITHIN_M {
-            let ring: Option<Vec<Pos2>> = (0..RING_CORNERS)
-                .map(|corner| {
-                    let angle = corner as f64 / RING_CORNERS as f64 * std::f64::consts::TAU;
-                    let (aside, ahead) = angle.sin_cos();
-                    look.project(
-                        rect,
-                        on_the_ground(yaw_deg, metres + ahead * RING_M, aside * RING_M),
-                    )
-                })
-                .collect();
-            if let Some(ring) = ring {
-                painter.add(Shape::closed_line(
-                    ring,
-                    Stroke::new(2.5, Color32::from_white_alpha(210)),
-                ));
-            }
+        if metres < ground::RING_WITHIN_M
+            && let Some(ring) = ground::ring(look, rect, yaw_deg, metres)
+        {
+            painter.add(Shape::closed_line(
+                ring,
+                Stroke::new(2.5, Color32::from_white_alpha(210)),
+            ));
         }
         response.clicked().then_some((bearing_deg, Some(metres)))
     }
@@ -776,45 +686,5 @@ impl App {
             let asked = date.map_or(serde_json::Value::Null, |date| json!({"date": date}));
             self.run_reporting("photo.date", asked);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_arrow_lies_on_the_street_where_its_way_goes() {
-        let rect = Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0));
-        let look = Look {
-            yaw_deg: 30.0,
-            ..Look::default()
-        };
-        // Straight ahead: centred, under the horizon, its tip farther up than its tail.
-        let [tip, _, right, hollow, left, _] = arrow(look, rect, 30.0).unwrap();
-        assert!((tip.x - 450.0).abs() < 0.1 && tip.y > 300.0);
-        assert!(left.x < 450.0 && right.x > 450.0);
-        assert!(tip.y < hollow.y && hollow.y < left.y && left.y < 600.0);
-        // One to the right is on the right, one behind is not drawn.
-        assert!(arrow(look, rect, 55.0).unwrap()[0].x > 500.0);
-        assert!(arrow(look, rect, 210.0).is_none());
-    }
-
-    #[test]
-    fn a_point_on_the_street_is_as_far_as_it_looks() {
-        assert!((street(-45.0).unwrap() - CAMERA_HEIGHT_M).abs() < 1e-9);
-        assert_eq!(street(-0.5), Some(FARTHEST_M));
-        assert_eq!(street(5.0), Some(FARTHEST_M));
-        assert_eq!(street(40.0), None);
-    }
-
-    #[test]
-    fn pieces_cover_the_picture() {
-        let grid = Grid {
-            columns: 8,
-            rows: 4,
-        };
-        assert_eq!(pieces(grid).count(), 32);
-        assert_eq!(part(grid, (7, 3)).max, Pos2::new(1.0, 1.0));
     }
 }
