@@ -291,7 +291,7 @@ fun MountainScreen(state: MountainsState, host: MountainsHost) = Box(Modifier.fi
             if (sizing) TrueSizePanel(window)
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { host.endMountains() }
-                HeadingRuler(state, Modifier.weight(1f).height(60.dp))
+                HeadingRuler({ state.held.heading + state.aside }, Modifier.weight(1f).height(60.dp))
                 val label = stringResource(if (state.camera) R.string.camera_off else R.string.camera_on)
                 IconButton(if (state.camera) Icons.CAMERA else Icons.CAMERA_OFF, label, 58.dp, 60.dp) { host.showCamera(!state.camera) }
             }
@@ -322,11 +322,11 @@ fun topLine(top: Top, points: Array<String>): String {
 
 /** The directions as a ruler: what the phone points to stands in its middle. */
 @Composable
-private fun HeadingRuler(state: MountainsState, modifier: Modifier) {
+fun HeadingRuler(towards: () -> Float, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val points = stringArrayResource(R.array.compass_points)
     Canvas(modifier) {
-        val heading = state.held.heading + state.aside
+        val heading = towards()
         val degree = 4.dp.toPx()
         val reach = (size.width / 2 / degree).toInt() + 5
         val first = ((heading - reach) / 5).toInt() * 5

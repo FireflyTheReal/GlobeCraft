@@ -74,6 +74,7 @@ mod sky;
 mod small_sky;
 mod space;
 mod stand;
+mod street;
 mod vectors;
 mod view;
 pub mod wind;
@@ -82,6 +83,7 @@ mod worlds_gpu;
 
 pub use night::{close_up, faint_stars, night_sky};
 pub use overlays::OverlayFrame;
+pub use street::Seen;
 
 /// How long after the last gesture frames stay at motion resolution.
 /// The globe moving on after a gesture (see [`Globe::fling`]).
@@ -342,6 +344,8 @@ pub struct Globe {
     stand: Option<stand::Stand>,
     /// The mountains round a place, while they are looked at.
     mountains: Option<mountains::Mountains>,
+    /// Street view, while it is open.
+    street: Option<street::Street>,
     /// What the night sky asked for last.
     night: night::Night,
     /// How far the phone is tilted sideways while looking around (degrees, its right
@@ -628,6 +632,7 @@ impl Globe {
             looking: None,
             stand: None,
             mountains: None,
+            street: None,
             night: night::Night::default(),
             space: space::Space::default(),
             worlds_gpu,

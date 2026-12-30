@@ -384,4 +384,12 @@
         <item>Calipso (satélite)</item>
         <item>Helena (satélite)</item>
     </string-array>
+    <string name="street_view">Vista de calle</string>
+    <string name="street_looking">Buscando una foto…</string>
+    <string name="street_none">No hay fotos a pie de calle cerca de este lugar.</string>
+    <string name="street_failed">No se pudo cargar la foto.</string>
+    <string name="other_days">Otros días</string>
+    <string name="photo_before">Foto anterior</string>
+    <string name="photo_after">Foto siguiente</string>
+    <string name="google_maps">Abrir en Google Maps</string>
 </resources>

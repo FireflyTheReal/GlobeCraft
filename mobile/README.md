@@ -52,6 +52,11 @@ SwiftUI on iPadOS. The globe itself is the desktop app's renderer, reached throu
   until removed; without the national 3D models, which take up to 2 GB);
   KML and KMZ files from Files, mail or a browser; `globecraft://view` links; sharing
   the view as a link or a picture; haptics; looking around by holding the phone up.
+- **Street view** (Android: Tools, a place's card, or a tap on a photo of the
+  Street-level photos layer): the photo nearest to the place, to look around in by finger
+  or by turning the phone; the arrows, or a touch on the street, go on; its other days;
+  its page and Google Maps. Worked out in
+  [`src/street.rs`](../crates/globecraft-mobile/src/street.rs).
 - **Live and sky layers:** aircraft round the view (tap one for its flight), today's
   clouds (loaded on Wi-Fi), the rain radar, the stars with the Moon and the planets
   behind the globe; the timeline plays a day of sun.

@@ -37,7 +37,7 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
     feel(HapticFeedbackConstants.CLOCK_TICK)
     when (marker.optString("k")) {
         "plane" -> pickPlane(marker.optString("hex"))
-        "info" -> marker.words("ship")?.let { pickShip(it, marker) } ?: pickInfo(marker)
+        "info" -> marker.words("photo")?.let { street.begin(marker.optDouble("lat"), marker.optDouble("lon"), it) } ?: marker.words("ship")?.let { pickShip(it, marker) } ?: pickInfo(marker)
         "station" -> askPasses()
         "world" -> pickThere(marker.optInt("index"), fly = false)
         "space" -> pickThing(marker.optString("id"))
@@ -96,6 +96,7 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
                 Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3), ui.away?.id ?: EARTH) },
                 Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
             ) + if (ui.away != null) emptyList() else listOf(
+                Act(getString(R.string.street_view), Icons.FIGURE) { street.begin(lat, lon) },
                 Act(getString(R.string.view_from_here), Icons.EYE) { standAt(lat, lon, name, about) },
                 Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
                 Act(getString(R.string.seen_from_here), Icons.MOUNTAINS) {

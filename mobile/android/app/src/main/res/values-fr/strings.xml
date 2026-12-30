@@ -384,4 +384,12 @@
         <item>Calypso (lune)</item>
         <item>Hélène (lune)</item>
     </string-array>
+    <string name="street_view">Vue de la rue</string>
+    <string name="street_looking">Recherche d’une photo…</string>
+    <string name="street_none">Il n’y a pas de photos de rue près de ce lieu.</string>
+    <string name="street_failed">La photo n’a pas pu être chargée.</string>
+    <string name="other_days">Autres jours</string>
+    <string name="photo_before">Photo précédente</string>
+    <string name="photo_after">Photo suivante</string>
+    <string name="google_maps">Ouvrir dans Google Maps</string>
 </resources>

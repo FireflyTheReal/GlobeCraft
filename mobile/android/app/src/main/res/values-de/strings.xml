@@ -384,4 +384,12 @@
         <item>Calypso (Mond)</item>
         <item>Helene (Mond)</item>
     </string-array>
+    <string name="street_view">Straßenansicht</string>
+    <string name="street_looking">Ein Foto wird gesucht…</string>
+    <string name="street_none">In der Nähe gibt es keine Straßenfotos.</string>
+    <string name="street_failed">Das Foto wurde nicht geladen.</string>
+    <string name="other_days">Andere Tage</string>
+    <string name="photo_before">Vorheriges Foto</string>
+    <string name="photo_after">Nächstes Foto</string>
+    <string name="google_maps">In Google Maps öffnen</string>
 </resources>

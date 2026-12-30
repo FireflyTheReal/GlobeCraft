@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 32] = [
+const ONLY_ASK: [&str; 38] = [
     "article",
     "camera",
     "city_light",
@@ -48,6 +48,12 @@ const ONLY_ASK: [&str; 32] = [
     "sky_small_card",
     "star",
     "stop_fling",
+    "street",
+    "street_dates",
+    "street_end",
+    "street_state",
+    "street_step",
+    "street_tap",
     "view",
     "world_card",
     "worlds",
@@ -63,6 +69,17 @@ fn watcher(args: &Value) -> Option<globecraft_render::night_sky::Watcher> {
         unix: number(args, "unix")?,
         city_mcd: number(args, "city_mcd")?,
         gain: number(args, "gain").unwrap_or_default(),
+    })
+}
+
+/// Where street view looks, and how large it shows.
+fn seen(args: &Value) -> Option<crate::Seen> {
+    Some(crate::Seen {
+        yaw_deg: number(args, "yaw")?,
+        pitch_deg: number(args, "pitch")?,
+        field_deg: number(args, "field")?,
+        width: number(args, "w")? as f32,
+        height: number(args, "h")? as f32,
     })
 }
 
@@ -429,6 +446,22 @@ impl Globe {
             "mountains_state" => self.mountains_state()?,
             "mountains_end" => {
                 self.end_mountains();
+                return None;
+            }
+            "street" => {
+                let (lat, lon) = (number(&args, "lat")?, number(&args, "lon")?);
+                json!({ "ok": self.open_street(lat, lon, text(&args, "id")) })
+            }
+            "street_state" => self.street_state()?,
+            "street_step" => json!({ "ok": self.step_street(flag(&args, "forward", true)) }),
+            "street_tap" => {
+                let at = |key: &str| number(&args, key).map(|value| value as f32);
+                let (x, y, reach) = (at("x")?, at("y")?, at("reach")?);
+                json!({ "ok": self.tap_street(seen(&args)?, x, y, reach) })
+            }
+            "street_dates" => self.street_dates(args.get("day").and_then(Value::as_str)),
+            "street_end" => {
+                self.close_street();
                 return None;
             }
             "city_light" => {

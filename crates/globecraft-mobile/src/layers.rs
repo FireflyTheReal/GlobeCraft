@@ -55,6 +55,8 @@ pub(crate) struct Info {
     pub(crate) board: Option<String>,
     /// A ship's MMSI: it can be selected, and then has a card of its own.
     pub(crate) ship: Option<String>,
+    /// A street-level photo's id: street view opens at it.
+    pub(crate) photo: Option<String>,
 }
 
 /// A line on the ground.
@@ -164,6 +166,11 @@ const LIVE: [(&str, &str, &str); 23] = [
 ];
 
 impl Extras {
+    /// The street-level photos their layer has loaded.
+    pub(crate) fn photos(&self) -> Vec<globecraft_data::street_photos::Photo> {
+        self.vectors.photos()
+    }
+
     pub(crate) fn is_on(&self, id: &str) -> bool {
         self.on.contains(id)
     }

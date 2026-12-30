@@ -597,6 +597,7 @@ impl Globe {
                     "url": mark.info.url, "lat": mark.lat, "lon": mark.lon,
                     "follow": mark.info.follow, "norad": mark.info.norad,
                     "board": mark.info.board, "ship": mark.info.ship,
+                    "photo": mark.info.photo,
                 })
             }
             Hit::Place(index) => {

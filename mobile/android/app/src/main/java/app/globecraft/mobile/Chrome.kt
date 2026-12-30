@@ -173,6 +173,8 @@ class ChromeState {
     var mountains by mutableStateOf<MountainsState?>(null)
     /** The night sky, while it is open over everything. */
     var night by mutableStateOf<NightState?>(null)
+    /** Street view, while it is open over everything. */
+    var street by mutableStateOf<StreetState?>(null)
     var place by mutableStateOf("")
     /** The welcome of the first start is open over everything. */
     var welcome by mutableStateOf(false)
@@ -246,8 +248,9 @@ private val SCALE_LYING = 190.dp
 
 /** Everything over the globe. */
 @Composable
-fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, night: NightHost? = null) = GlobeCraftTheme {
+fun Chrome(ui: ChromeState, host: ChromeHost, mountains: MountainsHost? = null, night: NightHost? = null, street: StreetHost? = null) = GlobeCraftTheme {
     ui.night?.let { if (night != null) return@GlobeCraftTheme NightScreen(it, ui, host, night) }
+    ui.street?.let { if (street != null) return@GlobeCraftTheme StreetScreen(it, street) }
     ui.mountains?.let { if (mountains != null) return@GlobeCraftTheme MountainScreen(it, mountains) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val lying = maxWidth > maxHeight

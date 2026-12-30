@@ -388,4 +388,12 @@
         <item>Calypso (moon)</item>
         <item>Helene (moon)</item>
     </string-array>
+    <string name="street_view">Street view</string>
+    <string name="street_looking">Looking for a photo…</string>
+    <string name="street_none">There are no street-level photos near this place.</string>
+    <string name="street_failed">The photo did not load.</string>
+    <string name="other_days">Other days</string>
+    <string name="photo_before">The photo before</string>
+    <string name="photo_after">The next photo</string>
+    <string name="google_maps">Open in Google Maps</string>
 </resources>

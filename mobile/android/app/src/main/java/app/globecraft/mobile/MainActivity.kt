@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal val ui = ChromeState()
     private lateinit var sensors: Sensors
     internal lateinit var mountains: MountainsMode
+    internal lateinit var street: StreetMode
     internal lateinit var night: NightMode
     private val main = Handler(Looper.getMainLooper())
 
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     internal fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
     internal fun prefs() = getSharedPreferences("globecraft", MODE_PRIVATE)
     /** The globe has something new to draw. */
-    internal fun wake() { if (!mountains.open && !night.open) globeView?.resume() }
+    internal fun wake() { if (!mountains.open && !night.open && !street.open) globeView?.resume() }
     internal fun keepAwake(on: Boolean) {
         globeView?.keepScreenOn = on
         if (on) globeView?.pause()
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         restoreLayers()
         sensors = Sensors(this)
         mountains = MountainsMode(this, sensors)
+        street = StreetMode(this, sensors)
         night = NightMode(this, sensors)
         val view = GlobeView(this, handle)
         globeView = view
@@ -120,7 +122,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         prefs().getString("recent", null)?.split('\n')?.filter { it.isNotBlank() }?.let { ui.recent.addAll(it) }
         ui.credits = shortCredits()
         refreshQuick()
-        root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity, mountains, night) } })
+        root.addView(ComposeView(this).apply { setContent { Chrome(ui, this@MainActivity, mountains, night, street) } })
 
         root.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -165,6 +167,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         sensors.onOrientation = orientation@{ held ->
             if (mountains.open) return@orientation mountains.held(held)
             if (night.open) return@orientation night.held(held)
+            if (street.open) return@orientation street.held(held)
             if (lookAround) {
                 // The eye stands still and looks where the phone points: north when it
                 // points north, and as far up or down. Tilted sideways, the phone turns
@@ -362,6 +365,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         offlineTool(),
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
+        Act(getString(R.string.street_view), Icons.FIGURE) { street.begin(ui.lat, ui.lon) },
         Act(getString(R.string.mountains), Icons.MOUNTAINS) { mountains.begin() },
         Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin() },
         Act(getString(R.string.other_worlds), Icons.WORLD) { openWorlds() },
@@ -754,7 +758,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         moveLess()
         sensors.startNetwork()
         if (located) sensors.startLocation()
-        if (mountains.open) mountains.go() else if (night.open) night.go() else if (lookAround) senseLook()
+        if (mountains.open) mountains.go() else if (night.open) night.go() else if (street.open) street.go() else if (lookAround) senseLook()
         globe.call("layers")?.let { keepLiveMoving(JSONObject(it)) }
         wake()
     }
@@ -770,6 +774,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         if (ui.playing) setPlaying(false)
         mountains.halt()
         night.halt()
+        street.halt()
         sensors.stopLocation()
         sensors.stopOrientation()
         sensors.stopNetwork()

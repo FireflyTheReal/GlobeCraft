@@ -136,6 +136,8 @@ object Icons {
     const val LOOK = "M4.500 9.500C7 5 17 5 19.500 9.500 17 14 7 14 4.500 9.500zM12 9.500v.01M3.500 15.500c3.500 5.500 13.500 5.500 17 0M20.800 19.200l-.3-3.700-3.700.5"
     /** A satellite, for what passes over. */
     const val ORBIT = "M12 9.200 14.800 12 12 14.800 9.200 12zM9.800 5 5 9.800 2.600 7.400 7.400 2.600zM14.200 19 19 14.200l2.400 2.400-4.800 4.800zM7.500 7.500l3.100 3.100M16.500 16.500l-3.100-3.100"
+    /** Someone standing, for the view from the street. */
+    const val FIGURE = "M12 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8.500 14V11a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3M10.200 11v10M13.800 11v10M12 15.500V21"
     const val FILE = "M12.500 3H5.500v18h13V9zM12.500 3v6h6"
     const val SHARE = "M12 15V4M8 7.500 12 3.500l4 4M5 12.500V20h14v-7.500"
     /** Out of the app, to a page on the web. */

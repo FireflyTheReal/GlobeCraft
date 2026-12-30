@@ -65,6 +65,17 @@ impl Vectors {
         self.photos.update(runtime, shown.photos, view, || {});
     }
 
+    /// The street-level photos round the view, while their layer is on.
+    pub(crate) fn photos(&self) -> Vec<globecraft_data::street_photos::Photo> {
+        if !self.shown.photos {
+            return Vec::new();
+        }
+        (self.photos.shared_snapshots().iter())
+            .flat_map(|snapshot| &snapshot.tiles)
+            .flat_map(|tile| tile.photos.iter().cloned())
+            .collect()
+    }
+
     pub(crate) fn marks(&self) -> Vec<Mark> {
         let mut marks = Vec::new();
         let shown = self.shown;
@@ -142,6 +153,7 @@ impl Vectors {
                             title: photo.source.name().to_owned(),
                             lines: Vec::new(),
                             url: Some(photo.page()),
+                            photo: Some(photo.id.to_string()),
                             ..Info::default()
                         },
                     });

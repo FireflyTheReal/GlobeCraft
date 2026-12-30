@@ -464,6 +464,108 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_outlines(
     }
 }
 
+/// Street view's photo or a piece of it (`Globe::street_picture`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetPicture(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    piece: jint,
+) -> jintArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        int_array(env, &host.globe.street_picture(piece))
+    }
+}
+
+/// The pieces of street view's photo to hold (`Globe::street_pieces`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetPieces(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    yaw: jdouble,
+    pitch: jdouble,
+    field: jdouble,
+    width: jfloat,
+    height: jfloat,
+) -> jintArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let seen = crate::Seen {
+            yaw_deg: yaw,
+            pitch_deg: pitch,
+            field_deg: field,
+            width,
+            height,
+        };
+        int_array(env, &host.globe.street_pieces(seen))
+    }
+}
+
+/// Street view's photo as it is looked at (`Globe::street_mesh`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetMesh(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    piece: jint,
+    yaw: jdouble,
+    pitch: jdouble,
+    field: jdouble,
+    width: jfloat,
+    height: jfloat,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let seen = crate::Seen {
+            yaw_deg: yaw,
+            pitch_deg: pitch,
+            field_deg: field,
+            width,
+            height,
+        };
+        float_array(env, &host.globe.street_mesh(piece, seen))
+    }
+}
+
+/// The arrows on the street (`Globe::street_arrows`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetArrows(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    yaw: jdouble,
+    pitch: jdouble,
+    field: jdouble,
+    width: jfloat,
+    height: jfloat,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let seen = crate::Seen {
+            yaw_deg: yaw,
+            pitch_deg: pitch,
+            field_deg: field,
+            width,
+            height,
+        };
+        float_array(env, &host.globe.street_arrows(seen))
+    }
+}
+
 /// The bright satellites over a place (`Globe::sky_craft`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_skyCraft(

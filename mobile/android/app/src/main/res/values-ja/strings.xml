@@ -384,4 +384,12 @@
         <item>カリプソ (衛星)</item>
         <item>ヘレネ (衛星)</item>
     </string-array>
+    <string name="street_view">ストリートビュー</string>
+    <string name="street_looking">写真を探しています…</string>
+    <string name="street_none">この近くにストリート写真はありません。</string>
+    <string name="street_failed">写真を読み込めませんでした。</string>
+    <string name="other_days">ほかの日</string>
+    <string name="photo_before">前の写真</string>
+    <string name="photo_after">次の写真</string>
+    <string name="google_maps">Google マップで開く</string>
 </resources>

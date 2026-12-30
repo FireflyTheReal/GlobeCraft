@@ -74,6 +74,20 @@ object GlobeNative {
     external fun closeUp(lat: Double, lon: Double, unix: Double, body: Int, side: Int): IntArray?
     /** Lets go of the maps the discs were drawn from. */
     external fun forgetMaps()
+    /**
+     * Street view's photo (-1), or a sharper piece of it, handed over once: its width, its
+     * height and its pixels.
+     */
+    external fun streetPicture(handle: Long, piece: Int): IntArray?
+    /** The pieces to hold for what is looked at, by twos: a piece's number, and 1 if it can be taken now. */
+    external fun streetPieces(handle: Long, yaw: Double, pitch: Double, field: Double, width: Float, height: Float): IntArray?
+    /**
+     * The photo (-1) or a piece of it as it is looked at: triangles, first where their
+     * corners stand on the screen, then the corners' places in the picture (0 to 1).
+     */
+    external fun streetMesh(handle: Long, piece: Int, yaw: Double, pitch: Double, field: Double, width: Float, height: Float): FloatArray?
+    /** The arrows on the street, six corners each. */
+    external fun streetArrows(handle: Long, yaw: Double, pitch: Double, field: Double, width: Float, height: Float): FloatArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */
     external fun wind(handle: Long): FloatArray?
 }
