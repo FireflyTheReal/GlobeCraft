@@ -9,7 +9,10 @@ use globecraft_data::{
     poi::{PoiLineKind, PoiTiles, PointKind},
     roads::RoadTiles,
     runtime::ServiceRuntime,
-    street_photos::{PhotoSnapshot, PhotoSource, PhotoTiles},
+    street_photos::{
+        PhotoSnapshot, PhotoSource, PhotoTiles,
+        coverage::{Coverage, CoverageLine},
+    },
     transport::{LineKind, TransportQuery, TransportTiles},
 };
 use std::sync::Arc;
@@ -17,6 +20,16 @@ use std::sync::Arc;
 /// Lines and points one of these layers draws at most.
 const MAX_LINES: usize = 4_000;
 const MAX_POINTS: usize = 1_500;
+/// Roads with photos are drawn this far around the view's middle at least (km), and so
+/// many times as far as the camera is high; this many of their points at most.
+const ROADS_WITHIN_KM: f64 = 1.2;
+const ROADS_WITHIN_ALTITUDES: f64 = 2.5;
+const MAX_ROAD_POINTS: usize = 30_000;
+/// Higher than this (km) they are drawn thinner.
+const THIN_FROM_KM: f64 = 4.0;
+/// Roads with 360° photos, and with ordinary ones only.
+const ROUND_ROAD: [u8; 3] = [40, 135, 255];
+const FLAT_ROAD: [u8; 3] = [130, 180, 240];
 /// Places of interest are named down to this rank (1 the most important).
 const NAMED_POI_RANK: u32 = 2;
 
@@ -40,6 +53,9 @@ pub(crate) struct Vectors {
     transport: TransportTiles,
     poi: PoiTiles,
     photos: PhotoTiles,
+    coverage: Coverage,
+    /// The view's middle and the camera's height (km).
+    view: (f64, f64, f64),
     shown: Shown,
 }
 
@@ -73,8 +89,15 @@ impl Vectors {
         let poi = shown.poi || shown.peaks || shown.waters || shown.parks;
         self.poi.update(runtime, poi, view, || {});
         self.photos.update(runtime, shown.photos, view, || {});
+        self.coverage.update(runtime, shown.photos, view, || {});
+        self.view = (view.latitude, view.longitude, view.altitude_km);
         self.photos
             .update_commons(runtime, shown.commons, view, || {});
+    }
+
+    /// Whether the photos and the roads with them show, until the next update.
+    pub(crate) fn show_photos(&mut self, on: bool) {
+        self.shown.photos = on;
     }
 
     /// The tiles of the photo layers that are on.
@@ -157,8 +180,13 @@ impl Vectors {
             }
         }
         if shown.photos || shown.commons {
+            let network = self.coverage.network();
             for snapshot in self.photo_snapshots() {
                 for photo in snapshot.tiles.iter().flat_map(|tile| &tile.photos) {
+                    // Its road says that it is there.
+                    if (network.as_ref()).is_some_and(|on| on.beside(photo.lat, photo.lon)) {
+                        continue;
+                    }
                     if marks.len() >= MAX_POINTS * 2 {
                         break;
                     }
@@ -250,24 +278,45 @@ impl Vectors {
                 }
             }
         }
-        if shown.photos {
-            for snapshot in self.photos.shared_snapshots() {
-                for track in snapshot
-                    .tiles
-                    .iter()
-                    .flat_map(|tile| &tile.paths)
-                    .take(MAX_LINES)
-                {
-                    paths.push(Path {
-                        points: track.clone(),
-                        // Lines come from Panoramax's dense tiles alone.
-                        colour: photo_colour(PhotoSource::Panoramax),
-                        width: 1.5,
-                        dashed: false,
-                    });
-                }
+        let (.., altitude_km) = self.view;
+        let thinner = (1.0 - 0.22 * (altitude_km / THIN_FROM_KM).max(1.0).log2()).max(0.4) as f32;
+        let mut points = 0;
+        for line in self.roads_with_photos().iter() {
+            points += line.points.len();
+            if points > MAX_ROAD_POINTS {
+                break;
             }
+            let (colour, width) = if line.panorama {
+                (ROUND_ROAD, 3.4)
+            } else {
+                (FLAT_ROAD, 2.2)
+            };
+            paths.push(Path {
+                points: line.points.clone(),
+                colour,
+                width: width * thinner,
+                dashed: false,
+            });
         }
         paths
+    }
+
+    /// The roads with photos around the view, while they show; those with 360° photos
+    /// last.
+    pub(crate) fn roads_with_photos(&self) -> Vec<CoverageLine> {
+        let Some(network) = self.coverage.network().filter(|_| self.shown.photos) else {
+            return Vec::new();
+        };
+        let (lat, lon, altitude_km) = self.view;
+        let within = (altitude_km * ROADS_WITHIN_ALTITUDES).max(ROADS_WITHIN_KM);
+        let near = |at: &(f64, f64)| globecraft_core::math::haversine_km((lat, lon), *at) <= within;
+        let mut roads: Vec<CoverageLine> = (network.lines.iter())
+            .filter(|line| {
+                line.points.first().is_some_and(near) || line.points.last().is_some_and(near)
+            })
+            .cloned()
+            .collect();
+        roads.sort_by_key(|line| line.panorama);
+        roads
     }
 }

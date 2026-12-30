@@ -4,10 +4,12 @@
 //! street. Taps and steps go on to the next photo here.
 use crate::Globe;
 use emath::{Pos2, Rect, Vec2};
+use globecraft_core::held::Held;
 use globecraft_core::math::wrap_lon;
 use globecraft_data::ViewQuery;
 use globecraft_data::buildings::BuildingTiles;
 use globecraft_data::runtime::ServiceRuntime;
+use globecraft_data::street_photos::coverage::{Coverage, Network};
 use globecraft_data::street_photos::dates::{Dates, day};
 use globecraft_data::street_photos::near::NearPick;
 use globecraft_data::street_photos::walk::{self, Way};
@@ -16,6 +18,7 @@ use globecraft_data::street_photos::{
 };
 use globecraft_render::panorama::step::{Stand, Step};
 use globecraft_render::panorama::{self, Look, ground};
+use globecraft_render::street_plan::{PlanFrame, StreetPlan, street_plan};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -40,6 +43,13 @@ const AHEAD_WITHIN_DEG: f64 = 50.0;
 /// The number of the whole picture among the pieces, and of the photo come from.
 const WHOLE: i32 = -1;
 const LEAVING: i32 = -2;
+/// The plan reaches this far (metres), a little past what the host shows of it.
+const PLAN_REACH_M: f32 = 130.0;
+/// What a line of the plan is, for the host.
+const PLAN_HOUSE: f32 = 0.0;
+const PLAN_ROAD: f32 = 1.0;
+const PLAN_FLAT: f32 = 2.0;
+const PLAN_ROUND: f32 = 3.0;
 
 /// Where the host looks, and how large it shows it.
 #[derive(Clone, Copy)]
@@ -236,6 +246,12 @@ pub(crate) struct Street {
     leaving: Option<Leaving>,
     /// The buildings around, which going on to the next photo passes by.
     houses: BuildingTiles,
+    /// The roads around, and which have photos.
+    coverage: Coverage,
+    plan: StreetPlan,
+    /// What the plan was made from, and how often it was.
+    planned: Option<(std::sync::Arc<str>, Option<Held<Network>>, usize)>,
+    plan_revision: u32,
     /// What went wrong last: "none" (no photos here) or the error.
     trouble: Option<String>,
     /// Counts the photos shown: the host takes the picture again when it changes.
@@ -294,12 +310,32 @@ impl Street {
             heading_deg: 0.0,
         };
         self.tiles.update(runtime, true, view, || {});
-        self.houses.update(runtime, photo.panorama, view, || {});
+        self.houses.update(runtime, true, view, || {});
+        self.coverage.update(runtime, true, view, || {});
         let snapshots = self.tiles.shared_snapshots();
         let photos = (snapshots.iter())
             .flat_map(|snapshot| &snapshot.tiles)
             .flat_map(|tile| &tile.photos);
-        shown.near = walk::around(&photo, photos);
+        // Those its service told along with it are there before the tiles.
+        let told = shown.details.near.iter();
+        shown.near = walk::around(&photo, photos.chain(told));
+        self.draw_plan(&photo);
+    }
+
+    /// Makes the plan again when the photo or what is around it changed.
+    fn draw_plan(&mut self, photo: &Photo) {
+        let houses = (self.houses.shared_snapshot())
+            .map(|houses| houses.tiles.clone())
+            .unwrap_or_default();
+        let network = self.coverage.network().as_ref().map(Held::of);
+        let from = Some((photo.id.clone(), network, houses.len()));
+        if self.planned == from {
+            return;
+        }
+        let at = (photo.lat, photo.lon);
+        self.plan = street_plan(at, PLAN_REACH_M, &self.coverage, &houses);
+        self.planned = from;
+        self.plan_revision += 1;
     }
 
     /// How one goes from a 360° photo to the next.
@@ -357,6 +393,36 @@ impl Globe {
         true
     }
 
+    /// Shows the roads with photos to choose one from, whether or not their layer is on.
+    pub fn choose_street(&mut self, on: bool) {
+        self.extras.choose_street(on);
+        self.changed = true;
+    }
+
+    /// The place on a road with photos nearest to the point (`x`, `y`), within `reach`
+    /// points of it.
+    pub fn street_at(&self, x: f32, y: f32, reach: f32) -> Option<(f64, f64)> {
+        let placer = self.placer()?;
+        let at = Pos2::new(x, y);
+        let on_screen = |&(lat, lon): &(f64, f64)| {
+            let (x, y) = placer.anywhere(lat, lon)?;
+            Some(Pos2::new(x, y))
+        };
+        let nearest = (self.extras.roads_with_photos().iter())
+            .flat_map(|road| {
+                let points: Vec<Option<Pos2>> = road.points.iter().map(on_screen).collect();
+                (points.split(Option::is_none))
+                    .filter_map(|run| {
+                        let run: Vec<Pos2> = run.iter().copied().flatten().collect();
+                        globecraft_render::street_photos::nearest_on(&run, at)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter(|on| on.distance(at) <= reach)
+            .min_by(|a, b| a.distance_sq(at).total_cmp(&b.distance_sq(at)))?;
+        placer.pick(nearest)
+    }
+
     pub fn close_street(&mut self) {
         self.street = None;
         street_photos::forget_recent();
@@ -387,6 +453,12 @@ impl Globe {
             "revision": street.revision,
             "busy": street.finding.is_some() || street.coming.is_some(),
             "trouble": street.trouble,
+            // Ways on arrive after the photo: the host draws it again.
+            "ways": street.shown.as_ref().map_or(0, |shown| shown.ways().len()),
+            "street": street.shown.as_ref().and_then(|shown| {
+                street.coverage.street(shown.photo().lat, shown.photo().lon)
+            }),
+            "plan": street.plan_revision,
             "steps": street.leaving.as_ref().is_some_and(|leaving| leaving.step.is_some()),
             "photo": photo,
         }))
@@ -573,6 +645,49 @@ impl Globe {
         street.go(&self.runtime, to)
     }
 
+    /// The plan of the streets around the photo: for each line what it is (0 a house's
+    /// outline, 1 a road, 2 one with photos, 3 with 360° ones), its width (metres), how
+    /// many points it has, and those: metres east and south of the photo.
+    pub fn street_plan(&self) -> Vec<f32> {
+        let Some(plan) = self.street.as_ref().map(|street| &street.plan) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut line = |kind: f32, width: f32, points: &[Pos2]| {
+            out.extend([kind, width, points.len() as f32]);
+            out.extend(points.iter().flat_map(|at| [at.x, at.y]));
+        };
+        for house in &plan.houses {
+            line(PLAN_HOUSE, 0.0, house);
+        }
+        for road in &plan.roads {
+            line(PLAN_ROAD, road.width_m, &road.points);
+        }
+        for (road, round) in &plan.covered {
+            line(if *round { PLAN_ROUND } else { PLAN_FLAT }, 0.0, road);
+        }
+        out
+    }
+
+    /// Goes to the road with photos meant by a touch on the plan (metres east and south
+    /// of the photo).
+    pub fn go_on_plan(&mut self, east: f32, south: f32) -> bool {
+        let Some(street) = &mut self.street else {
+            return false;
+        };
+        let Some(photo) = street.shown.as_ref().map(Shown::photo) else {
+            return false;
+        };
+        let frame = PlanFrame::at((photo.lat, photo.lon));
+        let meant = street.plan.meant(Pos2::new(east, south));
+        let Some(meant) = meant.filter(|_| street.coming.is_none()) else {
+            return false;
+        };
+        street.trouble = None;
+        street.finding = Some(NearPick::start(&self.runtime, frame.place(meant), || {}));
+        true
+    }
+
     /// To the photo taken before or after the one shown.
     pub fn step_street(&mut self, forward: bool) -> bool {
         let Some(street) = &mut self.street else {
@@ -665,6 +780,7 @@ mod tests {
             photo: photo("here", 0.0),
             previous: None,
             next: Some(photo("north", 10.0)),
+            near: Vec::new(),
         };
         globe.street = Some(Street {
             shown: Some(Shown::new(Arc::new(details))),
@@ -714,6 +830,7 @@ mod tests {
             photo: flat("here", 0.0),
             previous: None,
             next: Some(flat("north", 10.0)),
+            near: Vec::new(),
         };
         globe.street = Some(Street {
             shown: Some(Shown::new(Arc::new(details))),
@@ -765,6 +882,7 @@ mod tests {
                 photo: photo(id, north_m),
                 previous: None,
                 next: None,
+                near: Vec::new(),
             }))
         };
         let (here, north) = (shown("here", 0.0), shown("north", 10.0));

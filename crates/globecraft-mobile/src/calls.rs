@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 38] = [
+const ONLY_ASK: [&str; 40] = [
     "article",
     "camera",
     "city_light",
@@ -49,8 +49,10 @@ const ONLY_ASK: [&str; 38] = [
     "star",
     "stop_fling",
     "street",
+    "street_at",
     "street_dates",
     "street_end",
+    "street_go",
     "street_state",
     "street_step",
     "street_tap",
@@ -459,6 +461,19 @@ impl Globe {
             "street" => {
                 let (lat, lon) = (number(&args, "lat")?, number(&args, "lon")?);
                 json!({ "ok": self.open_street(lat, lon, text(&args, "id")) })
+            }
+            "street_choose" => {
+                self.choose_street(flag(&args, "on", true));
+                return None;
+            }
+            "street_at" => {
+                let at = |key: &str| number(&args, key).map(|value| value as f32);
+                let (lat, lon) = self.street_at(at("x")?, at("y")?, at("reach")?)?;
+                json!({ "lat": lat, "lon": lon })
+            }
+            "street_go" => {
+                let at = |key: &str| number(&args, key).map(|value| value as f32);
+                json!({ "ok": self.go_on_plan(at("east")?, at("south")?) })
             }
             "street_state" => self.street_state()?,
             "street_step" => json!({ "ok": self.step_street(flag(&args, "forward", true)) }),

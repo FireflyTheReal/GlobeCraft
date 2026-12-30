@@ -92,6 +92,8 @@ type LoadedAndDrawn = (Arc<[Satellite]>, Arc<[Satellite]>);
 /// The live feeds and library layers, and which are on.
 #[derive(Default)]
 pub(crate) struct Extras {
+    /// A road is being chosen for street view: those with photos show.
+    choosing_street: bool,
     pub(crate) on: BTreeSet<String>,
     pub(crate) satellites: LiveSatellites,
     pub(crate) vessels: LiveVessels,
@@ -170,6 +172,21 @@ impl Extras {
     /// The street-level photos their layer has loaded.
     pub(crate) fn photos(&self) -> Vec<globecraft_data::street_photos::Photo> {
         self.vectors.photos()
+    }
+
+    /// Shows the roads with photos, whether or not their layer is on, or no longer.
+    pub(crate) fn choose_street(&mut self, on: bool) {
+        self.choosing_street = on;
+        // What is drawn before the next update has them, or has not, already.
+        let photos = on || self.is_on("photos");
+        self.vectors.show_photos(photos);
+    }
+
+    /// The roads with photos that show.
+    pub(crate) fn roads_with_photos(
+        &self,
+    ) -> Vec<globecraft_data::street_photos::coverage::CoverageLine> {
+        self.vectors.roads_with_photos()
     }
 
     pub(crate) fn is_on(&self, id: &str) -> bool {
@@ -299,7 +316,7 @@ impl Extras {
             peaks: self.on.contains("peaks"),
             waters: self.on.contains("waters"),
             parks: self.on.contains("parks"),
-            photos: self.on.contains("photos"),
+            photos: self.choosing_street || self.on.contains("photos"),
             commons: self.on.contains("commons"),
         };
         self.vectors.update(runtime, shown, view);
@@ -756,14 +773,17 @@ impl Extras {
             ("peaks", "© OpenStreetMap contributors"),
             ("waters", "© OpenStreetMap contributors"),
             ("parks", "© OpenStreetMap contributors"),
-            ("photos", "Photos: Panoramax (CC BY-SA), Mapillary"),
+            (
+                "photos",
+                "Photos: Panoramax (CC BY-SA), Mapillary; roads © OpenStreetMap contributors",
+            ),
             ("commons", "Photos: Wikimedia Commons"),
             ("marine", "Sea names: Marine Regions"),
             ("wind", "Wind: NOAA GFS"),
             ("time_zones", "Time zones: timezone-boundary-builder"),
         ];
         for (id, credit) in live_credit {
-            if self.is_on(id) {
+            if self.is_on(id) || self.choosing_street && id == "photos" {
                 lines.push(credit.to_owned());
             }
         }
@@ -799,12 +819,13 @@ impl Extras {
     }
 
     pub(crate) fn live(&self) -> bool {
-        !self.on.is_empty()
+        self.choosing_street || !self.on.is_empty()
     }
 
-    /// Whether ships or satellites show, which move on by themselves.
+    /// Whether ships or satellites show, which move on by themselves, or a road is being
+    /// chosen, whose lines come in bit by bit.
     pub(crate) fn craft(&self) -> bool {
-        self.is_on("ships") || self.is_on("satellites")
+        self.choosing_street || self.is_on("ships") || self.is_on("satellites")
     }
 }
 

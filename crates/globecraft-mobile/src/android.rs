@@ -539,6 +539,22 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetMesh(
     }
 }
 
+/// The plan of the streets around the photo (`Globe::street_plan`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetPlan(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        float_array(env, &host.globe.street_plan())
+    }
+}
+
 /// The arrows on the street (`Globe::street_arrows`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetArrows(

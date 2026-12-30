@@ -32,11 +32,19 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
         refreshMeasure()
         return
     }
+    val choosing = ui.card?.id == STREET_CARD
     val marker = globe.call("marker_at", "x" to x, "y" to y)?.let { JSONObject(it) }
     // Who walks goes there, unless into a photo.
     if (marker?.words("photo") == null && globe.call("walk_to", "x" to x, "y" to y)?.let { JSONObject(it).optBoolean("ok") } == true) {
         feel(HapticFeedbackConstants.CLOCK_TICK)
         return wake()
+    }
+    // Choosing where to stand: a road with photos, else what is touched.
+    if (marker == null || choosing && marker.words("photo") == null) {
+        val road = globe.call("street_at", "x" to x, "y" to y, "reach" to ROAD_REACH_DP)
+        val place = (road ?: if (choosing) globe.call("pick", "x" to x, "y" to y) else null)?.let { JSONObject(it) }
+        if (place != null) return unlessTappedAgain { standOnStreet(place.getDouble("lat"), place.getDouble("lon")) }
+        if (choosing) return
     }
     if (marker == null) return if (ui.opened) ui.rest() else letGoUnlessTappedAgain()
     feel(HapticFeedbackConstants.CLOCK_TICK)
@@ -54,6 +62,7 @@ internal fun MainActivity.tapGlobe(x: Float, y: Float) {
 /** A card takes the place of the one before, whose trip and pin go. */
 internal fun MainActivity.pick(card: Card, open: Boolean = false) {
     ui.rest()
+    if (ui.card?.id == STREET_CARD) showStreets(false)
     ui.card = card
     if (open) ui.tray = Tray.FACTS
 }
@@ -101,7 +110,7 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
                 Act(getString(R.string.closer), Icons.NEAR) { goTo(lat, lon, maxOf(ui.height / 4, 0.3), ui.away?.id ?: EARTH) },
                 Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
             ) + if (ui.away != null) emptyList() else listOf(
-                Act(getString(R.string.street_view), Icons.FIGURE) { street.begin(lat, lon) },
+                Act(getString(R.string.street_view), Icons.FIGURE) { chooseStreet(lat to lon) },
                 Act(getString(R.string.view_from_here), Icons.EYE) { standAt(lat, lon, name, about) },
                 Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
                 Act(getString(R.string.seen_from_here), Icons.MOUNTAINS) {
@@ -129,6 +138,48 @@ internal fun MainActivity.standAt(lat: Double, lon: Double, name: String, about:
     ))
     wake()
 }
+
+/**
+ * Street view begins on the map: the roads with photos show in blue, and a touch on one
+ * stands there. [near]: a place to look for them at.
+ */
+internal fun MainActivity.chooseStreet(near: Pair<Double, Double>? = null) {
+    letGo()
+    showStreets(true)
+    when {
+        near != null -> goTo(near.first, near.second, minOf(ui.height, NEAR_PLACE_KM))
+        // From farther up no road shows.
+        ui.height > ROADS_BELOW_KM -> goTo(ui.lat, ui.lon, ROADS_BELOW_KM / 3)
+    }
+    pick(Card(
+        id = STREET_CARD, title = getString(R.string.street_view), sub = getString(R.string.street_choose), lines = listOf(getString(R.string.street_about)),
+        main = Act(getString(R.string.done)) { letGo() }, acts = emptyList(),
+    ))
+    wake()
+}
+
+/** Street view from there; from high up the map comes closer first. */
+private fun MainActivity.standOnStreet(lat: Double, lon: Double) {
+    feel(HapticFeedbackConstants.CLOCK_TICK)
+    if (ui.height > STAND_FROM_KM) goTo(lat, lon, CHOOSE_AT_KM) else street.begin(lat, lon)
+}
+
+/** The roads with photos, which come in bit by bit. */
+internal fun MainActivity.showStreets(on: Boolean) {
+    globe.call("street_choose", "on" to on)
+    keepLiveMoving(layersNow())
+    ui.credits = shortCredits()
+    wake()
+}
+
+internal const val STREET_CARD = "street"
+/** A road is meant by a touch this near. */
+private const val ROAD_REACH_DP = 24f
+/** Higher than this a touch comes closer first: a finger covers a whole district. */
+private const val STAND_FROM_KM = 6.0
+private const val CHOOSE_AT_KM = 1.5
+private const val NEAR_PLACE_KM = 0.7
+private const val ROADS_BELOW_KM = 290.0
 
 /** Down into the streets' model, where nobody took a photo: a touch on the ground walks there. */
 internal fun MainActivity.walkAt(lat: Double, lon: Double) {

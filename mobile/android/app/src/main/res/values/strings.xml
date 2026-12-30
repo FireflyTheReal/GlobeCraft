@@ -392,6 +392,9 @@
         <item>Helene (moon)</item>
     </string-array>
     <string name="street_view">Street view</string>
+    <string name="street_choose">Tap a blue road to stand there</string>
+    <string name="street_about">Blue roads have photos: strong blue ones all round, pale ones ordinary photos. Where there are none you walk through a model of the streets.</string>
+    <string name="street_plan">Plan: tap a blue road to go there</string>
     <string name="street_looking">Looking for a photo…</string>
     <string name="street_none">There are no street-level photos near this place.</string>
     <string name="street_failed">The photo did not load.</string>

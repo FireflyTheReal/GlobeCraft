@@ -92,11 +92,12 @@ class MainActivity : ComponentActivity(), ChromeHost {
         globe = Globe(handle)
         keepErrors()
         welcomeOnce()
-        restoreLayers()
         sensors = Sensors(this)
         mountains = MountainsMode(this, sensors)
         street = StreetMode(this, sensors)
         night = NightMode(this, sensors)
+        // What it sets back asks whether one of these is open.
+        restoreLayers()
         val view = GlobeView(this, handle)
         globeView = view
         root.addView(view)
@@ -365,7 +366,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         offlineTool(),
         Act(getString(R.string.my_places), Icons.MARK) { open(myPlaces()) },
         Act(getString(R.string.look_around), Icons.LOOK) { setLookAround(!lookAround) },
-        Act(getString(R.string.street_view), Icons.FIGURE) { street.begin(ui.lat, ui.lon) },
+        Act(getString(R.string.street_view), Icons.FIGURE) { chooseStreet() },
         Act(getString(R.string.mountains), Icons.MOUNTAINS) { mountains.begin() },
         Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin() },
         Act(getString(R.string.other_worlds), Icons.WORLD) { openWorlds() },
@@ -470,6 +471,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
                 globe.call("stand_end")
                 wake()
             }
+            card.id == STREET_CARD -> showStreets(false)
             card.id.startsWith(PLACE_CARD) -> globe.call("world_place")
             ofSpace(card) -> globe.call("space_go")
             card.id.startsWith("ship:") -> globe.call("select_ship", "mmsi" to "")
@@ -485,15 +487,22 @@ class MainActivity : ComponentActivity(), ChromeHost {
         wake()
     }
 
-    /** A tap on open ground lets go of what is picked, unless it begins a double tap. */
-    private val letGoSoon = Runnable { if (globeView?.touching == false) letGo() }
+    /** What a tap on open ground does, unless it begins a double tap. */
+    private var tapped: () -> Unit = {}
+    private val tappedOnce = Runnable { if (globeView?.touching == false) tapped() }
+
+    internal fun unlessTappedAgain(then: () -> Unit) {
+        tapped = then
+        main.removeCallbacks(tappedOnce)
+        main.postDelayed(tappedOnce, LET_GO_MS)
+    }
 
     internal fun letGoUnlessTappedAgain() {
         // A place stood on is left by its button.
-        if (ui.card != null && ui.card?.id != STAND_CARD) main.postDelayed(letGoSoon, LET_GO_MS)
+        if (ui.card != null && ui.card?.id != STAND_CARD) unlessTappedAgain(::letGo)
     }
 
-    internal fun keepPicked() = main.removeCallbacks(letGoSoon)
+    internal fun keepPicked() = main.removeCallbacks(tappedOnce)
 
     override fun markProfile(share: Float) {
         ui.profileAt = share

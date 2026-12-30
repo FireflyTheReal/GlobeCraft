@@ -388,6 +388,9 @@
         <item>Helena (satélite)</item>
     </string-array>
     <string name="street_view">Vista da rua</string>
+    <string name="street_choose">Toque em uma rua azul para ficar lá</string>
+    <string name="street_about">Ruas azuis têm fotos: azul forte, 360°; claro, comuns. Onde não há, você caminha por um modelo das ruas.</string>
+    <string name="street_plan">Mapa: toque em uma rua azul para ir até lá</string>
     <string name="street_looking">Procurando uma foto…</string>
     <string name="street_none">Não há fotos de rua perto deste lugar.</string>
     <string name="street_failed">Não foi possível carregar a foto.</string>

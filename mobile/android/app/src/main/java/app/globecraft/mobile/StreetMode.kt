@@ -99,6 +99,12 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
             revision = answer.optInt("revision")
             show(state, told, answer.optBoolean("steps"))
         }
+        // What came after the photo: the ways on, and the plan.
+        val ways = answer.optInt("ways")
+        if (ways != state.ways) { state.ways = ways; state.revision++ }
+        state.street = answer.words("street")
+        val drawn = answer.optInt("plan")
+        if (drawn != state.planned) { state.planned = drawn; state.plan = GlobeNative.streetPlan(app.globe.handle) }
         val trouble = answer.words("trouble")
         // Nobody took a photo there: the model of the streets is what there is.
         if (trouble == "none" && state.photo == null) {
@@ -125,6 +131,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         if (first == null) first = photo.page
         val (was, from) = (state.picture to state.look)
         state.leaving = if (was != null && before != null && before.round == photo.round) was to before.round else null
+        state.left = state.centre to state.zoom
         state.steps = steps
         state.gone = 0f
         // A photo that is not all round looks where its camera did.
@@ -134,12 +141,11 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
             before?.heading != null && photo.heading != null -> from.copy(yaw = (yaw + before.heading - photo.heading).mod(360.0))
             else -> from.copy(yaw = 0.0)
         }
-        state.zoom = 1.0
-        state.centre = Offset(0.5f, 0.5f)
         state.pieces.clear()
         state.days = state.days?.takeIf { days -> photo.day in days }
         state.photo = photo
         state.picture = StreetPicture(picture)
+        state.fill()
         state.revision++
     }
 
@@ -180,6 +186,8 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         )
         felt(went)
     }
+
+    override fun goOnPlan(east: Float, south: Float) = felt(app.globe.call("street_go", "east" to east, "south" to south))
 
     override fun stepStreet(forward: Boolean) = felt(app.globe.call("street_step", "forward" to forward))
 

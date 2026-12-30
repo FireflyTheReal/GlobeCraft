@@ -86,6 +86,12 @@ object GlobeNative {
      * corners stand on the screen, then the corners' places in the picture (0 to 1).
      */
     external fun streetMesh(handle: Long, piece: Int, yaw: Double, pitch: Double, field: Double, width: Float, height: Float, gone: Double): FloatArray?
+    /**
+     * The plan of the streets around the photo: for each line what it is (0 a house, 1 a
+     * road, 2 one with photos, 3 with all-round ones), its width in metres, how many points
+     * it has, and those, metres east and south of the photo.
+     */
+    external fun streetPlan(handle: Long): FloatArray?
     /** The arrows on the street, six corners each. */
     external fun streetArrows(handle: Long, yaw: Double, pitch: Double, field: Double, width: Float, height: Float): FloatArray?
     /** The wind's strokes moved one step, in dp: x0, y0, x1, y1, red, green, blue, alpha. */

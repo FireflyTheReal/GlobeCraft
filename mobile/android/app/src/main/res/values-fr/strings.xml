@@ -388,6 +388,9 @@
         <item>Hélène (lune)</item>
     </string-array>
     <string name="street_view">Vue de la rue</string>
+    <string name="street_choose">Touchez une rue bleue pour y être</string>
+    <string name="street_about">Les rues bleues ont des photos : bleu vif à 360°, pâle ordinaires. Là où il n’y en a pas, vous marchez dans un modèle des rues.</string>
+    <string name="street_plan">Plan : touchez une rue bleue pour y aller</string>
     <string name="street_looking">Recherche d’une photo…</string>
     <string name="street_none">Il n’y a pas de photos de rue près de ce lieu.</string>
     <string name="street_failed">La photo n’a pas pu être chargée.</string>

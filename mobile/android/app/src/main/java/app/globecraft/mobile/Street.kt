@@ -118,6 +118,15 @@ class StreetState {
     /** The way between the two is shown, not only one fading into the other. */
     var steps = false
     var gone by mutableFloatStateOf(1f)
+    /** Where in it one looked, and how large it was, when it was not all round. */
+    var left = Offset(0.5f, 0.5f) to 1.0
+    /** How many ways there are on from here. */
+    var ways = 0
+    /** The street one stands on. */
+    var street by mutableStateOf<String?>(null)
+    /** The plan of the streets around (`GlobeNative.streetPlan`), and which one it is. */
+    var plan by mutableStateOf<FloatArray?>(null)
+    var planned = 0
     /** A photo that is not all round: how large, and the point of it in the middle (0 to 1). */
     var zoom by mutableDoubleStateOf(1.0)
     var centre by mutableStateOf(Offset(0.5f, 0.5f))
@@ -147,6 +156,16 @@ class StreetState {
         else { zoom = (zoom * by).coerceIn(1.0, MOST_FLAT_ZOOM); within() }
     }
 
+    /** A photo that is not all round begins large: whole, it would be a strip across an upright screen. */
+    fun fill() {
+        zoom = 1.0
+        centre = Offset(0.5f, 0.5f)
+        if (photo?.round != false) return
+        val (across, down) = fitted() ?: return
+        zoom = maxOf(wide / across, high / down).toDouble().coerceIn(1.0, MOST_FILL)
+        within()
+    }
+
     /** How large the flat photo is drawn, px. */
     fun fitted(): Pair<Float, Float>? = picture?.let { fitted(it.bitmap, zoom.toFloat()) }
 
@@ -169,6 +188,8 @@ interface StreetHost {
     fun mesh(piece: Int, look: StreetLook, gone: Float): FloatArray?
     fun arrows(look: StreetLook): FloatArray?
     fun tapStreet(x: Float, y: Float)
+    /** To a road with photos on the plan, metres east and south of the photo. */
+    fun goOnPlan(east: Float, south: Float)
     fun stepStreet(forward: Boolean)
     fun followPhone(on: Boolean)
     fun askDays()
@@ -185,6 +206,8 @@ private const val LEAST_FIELD = 25.0
 private const val MOST_FIELD = 100.0
 private const val MOST_PITCH = 89.0
 private const val MOST_FLAT_ZOOM = 8.0
+/** Larger than this a photo does not begin: too little of it would show, and too coarse. */
+private const val MOST_FILL = 2.2
 /** Going from one photo to the next takes this long; one fades into the other faster. */
 private const val WALK_MS = 700
 private const val FADE_MS = 350
@@ -224,7 +247,10 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
     // Bright skies run under the button and the note.
     Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.55f), Color.Transparent))))
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        state.note?.let { Words(it, 20.sp, weight = FontWeight.SemiBold, lines = 3, shadow = OnMap, modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 12.dp, end = 76.dp)) }
+        Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp, end = 76.dp)) {
+            (state.note ?: state.street)?.let { Words(it, 22.sp, weight = FontWeight.SemiBold, lines = 3, shadow = OnMap, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) }
+            state.plan?.takeIf { it.isNotEmpty() }?.let { StreetPlan(it, state, host) }
+        }
         val photo = state.photo
         Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
             if (photo?.round == true && photo.heading != null) {
@@ -302,7 +328,7 @@ private fun DrawScope.drawStreet(state: StreetState, host: StreetHost) {
             leaving?.let { canvas.draw(it.first, host.mesh(LEAVING_PICTURE, look, gone), shows = true) }
         } else {
             drawFlat(canvas, state, picture.bitmap, state.centre, state.zoom.toFloat(), 1f)
-            leaving?.let { drawFlat(canvas, state, it.first.bitmap, Offset(0.5f, 0.5f), 1f, 1 - gone) }
+            leaving?.let { drawFlat(canvas, state, it.first.bitmap, state.left.first, state.left.second.toFloat(), 1 - gone) }
         }
     }
     // On the way they would lie somewhere between.
