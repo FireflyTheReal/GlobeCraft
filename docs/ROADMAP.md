@@ -71,7 +71,9 @@ Added later the same day, on computer and phone:
   take the place of the dots; dots stay for photos off the roads. A click on a road opens the photo there.
 - **A plan in the photo's corner** (`street_plan.rs`): roads, houses and which way one looks; a click
   on it goes there. The street's name stands over the photo.
-- On the phone, Street view first shows the roads; a touch on one opens the photo.
+- On the phone, Street view first shows the roads; a touch on one opens the photo, or the figure is
+  dragged there from its quick button (first set: sun, relief, peaks, stars, street view).
+- **Night lights near the ground** light the streets; towns were painted white after dusk.
 
 Ideas to go on with, the most useful first:
 
