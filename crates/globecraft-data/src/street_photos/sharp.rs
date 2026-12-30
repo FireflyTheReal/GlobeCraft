@@ -22,6 +22,8 @@ pub enum Sharp {
     Pieces { address: String, grid: Grid },
     /// As one picture.
     Whole { address: String },
+    /// As a file on this computer.
+    File { path: std::path::PathBuf },
 }
 
 /// More pieces than this either way is no photo (16 × 8 are the most seen).
@@ -94,7 +96,7 @@ impl SharpPhoto {
     pub fn new(sharp: Sharp) -> Self {
         let grid = match &sharp {
             Sharp::Pieces { grid, .. } => Some(*grid),
-            Sharp::Whole { .. } => None,
+            Sharp::Whole { .. } | Sharp::File { .. } => None,
         };
         Self {
             sharp,
@@ -107,7 +109,7 @@ impl SharpPhoto {
 
     /// Whether the photo comes as one large download.
     pub fn whole(&self) -> bool {
-        matches!(self.sharp, Sharp::Whole { .. })
+        !matches!(self.sharp, Sharp::Pieces { .. })
     }
 
     /// The pieces' grid; `None` until a whole photo has arrived.
@@ -121,9 +123,9 @@ impl SharpPhoto {
         runtime: &crate::runtime::ServiceRuntime,
         repaint: impl Fn() + Send + 'static,
     ) {
-        let Sharp::Whole { address } = &self.sharp else {
+        if !self.whole() {
             return;
-        };
+        }
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -132,9 +134,9 @@ impl SharpPhoto {
             return;
         }
         drop(state);
-        let (address, slot) = (address.clone(), Arc::clone(&self.state));
+        let (sharp, slot) = (self.sharp.clone(), Arc::clone(&self.state));
         runtime.spawn(async move {
-            match whole(&address).await {
+            match whole(sharp).await {
                 Ok((grid, cut)) => {
                     if let Ok(mut state) = slot.lock() {
                         state.grid = Some(grid);
@@ -166,7 +168,7 @@ impl SharpPhoto {
                 continue;
             }
             match &self.sharp {
-                Sharp::Whole { .. } => {
+                Sharp::Whole { .. } | Sharp::File { .. } => {
                     if let Some(picture) = state.cut.get(&piece).cloned() {
                         state.tries.insert(piece, MAX_TRIES);
                         state.arrived.push((piece, picture));
@@ -254,15 +256,58 @@ async fn one(address: &str) -> Result<Picture, crate::Error> {
     .await
 }
 
-async fn whole(address: &str) -> Result<(Grid, BTreeMap<Piece, Picture>), crate::Error> {
-    let client = crate::http::client(crate::http::Policy::StreetPhotos)?;
-    let bytes = crate::http::body(client.get(address), MAX_WHOLE_BYTES).await?;
+async fn whole(sharp: Sharp) -> Result<(Grid, BTreeMap<Piece, Picture>), crate::Error> {
+    let bytes = match sharp {
+        Sharp::Whole { address } => {
+            let client = crate::http::client(crate::http::Policy::StreetPhotos)?;
+            crate::http::body(client.get(address), MAX_WHOLE_BYTES).await?
+        }
+        Sharp::File { path } => tokio::task::spawn_blocking(move || std::fs::read(path)).await??,
+        Sharp::Pieces { .. } => return Err(crate::Error::msg("this photo comes in pieces")),
+    };
     crate::cpu::run(crate::cpu::Service::Files, move || {
         let image = crate::bounded::image(&bytes, crate::bounded::ImageLimit::WORLD)?;
         drop(bytes);
         Ok(cut(super::within(image, MAX_WHOLE_SIDE).to_rgba8()))
     })
     .await
+}
+
+/// The pieces of a photo that `wanted` picks from its grid, for a picture to save: all at
+/// once, and without those that do not come.
+pub async fn gather(
+    sharp: Sharp,
+    wanted: impl FnOnce(Grid) -> Vec<Piece>,
+) -> Result<(Grid, Vec<(Piece, Picture)>), crate::Error> {
+    use futures_util::StreamExt;
+    let Sharp::Pieces { address, grid } = sharp else {
+        let (grid, mut cut) = whole(sharp).await?;
+        let pieces = wanted(grid).into_iter();
+        return Ok((
+            grid,
+            pieces
+                .filter_map(|piece| Some((piece, cut.remove(&piece)?)))
+                .collect(),
+        ));
+    };
+    let pieces = wanted(grid).into_iter().map(|piece| {
+        let address = address
+            .replace("{TileCol}", &piece.0.to_string())
+            .replace("{TileRow}", &piece.1.to_string());
+        async move {
+            let picture = match one(&address).await {
+                Ok(picture) => picture,
+                Err(_) => one(&address).await.ok()?,
+            };
+            Some((piece, picture))
+        }
+    });
+    let pieces = futures_util::stream::iter(pieces)
+        .buffer_unordered(MAX_REQUESTS)
+        .filter_map(std::future::ready)
+        .collect()
+        .await;
+    Ok((grid, pieces))
 }
 
 /// `image` in pieces of about [`CUT_SIDE`], each an equal share to the pixel.

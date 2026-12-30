@@ -5,6 +5,7 @@ use crate::overlays::{Ground, TerrainVisibility};
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::camera::Basis;
 use globecraft_data::street_photos::coverage::{CoverageLine, Network};
+use globecraft_data::street_photos::filter::PhotoFilter;
 use globecraft_data::street_photos::{Photo, PhotoSnapshot};
 use rayon::prelude::*;
 use std::time::Instant;
@@ -56,6 +57,8 @@ pub struct Scene<'a> {
     pub houses: Option<&'a HouseView<'a>>,
     /// The roads drawn as having photos.
     pub network: Option<&'a Network>,
+    /// Which photos are wanted.
+    pub filter: PhotoFilter,
 }
 
 impl Scene<'_> {
@@ -93,7 +96,11 @@ pub fn markers(
                 continue;
             }
             for photo in &tile.photos {
-                if !placed.insert((photo.source, photo.id.clone())) {
+                let is_picked = picked
+                    .is_some_and(|picked| picked.source == photo.source && picked.id == photo.id);
+                if !(is_picked || scene.filter.takes(photo))
+                    || !placed.insert((photo.source, photo.id.clone()))
+                {
                     continue;
                 }
                 let surface = basis.surface_position(photo.lat, photo.lon);
@@ -110,8 +117,6 @@ pub fn markers(
                 let Some(at) = scene.on_screen(foot).filter(|at| reach.contains(*at)) else {
                     continue;
                 };
-                let is_picked = picked
-                    .is_some_and(|picked| picked.source == photo.source && picked.id == photo.id);
                 let cell = (
                     (at.x / CELL_POINTS).floor() as i32,
                     (at.y / CELL_POINTS).floor() as i32,
@@ -337,6 +342,7 @@ mod tests {
             visibility,
             houses: None,
             network: None,
+            filter: PhotoFilter::default(),
         }
     }
 
@@ -463,6 +469,8 @@ mod tests {
         let line = |points: &[(f64, f64)], panorama| CoverageLine {
             points: points.to_vec(),
             panorama,
+            newest_ms: None,
+            newest_round_ms: None,
         };
         let drawn = [line(&[(47.999, 11.0), (48.0, 11.0), (48.0, 12.0)], true)];
         let shown = roads(&scene(&basis, None, None), &drawn);

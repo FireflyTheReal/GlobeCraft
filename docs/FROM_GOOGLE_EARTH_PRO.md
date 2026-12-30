@@ -44,6 +44,6 @@ Not read yet: 3D models, photos standing in the landscape and pictures fixed to 
   where countries publish them) and terrain down to 1 m where there are surveys.
 - **Street photos.** They come from Panoramax and, with a free key, Mapillary. Large parts of France,
   Belgium and the Netherlands are covered well, many other places little. A photo has a button that
-  opens Google's Street View of the same spot in the browser.
+  opens Google's Street View of the same spot in the browser. Your own photos can be added too.
 - **Older pictures** go back to 2014, not to the 1930s.
 - **Not there yet:** the flight simulator and addresses from a table (0.10), directions (0.12).

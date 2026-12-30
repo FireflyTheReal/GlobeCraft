@@ -6,8 +6,14 @@ use emath::{Pos2, Rect};
 use glam::DVec3;
 use globecraft_data::street_photos::{Grid, Piece};
 
+pub mod around;
+pub mod eyes;
 pub mod ground;
+pub mod measure;
+pub mod names;
 pub mod step;
+pub mod still;
+pub mod tone;
 
 /// The narrowest and widest views (degrees, from top to bottom of the view).
 pub const MIN_FIELD_DEG: f64 = 25.0;
@@ -86,6 +92,15 @@ impl Look {
                 rect.center().y - (toward.dot(up) * scale) as f32,
             )
         })
+    }
+
+    /// Where what lies `yaw_deg` right of the picture's middle and `pitch_deg` over the
+    /// horizon shows in `rect`; `None` behind the camera or far aside.
+    pub fn spot(self, rect: Rect, yaw_deg: f64, pitch_deg: f64) -> Option<Pos2> {
+        self.project(
+            rect,
+            direction(yaw_deg / 360.0 + 0.5, 0.5 - pitch_deg / 180.0),
+        )
     }
 
     /// The direction under `at`: degrees right of the picture's middle, and up from the

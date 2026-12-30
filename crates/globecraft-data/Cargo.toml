@@ -27,6 +27,7 @@ reqwest.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
 grib.workspace = true
+kamadak-exif.workspace = true
 image.workspace = true
 tiff.workspace = true
 hdf5-reader.workspace = true

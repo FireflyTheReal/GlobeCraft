@@ -1304,10 +1304,13 @@ impl App {
                     ("copy", "globe-copy-coordinates-action", "copy", at.clone()),
                     ("identify", "globe-whats-here-action", "ui.here", at.clone()),
                     ("camera", "street-view-here", "photo.near", at.clone()),
+                    ("eye", "cmd-photo-look-at", "photo.lookAt", at.clone()),
                     ("walk", "walk-here", "camera.walk", at),
                     ("stars", "night-from-here", "world.sky", up),
                 ] {
-                    if matches!(id, "photo.near" | "camera.walk") && !self.explorer.on_earth() {
+                    if matches!(id, "photo.near" | "photo.lookAt" | "camera.walk")
+                        && !self.explorer.on_earth()
+                    {
                         continue;
                     }
                     if super::ui::icons::button(ui, icon, lg.text(key)).clicked() {

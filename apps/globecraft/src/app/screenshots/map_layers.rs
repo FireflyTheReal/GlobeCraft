@@ -424,6 +424,196 @@ fn street_view_live() {
     save(&mut h, &dir, "62-street-view-oldest");
 }
 
+/// What street view can do with a photo (`69-tools-<n>`) near `PROBE_AT` (`lat,lon`), of
+/// `PROBE_LOOK` (`lat,lon`): names, two days, measuring, driving along, saving, and the
+/// window of one's own photos.
+#[test]
+#[ignore = "manual: loads street-level photos, names and buildings from the network"]
+fn street_tools_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let place = |name: &str, usual: &str| {
+        let at = std::env::var(name).unwrap_or_else(|_| usual.into());
+        let (lat, lon) = at.split_once(',').expect("lat,lon");
+        let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+        (lat, lon)
+    };
+    let (lat, lon) = place("PROBE_AT", "48.5815,7.7493");
+    let (look_lat, look_lon) = place("PROBE_LOOK", "48.58180,7.75087");
+    let wait = |h: &mut Harness<'_, App>, seconds: f32| {
+        for _ in 0..(seconds * 10.0) as usize {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            h.step();
+        }
+    };
+    let mut h = harness(ThemePreference::Dark);
+    let near = json!({"lat": lat, "lon": lon});
+    println!("{:?}", h.state_mut().run("photo.near", near));
+    h.state_mut().windows.key = None;
+    wait(&mut h, 25.0);
+    save(&mut h, &dir, "69-tools-1-names");
+    for id in ["photo.evenLight", "photo.names"] {
+        println!("{:?}", h.state_mut().run(id, json!({"on": false})));
+    }
+    wait(&mut h, 1.0);
+    save(&mut h, &dir, "69-tools-2-as-it-came");
+    for id in ["photo.evenLight", "photo.names"] {
+        println!("{:?}", h.state_mut().run(id, json!({"on": true})));
+    }
+    println!("{:?}", h.state_mut().run("photo.copyLink", Value::Null));
+    println!("{:?}", h.state_mut().run("photo.keep", Value::Null));
+    let _ = h.state_mut().run("photo.date", json!({}));
+    wait(&mut h, 8.0);
+    let days = h.state_mut().run("photo.date", json!({})).expect("days");
+    println!("{days}");
+    let oldest = days["dates"].as_array().and_then(|days| days.last());
+    let oldest = oldest.expect("a day").clone();
+    println!(
+        "{:?}",
+        h.state_mut().run("photo.compare", json!({"date": oldest}))
+    );
+    wait(&mut h, 10.0);
+    save(&mut h, &dir, "69-tools-3-two-days");
+    println!("{:?}", h.state_mut().run("photo.compare", json!({})));
+    println!(
+        "{:?}",
+        h.state_mut().run("photo.measure", json!({"on": true}))
+    );
+    wait(&mut h, 1.0);
+    let size = h.ctx.content_rect().size();
+    for at in [(0.5, 0.74), (0.62, 0.70)] {
+        let at = egui::pos2(size.x * at.0, size.y * at.1);
+        h.hover_at(at);
+        wait(&mut h, 0.3);
+        h.drag_at(at);
+        h.step();
+        h.drop_at(at);
+        wait(&mut h, 0.5);
+    }
+    save(&mut h, &dir, "69-tools-4-measure");
+    println!(
+        "{:?}",
+        h.state_mut().run("photo.measure", json!({"on": false}))
+    );
+    let look = json!({"lat": look_lat, "lon": look_lon, "name": "Here"});
+    println!("{:?}", h.state_mut().run("photo.lookAt", look));
+    wait(&mut h, 20.0);
+    save(&mut h, &dir, "69-tools-5-look-at");
+    h.state_mut()
+        .save_shown_photo(dir.join("69-saved.jpg"), false);
+    h.state_mut()
+        .save_shown_photo(dir.join("69-saved.jpg"), false);
+    wait(&mut h, 12.0);
+    println!("{}", h.state().status);
+    println!(
+        "{:?}",
+        h.state_mut()
+            .run("photo.drive", json!({"speed": 3, "on": true}))
+    );
+    for n in 0..6 {
+        wait(&mut h, 4.0);
+        println!("{n}: {:?} {}", h.state().photo_place(), h.state().status);
+    }
+    save(&mut h, &dir, "69-tools-6-driven");
+    println!(
+        "{:?}",
+        h.state_mut().run("photo.large", json!({"on": false}))
+    );
+    println!(
+        "{:?}",
+        h.state_mut().run(
+            "photo.filter",
+            json!({"round_only": true, "since_year": 2024})
+        )
+    );
+    println!("{:?}", h.state_mut().run("photo.own", json!({"on": true})));
+    wait(&mut h, 8.0);
+    save(&mut h, &dir, "69-tools-7-own");
+}
+
+/// One's own 360° photo beside the others, a drive along a ruler line, and a link to a
+/// photo opened again (`70-own-<n>`), from `PROBE_AT` to `PROBE_TO` (`lat,lon`).
+#[test]
+#[ignore = "manual: loads street-level photos and buildings from the network"]
+fn street_own_live() {
+    let dir = std::path::PathBuf::from(
+        std::env::var("GLOBECRAFT_SHOTS").unwrap_or_else(|_| "target/screenshots".into()),
+    );
+    std::fs::create_dir_all(&dir).expect("screenshot folder");
+    let at = std::env::var("PROBE_AT").unwrap_or_else(|_| "48.5815,7.7493".into());
+    let (lat, lon) = at.split_once(',').expect("lat,lon");
+    let (lat, lon): (f64, f64) = (lat.parse().expect("lat"), lon.parse().expect("lon"));
+    let wait = |h: &mut Harness<'_, App>, seconds: f32| {
+        for _ in 0..(seconds * 10.0) as usize {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            h.step();
+        }
+    };
+    // A picture all round: the ground, the sky, and a stripe every 30°.
+    let file = std::env::temp_dir().join("GlobeCraft own photo.png");
+    image::RgbImage::from_fn(2_400, 1_200, |x, y| {
+        let stripe = x % 200 < 8;
+        match (stripe, y < 600) {
+            (true, _) => image::Rgb([240, 240, 240]),
+            (_, true) => image::Rgb([90, 150, (x / 10) as u8]),
+            (_, false) => image::Rgb([90, (60 + x / 20) as u8, 60]),
+        }
+    })
+    .save(&file)
+    .expect("a picture");
+    let mut h = harness(ThemePreference::Dark);
+    h.state_mut().cam.lat = lat;
+    h.state_mut().cam.lon = lon;
+    h.state_mut().cam.alt = 0.4 / 6371.0;
+    let added = json!({"path": file.to_string_lossy()});
+    println!("{:?}", h.state_mut().run("photo.addOwn", added));
+    wait(&mut h, 15.0);
+    h.state_mut().windows.key = None;
+    save(&mut h, &dir, "70-own-1-listed");
+    let own = globecraft_data::street_photos::own::list();
+    let own = own.first().expect("the photo").clone();
+    let turned = json!({"id": own.id, "lat": lat, "lon": lon, "heading_deg": 90.0});
+    println!("{:?}", h.state_mut().run("photo.placeOwn", turned));
+    println!("{:?}", h.state_mut().run("photo.own", json!({"on": false})));
+    let near = json!({"lat": lat, "lon": lon});
+    println!("{:?}", h.state_mut().run("photo.near", near));
+    wait(&mut h, 10.0);
+    save(&mut h, &dir, "70-own-2-shown");
+    let link = h.state_mut().run("photo.copyLink", Value::Null);
+    println!("a file here has no link: {link:?}");
+    let removed = json!({"id": own.id});
+    println!("{:?}", h.state_mut().run("photo.removeOwn", removed));
+    assert!(file.exists(), "the file stays");
+    println!("{:?}", h.state().photo_place());
+    // Along a line, wherever one is.
+    let to = std::env::var("PROBE_TO").unwrap_or_else(|_| "48.58077,7.75019".into());
+    let (to_lat, to_lon) = to.split_once(',').expect("lat,lon");
+    let to = (to_lat.parse().expect("lat"), to_lon.parse().expect("lon"));
+    for point in [(lat, lon), to] {
+        h.state_mut().measure.paths.add_point(point, false);
+    }
+    let drive = h.state_mut().run("photo.drive", json!({"line": true}));
+    println!("{drive:?}");
+    for n in 0..8 {
+        wait(&mut h, 5.0);
+        println!("{n}: {:?} {}", h.state().photo_place(), h.state().status);
+    }
+    save(&mut h, &dir, "70-own-3-line");
+    let link = h.state().view_link().to_link();
+    println!("{link}");
+    println!(
+        "{:?}",
+        h.state_mut().run("photo.large", json!({"on": false}))
+    );
+    let opened = h.state_mut().run("view.openLink", json!({"link": link}));
+    println!("{opened:?}");
+    wait(&mut h, 10.0);
+    println!("{:?}", h.state().photo_place());
+    save(&mut h, &dir, "70-own-4-link");
+}
+
 /// Walking among the houses (`67-walk-<n>`) at `PROBE_AT` (`lat,lon`), looking towards
 /// `PROBE_HEADING`: level, on ahead, a little down and up.
 #[test]

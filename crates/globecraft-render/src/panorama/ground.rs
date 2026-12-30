@@ -5,7 +5,7 @@ use emath::{Pos2, Rect};
 use glam::DVec3;
 
 /// A camera's height over the street, on a car or in a hand (metres).
-pub(super) const CAMERA_HEIGHT_M: f64 = 2.2;
+pub const CAMERA_HEIGHT_M: f64 = 2.2;
 /// Arrows lie on the ground this far away (metres), and are drawn this large.
 const ARROW_AT_M: f64 = 4.6;
 const ARROW_HALF_WIDTH_M: f64 = 0.62;

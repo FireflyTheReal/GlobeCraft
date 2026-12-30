@@ -75,20 +75,29 @@ Added later the same day, on computer and phone:
   dragged there from its quick button (first set: sun, relief, peaks, stars, street view).
 - **Night lights near the ground** light the streets; towns were painted white after dusk.
 
-Ideas to go on with, the most useful first:
+Ten more on 2026-12-30 (Julien: "Do 1-10 before 0.9"). What both apps share is in
+`crates/globecraft-data/src/street_photos/` and `crates/globecraft-render/src/panorama/`; the
+computer's side is in `apps/globecraft/src/app/street_photos/`:
 
-| Idea | Size |
-| --- | --- |
-| Names of streets on the ground and of shops and sights in the photo, from OpenStreetMap | M |
-| Look at a place: from a house or a sight picked on the map, the nearest photo turned towards it | S |
-| Drive along by itself: a play button, from photo to photo along the street or a planned route | M |
-| Then and now: two days of a spot side by side, or with a slider | M |
-| Only 360° photos, or only those since a year | S |
-| A photo shared as a link with its direction, kept as a place, or saved with its credit | S |
-| Night and backlight: brighter shadows, and one brightness from photo to photo | S |
-| Measuring in a photo: heights and widths by the 3D buildings and the ground | L |
-| Virtual reality, and a cardboard viewer for the phone | L |
-| One's own 360° photos on the map, and sending them to Panoramax | M |
+- **Names in the photo** (`names.rs`, `photo.names`): streets on the ground, shops and sights where
+  their fronts are; one behind a house (`around.rs`: the 3D buildings) is left out. Streets for
+  walkers only have no name yet: GlobeCraft's road tiles leave them out (`map-data.yml`).
+- **Look at a place** (`near.rs`, `photo.lookAt`): "View at Street Level" on the globe's menu finds
+  the best photo within 400 m, turned towards the place.
+- **Driving along** (`drive.rs`, `photo.drive`): from photo to photo along the street, or along the
+  ruler's line, at three speeds. It ends where there are no more photos.
+- **Then and now** (`photo.compare`): another day of the spot under a line to drag.
+- **Which photos** (`filter.rs`, `photo.filter`): only 360° ones, only those since a year.
+- **Keeping one** (`photo.copyLink`, `photo.keep`, `photo.save`): a link that looks the same way, a
+  place on the map, a picture with its author and licence written under it.
+- **Even brightness** (`tone.rs`, `photo.evenLight`): shadows raised, and the same from photo to photo.
+- **Measuring** (`measure.rs`, `photo.measure`): lengths on the ground and up a front, always with
+  how far off they can be; the camera's height (2.2 m) is a guess.
+- **One's own photos** (`own.rs`, `upload.rs`, `photo.own`): from files, placed by their GPS or by
+  hand. They stay on the computer unless they are sent to Panoramax with an account of one's own.
+  Sending follows Panoramax's documented interface and was tested on made-up answers only.
+- **Two eyes** (`eyes.rs`): the phone in a cardboard viewer. Headsets on a computer would need the
+  OpenXR library, which is not decided.
 
 On the phone (`mobile/phase0`, build 55): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
 
@@ -114,6 +123,8 @@ and the Netherlands.
   10,000 searches a minute. A key in a program can be read out; Mapillary can then block it and
   the next release carries a new one. Not allowed: use for live navigation (§ 5.1), so its photos
   stay out of 0.12's directions. Picture addresses expire: keep the photo's number, not the address.
+- Sending photos: Panoramax's instance of OpenStreetMap France takes those of any country, publishes
+  them under CC BY-SA 4.0 and blurs faces and number plates first; IGN's takes France only.
 - Google: its [terms](https://cloud.google.com/maps-platform/terms) (3.2.3 e) forbid Street View on
   one screen with another map. [Links](https://developers.google.com/maps/documentation/urls/get-started)
   need no key and no permission.
@@ -244,7 +255,7 @@ reality (360° photos would suit it best), a version for the browser.
 - Starlink trains are found from CelesTrak's list of the last 30 days; seen in the app once,
   not yet compared with a real pass.
 - Ryugu has no true shape: the terms of its model are not checked.
-- Mapillary's ◀ ▶ were never tried with a key.
+- Mapillary's ◀ ▶ were never tried with a key; nor was sending photos to Panoramax with a real account.
 - The weekly check of the webcam sources is refused by some of them (403 for GitHub's
   machines); the app is not affected.
 
