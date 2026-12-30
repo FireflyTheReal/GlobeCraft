@@ -2,7 +2,7 @@
 //! houses around them while the camera goes from one place to the other, so that what is
 //! near passes by and what is far stays (as MapillaryJS does with its reconstructed
 //! scenes; here the ground and the 3D buildings' heights are the scene).
-use super::around::{Around, FAR_M};
+use super::around::Around;
 use glam::DVec3;
 use globecraft_data::buildings::BuildingTile;
 use std::sync::Arc;
@@ -140,11 +140,7 @@ impl<'a> Moved<'a> {
     /// Where the photo's point in the direction `toward` is seen from there, a direction in
     /// the photo's frame, and how much of it still shows (0 to 1).
     pub(super) fn seen(self, toward: DVec3) -> (DVec3, f32) {
-        let level = toward.x.hypot(toward.z).max(1e-6);
-        let bearing = toward.x.atan2(toward.z).to_degrees() + self.facing_deg;
-        let metres = self.around.metres(bearing, toward.y / level);
-        // Straight up it would be infinitely far.
-        let place = toward * (metres / level).min(FAR_M);
+        let place = self.around.place(self.facing_deg, toward);
         let shows = self.going.map_or(1.0, |(gone, to_other)| {
             let aside = place - to_other;
             let bare = if place.y < 0.0 {
@@ -161,7 +157,7 @@ impl<'a> Moved<'a> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::around::HALF_STREET_M;
+    use super::super::around::{FAR_M, HALF_STREET_M};
     use super::super::ground::CAMERA_HEIGHT_M;
     use super::*;
     use globecraft_data::buildings::{Building, Heights};

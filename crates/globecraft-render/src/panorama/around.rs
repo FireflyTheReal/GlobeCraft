@@ -1,6 +1,7 @@
 //! What stands around the place a street-level photo was taken at: the ground, and the
 //! walls of the 3D buildings (without any known, those of a street as it may be).
 use super::ground::CAMERA_HEIGHT_M;
+use glam::DVec3;
 use globecraft_data::buildings::BuildingTile;
 use std::sync::Arc;
 
@@ -101,6 +102,17 @@ impl Around {
             .map_or(f64::INFINITY, |wall| wall.metres);
         ground.min(wall).min(FAR_M)
     }
+
+    /// Where the point of a photo in the direction `toward` stands, metres from the photo's
+    /// place, both in the frame of the photo, whose middle looks `facing_deg`.
+    pub fn place(&self, facing_deg: f64, toward: DVec3) -> DVec3 {
+        let level = toward.x.hypot(toward.z).max(1e-6);
+        let bearing = toward.x.atan2(toward.z).to_degrees() + facing_deg;
+        let metres = self.metres(bearing, toward.y / level);
+        // Straight up it would be infinitely far.
+        toward * (metres / level).min(FAR_M)
+    }
+
     /// The walls toward `bearing_deg`, the nearest first.
     pub fn toward(&self, bearing_deg: f64) -> &[Wall] {
         let direction = (bearing_deg.rem_euclid(360.0) / 360.0 * DIRECTIONS as f64).round();

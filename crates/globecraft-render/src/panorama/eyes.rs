@@ -16,6 +16,26 @@ const BENDS: (f64, f64) = (0.34, 0.55);
 /// A lens shows this far to every side (degrees).
 const HALF_FIELD_DEG: f64 = 60.0;
 
+/// An ordinary photo stands this far ahead (metres), drawn in so many cells to each side.
+const FLAT_AHEAD_M: f64 = 6.0;
+pub const FLAT_CELLS: usize = 24;
+
+/// Where the points of an ordinary photo stand (metres, in its own frame), row after row,
+/// [`FLAT_CELLS`] + 1 to each side, with their places in the picture (0 to 1).
+pub fn flat_grid(photo: Look, size: Vec2) -> impl Iterator<Item = (DVec3, [f32; 2])> {
+    let rect = Rect::from_min_size(Pos2::ZERO, size.max(Vec2::splat(1.0)));
+    (0..=FLAT_CELLS).flat_map(move |row| {
+        (0..=FLAT_CELLS).map(move |column| {
+            let place = [column, row].map(|at| at as f32 / FLAT_CELLS as f32);
+            let at = rect.lerp_inside(Vec2::from(place));
+            let (yaw, pitch) = photo.toward(rect, at);
+            let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
+            let ahead = DVec3::new(yaw.tan(), pitch.tan() / yaw.cos(), 1.0);
+            (ahead * FLAT_AHEAD_M, place)
+        })
+    })
+}
+
 /// Which eye.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Eye {
@@ -150,6 +170,37 @@ impl Seen<'_> {
         self.mesh(screen, eye, WHOLE)
     }
 
+    /// An ordinary photo of `size`, which looked as `photo` says (`ground::flat_look`): a
+    /// picture that stands on the street ahead, as large as what it shows was.
+    pub fn flat(
+        &self,
+        screen: Screen,
+        eye: Eye,
+        photo: Look,
+        size: Vec2,
+    ) -> (Vec<Corner>, Vec<u32>) {
+        let side = (FLAT_CELLS + 1) as u32;
+        let mut seen = Vec::with_capacity((side * side) as usize);
+        for (at, place) in flat_grid(photo, size) {
+            seen.push((self.point(screen, eye, at), place));
+        }
+        let mut triangles = Vec::new();
+        for row in 0..side - 1 {
+            for column in 0..side - 1 {
+                let at = row * side + column;
+                let cell = [at, at + 1, at + side + 1, at + side];
+                if cell.iter().all(|&corner| seen[corner as usize].0.is_some()) {
+                    let [a, b, c, d] = cell;
+                    triangles.extend([a, b, c, a, c, d]);
+                }
+            }
+        }
+        let corners = (seen.into_iter())
+            .map(|(at, place)| (at.unwrap_or(Pos2::ZERO), place, 1.0))
+            .collect();
+        (corners, triangles)
+    }
+
     /// Where `eye` is to see a point `at` metres from the photo's place, in its frame.
     pub fn point(&self, screen: Screen, eye: Eye, at: DVec3) -> Option<Pos2> {
         let (right, up, forward) = self.axes();
@@ -203,6 +254,35 @@ mod tests {
             let shown = r * (1.0 + r * r * (0.34 + 0.55 * r * r));
             assert!((shown - wanted).abs() < 1e-6 && r <= wanted);
         }
+    }
+
+    #[test]
+    fn an_ordinary_photo_stands_ahead_as_large_as_what_it_shows() {
+        let around = Around::new(&[], (48.0, 11.0), 0.0);
+        let seen = seen(&around);
+        let size = Vec2::new(1600.0, 1200.0);
+        let look = super::super::ground::flat_look(size, Some(60.0));
+        let grid: Vec<_> = flat_grid(look, size).collect();
+        // 60 degrees across, and its middle straight ahead.
+        let (left, right) = (grid[0].0, grid[FLAT_CELLS].0);
+        assert!((right.x / right.z).atan().to_degrees() - 30.0 < 0.1 && left.x < 0.0);
+        assert!(left.y > 0.0 && (left.y + grid[grid.len() - 1].0.y).abs() < 1e-3);
+        assert!(grid[grid.len() / 2].0.truncate().length() < 1e-3);
+        for eye in [Eye::Left, Eye::Right] {
+            let (corners, triangles) = seen.flat(SCREEN, eye, look, size);
+            assert_eq!(triangles.len(), FLAT_CELLS * FLAT_CELLS * 6);
+            let middle = corners[grid.len() / 2].0 - SCREEN.lens(eye);
+            assert!(middle.length() < 12.0, "{middle:?}");
+        }
+        // Behind one's back there is nothing of it.
+        let away = Seen {
+            look: Look {
+                yaw_deg: 180.0,
+                ..Look::default()
+            },
+            ..seen
+        };
+        assert!(away.flat(SCREEN, Eye::Left, look, size).1.is_empty());
     }
 
     #[test]
