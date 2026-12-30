@@ -21,10 +21,59 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     /** Where a photo was looked for. */
     private var asked = 0.0 to 0.0
     val open get() = state != null
+    /** Which photos are wanted, and how they show: kept for next time. */
+    var choice = StreetChoice()
+        private set
+    /** What is done with the picture being made. */
+    private var made: ((Bitmap, String) -> Unit)? = null
+    /** Which photo of another day is here. */
+    private var otherRevision = 0
+    /** One came to look at a place, or through a link, not to stand somewhere. */
+    private var wanted = false
+
+    /** As it was chosen last time. */
+    fun restore() {
+        val kept = app.prefs()
+        choose(StreetChoice(kept.getBoolean("photos_round", false), kept.getInt("photos_since", 0), kept.getBoolean("photo_names", true), kept.getBoolean("photo_even", true), kept.getInt("photo_speed", 2)))
+    }
+
+    fun choose(choice: StreetChoice) {
+        this.choice = choice
+        app.prefs().edit().putBoolean("photos_round", choice.round).putInt("photos_since", choice.since)
+            .putBoolean("photo_names", choice.names).putBoolean("photo_even", choice.even).putInt("photo_speed", choice.speed).apply()
+        app.globe.call("street_filter", "round" to choice.round, "since" to choice.since)
+        app.globe.call("street_dress", "names" to choice.names, "even" to choice.even)
+        app.globe.call("street_speed", "speed" to choice.speed)
+        state?.let { it.revision++ }
+        app.wake()
+    }
 
     /** Opens at the photo nearest to a place, or at the one the map shows there ([id]). */
     fun begin(lat: Double, lon: Double, id: String? = null) {
-        if (open || app.globe.call("street", "lat" to lat, "lon" to lon, "id" to id)?.let { JSONObject(it).optBoolean("ok") } != true) return
+        if (!open) enter(lat, lon, false, app.globe.call("street", "lat" to lat, "lon" to lon, "id" to id))
+    }
+
+    /** Opens at the best photo of a house or a sight, turned towards it. */
+    fun lookAt(lat: Double, lon: Double, name: String) {
+        if (!open) enter(lat, lon, true, app.globe.call("street_look_at", "lat" to lat, "lon" to lon, "name" to name))
+    }
+
+    /** Opens at the photo a GlobeCraft link names, if it names one. */
+    fun beginLink(link: String) {
+        if (open) endStreet()
+        enter(app.ui.lat, app.ui.lon, true, app.globe.call("street_link_open", "text" to link))
+    }
+
+    /** Drives along the line measured on the map. */
+    fun driveLine() {
+        if (!open) enter(app.ui.lat, app.ui.lon, true, app.globe.call("street_drive_line"))
+    }
+
+    private fun enter(lat: Double, lon: Double, wanted: Boolean, answer: String?) {
+        if (answer?.let { JSONObject(it).optBoolean("ok") } != true) return
+        this.wanted = wanted
+        otherRevision = 0
+        made = null
         state = StreetState().also { it.note = app.getString(R.string.street_looking) }
         revision = 0
         first = null
@@ -37,6 +86,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
 
     override fun endStreet() {
         val state = state ?: return
+        if (state.viewer) viewer(false)
         followPhone(false)
         halt()
         this.state = null
@@ -66,6 +116,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         if (!state.following) return
         sensors.closer = 1f
         val middle = state.photo?.heading ?: return
+        state.roll = held.roll
         state.look = state.look.copy(yaw = (held.heading - middle).mod(360f).toDouble(), pitch = (held.pitch - 90).coerceIn(-89f, 89f).toDouble())
     }
 
@@ -95,10 +146,19 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
     private fun read(state: StreetState, answer: JSONObject) {
         state.busy = answer.optBoolean("busy")
         val told = answer.optJSONObject("photo")
+        val aim = answer.optJSONObject("aim")
+        val toward = answer.optJSONObject("drive")?.optDouble("toward")?.toFloat()
+        state.driving = toward != null
         if (told != null && answer.optInt("revision") != revision) {
             revision = answer.optInt("revision")
             show(state, told, answer.optBoolean("steps"))
+            if (aim != null) aim(state, aim) else if (toward != null) turn(state, toward)
+            if (toward != null) state.driven = toward
         }
+        val surroundings = answer.optInt("names")
+        if (surroundings != state.surroundings) { state.surroundings = surroundings; state.revision++ }
+        readOther(state, answer.optJSONObject("compare"))
+        if (!answer.isNull("still")) finish(state, answer.optBoolean("still"))
         // What came after the photo: the ways on, and the plan.
         val ways = answer.optInt("ways")
         if (ways != state.ways) { state.ways = ways; state.revision++ }
@@ -109,14 +169,43 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         // Nobody took a photo there: the model of the streets is what there is.
         if (trouble == "none" && state.photo == null) {
             endStreet()
-            return app.walkAt(asked.first, asked.second)
+            return if (wanted) app.toast(app.getString(R.string.photo_look_none)) else app.walkAt(asked.first, asked.second)
         }
         state.note = when {
             trouble == "none" -> app.getString(R.string.street_none)
             trouble != null -> app.getString(R.string.street_failed)
             state.photo == null -> app.getString(R.string.street_looking)
+            answer.optBoolean("ended") -> app.getString(R.string.drive_end)
             else -> null
         }
+    }
+
+    /** Looks where one wanted to: at a house, along the line, as the link says. */
+    private fun aim(state: StreetState, aim: JSONObject) {
+        val middle = state.photo?.takeIf { it.round }?.heading ?: return
+        val field = if (aim.isNull("field")) state.look.field else aim.getDouble("field").coerceIn(LEAST_FIELD, MOST_FIELD)
+        state.look = StreetLook((aim.getDouble("bearing") - middle).mod(360.0), aim.getDouble("pitch"), field)
+    }
+
+    /** Turns with the way a drive takes, from where it went before. */
+    private fun turn(state: StreetState, toward: Float) {
+        val before = state.driven ?: return
+        if (state.following) return
+        state.turn += turned(before, toward)
+        state.turns++
+    }
+
+    private fun readOther(state: StreetState, told: JSONObject?) {
+        if (told == null) { state.other = null; return }
+        if (told.optBoolean("failed")) {
+            app.toast(app.getString(R.string.street_failed))
+            return compare(null)
+        }
+        val revision = told.optInt("revision")
+        if (told.isNull("day") && !told.optBoolean("round") || revision == otherRevision) return
+        otherRevision = revision
+        val picture = GlobeNative.streetPicture(app.globe.handle, OTHER_DAY_PICTURE)?.let(::bitmap) ?: return
+        state.other = OtherDay(StreetPicture(picture), told.optBoolean("round"), told.words("day"))
     }
 
     private fun show(state: StreetState, told: JSONObject, steps: Boolean) {
@@ -124,8 +213,8 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         val photo = StreetPhoto(
             told.optString("source"), told.optString("page"), told.getDouble("lat"), told.getDouble("lon"),
             if (told.isNull("heading")) null else told.getDouble("heading").toFloat(), told.optBoolean("round"), told.words("day"),
-            listOfNotNull(told.words("author"), told.words("licence"), told.words("source")).joinToString(" · "),
-            told.optBoolean("previous"), told.optBoolean("next"),
+            if (told.optBoolean("own")) app.getString(R.string.own_photo) else listOfNotNull(told.words("author"), told.words("licence"), told.words("source")).joinToString(" · "),
+            told.optBoolean("previous"), told.optBoolean("next"), told.optBoolean("own"),
         )
         val before = state.photo
         if (first == null) first = photo.page
@@ -185,7 +274,141 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
             "x" to x.toDouble(), "y" to y.toDouble(), "reach" to (TAP_REACH_DP * app.resources.displayMetrics.density).toDouble(),
         )
         felt(went)
+        if (state.measuring) { state.revision++; tellMeasuring(state) }
     }
+
+    override fun labels(look: StreetLook): StreetLabels? {
+        val state = state ?: return null
+        if (!choice.names && !state.measuring && !wanted) return null
+        val told = app.globe.call("street_labels", *seen(state, look), "scale" to (app.resources.displayMetrics.density * LABEL_SCALE).toDouble()) ?: return null
+        return StreetLabels.of(JSONObject(told)) { metres, within, upright ->
+            fun length(of: Double) = if (of < 10) "%.1f m".format(of) else "%.0f m".format(of)
+            app.getString(if (upright) R.string.photo_height else R.string.photo_length, length(metres), length(within))
+        }
+    }
+
+    private fun seen(state: StreetState, look: StreetLook) =
+        arrayOf<Pair<String, Any?>>("yaw" to look.yaw, "pitch" to look.pitch, "field" to look.field, "w" to state.wide.toDouble(), "h" to state.high.toDouble())
+
+    override fun drive(on: Boolean) {
+        val state = state ?: return
+        state.driven = state.bearing
+        felt(app.globe.call("street_drive", "on" to on, *seen(state, state.seen)))
+        state.driving = on
+    }
+
+    override fun compare(day: String?) {
+        val state = state ?: return
+        if (day == null) { state.other = null; state.besides = false } else state.split = 0.5f
+        felt(app.globe.call("street_compare", "day" to day))
+    }
+
+    override fun measure(on: Boolean) {
+        val state = state ?: return
+        app.globe.call("street_measure", "on" to on)
+        state.measuring = on
+        state.revision++
+        if (on) tellMeasuring(state) else state.hint = null
+    }
+
+    /** What to touch next. */
+    private fun tellMeasuring(state: StreetState) {
+        val told = app.globe.call("street_labels", *seen(state, state.seen))?.let { JSONObject(it).optJSONObject("measure") }
+        state.hint = app.getString(when {
+            told?.optBoolean("missed") == true -> R.string.photo_measure_unknown
+            told?.optBoolean("begun") != true -> R.string.photo_measure_first
+            told.isNull("metres") -> R.string.photo_measure_second
+            else -> R.string.photo_measure_again
+        })
+    }
+
+    override fun showMore() {
+        val state = state ?: return
+        if (state.more != null) { state.more = null; return }
+        val photo = state.photo ?: return
+        /** Something to do, which closes the list. */
+        fun go(says: Int, icon: String, run: () -> Unit) = Line.Go(Act(app.getString(says), icon) { state.more = null; run() })
+        fun set(to: StreetChoice) { choose(to); state.more = null; showMore() }
+        state.more = listOfNotNull(
+            go(R.string.share_photo, Icons.SHARE) { picture(state) { picture, credit -> app.sharePhoto(picture, credit, words(state)) } },
+            go(R.string.save_photo, Icons.DOWN) { picture(state) { picture, credit -> app.savePhoto(picture, credit) } },
+            go(R.string.share_photo_link, Icons.SHARE) { app.shareText(words(state), title(state)) },
+            go(R.string.keep_photo, Icons.MARK) { app.askPlaceName(title(state), photo.lat, photo.lon) { app.toast(app.getString(R.string.saved)) } },
+            if (photo.heading != null) go(R.string.photo_measure, Icons.RULER) { compare(null); drive(false); measure(true) } else null,
+            if (photo.round && photo.heading != null) go(R.string.viewer, Icons.VIEWER) { viewer(true) } else null,
+            Line.Toggle(app.getString(R.string.photo_names), choice.names) { set(choice.copy(names = it)) },
+            Line.Toggle(app.getString(R.string.photo_even), choice.even) { set(choice.copy(even = it)) },
+            Line.Heading(app.getString(R.string.drive_along)),
+            Line.Several(listOf(R.string.drive_slow, R.string.drive_usual, R.string.drive_fast).mapIndexed { n, says -> Act(app.getString(says)) { set(choice.copy(speed = n + 1)) } }, choice.speed - 1),
+            go(R.string.google_maps, Icons.PIN) { openGoogleMaps() },
+            if (photo.own) null else go(R.string.photo_page, Icons.OUT) { openPage() },
+            go(R.string.own_photos, Icons.ADD) { endStreet(); app.showOwnPhotos() },
+        )
+    }
+
+    /** The photo in a few words: its street, or its day. */
+    private fun title(state: StreetState) = listOfNotNull(app.getString(R.string.street_view), state.street ?: state.photo?.day).joinToString(", ")
+
+    /** The links to the photo, looking the same way. */
+    private fun words(state: StreetState): String {
+        val told = app.globe.call("street_link", *seen(state, state.seen))?.let { JSONObject(it) }
+        return listOfNotNull(title(state), told?.words("page"), told?.words("link")).joinToString("\n")
+    }
+
+    /** Has a picture made of what one sees, for [then] with whose it is. */
+    private fun picture(state: StreetState, then: (Bitmap, String) -> Unit) {
+        if (app.globe.call("street_still", *seen(state, state.seen))?.let { JSONObject(it).optBoolean("ok") } != true) return
+        made = then
+        state.making = true
+        app.toast(app.getString(R.string.photo_making))
+    }
+
+    private fun finish(state: StreetState, made: Boolean) {
+        val picture = GlobeNative.streetPicture(app.globe.handle, STILL_PICTURE)?.let(::bitmap)
+        state.making = false
+        val then = this.made ?: return
+        this.made = null
+        val photo = state.photo
+        if (!made || picture == null || photo == null) return app.toast(app.getString(R.string.photo_not_saved))
+        then(picture, listOfNotNull(photo.credit, photo.day).joinToString(" · "))
+    }
+
+    // --- The cardboard viewer ----------------------------------------------------------
+
+    override fun viewer(on: Boolean) {
+        val state = state ?: return
+        if (on == state.viewer) return
+        compare(null)
+        if (on) {
+            if (!state.following && !sensors.startOrientation(state.bearing)) return app.toast(app.getString(R.string.viewer_no_sensor))
+            app.toast(app.getString(R.string.viewer_help))
+        } else sensors.stopOrientation()
+        state.following = on
+        state.viewer = on
+        state.revision++
+        app.requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        app.window.insetsController?.let { bars ->
+            bars.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (on) bars.hide(android.view.WindowInsets.Type.systemBars()) else bars.show(android.view.WindowInsets.Type.systemBars())
+        }
+    }
+
+    override val perMm get() = app.resources.displayMetrics.xdpi / MM_PER_INCH
+
+    override fun eye(piece: Int, right: Boolean): FloatArray? {
+        val state = state ?: return null
+        return GlobeNative.streetEye(app.globe.handle, piece, right, state.look.yaw, state.look.pitch, state.roll.toDouble(), state.wide, state.high, perMm)
+    }
+
+    override fun eyeMarks(): List<EyeMark> {
+        val state = state ?: return emptyList()
+        val told = app.globe.call("street_eye_marks", *seen(state, state.look), "roll" to state.roll.toDouble(), "per_mm" to perMm.toDouble()) ?: return emptyList()
+        val marks = JSONObject(told).getJSONArray("marks")
+        fun at(of: JSONObject, key: String) = of.getJSONArray(key).let { Offset(it.getDouble(0).toFloat(), it.getDouble(1).toFloat()) }
+        return (0 until marks.length()).map { marks.getJSONObject(it) }.map { EyeMark(it.getDouble("bearing"), it.getDouble("off"), at(it, "left"), at(it, "right")) }
+    }
+
+    override fun goAhead(bearing: Double?) = felt(app.globe.call("street_go_ahead", "bearing" to (bearing ?: state?.bearing?.toDouble())))
 
     override fun goOnPlan(east: Float, south: Float) = felt(app.globe.call("street_go", "east" to east, "south" to south))
 
@@ -205,7 +428,7 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
 
     override fun openPage() = visit(state?.photo?.page)
 
-    override fun openGoogleMaps() {
+    private fun openGoogleMaps() {
         val state = state ?: return
         val photo = state.photo ?: return
         visit("https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=%.6f,%.6f&heading=%.0f".format(Locale.ROOT, photo.lat, photo.lon, state.bearing))
@@ -219,6 +442,9 @@ class StreetMode(private val app: MainActivity, private val sensors: Sensors) : 
         const val ASK_MS = 80L
         /** An arrow is meant by a touch this near. */
         const val TAP_REACH_DP = 20f
+        /** Labels against those on a desk. */
+        const val LABEL_SCALE = 1.15f
+        const val MM_PER_INCH = 25.4f
         /** Walked on, the map comes down to where one was, this high at most. */
         const val WALKED_TO_KM = 0.6
     }

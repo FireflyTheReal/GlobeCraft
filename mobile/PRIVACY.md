@@ -25,6 +25,7 @@ viewed (a tile's position).
 | Wind, temperature, pressure, lightning, aurora | NOAA (EUMETSAT with your key) | nothing but the request |
 | Tropical cyclones | GDACS | nothing but the request |
 | Webcams and street-level photos | each camera's or photo's own service | the area in view, the picture picked |
+| Your own street photos, only if you send them | Panoramax (panoramax.openstreetmap.fr) | the photos with everything the camera wrote into them, under your account there |
 | Everything under Sea, Hazards and Earth data | the service named with the layer | the tiles in view |
 | Light pollution, for its map and the night sky | GlobeCraft's archive on GitHub | the tiles in view, or the one you stand on (about 300 km wide) |
 | What a star is, picked in the night sky | Wikipedia in your language | the title of its article |
@@ -44,6 +45,14 @@ sky shows it behind the stars if you switch that on. The app asks for the camera
 time you do either. The picture is only shown: it is never
 saved, looked into or sent.
 
+## Your own street photos
+
+Photos you add under "My own photos" are copied into the app and stay there. The app asks
+to see where they were taken, to put them on the map. Nothing of them leaves the phone
+unless you connect a Panoramax account, say that the photos are yours to publish and send
+them. Panoramax then publishes them for everybody under CC BY-SA 4.0, with faces and number
+plates blurred. The account's token is kept on the phone until you disconnect it.
+
 ## Your location
 
 The app asks for your location only when you tap My Location or open the mountain view or the night sky. It is used on the device
@@ -54,8 +63,8 @@ orbit. Search results do not use your location.
 
 ## Motion sensors
 
-The compass and the motion sensors are read only while "the map turns with your phone"
-or "Look around with your phone" is on, and only on the device.
+The compass and the motion sensors are read only while "the map turns with your phone",
+"Look around with your phone" or the cardboard viewer is on, and only on the device.
 
 ## Files
 

@@ -182,6 +182,14 @@ impl Extras {
         self.vectors.show_photos(photos);
     }
 
+    /// Which photos are wanted.
+    pub(crate) fn filter_photos(
+        &mut self,
+        filter: globecraft_data::street_photos::filter::PhotoFilter,
+    ) {
+        self.vectors.filter_photos(filter);
+    }
+
     /// The roads with photos that show.
     pub(crate) fn roads_with_photos(
         &self,

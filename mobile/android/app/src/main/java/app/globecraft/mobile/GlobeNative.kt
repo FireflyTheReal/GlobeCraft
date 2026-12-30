@@ -86,6 +86,8 @@ object GlobeNative {
      * corners stand on the screen, then the corners' places in the picture (0 to 1).
      */
     external fun streetMesh(handle: Long, piece: Int, yaw: Double, pitch: Double, field: Double, width: Float, height: Float, gone: Double): FloatArray?
+    /** As [streetMesh] gives it, but bent as an eye is to see it in a cardboard viewer, on a screen of [perMm] pixels a millimetre. */
+    external fun streetEye(handle: Long, piece: Int, right: Boolean, yaw: Double, pitch: Double, roll: Double, width: Float, height: Float, perMm: Float): FloatArray?
     /**
      * The plan of the streets around the photo: for each line what it is (0 a house, 1 a
      * road, 2 one with photos, 3 with all-round ones), its width in metres, how many points

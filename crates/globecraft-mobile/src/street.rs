@@ -2,23 +2,39 @@
 //! says where it looks and draws what comes back: the photo as triangles with their
 //! places in its pictures, its sharper pieces as they arrive, and the arrows on the
 //! street. Taps and steps go on to the next photo here.
+mod aids;
+mod drive;
+mod eyes;
+mod keep;
+pub(crate) mod own;
+
+pub use eyes::Head;
+
 use crate::Globe;
+use aids::{Measuring, Surroundings, Target};
+use drive::Driving;
 use emath::{Pos2, Rect, Vec2};
 use globecraft_core::held::Held;
 use globecraft_core::math::wrap_lon;
 use globecraft_data::ViewQuery;
 use globecraft_data::buildings::BuildingTiles;
+use globecraft_data::poi::PoiTiles;
 use globecraft_data::runtime::ServiceRuntime;
+use globecraft_data::settings::street_view::StreetViewPreferences;
 use globecraft_data::street_photos::coverage::{Coverage, Network};
 use globecraft_data::street_photos::dates::{Dates, day};
-use globecraft_data::street_photos::near::NearPick;
+use globecraft_data::street_photos::drive::{Drive, Route};
+use globecraft_data::street_photos::filter::PhotoFilter;
+use globecraft_data::street_photos::near::{NearPick, Wish, bearing};
 use globecraft_data::street_photos::walk::{self, Way};
 use globecraft_data::street_photos::{
     self, Photo, PhotoDetails, PhotoPick, PhotoSource, PhotoTiles, Picture, Piece, SharpPhoto,
 };
 use globecraft_render::panorama::step::{Stand, Step};
+use globecraft_render::panorama::tone::Tone;
 use globecraft_render::panorama::{self, Look, ground};
 use globecraft_render::street_plan::{PlanFrame, StreetPlan, street_plan};
+use keep::{Compare, Still};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -43,6 +59,11 @@ const AHEAD_WITHIN_DEG: f64 = 50.0;
 /// The number of the whole picture among the pieces, and of the photo come from.
 const WHOLE: i32 = -1;
 const LEAVING: i32 = -2;
+/// The photo of another day beside the one shown, and the picture to share.
+const OTHER_DAY: i32 = -3;
+const STILL: i32 = -4;
+/// A house or a sight is looked up at a little (degrees).
+const LOOK_UP_DEG: f64 = 6.0;
 /// The plan reaches this far (metres), a little past what the host shows of it.
 const PLAN_REACH_M: f32 = 130.0;
 /// What a line of the plan is, for the host.
@@ -90,6 +111,15 @@ impl Seen {
     }
 }
 
+/// How a photo is looked at first.
+#[derive(Clone, Copy)]
+struct Aim {
+    /// Clockwise from north, up from the horizon, and from top to bottom of the view.
+    bearing_deg: f64,
+    pitch_deg: f64,
+    field_deg: Option<f64>,
+}
+
 /// The photo come from, while it goes.
 struct Leaving {
     /// Where its middle looked, and where the new one's looks.
@@ -110,11 +140,14 @@ struct Shown {
     looks: u64,
     near: Vec<Photo>,
     dates: Option<Dates>,
+    /// How its brightness is evened out.
+    tone: Option<Tone>,
 }
 
 impl Shown {
-    fn new(details: Arc<PhotoDetails>) -> Self {
+    fn new(details: Arc<PhotoDetails>, even_light: bool) -> Self {
         Self {
+            tone: even_light.then(|| Tone::of(&details.picture)),
             sharp: details.sharp.clone().map(SharpPhoto::new),
             details,
             since: Instant::now(),
@@ -254,8 +287,38 @@ pub(crate) struct Street {
     plan_revision: u32,
     /// What went wrong last: "none" (no photos here) or the error.
     trouble: Option<String>,
+    /// Which photos are wanted.
+    filter: PhotoFilter,
+    /// The shops and sights around, for their names, and what stands there.
+    places: PoiTiles,
+    surroundings: Surroundings,
+    /// The place one came to look at, and how the photo shown and the next one is looked
+    /// at first.
+    target: Option<Target>,
+    aim: Option<Aim>,
+    next_aim: Option<Aim>,
+    /// Driving along; the line a drive begins on once its first photo is there; and
+    /// whether the last one came to its end.
+    driving: Option<Driving>,
+    route: Option<Route>,
+    ended: bool,
+    compare: Option<Compare>,
+    measuring: Option<Measuring>,
+    still: Option<Still>,
+    /// The photo on its way.
+    going: Option<Photo>,
     /// Counts the photos shown: the host takes the picture again when it changes.
     revision: u32,
+}
+
+/// A mesh for the host: where its triangles' corners show, then their places in the picture.
+fn flat_mesh((corners, triangles): &(Vec<panorama::Corner>, Vec<u32>)) -> Vec<f32> {
+    let mut out = Vec::with_capacity(triangles.len() * 5);
+    let corner = |index: &u32| corners[*index as usize];
+    let on_screen = triangles.iter().map(corner);
+    out.extend(on_screen.flat_map(|(at, _, _)| [at.x, at.y]));
+    out.extend(triangles.iter().map(corner).flat_map(|(_, place, _)| place));
+    out
 }
 
 /// A piece's number for the host: its place row after row.
@@ -266,11 +329,62 @@ fn number(piece: Piece, columns: u32) -> i32 {
 impl Street {
     fn show(&mut self, runtime: &ServiceRuntime, photo: Photo) {
         self.trouble = None;
+        self.ended = false;
+        self.going = Some(photo.clone());
         self.coming = Some(PhotoPick::start(runtime, photo, || {}));
     }
 
+    /// Looks for the photo that `wish` asks for.
+    fn find(&mut self, runtime: &ServiceRuntime, wish: Wish) {
+        let filter = self.filter;
+        self.finding = Some(NearPick::start(runtime, Wish { filter, ..wish }, || {}));
+    }
+
+    /// The photo that arrived takes the place of the one before.
+    fn arrive(&mut self, details: Arc<PhotoDetails>, even_light: bool) {
+        let mut shown = Shown::new(details, even_light);
+        let before = self.shown.take();
+        let first = before.is_none();
+        self.leaving = (before.as_ref()).and_then(|before| self.leave(before, &shown));
+        self.aim = self.next_aim.take();
+        // The other days of a spot stay known on that spot.
+        if let Some(before) = before
+            && before.photo().id == shown.photo().id
+        {
+            shown.dates = before.dates;
+        } else {
+            self.compare = None;
+            self.measuring = (self.measuring.take()).map(|_| Measuring::default());
+        }
+        let photo = shown.photo();
+        if let Some(target) = self.target.as_ref().filter(|_| first) {
+            self.aim = Some(Aim {
+                bearing_deg: bearing((photo.lat, photo.lon), target.place),
+                pitch_deg: LOOK_UP_DEG,
+                field_deg: None,
+            });
+        }
+        if let Some(route) = self.route.take() {
+            let drive = Drive::along(route, Some(photo));
+            self.aim = Some(Aim {
+                bearing_deg: drive.bearing_deg,
+                pitch_deg: 0.0,
+                field_deg: None,
+            });
+            self.driving = Some(Driving::new(drive));
+        }
+        if let Some(driving) = &mut self.driving {
+            driving.arrived(photo);
+        }
+        self.shown = Some(shown);
+        self.revision += 1;
+    }
+
     /// Takes what has arrived, and reads the photos around.
-    fn update(&mut self, runtime: &ServiceRuntime) {
+    fn update(&mut self, runtime: &ServiceRuntime, options: &StreetViewPreferences) {
+        let even_light = options.even_light;
+        self.filter = options.filter;
+        self.coverage.set_filter(self.filter);
         if let Some(found) = self.finding.as_ref().and_then(NearPick::take) {
             self.finding = None;
             match found {
@@ -282,21 +396,20 @@ impl Street {
         if let Some(arrived) = self.coming.as_ref().and_then(PhotoPick::take) {
             self.coming = None;
             match arrived {
-                Ok(details) => {
-                    let mut shown = Shown::new(details);
-                    let before = self.shown.take();
-                    self.leaving = (before.as_ref()).and_then(|before| self.leave(before, &shown));
-                    // The other days of a spot stay known on that spot.
-                    if let Some(before) = before
-                        && before.photo().id == shown.photo().id
-                    {
-                        shown.dates = before.dates;
+                Ok(details) => self.arrive(details, even_light),
+                Err(error) => {
+                    let missed = self.going.take();
+                    let on = (self.driving.as_mut().zip(missed))
+                        .is_some_and(|(driving, missed)| driving.missed(&missed));
+                    if !on || self.shown.is_none() {
+                        self.driving = None;
+                        self.trouble = Some(error.to_string());
                     }
-                    self.shown = Some(shown);
-                    self.revision += 1;
                 }
-                Err(error) => self.trouble = Some(error.to_string()),
             }
+        }
+        if let Some(compare) = &mut self.compare {
+            compare.update(even_light);
         }
         let Some(shown) = &mut self.shown else {
             return;
@@ -311,6 +424,7 @@ impl Street {
         };
         self.tiles.update(runtime, true, view, || {});
         self.houses.update(runtime, true, view, || {});
+        self.places.update(runtime, options.names, view, || {});
         self.coverage.update(runtime, true, view, || {});
         let snapshots = self.tiles.shared_snapshots();
         let photos = (snapshots.iter())
@@ -318,8 +432,22 @@ impl Street {
             .flat_map(|tile| &tile.photos);
         // Those its service told along with it are there before the tiles.
         let told = shown.details.near.iter();
-        shown.near = walk::around(&photo, photos.chain(told));
+        let own = globecraft_data::street_photos::own::snapshot();
+        let own = (own.iter())
+            .flat_map(|snapshot| &snapshot.tiles)
+            .flat_map(|tile| &tile.photos);
+        let filter = self.filter;
+        let wanted = (photos.chain(told).chain(own)).filter(|photo| filter.takes(photo));
+        shown.near = walk::around(&photo, wanted);
+        let facing = shown.facing();
         self.draw_plan(&photo);
+        let houses = (self.houses.shared_snapshot())
+            .map(|houses| houses.tiles.clone())
+            .unwrap_or_default();
+        let places = self.places.shared_snapshot().filter(|_| options.names);
+        self.surroundings
+            .gather(&photo, facing, &houses, &self.coverage, places.as_ref());
+        self.drive_on(runtime, options.stay_s());
     }
 
     /// Makes the plan again when the photo or what is around it changed.
@@ -372,7 +500,87 @@ impl Street {
     }
 }
 
+/// A picture as Android's colours, after its width and height, its light evened by `tone`.
+fn colours(picture: &Picture, tone: Option<&Tone>) -> Vec<i32> {
+    let evened;
+    let rgba = match tone {
+        Some(tone) => {
+            let mut rgba = picture.rgba.clone();
+            tone.apply(&mut rgba);
+            evened = rgba;
+            &evened
+        }
+        None => &picture.rgba,
+    };
+    let mut out = Vec::with_capacity(2 + rgba.len() / 4);
+    out.extend([picture.width as i32, picture.height as i32]);
+    let pixels = rgba.as_chunks::<4>().0.iter();
+    out.extend(pixels.map(|&[r, g, b, a]| i32::from_be_bytes([a, r, g, b])));
+    out
+}
+
 impl Globe {
+    fn new_street(&self) -> Street {
+        Street {
+            filter: self.street_view.filter,
+            ..Street::default()
+        }
+    }
+
+    /// Which photos are wanted: only 360° ones, only those since a year.
+    pub fn filter_street(&mut self, round_only: bool, since_year: Option<i32>) {
+        self.street_view.filter = PhotoFilter {
+            round_only,
+            since_year,
+        }
+        .sane();
+        self.extras.filter_photos(self.street_view.filter);
+        self.changed = true;
+    }
+
+    /// Whether names are written in the photo, and whether its light is evened out: the
+    /// photo comes to the host once more then.
+    pub fn dress_street(&mut self, names: bool, even_light: bool) {
+        self.street_view.names = names;
+        if std::mem::replace(&mut self.street_view.even_light, even_light) == even_light {
+            return;
+        }
+        let Some(street) = &mut self.street else {
+            return;
+        };
+        if let Some(before) = street.shown.take() {
+            street.shown = Some(Shown {
+                dates: before.dates,
+                near: before.near,
+                since: before.since,
+                ..Shown::new(before.details, even_light)
+            });
+            street.leaving = None;
+            street.aim = None;
+            street.revision += 1;
+        }
+    }
+
+    /// Opens street view at the best photo of a house or a sight, looking at it.
+    pub fn look_at_street(&mut self, lat: f64, lon: f64, name: &str) -> bool {
+        if !(lat.abs() <= 85.0 && lon.is_finite()) {
+            return false;
+        }
+        let place = (lat, wrap_lon(lon));
+        let mut street = self.new_street();
+        street.target = Some(Target {
+            place,
+            name: name.to_owned(),
+        });
+        let wish = Wish {
+            look: true,
+            ..Wish::stand(place)
+        };
+        street.find(&self.runtime, wish);
+        self.street = Some(street);
+        true
+    }
+
     /// Opens street view at the photo nearest to a place, or at the one the photos'
     /// layer shows there under `id`.
     pub fn open_street(&mut self, lat: f64, lon: f64, id: &str) -> bool {
@@ -380,14 +588,17 @@ impl Globe {
             return false;
         }
         let lon = wrap_lon(lon);
-        let mut street = Street::default();
-        let known = self.extras.photos();
+        let mut street = self.new_street();
+        let mut known = self.extras.photos();
+        let own = globecraft_data::street_photos::own::snapshot();
+        let own = (own.iter()).flat_map(|snapshot| &snapshot.tiles);
+        known.extend(own.flat_map(|tile| tile.photos.iter().cloned()));
         let picked = known
             .iter()
             .find(|photo| *photo.id == *id && !id.is_empty());
         match picked.cloned() {
             Some(photo) => street.show(&self.runtime, photo),
-            None => street.finding = Some(NearPick::start(&self.runtime, (lat, lon), || {})),
+            None => street.find(&self.runtime, Wish::stand((lat, lon))),
         }
         self.street = Some(street);
         true
@@ -431,12 +642,13 @@ impl Globe {
     /// What street view shows now: `{"revision", "busy", "trouble", "photo": {…}}`.
     pub fn street_state(&mut self) -> Option<Value> {
         let street = self.street.as_mut()?;
-        street.update(&self.runtime);
+        street.update(&self.runtime, &self.street_view);
         let photo = street.shown.as_ref().map(|shown| {
             let photo = shown.photo();
             json!({
                 "source": photo.source.name(),
                 "mapillary": photo.source == PhotoSource::Mapillary,
+                "own": photo.source == PhotoSource::Own,
                 "page": photo.page(),
                 "lat": photo.lat,
                 "lon": photo.lon,
@@ -459,19 +671,40 @@ impl Globe {
                 street.coverage.street(shown.photo().lat, shown.photo().lon)
             }),
             "plan": street.plan_revision,
+            "aim": street.aim.map(|aim| json!({
+                "bearing": aim.bearing_deg, "pitch": aim.pitch_deg, "field": aim.field_deg,
+            })),
+            "names": street.surroundings.revision,
+            // Which way a drive goes, and how much of its line is gone.
+            "drive": street.driving.as_ref().map(|driving| json!({
+                "toward": driving.drive.bearing_deg, "gone": driving.drive.gone(),
+            })),
+            "ended": street.ended,
+            "compare": street.compare.as_ref().map(Compare::told),
+            "still": street.still.as_ref().and_then(Still::done),
             "steps": street.leaving.as_ref().is_some_and(|leaving| leaving.step.is_some()),
             "photo": photo,
         }))
     }
 
     /// A picture as Android's colours, after its width and height: the whole photo
-    /// (-1), or a sharper piece, handed over once.
+    /// (-1), a sharper piece, handed over once, the photo of the other day (-3), or the
+    /// picture to share (-4), handed over once.
     pub fn street_picture(&mut self, piece: i32) -> Vec<i32> {
-        let Some(shown) = self
-            .street
-            .as_mut()
-            .and_then(|street| street.shown.as_mut())
-        else {
+        let Some(street) = self.street.as_mut() else {
+            return Vec::new();
+        };
+        if piece == STILL {
+            let still = street.still.take().and_then(|still| still.take());
+            return still.map_or(Vec::new(), |picture| colours(&picture, None));
+        }
+        if piece == OTHER_DAY {
+            let other = (street.compare.as_ref()).and_then(|compare| compare.shown.as_ref());
+            return other.map_or(Vec::new(), |other| {
+                colours(&other.details.picture, other.tone.as_ref())
+            });
+        }
+        let Some(shown) = street.shown.as_mut() else {
             return Vec::new();
         };
         let columns = (shown.sharp.as_ref())
@@ -493,11 +726,7 @@ impl Globe {
             taken = picture;
             &taken
         };
-        let mut out = Vec::with_capacity(2 + picture.rgba.len() / 4);
-        out.extend([picture.width as i32, picture.height as i32]);
-        let pixels = picture.rgba.as_chunks::<4>().0.iter();
-        out.extend(pixels.map(|&[r, g, b, a]| i32::from_be_bytes([a, r, g, b])));
-        out
+        colours(picture, shown.tone.as_ref())
     }
 
     /// Asks for what `seen` needs, and tells the pieces the host should hold: each
@@ -550,6 +779,17 @@ impl Globe {
         let leaving = street.leaving.as_ref();
         let step = leaving.and_then(|leaving| leaving.step.as_ref());
         let mut look = seen.look();
+        if piece == OTHER_DAY {
+            let other = (street.compare.as_ref()).and_then(|compare| compare.shown.as_ref());
+            let Some(other) = other else {
+                return Vec::new();
+            };
+            if let Some((then, now)) = other.facing().zip(shown.facing()) {
+                look = look.in_photo_facing(now, then);
+            }
+            let mesh = panorama::mesh_from(look, seen.rect(), panorama::WHOLE, None);
+            return flat_mesh(&mesh);
+        }
         let mut moved = step.filter(|_| gone < 1.0).map(|step| step.to(gone));
         if piece == LEAVING {
             let Some(leaving) = leaving else {
@@ -570,17 +810,11 @@ impl Globe {
             let at = (piece % grid.columns, piece / grid.columns);
             panorama::part(grid, at)
         };
-        let (corners, triangles) = panorama::mesh_from(look, seen.rect(), part, moved);
-        let mut out = Vec::with_capacity(triangles.len() * 5);
-        let corner = |index: &u32| corners[*index as usize];
-        out.extend(
-            triangles
-                .iter()
-                .map(corner)
-                .flat_map(|(at, _, _)| [at.x, at.y]),
-        );
-        out.extend(triangles.iter().map(corner).flat_map(|(_, place, _)| place));
+        let mesh = panorama::mesh_from(look, seen.rect(), part, moved);
+        let mut out = flat_mesh(&mesh);
         if piece == LEAVING {
+            let (corners, triangles) = &mesh;
+            let corner = |index: &u32| corners[*index as usize];
             // Without a way between them the whole of it fades.
             let even = (1.0 - gone) as f32;
             let shows = triangles.iter().map(corner).map(|(_, _, shows)| shows);
@@ -625,6 +859,9 @@ impl Globe {
     /// An arrow within `reach` of it is meant. Whether there is a photo to go to.
     pub fn tap_street(&mut self, seen: Seen, x: f32, y: f32, reach: f32) -> bool {
         let at = Pos2::new(x, y);
+        if self.touch_measuring(seen, at) {
+            return true;
+        }
         let mut arrows = self.arrows(seen);
         let meant = ground::meant(arrows.iter().map(|(_, corners)| corners), at, reach)
             .map(|index| arrows.swap_remove(index).0.photo);
@@ -684,7 +921,8 @@ impl Globe {
             return false;
         };
         street.trouble = None;
-        street.finding = Some(NearPick::start(&self.runtime, frame.place(meant), || {}));
+        let place = frame.place(meant);
+        street.find(&self.runtime, Wish::stand(place));
         true
     }
 
@@ -783,7 +1021,7 @@ mod tests {
             near: Vec::new(),
         };
         globe.street = Some(Street {
-            shown: Some(Shown::new(Arc::new(details))),
+            shown: Some(Shown::new(Arc::new(details), false)),
             ..Street::default()
         });
         assert_eq!(
@@ -833,7 +1071,7 @@ mod tests {
             near: Vec::new(),
         };
         globe.street = Some(Street {
-            shown: Some(Shown::new(Arc::new(details))),
+            shown: Some(Shown::new(Arc::new(details), false)),
             ..Street::default()
         });
         // Its middle in the middle of the screen, as it comes: 400 by 300.
@@ -869,21 +1107,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gc-street-step-{}", std::process::id()));
         let mut globe = Globe::new(dir, 4 << 30, "en").unwrap();
         let shown = |id, north_m| {
-            Shown::new(Arc::new(PhotoDetails {
-                picture: Picture {
-                    width: 2,
-                    height: 1,
-                    rgba: vec![0; 8],
-                },
-                sharp: None,
-                author: None,
-                licence: "CC0".into(),
-                field_deg: None,
-                photo: photo(id, north_m),
-                previous: None,
-                next: None,
-                near: Vec::new(),
-            }))
+            Shown::new(
+                Arc::new(PhotoDetails {
+                    picture: Picture {
+                        width: 2,
+                        height: 1,
+                        rgba: vec![0; 8],
+                    },
+                    sharp: None,
+                    author: None,
+                    licence: "CC0".into(),
+                    field_deg: None,
+                    photo: photo(id, north_m),
+                    previous: None,
+                    next: None,
+                    near: Vec::new(),
+                }),
+                false,
+            )
         };
         let (here, north) = (shown("here", 0.0), shown("north", 10.0));
         let mut street = Street::default();

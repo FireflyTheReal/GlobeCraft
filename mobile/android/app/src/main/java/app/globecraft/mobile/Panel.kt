@@ -305,6 +305,7 @@ private fun MeasureCard(ui: ChromeState, host: ChromeHost) = Column {
             ToggleLine(stringResource(R.string.measure_area), measured.closed, host::closeLine)
             // It reckons with the Earth's air.
             if (ui.away == null) ToggleLine(stringResource(R.string.line_of_sight), measured.sight, host::setSight)
+            if (ui.away == null && measured.points > 1) LineButton(stringResource(R.string.drive_line), Icons.PLAY, action = host::driveLine)
         }
         Rule()
     }
@@ -347,7 +348,7 @@ private fun PageTray(page: Page, trayMax: Dp) = Column {
 }
 
 @Composable
-private fun PageLine(line: Line) = when (line) {
+internal fun PageLine(line: Line) = when (line) {
     is Line.Heading -> Words(line.text, 20.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = LINE_INSET).padding(top = 18.dp, bottom = 2.dp))
     is Line.Note -> Words(line.text, 15.sp, Quiet, lines = 40, modifier = Modifier.padding(horizontal = LINE_INSET, vertical = 6.dp))
     is Line.Go -> LineButton(line.act.label, line.act.icon, if (line.further) Icons.ON else null, line.value, action = line.act.run)

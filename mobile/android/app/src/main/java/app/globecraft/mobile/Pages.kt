@@ -25,6 +25,22 @@ private fun MainActivity.renew(key: String, page: () -> Page) {
     if (ui.page?.key == key) ui.page = page()
 }
 
+/** Which street-level photos show: a page of its own, from the card where a road is chosen. */
+internal fun MainActivity.photosPage(): Page {
+    val choice = street.choice
+    val again = { renew(PHOTOS_PAGE) { photosPage() } }
+    val years = listOf(0) + (java.time.LocalDate.now().year downTo FIRST_PHOTO_YEAR)
+    return Page(PHOTOS_PAGE, getString(R.string.which_photos), listOf(
+        Line.Toggle(getString(R.string.only_round), choice.round) { street.choose(choice.copy(round = it)); again() },
+        Line.Heading(getString(R.string.photos_since)),
+        Line.Several(years.map { year -> Act(if (year == 0) getString(R.string.any_year) else "$year") { street.choose(choice.copy(since = year)); again() } }, years.indexOf(choice.since)),
+        Line.Go(Act(getString(R.string.own_photos), Icons.ADD) { showOwnPhotos() }, further = true),
+    ))
+}
+
+private const val PHOTOS_PAGE = "photos"
+private const val FIRST_PHOTO_YEAR = 2014
+
 /** The words of a switch by its option's key. */
 private val GLOBE_OPTIONS = listOf(
     "atmosphere" to R.string.atmosphere, "coastlines" to R.string.coastlines,

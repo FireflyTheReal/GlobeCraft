@@ -84,7 +84,7 @@ mod worlds_gpu;
 
 pub use night::{close_up, faint_stars, night_sky};
 pub use overlays::OverlayFrame;
-pub use street::Seen;
+pub use street::{Head, Seen};
 
 /// How long after the last gesture frames stay at motion resolution.
 /// The globe moving on after a gesture (see [`Globe::fling`]).
@@ -347,6 +347,9 @@ pub struct Globe {
     mountains: Option<mountains::Mountains>,
     /// Street view, while it is open.
     street: Option<street::Street>,
+    /// Which photos it shows, and how.
+    street_view: globecraft_data::settings::street_view::StreetViewPreferences,
+    own_photos: street::own::OwnPhotos,
     /// What the night sky asked for last.
     night: night::Night,
     /// How far the phone is tilted sideways while looking around (degrees, its right
@@ -634,6 +637,8 @@ impl Globe {
             stand: None,
             mountains: None,
             street: None,
+            street_view: Default::default(),
+            own_photos: Default::default(),
             night: night::Night::default(),
             space: space::Space::default(),
             worlds_gpu,

@@ -110,6 +110,7 @@ internal fun MainActivity.pickPlace(name: String, about: String?, lat: Double, l
                 Act(getString(R.string.measure), Icons.RULER) { startMeasure(lat to lon) },
             ) + if (ui.away != null) emptyList() else listOf(
                 Act(getString(R.string.street_view), Icons.FIGURE) { chooseStreet(lat to lon) },
+                Act(getString(R.string.photo_look), Icons.CAMERA) { street.lookAt(lat, lon, name) },
                 Act(getString(R.string.view_from_here), Icons.EYE) { standAt(lat, lon, name, about) },
                 Act(getString(R.string.night_sky), Icons.DIPPER) { night.begin(lat, lon, name) },
                 Act(getString(R.string.seen_from_here), Icons.MOUNTAINS) {
@@ -152,7 +153,11 @@ internal fun MainActivity.chooseStreet(near: Pair<Double, Double>? = null) {
     }
     pick(Card(
         id = STREET_CARD, title = getString(R.string.street_view), sub = getString(R.string.street_choose), lines = listOf(getString(R.string.street_about)),
-        main = Act(getString(R.string.done)) { letGo() }, acts = emptyList(),
+        main = Act(getString(R.string.done)) { letGo() },
+        acts = listOf(
+            Act(getString(R.string.which_photos), Icons.CAMERA) { open(photosPage()) },
+            Act(getString(R.string.own_photos), Icons.ADD) { showOwnPhotos() },
+        ),
     ))
     wake()
 }

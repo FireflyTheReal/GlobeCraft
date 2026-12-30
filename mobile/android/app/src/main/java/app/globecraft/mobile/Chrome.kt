@@ -237,6 +237,8 @@ interface ChromeHost {
     fun closeLine(closed: Boolean)
     fun setSight(on: Boolean)
     fun endMeasure()
+    /** Drives along the measured line in street view. */
+    fun driveLine()
     fun setArea(area: Rect?)
     fun saveArea()
     fun setAreaBuildings(on: Boolean)

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- The mountain view's picture; asked for on first use, never kept or sent. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Where the user's own street photos were taken; asked for when they are picked. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />

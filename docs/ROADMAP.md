@@ -99,7 +99,9 @@ computer's side is in `apps/globecraft/src/app/street_photos/`:
 - **Two eyes** (`eyes.rs`): the phone in a cardboard viewer. Headsets on a computer would need the
   OpenXR library, which is not decided.
 
-On the phone (`mobile/phase0`, build 55): `street.rs` and `walk.rs` in `crates/globecraft-mobile/src/`.
+On the phone (`mobile/phase0`, build 56) all ten are there too: `street.rs`, `street/` and `walk.rs` in
+`crates/globecraft-mobile/src/`, and `Street*.kt` and `OwnPhotos.kt`. There a photo is shared or saved as what
+one sees, not the whole of it.
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,

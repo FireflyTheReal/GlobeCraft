@@ -32,7 +32,7 @@ class ShareProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
         ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
 
-    override fun getType(uri: Uri) = "image/png"
+    override fun getType(uri: Uri) = if (uri.lastPathSegment?.endsWith(".jpg") == true) "image/jpeg" else "image/png"
 
     override fun query(
         uri: Uri, projection: Array<out String>?, selection: String?,

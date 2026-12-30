@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         night = NightMode(this, sensors)
         // What it sets back asks whether one of these is open.
         restoreLayers()
+        street.restore()
         val view = GlobeView(this, handle)
         globeView = view
         root.addView(view)
@@ -315,7 +316,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
     override fun search(query: String) {
         if (query.startsWith("globecraft://")) {
             val opened = globe.call("open_link", "text" to query)?.let { JSONObject(it).optBoolean("ok") } == true
-            if (opened) { ui.rest(); wake(); return }
+            if (opened) { ui.rest(); street.beginLink(query); wake(); return }
         }
         ui.searching = true
         ui.found = null
@@ -538,6 +539,8 @@ class MainActivity : ComponentActivity(), ChromeHost {
         refreshMarkers()
     }
 
+    override fun driveLine() = street.driveLine()
+
     // --- Saving an area --------------------------------------------------------------------
 
     /** The frame first round the middle of the screen, clear of the height scale and the pill. */
@@ -690,6 +693,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         if (requestCode == MountainsMode.REQUEST_MOUNTAINS) mountains.answered()
         if (requestCode == NightMode.REQUEST_NIGHT) night.answered()
         if (requestCode == NightMode.REQUEST_NIGHT_CAMERA) night.cameraAnswered()
+        if (requestCode == REQUEST_MEDIA_PLACE) pickOwnPhotos()
         if (requestCode != REQUEST_LOCATION) return
         if (results.any { it == PackageManager.PERMISSION_GRANTED }) locate()
         else toast(getString(R.string.location_denied))
@@ -752,6 +756,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         val data = intent?.data ?: return
         if (data.scheme == "globecraft") {
             globe.call("open_link", "text" to data.toString())
+            street.beginLink(data.toString())
         } else {
             openKml(data)
         }
@@ -768,6 +773,7 @@ class MainActivity : ComponentActivity(), ChromeHost {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_KML && resultCode == RESULT_OK) data?.data?.let(::openKml)
+        if (requestCode == REQUEST_OWN_PHOTOS && resultCode == RESULT_OK) data?.let(::addOwnPhotos)
     }
 
     // --- Lifecycle -------------------------------------------------------------------

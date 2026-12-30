@@ -18,7 +18,7 @@ fn text<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// Calls that change nothing (or only the camera), some of them made at every refresh.
-const ONLY_ASK: [&str; 40] = [
+const ONLY_ASK: [&str; 52] = [
     "article",
     "camera",
     "city_light",
@@ -50,11 +50,23 @@ const ONLY_ASK: [&str; 40] = [
     "stop_fling",
     "street",
     "street_at",
+    "street_compare",
     "street_dates",
+    "street_dress",
+    "street_drive",
     "street_end",
+    "street_eye_marks",
     "street_go",
+    "street_go_ahead",
+    "street_labels",
+    "street_link",
+    "street_link_open",
+    "street_look_at",
+    "street_measure",
+    "street_speed",
     "street_state",
     "street_step",
+    "street_still",
     "street_tap",
     "view",
     "world_card",
@@ -482,6 +494,64 @@ impl Globe {
                 let (x, y, reach) = (at("x")?, at("y")?, at("reach")?);
                 json!({ "ok": self.tap_street(seen(&args)?, x, y, reach) })
             }
+            "street_look_at" => {
+                let (lat, lon) = (number(&args, "lat")?, number(&args, "lon")?);
+                json!({ "ok": self.look_at_street(lat, lon, text(&args, "name")) })
+            }
+            "street_link_open" => json!({ "ok": self.open_street_link(text(&args, "text")) }),
+            "street_link" => self.street_link(seen(&args)?)?,
+            "street_labels" => {
+                let scale = number(&args, "scale").unwrap_or(1.0) as f32;
+                self.street_labels(seen(&args)?, scale)?
+            }
+            "street_dress" => {
+                self.dress_street(flag(&args, "names", true), flag(&args, "even", true));
+                return None;
+            }
+            "street_filter" => {
+                let year = number(&args, "since").filter(|year| *year > 0.0);
+                self.filter_street(flag(&args, "round", false), year.map(|year| year as i32));
+                return None;
+            }
+            "street_speed" => {
+                self.street_speed(number(&args, "speed").unwrap_or(2.0) as u8);
+                return None;
+            }
+            "street_drive" => {
+                json!({ "ok": self.drive_street(flag(&args, "on", true), seen(&args)?) })
+            }
+            "street_drive_line" => json!({ "ok": self.drive_line() }),
+            "street_measure" => {
+                self.measure_street(flag(&args, "on", true));
+                return None;
+            }
+            "street_compare" => {
+                json!({ "ok": self.compare_street(args.get("day").and_then(Value::as_str)) })
+            }
+            "street_still" => json!({ "ok": self.still_street(seen(&args)?) }),
+            "street_eye_marks" => {
+                let head = crate::Head {
+                    seen: seen(&args)?,
+                    roll_deg: number(&args, "roll")?,
+                    per_mm: number(&args, "per_mm")? as f32,
+                };
+                self.street_eye_marks(head)
+            }
+            "street_go_ahead" => json!({ "ok": self.go_ahead(number(&args, "bearing")?) }),
+            "own_photos" => self.own_photos(),
+            "own_add" => {
+                let paths = args.get("paths").and_then(Value::as_array);
+                let paths = (paths.into_iter().flatten()).filter_map(Value::as_str);
+                self.add_own_photos(paths.map(Into::into).collect());
+                return None;
+            }
+            "own_place" => json!({ "ok": self.place_own_photo(text(&args, "id")) }),
+            "own_remove" => json!({ "path": self.remove_own_photo(text(&args, "id")) }),
+            "own_account" => {
+                self.own_account(text(&args, "do"));
+                return None;
+            }
+            "own_send" => json!({ "ok": self.send_own_photos(text(&args, "title")) }),
             "street_dates" => self.street_dates(args.get("day").and_then(Value::as_str)),
             "street_end" => {
                 self.close_street();

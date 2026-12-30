@@ -539,6 +539,41 @@ pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetMesh(
     }
 }
 
+/// Street view's photo as an eye sees it in a viewer (`Globe::street_eye`), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetEye(
+    env: *mut JNIEnv,
+    _class: jclass,
+    handle: jlong,
+    piece: jint,
+    right: jboolean,
+    yaw: jdouble,
+    pitch: jdouble,
+    roll: jdouble,
+    width: jfloat,
+    height: jfloat,
+    per_mm: jfloat,
+) -> jfloatArray {
+    // SAFETY: `handle` from `create`; `env` is the calling thread's environment.
+    unsafe {
+        let Some(host) = host(handle) else {
+            return std::ptr::null_mut();
+        };
+        let head = crate::Head {
+            seen: crate::Seen {
+                yaw_deg: yaw,
+                pitch_deg: pitch,
+                field_deg: 90.0,
+                width,
+                height,
+            },
+            roll_deg: roll,
+            per_mm,
+        };
+        float_array(env, &host.globe.street_eye(piece, right != JNI_FALSE, head))
+    }
+}
+
 /// The plan of the streets around the photo (`Globe::street_plan`), or null.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_globecraft_mobile_GlobeNative_streetPlan(

@@ -12,6 +12,7 @@ use globecraft_data::{
     street_photos::{
         PhotoSnapshot, PhotoSource, PhotoTiles,
         coverage::{Coverage, CoverageLine},
+        filter::PhotoFilter,
     },
     transport::{LineKind, TransportQuery, TransportTiles},
 };
@@ -54,17 +55,20 @@ pub(crate) struct Vectors {
     poi: PoiTiles,
     photos: PhotoTiles,
     coverage: Coverage,
+    filter: PhotoFilter,
     /// The view's middle and the camera's height (km).
     view: (f64, f64, f64),
     shown: Shown,
 }
 
-/// Each source's own colour, as on the desktop: Panoramax's, Mapillary's, Commons'.
+/// Each source's own colour, as on the desktop: Panoramax's, Mapillary's, Commons', and
+/// the user's own photos'.
 fn photo_colour(source: PhotoSource) -> [u8; 3] {
     match source {
         PhotoSource::Panoramax => [255, 170, 40],
         PhotoSource::Mapillary => [5, 203, 99],
         PhotoSource::Commons => [178, 112, 255],
+        PhotoSource::Own => [255, 92, 150],
     }
 }
 
@@ -100,11 +104,18 @@ impl Vectors {
         self.shown.photos = on;
     }
 
+    /// Which photos, and roads with them, are wanted.
+    pub(crate) fn filter_photos(&mut self, filter: PhotoFilter) {
+        self.filter = filter;
+        self.coverage.set_filter(filter);
+    }
+
     /// The tiles of the photo layers that are on.
     fn photo_snapshots(&self) -> Vec<std::sync::Arc<PhotoSnapshot>> {
         let street = self.shown.photos.then(|| self.photos.shared_snapshots());
         let commons = self.photos.commons().filter(|_| self.shown.commons);
-        street.into_iter().flatten().chain(commons).collect()
+        let own = self.photos.own().filter(|_| self.shown.photos);
+        (street.into_iter().flatten().chain(commons).chain(own)).collect()
     }
 
     /// The street-level photos round the view, while their layer is on.
@@ -115,6 +126,7 @@ impl Vectors {
         (self.photo_snapshots().iter())
             .flat_map(|snapshot| &snapshot.tiles)
             .flat_map(|tile| tile.photos.iter().cloned())
+            .filter(|photo| self.filter.takes(photo))
             .collect()
     }
 
@@ -184,7 +196,10 @@ impl Vectors {
             for snapshot in self.photo_snapshots() {
                 for photo in snapshot.tiles.iter().flat_map(|tile| &tile.photos) {
                     // Its road says that it is there.
-                    if (network.as_ref()).is_some_and(|on| on.beside(photo.lat, photo.lon)) {
+                    let own = photo.source == PhotoSource::Own;
+                    let beside =
+                        (network.as_ref()).is_some_and(|on| on.beside(photo.lat, photo.lon));
+                    if !self.filter.takes(photo) || beside && !own {
                         continue;
                     }
                     if marks.len() >= MAX_POINTS * 2 {

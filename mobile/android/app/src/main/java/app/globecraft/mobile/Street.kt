@@ -33,12 +33,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,18 +56,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,7 +100,12 @@ class StreetPhoto(
     /** It shows all round. */
     val round: Boolean,
     val day: String?, val credit: String, val previous: Boolean, val next: Boolean,
+    /** The user's own, from this phone. */
+    val own: Boolean = false,
 )
+
+/** Which photos are wanted ([since]: a year, or 0), and how street view shows them. */
+data class StreetChoice(val round: Boolean = false, val since: Int = 0, val names: Boolean = true, val even: Boolean = true, val speed: Int = 2)
 
 /** Where the eye looks in a photo: right of its middle, up, and how much from top to bottom (degrees). */
 data class StreetLook(val yaw: Double = 0.0, val pitch: Double = 0.0, val field: Double = STREET_FIELD_DEG)
@@ -132,6 +143,30 @@ class StreetState {
     var centre by mutableStateOf(Offset(0.5f, 0.5f))
     var wide = 1f
     var high = 1f
+    /** What can be done with the photo, while it is asked for. */
+    var more by mutableStateOf<List<Line>?>(null)
+    /** Where the plan covers the photo: no name is written under it. */
+    var covered: Rect? = null
+    /** What surrounds the photo changed: its names are drawn again. */
+    var surroundings = 0
+    var driving by mutableStateOf(false)
+    /** Which way the drive goes, and how far the view still turns with it (degrees); each turn begins anew. */
+    var driven: Float? = null
+    var turn = 0f
+    var turns by mutableIntStateOf(0)
+    /** Another day beside this one: whether a day picked is shown so, its photo, and where the line is. */
+    var besides by mutableStateOf(false)
+    var other by mutableStateOf<OtherDay?>(null)
+    var split by mutableFloatStateOf(0.5f)
+    /** Measuring in the photo, and what to do next. */
+    var measuring by mutableStateOf(false)
+    var hint by mutableStateOf<String?>(null)
+    /** A picture to share or to save is being made. */
+    var making by mutableStateOf(false)
+    /** In the cardboard viewer: how the head leans, and how much of the look that leads on is done. */
+    var viewer by mutableStateOf(false)
+    var roll = 0f
+    var meant by mutableFloatStateOf(0f)
 
     /** Which way one looks, degrees from north. */
     val bearing get() = ((photo?.heading ?: 0f) + (if (photo?.round == true) look.yaw.toFloat() else 0f)).mod(360f)
@@ -195,15 +230,32 @@ interface StreetHost {
     fun askDays()
     fun goToDay(day: String)
     fun openPage()
-    fun openGoogleMaps()
+    /** The names and what else is written over the photo. */
+    fun labels(look: StreetLook): StreetLabels?
+    fun drive(on: Boolean)
+    /** Shows that day beside this one; null ends it. */
+    fun compare(day: String?)
+    fun measure(on: Boolean)
+    /** What else can be done with the photo. */
+    fun showMore()
+    fun viewer(on: Boolean)
+    /** The screen's pixels in a millimetre. */
+    val perMm: Float
+    fun eye(piece: Int, right: Boolean): FloatArray?
+    fun eyeMarks(): List<EyeMark>
+    /** On along the way that leads there, or, without one, about where one looks. */
+    fun goAhead(bearing: Double?)
 }
 
 const val WHOLE_PICTURE = -1
 /** The photo walked from, among the pieces. */
 const val LEAVING_PICTURE = -2
+/** The photo of the other day, and the picture to share. */
+const val OTHER_DAY_PICTURE = -3
+const val STILL_PICTURE = -4
 private const val STREET_FIELD_DEG = 88.0
-private const val LEAST_FIELD = 25.0
-private const val MOST_FIELD = 100.0
+internal const val LEAST_FIELD = 25.0
+internal const val MOST_FIELD = 100.0
 private const val MOST_PITCH = 89.0
 private const val MOST_FLAT_ZOOM = 8.0
 /** Larger than this a photo does not begin: too little of it would show, and too coarse. */
@@ -211,12 +263,14 @@ private const val MOST_FILL = 2.2
 /** Going from one photo to the next takes this long; one fades into the other faster. */
 private const val WALK_MS = 700
 private const val FADE_MS = 350
+/** The view has turned after a drive around a corner in this time. */
+private const val TURN_MS = 1_100
 private const val MAPILLARY = "Mapillary"
 private val ARROW_OUTLINE = Color(0x96000000)
 private val ARROW = Color(0xE6FFFFFF)
 
 @Composable
-fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSize().background(Color.Black)) {
+fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesScreen(state, host) else Box(Modifier.fillMaxSize().background(Color.Black)) {
     val scope = rememberCoroutineScope()
     val decay = rememberSplineBasedDecay<Offset>()
     val glide = remember { arrayOfNulls<Job>(1) }
@@ -225,6 +279,17 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
         animate(0f, 1f, animationSpec = tween(if (state.steps) WALK_MS else FADE_MS)) { gone, _ -> state.gone = gone }
         state.leaving = null
         state.revision++
+    }
+    // The view turns with the way a drive takes.
+    LaunchedEffect(state.turns) {
+        if (state.turn == 0f) return@LaunchedEffect
+        val all = state.turn
+        var done = 0f
+        animate(0f, all, animationSpec = tween(TURN_MS)) { to, _ ->
+            state.look = state.look.copy(yaw = (state.look.yaw + to - done).mod(360.0))
+            state.turn = all - to
+            done = to
+        }
     }
     Canvas(
         Modifier
@@ -244,12 +309,13 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
             }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { state.nearer(2f) }) { host.tapStreet(it.x, it.y) } },
     ) { drawStreet(state, host) }
+    DayLine(state)
     // Bright skies run under the button and the note.
     Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Ink.copy(alpha = 0.55f), Color.Transparent))))
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 10.dp, end = 76.dp)) {
-            (state.note ?: state.street)?.let { Words(it, 22.sp, weight = FontWeight.SemiBold, lines = 3, shadow = OnMap, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) }
-            state.plan?.takeIf { it.isNotEmpty() }?.let { StreetPlan(it, state, host) }
+            (state.hint ?: state.note ?: state.street)?.let { Words(it, 22.sp, weight = FontWeight.SemiBold, lines = 3, shadow = OnMap, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) }
+            state.plan?.takeIf { it.isNotEmpty() && state.other == null && !state.measuring }?.let { Box(Modifier.onGloballyPositioned { at -> state.covered = at.boundsInRoot() }) { StreetPlan(it, state, host) } } ?: run { state.covered = null }
         }
         val photo = state.photo
         Column(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 8.dp)) {
@@ -267,7 +333,9 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
                 .background(Ink)
                 .border(1.dp, Edge, shape),
         ) {
-            photo?.let { PhotoLine(it, state, host) }
+            val more = state.more
+            if (more != null) Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 8.dp)) { for (line in more) PageLine(line) }
+            else photo?.let { PhotoLine(it, state, host) }
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(Icons.CLOSE, stringResource(R.string.close), 58.dp, 60.dp, 22.dp) { host.endStreet() }
                 if (photo?.previous == true) IconButton(Icons.BACK, stringResource(R.string.photo_before), 48.dp, 60.dp) { host.stepStreet(false) }
@@ -278,7 +346,15 @@ fun StreetScreen(state: StreetState, host: StreetHost) = Box(Modifier.fillMaxSiz
         }
         }
     }
-    BackHandler { if (state.days != null) state.days = null else host.endStreet() }
+    BackHandler {
+        when {
+            state.more != null -> state.more = null
+            state.measuring -> host.measure(false)
+            state.other != null -> host.compare(null)
+            state.days != null -> state.days = null
+            else -> host.endStreet()
+        }
+    }
 }
 
 /** Mapillary's own logo on its photos, unchanged, which leads to the photo there, as its terms ask. */
@@ -300,24 +376,52 @@ private fun MapillaryLogo(open: () -> Unit) = Image(
 private fun PhotoLine(photo: StreetPhoto, state: StreetState, host: StreetHost) = Column(Modifier.padding(top = 8.dp)) {
     Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val other = stringResource(R.string.other_days)
-        Column(Modifier.weight(1f).lineTouch { if (state.days == null) host.askDays() else state.days = null }.padding(vertical = 4.dp)) {
+        Column(Modifier.weight(1f).lineTouch { if (state.days == null) host.askDays() else { state.days = null; host.compare(null) } }.padding(vertical = 4.dp)) {
             Words(listOfNotNull(photo.day, other.takeIf { state.days == null }).joinToString("  ·  "), 19.sp, weight = FontWeight.SemiBold)
             Words(photo.credit, 15.sp, Quiet, lines = 2, modifier = Modifier.padding(top = 1.dp))
         }
-        IconButton(Icons.PIN, stringResource(R.string.google_maps)) { host.openGoogleMaps() }
-        IconButton(Icons.OUT, stringResource(R.string.open_link)) { host.openPage() }
+        when {
+            state.measuring -> MainButton(stringResource(R.string.done)) { host.measure(false) }
+            state.other != null -> MainButton(stringResource(R.string.done)) { host.compare(null) }
+            photo.heading != null -> IconButton(if (state.driving) Icons.PAUSE else Icons.PLAY, stringResource(if (state.driving) R.string.drive_stop else R.string.drive_along)) { host.drive(!state.driving) }
+        }
+        IconButton(Icons.MORE, stringResource(R.string.more)) { host.showMore() }
     }
     state.days?.let { days ->
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             if (days.isEmpty()) Words("…", 18.sp, Quiet, modifier = Modifier.padding(vertical = 12.dp))
-            for (day in days) MainButton(day, on = day == photo.day) { if (day != photo.day) host.goToDay(day) }
+            for (day in days) MainButton(day, on = day == photo.day || day == state.other?.day) { if (day != photo.day) { if (state.besides) host.compare(day) else host.goToDay(day) } }
         }
+        if (days.size > 1) Box(Modifier.padding(horizontal = 6.dp)) { ToggleLine(stringResource(R.string.then_and_now), state.besides) { on ->
+            state.besides = on
+            host.compare(if (on) days.lastOrNull { it != photo.day } else null)
+        } }
     }
 }
 
 private fun DrawScope.drawStreet(state: StreetState, host: StreetHost) {
     val picture = state.picture ?: return
     val (look, _) = state.look to state.revision
+    val other = state.other
+    if (other != null) {
+        val line = size.width * state.split
+        clipRect(right = line) {
+            drawIntoCanvas {
+                if (other.round) it.nativeCanvas.draw(other.picture, host.mesh(OTHER_DAY_PICTURE, look, 1f))
+                else drawFlat(it.nativeCanvas, state, other.picture.bitmap, state.centre, state.zoom.toFloat(), 1f)
+            }
+        }
+        clipRect(left = line) { drawPhoto(state, host, picture, look) }
+        return
+    }
+    drawPhoto(state, host, picture, look)
+    // On the way they would lie somewhere between.
+    if (state.leaving != null) return
+    if (!state.measuring) drawArrows(host.arrows(state.seen))
+    host.labels(state.seen)?.let { labels -> drawIntoCanvas { labels.draw(it.nativeCanvas, density, state.covered) } }
+}
+
+private fun DrawScope.drawPhoto(state: StreetState, host: StreetHost, picture: StreetPicture, look: StreetLook) {
     drawIntoCanvas {
         val canvas = it.nativeCanvas
         val leaving = state.leaving
@@ -331,9 +435,10 @@ private fun DrawScope.drawStreet(state: StreetState, host: StreetHost) {
             leaving?.let { drawFlat(canvas, state, it.first.bitmap, state.left.first, state.left.second.toFloat(), 1 - gone) }
         }
     }
-    // On the way they would lie somewhere between.
-    if (state.leaving != null) return
-    val corners = host.arrows(state.seen) ?: return
+}
+
+private fun DrawScope.drawArrows(corners: FloatArray?) {
+    if (corners == null) return
     for (first in corners.indices step ARROW_NUMBERS) {
         val arrow = Path()
         for (corner in first until first + ARROW_NUMBERS step 2) {
@@ -352,7 +457,7 @@ private const val ARROW_NUMBERS = 12
  * [mesh]: triangles, first where they stand on the screen, then their places in the picture;
  * with [shows] then how much of it shows at each corner.
  */
-private fun Canvas.draw(picture: StreetPicture, mesh: FloatArray?, shows: Boolean = false) {
+internal fun Canvas.draw(picture: StreetPicture, mesh: FloatArray?, shows: Boolean = false) {
     if (mesh == null || mesh.isEmpty()) return
     val half = if (shows) mesh.size / 5 * 2 else mesh.size / 2
     val colours = if (shows) IntArray(half / 2) { ((mesh[2 * half + it] * 255).toInt() shl 24) or 0xFFFFFF } else null
