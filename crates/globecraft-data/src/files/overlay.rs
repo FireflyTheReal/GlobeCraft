@@ -16,8 +16,16 @@ pub(crate) fn is_web(href: &str) -> bool {
     href.starts_with("http://") || href.starts_with("https://")
 }
 
-/// The bytes at `href`, a file's path or `archive.kmz#entry`, at most `limit`.
+/// The bytes at `href`, a file's path or `archive.kmz#entry`, at most `limit`. Names
+/// written as in a web address (`a%20b.png`) are tried as they are meant, too.
 pub(crate) fn read_local(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
+    read_named(href, limit).or_else(|error| {
+        let plain = percent_decoded(href).filter(|plain| plain != href);
+        plain.map_or(Err(error), |plain| read_named(&plain, limit))
+    })
+}
+
+fn read_named(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error> {
     let lower = href.to_ascii_lowercase();
     if let Some(at) = lower.rfind(KMZ_ENTRY_MARK) {
         let split = at + KMZ_ENTRY_MARK.len();
@@ -31,6 +39,30 @@ pub(crate) fn read_local(href: &str, limit: u64) -> Result<Vec<u8>, crate::Error
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)?;
     Ok(bytes)
+}
+
+/// The bytes at `href`, wherever it is, at most `limit`.
+pub(crate) async fn bytes_at(href: String, limit: u64) -> Result<Vec<u8>, crate::Error> {
+    if is_web(&href) {
+        let client = crate::http::client(crate::http::Policy::UserData)?;
+        return crate::http::body(client.get(&href), limit).await;
+    }
+    crate::cpu::run(crate::cpu::Service::Files, move || read_local(&href, limit)).await
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let digits = [bytes.next()?, bytes.next()?];
+            let digits = std::str::from_utf8(&digits).ok()?;
+            out.push(u8::from_str_radix(digits, 16).ok()?);
+        } else {
+            out.push(byte);
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Decoded, with its longest side at most [`MAX_PICTURE_SIDE_PX`].
@@ -48,16 +80,7 @@ fn decode(bytes: &[u8]) -> Result<image::RgbaImage, crate::Error> {
 /// The picture at `href`: read and decoded on the file service's CPU workers, a web
 /// address downloaded first.
 pub(super) async fn load(href: &str) -> OverlayPicture {
-    let bytes = if is_web(href) {
-        let client = crate::http::client(crate::http::Policy::UserData)?;
-        crate::http::body(client.get(href), MAX_PICTURE_BYTES).await?
-    } else {
-        let href = href.to_owned();
-        crate::cpu::run(crate::cpu::Service::Files, move || {
-            read_local(&href, MAX_PICTURE_BYTES)
-        })
-        .await?
-    };
+    let bytes = bytes_at(href.to_owned(), MAX_PICTURE_BYTES).await?;
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || decode(&bytes)).await?;
     Ok(Arc::new(picture))
 }

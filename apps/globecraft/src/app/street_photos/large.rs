@@ -971,7 +971,7 @@ impl App {
             writing,
         };
         let title = if photo.source == PhotoSource::Own {
-            lang.text("photo-save-own").to_owned()
+            super::own_words(shown, lang).to_owned()
         } else {
             let source = photo.source.name();
             lang.format("photo-large-title", &[("source", source.into())])
@@ -1085,10 +1085,10 @@ impl App {
                         }),
                     );
                     let mut credit = Vec::new();
-                    credit.extend(shown.author.clone());
                     if photo.source == PhotoSource::Own {
-                        credit.push(lang.text("photo-save-own").to_owned());
+                        credit.push(super::own_words(shown, lang).to_owned());
                     } else {
+                        credit.extend(shown.author.clone());
                         credit.push(shown.licence.clone());
                     }
                     ui.add(

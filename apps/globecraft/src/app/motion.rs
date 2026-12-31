@@ -9,6 +9,10 @@ pub(super) struct MotionState {
     pub(super) follow: Option<super::follow::Following>,
     /// The walk through the streets' model (`camera.walk`).
     pub(super) walk: Option<super::walking::Walking>,
+    /// The flight simulator (`camera.fly`).
+    pub(super) flying: Option<super::flying::Flying>,
+    /// The take-off that waits for the runways around to be loaded.
+    pub(super) take_off: Option<super::flying::TakeOff>,
     pub(super) auto_rotate: bool,
     /// A scripted tour sets the looked-at point's ground itself (screenshot tours):
     /// following the ground under it as well moved the target every frame and the

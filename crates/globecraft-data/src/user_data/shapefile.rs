@@ -101,7 +101,10 @@ fn unpacked(bytes: &[u8], max_bytes: u64) -> Result<[Option<Vec<u8>>; 3], crate:
 }
 
 /// A feature's name and properties out of its row.
-fn described(cells: &[(&str, Cell)], reader: &mut PropertyReader) -> (String, PointProperties) {
+pub(super) fn described(
+    cells: &[(&str, Cell)],
+    reader: &mut PropertyReader,
+) -> (String, PointProperties) {
     let name = NAMES.iter().find_map(|name| {
         cells.iter().find_map(|(column, cell)| match cell {
             Cell::Text(text) if column.eq_ignore_ascii_case(name) => Some(text.clone()),

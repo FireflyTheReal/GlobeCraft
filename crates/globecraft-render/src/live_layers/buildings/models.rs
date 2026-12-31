@@ -5,7 +5,7 @@
 //! blocks.
 use super::underfoot::Underfoot;
 use super::*;
-use globecraft_data::building_models::{ModelBuilding, ModelSnapshot};
+use globecraft_data::building_models::{ModelBuilding, ModelSnapshot, PLACED, Stands};
 
 /// Buildings projected per parallel job.
 const MODEL_BUILDINGS_PER_JOB: usize = 256;
@@ -17,6 +17,9 @@ const NEAR_RADII: f64 = 2.0 / METRES_PER_RADIUS;
 /// How much of the difference between a face in the sun and one turned from it a
 /// photographed one shows: its picture has the light of its day already.
 const FACADE_SHADE_SHARE: f32 = 0.5;
+/// A model kept as a place stands on the ground, and shades it, up to this height over it
+/// (metres).
+const ON_THE_GROUND_M: f32 = 2.0;
 /// The models' faces, in runs as the blocks' are.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::live_layers) fn runs(
@@ -37,11 +40,19 @@ pub(in crate::live_layers) fn runs(
         .flat_map(|(index, tile)| {
             let facade = (tile.facade.is_some() && index < MAX_FACADES)
                 .then_some(FACADE_PHOTO | index as u32);
+            // The national models go as one rises; a model of one's own stays, however
+            // large it is.
+            let (alpha, per_job) = if tile.source == PLACED {
+                (u8::MAX, 1)
+            } else {
+                (alpha, MODEL_BUILDINGS_PER_JOB)
+            };
             tile.buildings
-                .par_chunks(MODEL_BUILDINGS_PER_JOB)
-                .map(move |run| (facade, index >= snapshot.stand_ins, run))
+                .par_chunks(per_job)
+                .filter(move |_| alpha > 0)
+                .map(move |run| (facade, alpha, index >= snapshot.stand_ins, run))
         })
-        .map(|(facade, stands_in, run)| {
+        .map(|(facade, alpha, stands_in, run)| {
             let (mut faces, mut scratch) = (Faces::keeping(keep_world), ModelScratch::default());
             for building in run {
                 if stands_in && snapshot.replaces_model(building) {
@@ -101,16 +112,30 @@ fn model(
     let basis = &input.view.basis;
     let rect = input.view.rect;
     let (lat, lon) = (building.lat, building.lon);
-    if visibility.is_some_and(|visibility| !visibility.visible(lat, lon)) {
+    let aloft = match building.stands {
+        Stands::OnGround => false,
+        Stands::Over(metres) => metres > ON_THE_GROUND_M,
+        Stands::AtSea(_) => true,
+    };
+    if !aloft && visibility.is_some_and(|visibility| !visibility.visible(lat, lon)) {
         return;
     }
     let surface = basis.surface_position(lat, lon);
     let up = surface.normalize();
     let underfoot = Underfoot::of(building, ground);
-    let floor = match ground {
+    let floor = match (building.stands, ground) {
+        (Stands::Over(metres), ground) => {
+            let there = ground.map_or(0.0, |ground| ground.height(lat, lon));
+            there + f64::from(metres) / METRES_PER_RADIUS
+        }
+        // As much higher as the ground is drawn.
+        (Stands::AtSea(metres), _) => {
+            let drawn = input.view.ground.map_or(1.0, |ground| ground.exaggeration);
+            f64::from(metres * drawn) / METRES_PER_RADIUS
+        }
         // On the level globe its lowest point is on the ground.
-        None => 0.0,
-        Some(_) => Some(underfoot.floor(building))
+        (Stands::OnGround, None) => 0.0,
+        (Stands::OnGround, Some(_)) => Some(underfoot.floor(building))
             .filter(|floor| floor.is_finite())
             .unwrap_or_else(|| underfoot.at(0.0, 0.0)),
     };
@@ -171,7 +196,7 @@ fn model(
     let light = Light::at(input.sun, up, floor + height);
     out.bias = model_bias(building);
     // Its shadow on the ground, under everything else of it, as the blocks'.
-    if let Some(sun) = input.sun {
+    if let Some(sun) = input.sun.filter(|_| !aloft) {
         scratch.shadow.corners.clear();
         scratch
             .shadow
@@ -258,11 +283,13 @@ fn model(
                 let turned = on_face[channel] / flat[channel].max(MIN_LIGHT);
                 by_day[channel] * (1.0 + (turned.min(1.0) - 1.0) * FACADE_SHADE_SHARE)
             });
-            let plain = if face.roof { roof } else { wall };
+            let plain = (face.colour).unwrap_or(if face.roof { roof } else { wall });
             (
                 colour(plain, lighting, alpha),
                 Some((facade, colour([1.0; 3], lighting, alpha))),
             )
+        } else if let Some(own) = face.colour {
+            (colour(own, light.on(normal, up, 1.0), alpha), None)
         } else if face.roof && !steep {
             let on_slope = light.on(normal, up, 1.0);
             let lighting: [f32; 3] = match photo {

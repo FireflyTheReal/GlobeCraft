@@ -50,16 +50,17 @@ pub fn kmz(bytes: &[u8]) {
     let _ = crate::kml::parse_kmz(bytes, Lang::En);
 }
 
-/// A GeoJSON, GPX, CSV or Shapefile feature file or feed (Add Data); the first byte picks the
+/// A GeoJSON, GPX, CSV, Shapefile or GeoPackage feature file or feed (Add Data); the first byte picks the
 /// format and whether a value field is named.
 pub fn features(data: &[u8]) {
     use crate::user_data::FeatureFormat;
     let (pick, bytes) = selector(data);
-    let format = match pick % 4 {
+    let format = match pick % 5 {
         0 => FeatureFormat::GeoJson,
         1 => FeatureFormat::Gpx,
         2 => FeatureFormat::Csv,
-        _ => FeatureFormat::Shapefile,
+        3 => FeatureFormat::Shapefile,
+        _ => FeatureFormat::GeoPackage,
     };
     let value_field = (pick & 0x80 != 0).then_some("mag");
     if let Ok(set) = crate::user_data::parse_features(format, bytes, value_field) {

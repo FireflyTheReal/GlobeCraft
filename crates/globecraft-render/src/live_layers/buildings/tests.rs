@@ -806,6 +806,7 @@ pub(super) fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models:
         roof: normal[2] > 0.5,
         two_sided: false,
         photographed: false,
+        colour: None,
         triangles: first..first + 2,
     };
     ModelBuilding {
@@ -823,7 +824,51 @@ pub(super) fn model_box(lat: f64, lon: f64) -> globecraft_data::building_models:
         ],
         height_m: 10.0,
         radius_m: 14.2,
+        ..Default::default()
     }
+}
+
+/// A model kept as a place is drawn in its own colour, as high as it was put, from any
+/// height the camera has.
+#[test]
+fn a_placed_model_keeps_its_colour_and_its_height() {
+    use globecraft_data::building_models::{ModelSnapshot, ModelTile, PLACED, Stands};
+    let tile = |stands| {
+        let mut building = model_box(48.0, 11.0);
+        building.stands = stands;
+        for face in &mut building.faces {
+            face.colour = Some([1.0, 0.0, 0.0]);
+        }
+        Arc::new(ModelTile::new(vec![building], PLACED))
+    };
+    let shown = |stands, altitude_km: f64| {
+        let mut input = view(60.0, 0.0);
+        input.view.altitude_km = altitude_km;
+        input.buildings = None;
+        let snapshot = ModelSnapshot::default().with_placed(&[tile(stands)]);
+        assert_eq!(snapshot.sources().count(), 0);
+        input.models = Some(Arc::new(snapshot));
+        project(&input, None, None)
+    };
+    let standing = shown(Stands::Over(0.0), 1.0);
+    assert!(!standing.vertices.is_empty());
+    for vertex in &standing.vertices {
+        let [r, g, b, a] = vertex.colour;
+        assert!(
+            r > 60 && g < 20 && b < 20 && a == 255,
+            "{:?}",
+            vertex.colour
+        );
+    }
+    let top = |mesh: &BuildingMesh| {
+        (mesh.vertices.iter())
+            .map(|vertex| vertex.at.y)
+            .fold(f32::MAX, f32::min)
+    };
+    let raised = shown(Stands::Over(30.0), 1.0);
+    assert!(top(&raised) < top(&standing) - 1.0);
+    // The national models are gone at this height, one's own is not.
+    assert!(!shown(Stands::AtSea(30.0), 400.0).vertices.is_empty());
 }
 
 #[test]
@@ -921,10 +966,12 @@ fn each_triangle_of_a_model_face_is_culled_on_its_own() {
             roof: false,
             two_sided: false,
             photographed: false,
+            colour: None,
             triangles: 0..4,
         }],
         height_m: 20.0,
         radius_m: 112.0,
+        ..Default::default()
     };
     let mut input = view(60.0, 90.0);
     input.buildings = None;

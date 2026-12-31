@@ -344,7 +344,12 @@ pub(super) fn project_keeping(
     let tree_opacity = altitude_fade(globecraft_data::trees::MAX_ALTITUDE_KM, view.altitude_km);
     let snapshot = input.buildings.as_deref().filter(|_| opacity > 0.0);
     let trees = input.trees.as_deref().filter(|_| tree_opacity > 0.0);
-    let models = input.models.as_deref().filter(|_| opacity > 0.0);
+    let models = (input.models.as_deref()).filter(|models| {
+        let placed = |tile: &std::sync::Arc<globecraft_data::building_models::ModelTile>| {
+            tile.source == globecraft_data::building_models::PLACED
+        };
+        opacity > 0.0 || models.tiles.first().is_some_and(placed)
+    });
     let cloud = input.point_cloud.as_deref();
     if snapshot.is_none() && trees.is_none() && models.is_none() && cloud.is_none() {
         return BuildingMesh::default();

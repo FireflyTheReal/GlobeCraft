@@ -1,6 +1,8 @@
 //! Globe geometry, camera operations, language selection, and placemark values.
 //! No network, filesystem, windowing, or widget dependencies.
 #![forbid(unsafe_code)]
+pub mod aeroplane;
+pub mod bank;
 pub mod body;
 pub mod camera;
 pub mod celestial;
@@ -35,6 +37,7 @@ pub mod time;
 pub mod tour;
 pub mod units;
 pub mod view_link;
+pub mod volume;
 pub mod web_address;
 pub mod world_facts;
 

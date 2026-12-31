@@ -6,7 +6,7 @@ kml-save-dialog-title = Save KML or KMZ as
 
 screenshot-empty-error = Nothing to save yet.
 
-kml-drop-type-error = Only KML, KMZ, GeoJSON, GPX, Shapefile, CSV, MBTiles or PMTiles files can be dropped here.
+kml-drop-type-error = Only KML, KMZ, GeoJSON, GPX, Shapefile, GeoPackage, CSV, MBTiles or PMTiles files can be dropped here.
 
 globe-placemark-action = Add Placemark Here
 
@@ -656,6 +656,18 @@ places-link-dialog-refresh-hint = once
 places-link-dialog-add = Add
 places-link-address = Link: { $href }
 places-overlay-fallback-name = Picture on the ground
+places-screen-fallback-name = Picture on the screen
+places-model-fallback-name = 3D model
+places-model-error = 3D model “{ $name }” could not be read: { $error }
+places-model-pictures-missing = 3D model “{ $name }”: { $count } of its pictures were not found.
+places-model-heading = Direction
+places-model-size = Size
+places-model-height = Height
+places-model-on-ground = On the ground
+places-model-over-ground = Over the ground
+places-model-over-sea = Over the sea
+places-model-here = Bring Here
+places-model-here-help = Move the model to the middle of the view.
 places-overlay-picture-error = The picture on the ground could not be read: { $error }
 places-overlay-opacity-label = Opacity
 places-overlay-handles-hint = Drag the picture to move it, a corner to scale it, the round handle to turn it.
@@ -1259,6 +1271,8 @@ cmd-camera-look-around-help = Turn the view about the camera, as you turn your h
 cmd-camera-tilt-help = Lean the view toward the horizon, or back (Shift+scroll, Shift+drag or right-drag up and down, Shift+Up/Down). Close to the ground the camera backs off as far as the tilt needs.
 cmd-camera-walk = Walk
 cmd-camera-walk-help = Walk through a model of the streets at a person’s height, where there is no photo: the 3D buildings on the aerial picture. Drag to look around; click the ground, scroll or press the arrow keys or W, A, S, D to walk (Shift: faster); Escape leaves.
+cmd-camera-fly = Flight Simulator
+cmd-camera-fly-help = Fly a light aeroplane or a jet over the relief, from where the view is or from a runway: arrow keys or a controller’s left stick to steer, Page Up and Page Down for power; Escape leaves.
 cmd-camera-follow = Follow
 cmd-camera-follow-help = Ride with the selected plane, ship or satellite, turning with it; drag the globe or press Escape to leave.
 cmd-camera-top-down = Top-Down View
@@ -1297,6 +1311,14 @@ cmd-places-add-overlay = Picture on the Ground…
 cmd-places-add-overlay-help = Lay a picture (PNG, JPEG or WebP) over the ground at the centre of the view; select it to move, scale or turn it on the globe.
 cmd-places-transform-overlay = Move, Scale or Turn Picture
 cmd-places-transform-overlay-help = Move a picture on the ground, make it larger or smaller keeping its shape, or turn it; on the globe, drag a selected picture, its corners or its round handle.
+cmd-places-add-model = 3D Model…
+cmd-places-add-model-help = Stand a 3D model (COLLADA, binary glTF, or a KMZ file with one) on the ground at the centre of the view; select it in Places to turn, scale or raise it.
+cmd-places-transform-model = Move, Turn, Scale or Raise 3D Model
+cmd-places-transform-model-help = Change where a 3D model stands, which way it looks, its size and its height.
+cmd-places-add-addresses = Address Table…
+cmd-places-add-addresses-help = Make the rows of a table (CSV) places by looking up their addresses at OpenStreetMap, one a second.
+cmd-places-photo = Show the Photo
+cmd-places-photo-help = Show a photo standing in the landscape, from a KML file, in the photo viewer.
 cmd-places-add-link = Network Link…
 cmd-places-add-link-help = Add a folder whose places are loaded from a KML or KMZ web address or file, again every so many seconds if you like.
 cmd-places-refresh-link = Refresh
@@ -1323,6 +1345,8 @@ cmd-ruler-close-shape = Close Shape
 cmd-ruler-close-shape-help = Join each ruler path of three points or more back to its first point and measure the area it encloses.
 cmd-ruler-profile = Elevation Profile
 cmd-ruler-profile-help = The ground's height along the ruler: lowest and highest point, climbing, descending and the heights along the way.
+cmd-ruler-volume = Volume
+cmd-ruler-volume-help = How much earth stands over or lies under a surface in the ruler’s closed shape: to dig away and to fill.
 cmd-ruler-unit = Ruler Unit
 cmd-ruler-unit-help = Choose the unit measurements are shown in.
 cmd-ruler-edit-points = Edit Points
@@ -1371,7 +1395,7 @@ cmd-offline-remove-help = Delete an offline region and its tiles from this compu
 cmd-ui-add-data = Data Sources
 cmd-ui-add-data-help = Every source GlobeCraft can show, each with a switch, and the keys of those that need one; in advanced use, a web map or points and lines of your own.
 cmd-data-add = Add Data Layer
-cmd-data-add-help = Add a library source, a web map or a GeoJSON, GPX, Shapefile or CSV feed as a layer.
+cmd-data-add-help = Add a library source, a web map or a GeoJSON, GPX, Shapefile, GeoPackage or CSV feed as a layer.
 cmd-data-atlas = Search ArcGIS Living Atlas
 cmd-data-atlas-help = Find map and image services in Esri's Living Atlas of the World and add them as layers; no account needed.
 cmd-data-services = Search Open Services
@@ -1913,6 +1937,14 @@ measure-points-label = { $count } points
 measure-area-label = Area: { $area }
 measure-profile-title = Elevation profile
 measure-profile-loading = Loading the ground's heights…
+volume-edge = Against its edge
+volume-edge-help = The plane that lies best through the shape’s edge: what a heap or a pit adds.
+volume-level = Against a level
+volume-level-help = A height over the sea.
+volume-cut = To dig away: { $volume }
+volume-fill = To fill in: { $volume }
+volume-heights = Lowest { $low }, highest { $high }
+volume-exact = As exact as the relief there: about 1 m where a country was surveyed from the air, 30 m elsewhere.
 measure-profile-stats = Lowest { $min } · highest { $max } · up { $ascent } · down { $descent }
 measure-profile-hover = { $distance } · { $height }
 measure-how-title = How to measure
@@ -2089,13 +2121,14 @@ add-data-attribution-hint = What the data's licence asks you to show
 add-data-location-label = File or URL
 add-data-location-hint = A path on this computer or https://…
 add-data-browse-action = Browse…
-add-data-file-filter = GeoJSON, GPX, Shapefile or CSV
+add-data-file-filter = GeoJSON, GPX, Shapefile, GeoPackage or CSV
 add-data-format-label = Format
 add-data-format-auto = From the file name
 add-data-format-geojson = GeoJSON
 add-data-format-gpx = GPX
 add-data-format-csv = CSV with coordinates
 add-data-format-shapefile = Shapefile (.shp or its ZIP)
+add-data-format-geopackage = GeoPackage (.gpkg)
 add-data-format-unknown = Choose the format: the file name does not say it.
 add-data-refresh-label = Reload every
 add-data-refresh-help = For a live feed: how often it is read again. 0 reads it once.
@@ -2783,7 +2816,7 @@ kml-left-heading =
        *[other] { $count } entries were not taken over
     }
 kml-left-help = They stay in the file. Saving over it would drop them: use Save As.
-kml-left-models = 
+kml-came-models = 
     { $count ->
         [1] { $count } 3D model
        *[other] { $count } 3D models
@@ -2793,7 +2826,12 @@ kml-left-photos =
         [1] { $count } photo in the landscape
        *[other] { $count } photos in the landscape
     }
-kml-left-screen = 
+kml-came-photos = 
+    { $count ->
+        [1] { $count } photo in the landscape
+       *[other] { $count } photos in the landscape
+    }
+kml-came-screen = 
     { $count ->
         [1] { $count } picture on the screen
        *[other] { $count } pictures on the screen
@@ -2810,3 +2848,35 @@ kml-left-broken =
     }
 kml-left-unnamed = Without a name
 kml-left-more = …and { $count } more
+
+addresses-title = Table with Addresses
+addresses-columns = The address is in
+addresses-columns-help = Click the columns in the order an address is written.
+addresses-name = Name:
+addresses-name-address = The address
+addresses-slow = { $count } rows. OpenStreetMap’s search answers one address a second: about { $minutes } min. Answers are kept, so none is asked for twice.
+addresses-left-out = { $count } more rows are left out: at most { $most } at once.
+addresses-start = Look Up
+addresses-progress = { $asked } of { $all } asked, { $found } found
+addresses-stop = Stop and Keep What Was Found
+addresses-found = { $count } places are in the folder “{ $folder }” in Places.
+addresses-error = The search ended early: { $error }
+addresses-open = { $count } rows were not asked for. Start again: what is known is not asked for twice.
+addresses-missing = Not found ({ $count }):
+
+fly-help = ↑ ↓ stick (↓ pulls the nose up) · ← → bank · A D rudder · Page Up/Down power · F V flaps · Space pause · R again · H hides this
+fly-help-runway = Page Up: full power. Pull up (↓) at about 1.2 times the stalling speed. A D steer on the ground, B brakes.
+fly-crashed = It crashed. R starts again.
+fly-paused = Paused. Space goes on.
+fly-light = Light aeroplane
+fly-jet = Jet
+fly-from-runway = From a Runway
+fly-from-air = In the Air
+fly-looks-for-runway = Looking for a runway around here…
+fly-no-runway = No runway was found within 20 km. Come closer to an airport, or start in the air.
+fly-speed = Speed
+fly-height = Height
+fly-over-ground = { $height } over the ground
+fly-throttle = Power { $percent } %
+fly-flaps = Flaps { $now } of { $most }
+fly-stall = STALL: nose down, more power

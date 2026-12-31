@@ -41,6 +41,7 @@ mod diagnostics;
 mod explorer;
 mod files;
 mod flat_earth;
+mod flying;
 mod follow;
 mod fonts;
 mod frame;
@@ -74,6 +75,7 @@ mod panes;
 mod picked;
 mod place_icons;
 mod place_paths;
+mod placed_models;
 mod places;
 mod point_cloud_coverage;
 mod pointer;
@@ -86,7 +88,9 @@ mod road_names;
 mod roads;
 mod ruler_history;
 mod ruler_profile;
+mod ruler_volume;
 mod saved;
+mod screen_pictures;
 mod screen_rasters;
 mod search;
 mod selected_flight;
@@ -656,6 +660,7 @@ impl eframe::App for App {
                 building_photos: self.settings.layers.building_photos,
                 photos: self.layer(MapLayer::StreetPhotos),
                 commons: self.layer(MapLayer::CommonsPhotos),
+                runways: self.runway_wanted(),
             },
         );
         let scene = self.imagery_time();
@@ -824,6 +829,7 @@ impl eframe::App for App {
         self.welcome_window(ui);
         self.key_window(ui);
         self.taken_over_window(ui);
+        self.address_window(ui);
         self.altitude_window(ui);
         self.add_data_window(ui);
         self.offline_window(ui);
@@ -897,7 +903,8 @@ impl eframe::App for App {
         self.poll_prerender(&ui.ctx().clone());
         self.poll_still_shot();
         self.step_walk(dt);
-        if !self.walks() {
+        self.step_flight(dt);
+        if !self.walks() && !self.flies() {
             self.follow_ground(ui);
         }
         self.update_sun(&ui.ctx().clone());

@@ -135,6 +135,10 @@ impl App {
             PlacesCommand::Viewshed(p) => self.toggle_viewshed(p)?,
             PlacesCommand::RefreshLink(p) => self.refresh_link(p)?,
             PlacesCommand::TransformOverlay(p) => self.transform_overlay(p)?,
+            PlacesCommand::AddModel(p) => self.add_model(p)?,
+            PlacesCommand::TransformModel(p) => self.transform_model(p)?,
+            PlacesCommand::AddAddresses(p) => self.add_addresses(p)?,
+            PlacesCommand::Photo(p) => self.show_place_photo(p.name.as_deref())?,
             PlacesCommand::EditPoints(p) => self.edit_path_points(p.name.as_deref())?,
             PlacesCommand::Style(p) => self.style_path(p)?,
             PlacesCommand::Move(p) => {
@@ -203,6 +207,12 @@ impl App {
         let node = self.places.items.find(id).ok_or("the place is gone")?;
         let (world, name) = (node.world, node.name().to_owned());
         let (lat, lon, altitude) = match &node.item {
+            // Into the photo, unless a height is asked for.
+            PlaceItem::Marker(pm)
+                if pm.photo.is_some() && world == Body::Earth && altitude_km.is_none() =>
+            {
+                return self.show_place_photo(Some(&name));
+            }
             PlaceItem::Marker(pm) if world == Body::Earth => {
                 (pm.lat, pm.lon, PLACE_FLY_ALTITUDE_KM)
             }
@@ -212,6 +222,12 @@ impl App {
             PlaceItem::Tour(_) => return self.go_to_stop(Some(&name), 1),
             PlaceItem::Overlay(overlay) => crate::app::place_paths::overlay_view(overlay)
                 .ok_or_else(|| format!("'{name}' has no corners"))?,
+            PlaceItem::Model(model) => {
+                let radius = self.places.models.radius_m(model);
+                let altitude = crate::app::placed_models::view_altitude_km(radius);
+                (model.lat, model.lon, altitude)
+            }
+            PlaceItem::Screen(_) => return Err(format!("'{name}' stays on the screen")),
             PlaceItem::Folder { .. } => return Err(format!("'{name}' is a folder")),
         };
         self.go_to_world(world);

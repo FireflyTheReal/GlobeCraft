@@ -27,6 +27,8 @@ pub struct Facade {
     pub height: u32,
     /// BC1 blocks, row by row; each level half the one before.
     pub levels: Vec<Vec<u8>>,
+    /// Past its sides it begins again, as bricks are laid on a wall.
+    pub repeats: bool,
 }
 
 impl std::fmt::Debug for Facade {
@@ -37,7 +39,7 @@ impl std::fmt::Debug for Facade {
 
 impl Facade {
     /// Reads a WebP, JPEG or PNG picture.
-    pub(super) fn read(bytes: &[u8]) -> Result<Self, Error> {
+    pub(crate) fn read(bytes: &[u8]) -> Result<Self, Error> {
         let bad = |error: image::ImageError| Error::Unsupported(format!("façade: {error}"));
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(MAX_DECODE_BYTES);
@@ -91,7 +93,13 @@ impl Facade {
             width,
             height,
             levels,
+            repeats: false,
         }
+    }
+
+    pub(crate) fn repeating(mut self) -> Self {
+        self.repeats = true;
+        self
     }
 
     pub(super) fn bytes(&self) -> usize {

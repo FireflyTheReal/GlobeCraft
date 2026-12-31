@@ -642,22 +642,22 @@ fn what_a_file_holds_besides_its_places_is_told_by_name() {
         <Placemark><name>Church</name><Model><Location><longitude>11</longitude>
             <latitude>50</latitude></Location><Link><href>church.dae</href></Link></Model></Placemark>
         <Folder><name>Views</name>
-            <PhotoOverlay><name>The valley</name></PhotoOverlay>
+            <PhotoOverlay><name>The valley</name><Icon><href>v/$[level]/$[x]_$[y].jpg</href></Icon></PhotoOverlay>
             <ScreenOverlay><name>Legend</name></ScreenOverlay>
             <Placemark><name>A note</name><description>No place</description></Placemark>
             <Placemark><name>Off the map</name><Point><coordinates>0,91</coordinates></Point></Placemark>
         </Folder></Document></kml>"#;
     let (places, left_out) = read_tree(text, Lang::En).unwrap();
     assert_eq!(places.len(), 1);
+    assert_eq!(places.models_on(Body::Earth).count(), 1);
     let told: Vec<(Why, &str)> = (left_out.iter())
         .map(|entry| (entry.why, entry.name.as_str()))
         .collect();
     assert_eq!(
         told,
         [
-            (Why::Model, "Church"),
             (Why::PhotoOverlay, "The valley"),
-            (Why::ScreenOverlay, "Legend"),
+            (Why::Broken, "Legend"),
             (Why::NoPlace, "A note"),
             (Why::Broken, "Off the map"),
         ]

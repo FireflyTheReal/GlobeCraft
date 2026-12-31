@@ -80,6 +80,7 @@ impl App {
                 }
             });
         ui.add_space(6.0);
+        self.volume_section(ui);
         self.elevation_profile(ui);
         ui.add_space(6.0);
         ui.horizontal(|ui| {

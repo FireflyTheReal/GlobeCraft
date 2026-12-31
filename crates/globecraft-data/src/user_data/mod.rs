@@ -6,6 +6,7 @@
 mod arcgis;
 pub(crate) mod capabilities;
 mod dbf;
+mod geopackage;
 mod legend;
 pub mod presets;
 mod projection;
@@ -27,6 +28,7 @@ pub use archive::{ArchiveInfo, MBTILES_PREFIX, PMTILES_PREFIX, describe_archive}
 pub use raster::{RasterSnapshot, RasterTiles, test_tile};
 pub use saved::{SavedSources, export_sources, import_sources};
 pub use vector::{FeatureSet, NamedPoint, VectorLayer, load as load_features, parse_features};
+pub(crate) use vector::{LATITUDES, LONGITUDES, csv_table, split as csv_fields};
 
 use serde::{Deserialize, Serialize};
 
@@ -39,16 +41,25 @@ pub enum FeatureFormat {
     Csv,
     /// A `.shp` with the files beside it, or a ZIP file of them.
     Shapefile,
+    /// A database file with tables of features.
+    GeoPackage,
 }
 
 impl FeatureFormat {
-    pub const ALL: [Self; 4] = [Self::GeoJson, Self::Gpx, Self::Csv, Self::Shapefile];
+    pub const ALL: [Self; 5] = [
+        Self::GeoJson,
+        Self::Gpx,
+        Self::Csv,
+        Self::Shapefile,
+        Self::GeoPackage,
+    ];
     pub fn code(self) -> &'static str {
         match self {
             Self::GeoJson => "geojson",
             Self::Gpx => "gpx",
             Self::Csv => "csv",
             Self::Shapefile => "shapefile",
+            Self::GeoPackage => "geopackage",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {
@@ -63,6 +74,7 @@ impl FeatureFormat {
             "gpx" => Some(Self::Gpx),
             "csv" | "tsv" | "txt" => Some(Self::Csv),
             "shp" | "zip" => Some(Self::Shapefile),
+            "gpkg" => Some(Self::GeoPackage),
             _ => None,
         }
     }

@@ -234,6 +234,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         r#"{"type":"object","properties":{"lat":{"type":"number","description":"Where to start (with lon); omit for the view's middle, or to go on from where one walks"},"lon":{"type":"number"},"heading_deg":{"type":"number","description":"Which way to look, clockwise from north"},"ahead_m":{"type":"number","description":"Metres to walk ahead (negative: back), at most 80; houses stop"},"right_m":{"type":"number","description":"Metres to walk to the right (negative: left)"},"turn_deg":{"type":"number","description":"Degrees to turn to the right before walking"},"on":{"type":"boolean","description":"false leaves. Without any parameter the command starts, and while one walks leaves"}}}"#
     ),
     command!(
+        "camera.fly",
+        "camera-fly",
+        "plane",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"aircraft":{"type":"string","enum":["light","jet"],"description":"A light aeroplane or a fast jet; given, a flight begins"},"start":{"type":"string","enum":["air","runway"],"description":"In the air (default), or on the nearest runway drawn on the map"},"lat":{"type":"number","description":"Where to start (with lon); omit for the view's middle"},"lon":{"type":"number"},"heading_deg":{"type":"number"},"height_m":{"type":"number","description":"Height over the ground to start at"},"throttle":{"type":"number","description":"0 to 1"},"back":{"type":"number","description":"Stick back (1: nose up) or forward (-1), held until told otherwise"},"right":{"type":"number","description":"Stick to the right (1) or left (-1), held until told otherwise"},"on":{"type":"boolean","description":"false leaves. Without any parameter the command starts, and while one flies leaves"}}}"#
+    ),
+    command!(
         "camera.follow",
         "camera-follow",
         "fly",
@@ -372,6 +380,38 @@ pub const COMMANDS: &[CommandSpec] = &[
         Explore,
         View,
         r#"{"type":"object","properties":{"name":{"type":"string","description":"Picture on the ground name (case-insensitive); omit for the selected one"},"lat":{"type":"number","description":"Latitude to move its centre to"},"lon":{"type":"number","description":"Longitude to move its centre to"},"scale":{"type":"number","description":"Size factor, e.g. 2 for twice as large"},"rotate_deg":{"type":"number","description":"Degrees to turn it counter-clockwise"}}}"#
+    ),
+    command!(
+        "places.addModel",
+        "places-add-model",
+        "building",
+        Explore,
+        Files,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"COLLADA (.dae), binary glTF (.glb) or KMZ file with a 3D model, or the web address of one of the first two; omit to choose a file"},"name":{"type":"string","description":"Name for the model; omit for the file's"}}}"#
+    ),
+    command!(
+        "places.transformModel",
+        "places-transform-model",
+        "building",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"3D model's name in Places (case-insensitive); omit for the selected one"},"lat":{"type":"number"},"lon":{"type":"number"},"heading_deg":{"type":"number","description":"Clockwise from north"},"tilt_deg":{"type":"number"},"roll_deg":{"type":"number"},"scale":{"type":"number","description":"Size: 1 as in its file"},"height_m":{"type":"number","description":"Height of its zero point in metres; from the ground unless height_from says otherwise"},"height_from":{"type":"string","enum":["on_ground","ground","sea"],"description":"on_ground: standing on the ground, whatever the height"}}}"#
+    ),
+    command!(
+        "places.photo",
+        "places-photo",
+        "camera",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Name in Places of a photo standing in the landscape; omit for the selected one"}}}"#
+    ),
+    command!(
+        "places.addAddresses",
+        "places-add-addresses",
+        "field",
+        Explore,
+        Network,
+        r#"{"type":"object","properties":{"path":{"type":"string","description":"CSV file with a header line and a column (or several) with addresses; omit to choose a file"},"columns":{"type":"string","description":"The columns that make the address, in its order, comma-separated; omit to find them by their names"},"name_column":{"type":"string","description":"The column with each place's name"},"start":{"type":"boolean","description":"Begin at once instead of showing the window first; one address a second is looked up"}}}"#
     ),
     command!(
         "places.addLink",
@@ -576,6 +616,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         NO_PARAMS
     ),
     command!(
+        "ruler.volume",
+        "ruler-volume",
+        "measure",
+        Explore,
+        View,
+        r#"{"type":"object","properties":{"base":{"type":"string","enum":["edge","level"],"description":"Measured against the plane through the shape's edge (a heap or pit), or a level"},"level_m":{"type":"number","description":"The level, metres over the sea"}}}"#
+    ),
+    command!(
         "ruler.unit",
         "ruler-unit",
         "measure",
@@ -721,7 +769,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "web_data",
         Map,
         Network,
-        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","light_pollution","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv","shapefile"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
+        r#"{"type":"object","properties":{"preset":{"type":"string","enum":["gebco","emodnet_bathymetry","gibs_true_colour","forest_loss","light_pollution","earthquakes"],"description":"A library source: GEBCO seafloor, EMODnet European bathymetry, NASA GIBS yesterday's true colour, Global Forest Watch tree cover loss, USGS earthquakes of the past week"},"url":{"type":"string","description":"Instead of a preset: a web address. For tiles a template with {z}, {x} and {y}; for a WMS its service address; for arcgis a MapServer or ImageServer (data.atlas finds them); for features a GeoJSON, GPX or CSV file"},"kind":{"type":"string","enum":["tiles","wms","arcgis","features"]},"layers":{"type":"string","description":"WMS layer names, comma-separated"},"format":{"type":"string","enum":["geojson","gpx","csv","shapefile","geopackage"]},"refresh_minutes":{"type":"integer","description":"Reload a feature URL this often; 0 loads it once"},"size_by":{"type":"string","description":"For features: the property points are sized and ranked by (for example mag or population); left out, the usual ones are found"},"max_zoom":{"type":"integer"},"name":{"type":"string"},"attribution":{"type":"string"}}}"#
     ),
     command!(
         "data.source",

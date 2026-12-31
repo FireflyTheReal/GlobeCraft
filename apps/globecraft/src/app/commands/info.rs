@@ -131,6 +131,7 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
             "visible": node.visible, "depth": depth}),
         PlaceItem::Marker(pm) => json!({"type": "placemark", "name": pm.name,
             "description": pm.desc, "lat": pm.lat, "lon": pm.lon,
+            "photo": pm.photo.as_ref().map(|photo| &photo.href),
             "visible": node.visible, "world": node.world.code(), "depth": depth}),
         PlaceItem::Path(path) => json!({
             "type": if path.is_polygon() { "polygon" } else { "path" },
@@ -146,6 +147,17 @@ fn place_json(depth: usize, node: &PlaceNode, model: EarthModel) -> Value {
             "description": overlay.desc, "picture": overlay.href,
             "corners": overlay.corners.iter().map(|&(lat, lon)| [lat, lon]).collect::<Vec<_>>(),
             "opacity": overlay.opacity, "visible": node.visible, "world": node.world.code(), "depth": depth}),
+        PlaceItem::Model(model) => {
+            let mut told = crate::app::placed_models::model_json(model);
+            told["type"] = json!("model");
+            told["description"] = json!(model.desc);
+            told["visible"] = json!(node.visible);
+            told["depth"] = json!(depth);
+            told
+        }
+        PlaceItem::Screen(picture) => json!({"type": "screen_picture", "name": picture.name,
+            "description": picture.desc, "picture": picture.href, "visible": node.visible,
+            "depth": depth}),
     }
 }
 

@@ -315,6 +315,43 @@ params! {
         pub rotate_deg: Option<f64>,
     }
 
+    /// `ruler.volume`: earth over and under the plane of the ruler's shape's edge
+    /// (`edge`), or a `level`.
+    pub struct RulerVolume {
+        pub base: Option<String>,
+        pub level_m: Option<f64>,
+    }
+
+    /// `places.addAddresses`: a table's file, the columns of its addresses and names, and
+    /// whether to begin at once.
+    pub struct AddAddresses {
+        pub path: Option<String>,
+        pub columns: Option<String>,
+        pub name_column: Option<String>,
+        pub start: Option<bool>,
+    }
+
+    /// `places.addModel`: a 3D model's file or web address (a file chosen in a dialog
+    /// without one) and its name.
+    pub struct AddModel {
+        pub path: Option<String>,
+        pub name: Option<String>,
+    }
+
+    /// `places.transformModel`: a 3D model moved, turned, scaled or raised; `height_from`
+    /// is `on_ground`, `ground` or `sea`.
+    pub struct TransformModel {
+        pub name: Option<String>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub heading_deg: Option<f64>,
+        pub tilt_deg: Option<f64>,
+        pub roll_deg: Option<f64>,
+        pub scale: Option<f64>,
+        pub height_m: Option<f64>,
+        pub height_from: Option<String>,
+    }
+
     /// `file.poster`: a poster's title (the Poster dialog without one), file type
     /// (`png` or `pdf`) and size (`normal`, `plus` or `pro`).
     pub struct Poster {
@@ -331,6 +368,20 @@ params! {
         pub ahead_m: Option<f64>,
         pub right_m: Option<f64>,
         pub turn_deg: Option<f64>,
+        pub on: Option<bool>,
+    }
+
+    /// `camera.fly`: which aircraft, where from, and what its pilot does.
+    pub struct Fly {
+        pub aircraft: Option<String>,
+        pub start: Option<String>,
+        pub lat: Option<f64>,
+        pub lon: Option<f64>,
+        pub heading_deg: Option<f64>,
+        pub height_m: Option<f64>,
+        pub throttle: Option<f64>,
+        pub back: Option<f64>,
+        pub right: Option<f64>,
         pub on: Option<bool>,
     }
 

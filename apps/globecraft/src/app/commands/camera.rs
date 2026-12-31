@@ -133,6 +133,7 @@ impl App {
             }
             CameraCommand::Follow(p) => return self.follow_craft(p),
             CameraCommand::Walk(p) => return self.walk_command(p),
+            CameraCommand::Fly(p) => return self.fly_command(p),
             CameraCommand::TopDown => {
                 self.motion.fly = None;
                 (self.cam.tilt, self.cam.look_up) = (0.0, 0.0);

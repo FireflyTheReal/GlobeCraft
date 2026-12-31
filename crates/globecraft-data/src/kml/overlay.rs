@@ -9,7 +9,7 @@ pub(super) const GX_NAMESPACE: &str = "http://www.google.com/kml/ext/2.2";
 /// The colour's alpha byte at full opacity.
 const OPAQUE_ALPHA: f32 = 255.0;
 
-fn text(name: &str, content: String) -> Element {
+pub(super) fn text(name: &str, content: String) -> Element {
     Element {
         name: name.into(),
         content: Some(content),
@@ -17,7 +17,7 @@ fn text(name: &str, content: String) -> Element {
     }
 }
 
-fn parent(name: &str, children: Vec<Element>) -> Element {
+pub(super) fn parent(name: &str, children: Vec<Element>) -> Element {
     Element {
         name: name.into(),
         children,
@@ -49,15 +49,15 @@ pub(super) fn encode(overlay: &GroundOverlay, visible: bool) -> Element {
     }
 }
 
-fn child<'a>(element: &'a Element, name: &str) -> Option<&'a Element> {
+pub(super) fn child<'a>(element: &'a Element, name: &str) -> Option<&'a Element> {
     element.children.iter().find(|child| child.name == name)
 }
 
-fn content<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
+pub(super) fn content<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
     child(element, name)?.content.as_deref().map(str::trim)
 }
 
-fn number(element: &Element, name: &str) -> Option<f64> {
+pub(super) fn number(element: &Element, name: &str) -> Option<f64> {
     content(element, name)?
         .parse::<f64>()
         .ok()

@@ -5,7 +5,9 @@ use crate::app::ui::icons;
 use crate::app::ui::surface::{Surface, Width};
 use eframe::egui;
 use globecraft_core::commands::params::PlaceOwnPhoto;
+use globecraft_core::placemark::PlaceItem;
 use globecraft_data::street_photos::own::{self, Added};
+use globecraft_data::street_photos::standing;
 use globecraft_data::street_photos::upload::{Account, INSTANCE, LICENCE, Uploader};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -128,6 +130,24 @@ impl App {
             photos.selected = None;
         }
         Ok(Value::Null)
+    }
+
+    /// `places.photo`: a photo standing in the landscape (KML) in the photo viewer.
+    pub(in crate::app) fn show_place_photo(&mut self, name: Option<&str>) -> Result<Value, String> {
+        let standing =
+            |item: &PlaceItem| matches!(item, PlaceItem::Marker(pm) if pm.photo.is_some());
+        let id =
+            (self.named_or_selected(name, standing)).ok_or("select a photo in Places first")?;
+        let node = self.places.items.find(id).ok_or("the place is gone")?;
+        if node.world != globecraft_core::body::Body::Earth {
+            return Err("photos are shown on the Earth".into());
+        }
+        let PlaceItem::Marker(place) = &node.item else {
+            return Err("select a photo in Places first".into());
+        };
+        let photo = standing::photo(place).ok_or("the place has no photo")?;
+        self.go_to_world(globecraft_core::body::Body::Earth);
+        Ok(self.land_on(photo))
     }
 
     /// Shows one of the user's photos large.

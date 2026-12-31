@@ -21,6 +21,8 @@ pub(super) struct WindowsState {
     pub(super) key: Option<ui::key_window::KeyAsk>,
     /// What came with a KML file, while told.
     pub(super) taken_over: Option<ui::taken_over::TakenOver>,
+    /// A table of addresses being made into places, while open.
+    pub(super) addresses: Option<ui::address_table::AddressDialog>,
     /// The Offline Regions window, while open.
     pub(super) offline: Option<ui::offline::OfflineDialog>,
 }
@@ -38,6 +40,7 @@ impl WindowsState {
             add_data: None,
             key: None,
             taken_over: None,
+            addresses: None,
             offline: None,
         }
     }

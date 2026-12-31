@@ -35,6 +35,7 @@ mod yesterday_date;
 #[cfg(test)]
 pub(in crate::app) use navigation::tilt_arc_point;
 pub(in crate::app) use ribbon_tabs::short_layer_label;
+pub(in crate::app) mod address_table;
 pub(in crate::app) mod ribbon_tools;
 pub(in crate::app) mod ruler;
 mod scale_slider;

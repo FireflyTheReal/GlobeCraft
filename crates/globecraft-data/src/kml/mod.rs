@@ -6,7 +6,7 @@ use ::kml::{
 use globecraft_core::{
     body::Body,
     language::Lang,
-    placemark::{PlaceItem, PlaceNode, PlacePath, Placemark, Places},
+    placemark::{PlaceItem, PlaceModel, PlaceNode, PlacePath, Placemark, Places, StandingPhoto},
     time::{PlaceTime, iso_utc, parse_kml_time},
 };
 use quick_xml::{
@@ -23,6 +23,7 @@ pub use left_out::{LeftOut, Why};
 pub use link::MIN_REFRESH_SECS;
 mod overlay;
 mod shape;
+mod stand;
 mod style;
 mod tour;
 mod world;
@@ -43,6 +44,18 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
     Ok(match &node.item {
         PlaceItem::Marker(pm) => {
             globecraft_core::coordinates::validate_coordinates(pm.lat, pm.lon)?;
+            if let Some(photo) = &pm.photo {
+                let named = [("name", &pm.name), ("description", &pm.desc)];
+                let children = (named.into_iter())
+                    .map(|(name, text)| overlay::text(name, text.clone()))
+                    .chain([visibility])
+                    .chain(pm.time.map(time_element))
+                    .chain(style::of_marker(&pm.style))
+                    .chain(world::encode(node.world))
+                    .chain(stand::encode_photo(pm, photo))
+                    .collect();
+                return Ok(Kml::Element(overlay::parent("PhotoOverlay", children)));
+            }
             Kml::Placemark(KmlPlacemark {
                 name: Some(pm.name.clone()),
                 description: Some(pm.desc.clone()),
@@ -83,6 +96,24 @@ fn encode(node: &PlaceNode) -> Result<Kml<f64>, crate::Error> {
                 globecraft_core::coordinates::validate_coordinates(lat, lon)?;
             }
             let mut element = overlay::encode(picture, node.visible);
+            element.children.extend(world::encode(node.world));
+            Kml::Element(element)
+        }
+        PlaceItem::Model(model) => {
+            globecraft_core::coordinates::validate_coordinates(model.lat, model.lon)?;
+            Kml::Placemark(KmlPlacemark {
+                name: Some(model.name.clone()),
+                description: Some(model.desc.clone()),
+                geometry: None,
+                children: std::iter::once(visibility)
+                    .chain(world::encode(node.world))
+                    .chain([stand::encode_model(model)])
+                    .collect(),
+                ..Default::default()
+            })
+        }
+        PlaceItem::Screen(picture) => {
+            let mut element = stand::encode_screen(picture, node.visible);
             element.children.extend(world::encode(node.world));
             Kml::Element(element)
         }
@@ -171,6 +202,9 @@ struct Packed {
 /// (once each, under `files/`) and points the places at their entries. A picture that
 /// cannot be read keeps its path.
 fn pack_pictures(nodes: &mut [PlaceNode], packed: &mut Vec<Packed>) {
+    each_model(nodes, &mut |model| {
+        crate::place_models::name_pictures(model)
+    });
     each_picture(nodes, &mut |href| {
         if crate::files::is_web(href) {
             return;
@@ -198,13 +232,35 @@ fn pack_pictures(nodes: &mut [PlaceNode], packed: &mut Vec<Packed>) {
     });
 }
 
-/// Every picture's address among `nodes`: the pictures on the ground and the icons, but
-/// not what network links loaded.
+fn each_model(nodes: &mut [PlaceNode], visit: &mut impl FnMut(&mut PlaceModel)) {
+    for node in nodes {
+        match &mut node.item {
+            PlaceItem::Model(model) => visit(model),
+            PlaceItem::Folder {
+                link: None,
+                children,
+                ..
+            } => each_model(children, visit),
+            _ => {}
+        }
+    }
+}
+
+/// Every file's address among `nodes`: pictures, icons, photos, 3D models and what is on
+/// them, but not what network links loaded.
 fn each_picture(nodes: &mut [PlaceNode], visit: &mut impl FnMut(&mut String)) {
     for node in nodes {
         match &mut node.item {
             PlaceItem::Overlay(picture) => visit(&mut picture.href),
-            PlaceItem::Marker(pm) => pm.style.icon.iter_mut().for_each(&mut *visit),
+            PlaceItem::Marker(pm) => {
+                pm.style.icon.iter_mut().for_each(&mut *visit);
+                pm.photo.iter_mut().for_each(|photo| visit(&mut photo.href));
+            }
+            PlaceItem::Screen(picture) => visit(&mut picture.href),
+            PlaceItem::Model(model) => {
+                visit(&mut model.href);
+                model.pictures.iter_mut().for_each(|(_, at)| visit(at));
+            }
             PlaceItem::Folder {
                 link: None,
                 children,
@@ -436,23 +492,85 @@ fn collect(
             node.visible = visible;
             out.push(node);
         }
+        Kml::Element(element) if element.name == "ScreenOverlay" => {
+            let name = left_out::name_of(&element.children);
+            let Some(mut picture) = context.read(name.clone(), stand::decode_screen(&element))
+            else {
+                return Ok(());
+            };
+            picture.name = if name.is_empty() {
+                lg.text("places-screen-fallback-name").to_owned()
+            } else {
+                name
+            };
+            let world = world::decode(&element.children).unwrap_or(context.world);
+            let mut node = PlaceNode::screen(picture).on(world);
+            node.visible = visible(content(&element.children, "visibility"));
+            out.push(node);
+        }
+        Kml::Element(element) if element.name == "PhotoOverlay" => {
+            let name = left_out::name_of(&element.children);
+            match context.read(name.clone(), stand::decode_photo(&element)) {
+                Some(Some((place, photo))) => {
+                    out.push(photo_node(&element, name, place, photo, context));
+                }
+                Some(None) => context.leave_out(LeftOut {
+                    why: Why::PhotoOverlay,
+                    name,
+                }),
+                None => {}
+            }
+        }
         Kml::Placemark(pm) => {
             let name = pm.name.as_deref().unwrap_or_default().trim().to_owned();
-            let nothing = left_out::placeless(&name, &pm);
+            let nothing = left_out::placeless(&name);
             match context.read(name, placemark(pm, context)) {
                 Some(None) => context.leave_out(nothing),
                 Some(Some(node)) => out.push(node),
                 None => {}
             }
         }
-        Kml::Element(element) => {
-            if let Some(entry) = left_out::unread(&element) {
-                context.leave_out(entry);
-            }
-        }
         _ => {}
     }
     Ok(())
+}
+
+fn content<'a>(children: &'a [Element], name: &str) -> Option<&'a str> {
+    let child = children.iter().find(|child| child.name == name)?;
+    child.content.as_deref()
+}
+
+/// A `PhotoOverlay` as the placemark where it was taken.
+fn photo_node(
+    element: &Element,
+    name: String,
+    (lat, lon): (f64, f64),
+    photo: StandingPhoto,
+    context: &Context,
+) -> PlaceNode {
+    let shared =
+        content(&element.children, "styleUrl").and_then(|url| context.styles.get(url.trim()));
+    let inline = element.children.iter().find(|entry| entry.name == "Style");
+    let marker = Placemark {
+        name: if name.is_empty() {
+            context.lg.text("placemarks-fallback-name").to_owned()
+        } else {
+            name
+        },
+        desc: (content(&element.children, "description")
+            .unwrap_or_default()
+            .trim())
+        .to_owned(),
+        lat,
+        lon,
+        time: place_time(&element.children),
+        style: style::read_marker([shared, inline].into_iter().flatten()),
+        photo: Some(photo),
+    };
+    let world = world::decode(&element.children).unwrap_or(context.world);
+    let mut node = PlaceNode::marker(marker).on(world);
+    node.visible = visible(content(&element.children, "visibility"));
+    node
 }
 
 /// A `Placemark`'s place: a marker, a path, a polygon or a recorded track; one of
@@ -496,6 +614,7 @@ fn placemark(pm: KmlPlacemark<f64>, context: &Context) -> Result<Option<PlaceNod
                     lon,
                     time,
                     style: style::read_marker(looks.into_iter().flatten()),
+                    photo: None,
                 })
             }
             shape::Shape::Path(path) => {
@@ -511,6 +630,15 @@ fn placemark(pm: KmlPlacemark<f64>, context: &Context) -> Result<Option<PlaceNod
             }
         };
         nodes.push(node.on(world));
+    }
+    // A 3D model stands alone or beside the shapes.
+    for element in pm.children.iter().filter(|entry| entry.name == "Model") {
+        let model = PlaceModel {
+            name: name.clone(),
+            desc: desc.clone(),
+            ..stand::decode_model(element)?
+        };
+        nodes.push(PlaceNode::model(model).on(world));
     }
     let mut node = match nodes.len() {
         0 => return Ok(None),
@@ -632,7 +760,7 @@ pub(crate) fn parse_linked(bytes: Vec<u8>, href: &str, lg: Lang) -> Result<Place
 /// A KML file's text. KML is UTF-8, but files written by older programs come as
 /// UTF-16 (with its byte-order mark) or in a one-byte Western encoding; reading
 /// those as Latin-1 keeps their accented names instead of refusing the file.
-fn text_of(bytes: Vec<u8>) -> String {
+pub(crate) fn text_of(bytes: Vec<u8>) -> String {
     let utf16 = |big_endian: bool| {
         let units: Vec<u16> = bytes[2..]
             .as_chunks::<2>()

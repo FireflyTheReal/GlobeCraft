@@ -75,7 +75,8 @@ struct Settings {
 
 // The 3D models' own photographs (`FACADE_PHOTO` and the picture's place in the list):
 // `roof_at.xy` is the corner's place on its picture. Each picture's corner and size as
-// shares of its layer, then its layer and its size in pixels; no size: not there.
+// shares of its layer, then its layer, its size in pixels (none: not there) and whether
+// it begins again past its sides.
 const FACADE_PHOTO: u32 = 0x40000000u;
 const FACADE_INDEX: u32 = 0x0fffffffu;
 struct Facade {
@@ -94,7 +95,8 @@ fn photographed(corner: Corner, across: vec2<f32>, down: vec2<f32>) -> vec4<f32>
     }
     // Half a pixel in from its sides, or its neighbour would shine through.
     let edge = 0.5 / facade.layer.yz;
-    let at = clamp(corner.roof_at.xy, edge, 1.0 - edge);
+    let own = select(corner.roof_at.xy, fract(corner.roof_at.xy), facade.layer.w > 0.0);
+    let at = clamp(own, edge, 1.0 - edge);
     let photo = textureSampleGrad(
         facades, facades_sampler, facade.place.xy + at * facade.place.zw,
         i32(facade.layer.x), across * facade.place.zw, down * facade.place.zw,

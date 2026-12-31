@@ -120,7 +120,9 @@ the authority; `CREDITS.md` links to them.
 | GlobeCraft updates | `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | once per session | `self-update/<crate version>` from the updater library |
 
 Nominatim's usage policy asks for an identifying User-Agent and at most one request per
-second; searches are user-triggered, not a background poll. OpenStreetMap's tile policy
+second, which all the app's searches keep together; searches are user-triggered, not a
+background poll. A table of addresses (`places.addAddresses`) is asked for row by row after a
+press on Look Up, at most 1,000 rows, and its answers are kept on this computer. OpenStreetMap's tile policy
 asks for at most two downloads at once and visible tiles only. The table records those
 policies where the app can apply them.
 
