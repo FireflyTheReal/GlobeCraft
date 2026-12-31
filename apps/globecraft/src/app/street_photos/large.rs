@@ -3,7 +3,7 @@
 //! 2,048-pixel picture shows at once, its sharper pieces as they arrive.
 use super::overlay::{Measuring, Surroundings, Writing};
 use super::plan::Plan;
-use super::{Compare, Shown, colour, help_key, keep, logo, step_buttons};
+use super::{Compare, Shown, colour, headset, help_key, keep, logo, step_buttons};
 use crate::app::App;
 use crate::app::ui::icons;
 use crate::app::ui::surface::{Surface, Width};
@@ -37,6 +37,8 @@ const WHOLE_AFTER_S: f64 = 1.5;
 const WHOLE_BELOW_DEG: f64 = 60.0;
 /// They are asked for when a screen pixel is smaller than this share of the picture's.
 const SOFT: f64 = 0.9;
+/// What a headset shows of a photo: about so many pixels to a degree.
+const HEADSET_PX_PER_DEG: f64 = 22.0;
 /// Pieces held on the GPU: about twice what a wide view shows.
 const MAX_HELD_PIECES: usize = 48;
 /// The photo walked to likely next is fetched ahead after this long (seconds), when it
@@ -153,6 +155,8 @@ pub(super) struct SharpView {
     frame: u64,
     /// When the photo first showed (the interface's time).
     since: Option<f64>,
+    /// While a headset shows the photo too: the pieces that came and are not there yet.
+    pub(super) copies: Option<Vec<(Piece, globecraft_headset::Picture)>>,
 }
 
 struct HeldPiece {
@@ -168,7 +172,21 @@ impl SharpView {
             held: BTreeMap::new(),
             frame: 0,
             since: None,
+            copies: None,
         }
+    }
+
+    /// The pieces that come from now on are copied for a headset; those that are here come
+    /// once more.
+    pub(super) fn copy_pieces(&mut self) {
+        self.copies = Some(Vec::new());
+        self.photo.forget(&self.held.keys().copied().collect());
+        self.held.clear();
+    }
+
+    /// The pieces' grid, once it is known.
+    pub(super) fn grid(&self) -> Option<globecraft_data::street_photos::Grid> {
+        self.photo.grid()
     }
 
     /// Takes the pieces that arrived onto the GPU, and lets go of ones not seen for long.
@@ -186,6 +204,16 @@ impl SharpView {
                 ),
                 egui::TextureOptions::LINEAR,
             );
+            if let Some(copies) = &mut self.copies {
+                let (width, height) = (picture.width, picture.height);
+                let rgba = std::sync::Arc::new(picture.rgba);
+                let picture = globecraft_headset::Picture {
+                    width,
+                    height,
+                    rgba,
+                };
+                copies.push((piece, picture));
+            }
             let seen = self.frame;
             self.held.insert(piece, HeldPiece { texture, seen });
         }
@@ -565,6 +593,12 @@ impl View {
         self.ways_on(ui, rect, response, app, photo, shown, (look, facing_deg))
     }
 
+    /// The ways on from a photo.
+    pub(super) fn ways(&self, photo: &Photo, shown: &Shown) -> Vec<Way> {
+        let same_drive: Vec<&Photo> = shown.previous.iter().chain(&shown.next).collect();
+        walk::ways(photo, &self.near, &same_drive)
+    }
+
     /// The arrows on the street of a photo seen with `look`, its middle facing
     /// `facing_deg`; where a click on one of them or on the street goes.
     #[expect(clippy::too_many_arguments, reason = "one view's parts")]
@@ -583,9 +617,7 @@ impl View {
             return None;
         }
         let painter = ui.painter_at(response.rect);
-        let same_drive: Vec<&Photo> = shown.previous.iter().chain(&shown.next).collect();
-        let arrows: Vec<Arrow> = walk::ways(photo, &self.near, &same_drive)
-            .into_iter()
+        let arrows: Vec<Arrow> = (self.ways(photo, shown).into_iter())
             .filter_map(|way| {
                 let yaw_deg = way.bearing_deg - facing_deg;
                 let corners = if photo.panorama {
@@ -778,7 +810,10 @@ fn sharpen(
     let Some(sharp) = &mut shown.sharp else {
         return;
     };
-    let screen_px = f64::from(rect.height() * ui.pixels_per_point()) / look.field_deg;
+    let mut screen_px = f64::from(rect.height() * ui.pixels_per_point()) / look.field_deg;
+    if sharp.copies.is_some() {
+        screen_px = screen_px.max(HEADSET_PX_PER_DEG);
+    }
     let picture_px = f64::from(shown.texture.size_vec2().x) / 360.0;
     let middle = Pos2::new(
         (look.yaw_deg / 360.0 + 0.5).rem_euclid(1.0) as f32,
@@ -933,6 +968,7 @@ impl App {
     pub(in crate::app) fn photo_window(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
         self.poll_landing();
+        self.poll_headset();
         self.receive_photo(ctx);
         self.poll_saved_photo();
         self.own_photos_window(ctx);
@@ -988,6 +1024,16 @@ impl App {
         let facing_deg = walk::facing(photo, shown.previous.as_ref(), shown.next.as_ref());
         let places = photos.places.shared_snapshot();
         (view.surroundings).gather(photo, facing_deg, &houses, coverage, places.as_ref());
+        let mut headset_went = None;
+        if let Some(worn) = &mut photos.headset {
+            let there = headset::There {
+                photo,
+                houses: &houses,
+                loading: photos.houses.loading(),
+                even_light: preferences.even_light,
+            };
+            headset_went = worn.follow(ctx, there, shown, view);
+        }
         let compare = &mut selected.compare;
         let driving = selected.driving.as_ref();
         let (open, outcome) = Surface::dialog("street_photo_large", &title, Width::Large)
@@ -1058,7 +1104,11 @@ impl App {
                         ("label", "photo.names", preferences.names),
                         ("sun", "photo.evenLight", preferences.even_light),
                         ("measure", "photo.measure", view.measuring.is_some()),
+                        ("headset", "photo.headset", photos.headset.is_some()),
                     ] {
+                        if id == "photo.headset" && !globecraft_headset::POSSIBLE {
+                            continue;
+                        }
                         if tool(ui, icon, lang.text(help_key(id)), on) {
                             outcome.run = Some((id, json!({"on": !on})));
                         }
@@ -1116,6 +1166,9 @@ impl App {
                     }
                 }
             });
+        }
+        if !stepping && let Some(bearing_deg) = headset_went {
+            outcome.walk = Some((bearing_deg, None));
         }
         if !open {
             selected.large = false;

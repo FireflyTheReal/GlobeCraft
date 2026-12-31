@@ -10,8 +10,9 @@ User instructions and the requested scope take precedence over these defaults.
   Native menu callbacks enqueue commands and wake egui; apply actions and open
   dialogs only from the app update. Keep menu objects on the window thread,
   localize captions in both catalogs, and reuse the existing file services.
-  Workspace code forbids unsafe Rust (the phone crate's JNI and C interfaces are the
-  one exception). Native menus are macOS-only; Windows and
+  Workspace code forbids unsafe Rust. Two exceptions: the phone crate's JNI and C
+  interfaces, and the headset crate's boundary to OpenXR and Vulkan (`runtime`, `vulkan`,
+  `session`). Native menus are macOS-only; Windows and
   Linux use the app's in-window menus and sidebar controls.
 - `crates/globecraft-core` owns geometry, camera operations, language selection,
   embedded localization, and placemark values. It may use `emath` for screen geometry; keep network,
@@ -34,6 +35,8 @@ User instructions and the requested scope take precedence over these defaults.
 - `App` holds the values every feature reads and one state struct per feature. Put a new
   field into its feature's state, not into `App`; see "Application state" in
   `docs/ARCHITECTURE.md`.
+- `crates/globecraft-headset` shows textured surfaces around the wearer of a VR headset
+  through OpenXR. What stands there is made by the app; it depends on data only for the log.
 - `crates/globecraft-render` owns rasterization, frame coordination, geographic
   overlay projection/visibility/occupancy and tile request prioritization.
   It depends on core and data, never on the desktop application.

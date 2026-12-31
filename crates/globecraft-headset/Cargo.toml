@@ -1,0 +1,37 @@
+[package]
+name = "globecraft-headset"
+description = "Shows pictures around the wearer of a virtual reality headset on the computer, through its OpenXR runtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# The workspace's lints, except that `unsafe` is denied instead of forbidden: the modules
+# at the boundary to the runtime and to Vulkan (`runtime`, `vulkan`, `session`) allow it,
+# and nothing else may.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+globecraft-data = { workspace = true }
+bytemuck.workspace = true
+glam.workspace = true
+wgpu.workspace = true
+
+# Elsewhere there is no OpenXR runtime to talk to.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+openxr = { version = "0.23.0", default-features = false }
+# The versions wgpu uses.
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+libloading = "0.8.9"
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Registry", "Win32_Foundation"] }
+
+[dev-dependencies]
+pollster.workspace = true

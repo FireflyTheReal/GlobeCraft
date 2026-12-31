@@ -552,7 +552,8 @@ language changes and AppKit handles Cmd shortcuts. Edit contains Undo/Redo;
 these commands edit focused text or the ruler otherwise. Menu availability
 tracks ruler history when text is not focused. Windows and Linux use the
 sidebar's file controls; both support Ctrl+O/S/Shift+S/Shift+E and Ctrl+Q
-without a native menu bar. All workspace code forbids unsafe Rust.
+without a native menu bar. Workspace code forbids unsafe Rust, but for
+the headset crate's boundary to OpenXR and Vulkan.
 
 Smoke check hiding/reopening the sidebar, preserving expanded sections and layer
 selections, map navigation while hidden and after resizing, and toggling in both

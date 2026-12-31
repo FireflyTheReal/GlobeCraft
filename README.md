@@ -51,7 +51,8 @@ The tabs at the top hold everything else: **Layers** (borders, names, grid, terr
 - Country, state and municipal borders with names, streamed in as you zoom
 - Live aircraft, ships, satellites, rain radar, clouds and traffic
 - Street view: free 360° photos from Panoramax and Mapillary to walk through, with names,
-  the same spot on other days, driving along, measuring, and your own photos
+  the same spot on other days, driving along, measuring, your own photos, and a VR headset
+  on Windows and Linux (OpenXR)
 - Placemarks and KML/KMZ files, Shapefiles, a distance ruler, coordinates in many formats
 - The night sky over any place at any time: 9,000 stars (and those a telescope shows),
   1,581 galaxies, nebulae and clusters, the Moon, the planets and their moons up close,

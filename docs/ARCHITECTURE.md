@@ -8,6 +8,8 @@ flowchart TD
     App --> Data[globecraft-data]
     App --> Render[globecraft-render]
     App --> Assistant[globecraft-assistant]
+    App --> Headset[globecraft-headset]
+    Headset --> Data
     Assistant --> Core
     Render --> Core
     Render --> Data
@@ -25,6 +27,7 @@ package metadata and build profiles; `Cargo.lock` pins resolved dependencies.
 | `globecraft-data` | Async HTTP, tiles, boundaries, local search, KML, settings, persistence and the network policy table | `runtime`, `http`, `network`, `tiles`, `boundaries`, `search`, `kml`, `files`, `settings` |
 | `globecraft-render` | CPU rasterization, terrain relief, frame scheduling, geographic overlay preparation and tile priorities | `worker`, `overlays`, `terrain` |
 | `globecraft-assistant` | The AI assistant as a sans-I/O agent: provider wire formats, tool calls over the command catalog, approvals, retries and compaction | `agent`, `provider`, `tools` |
+| `globecraft-headset` | Pictures around the wearer of a VR headset: finds the OpenXR runtime, runs its session on a thread of its own with its own wgpu device, tells where the wearer looks and goes. Knows nothing of photos | `Headset`, `view`, `paint` |
 
 ## Rendering and UI
 
@@ -52,7 +55,8 @@ CPU rasterization uses the shared Rayon pool, eight-row tile batches and `wide`
 four-lane f64 rays. Geographic conversion and LOD stay in f64; glam handles camera
 matrices/quaternions and SIMD colors. Batch-local tile handles avoid repeated cache
 reads and are released after the batch. Safe bytemuck casts describe byte pixels;
-workspace code forbids unsafe Rust. Native macOS menus stay in the desktop
+workspace code forbids unsafe Rust, but for the headset crate's boundary to OpenXR
+and Vulkan (`runtime`, `vulkan`, `session`). Native macOS menus stay in the desktop
 adapter; their callbacks queue actions and wake egui. Windows and Linux use
 an in-window menu with the same command catalog, alongside sidebar controls.
 The macOS menu registers Window/Help with the system, while About and shortcut

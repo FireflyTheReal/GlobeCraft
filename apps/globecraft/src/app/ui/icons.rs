@@ -1129,6 +1129,25 @@ pub(in crate::app) fn paint(painter: &Painter, r: Rect, name: &str, ink: Color32
             p.line(&[(15.5, 15.5), (19.5, 19.5)], 1.6, Color32::WHITE);
             p.line(&[(19.5, 15.5), (15.5, 19.5)], 1.6, Color32::WHITE);
         }
+        // A virtual reality headset from the front: its strap, its body, its two lenses.
+        "headset" => {
+            p.line(
+                &[(2.0, 9.0), (6.0, 5.0), (18.0, 5.0), (22.0, 9.0)],
+                1.5,
+                ink,
+            );
+            p.rect(
+                2.0,
+                8.0,
+                20.0,
+                10.5,
+                Some(p.tint(60)),
+                Some((1.3, ink)),
+                3.5,
+            );
+            p.circle(8.0, 13.0, 2.6, Some(accent), None);
+            p.circle(16.0, 13.0, 2.6, Some(accent), None);
+        }
         "measure" => {
             p.fill(&[(2.0, 15.0), (15.0, 2.0), (22.0, 9.0), (9.0, 22.0)], amber);
             p.closed(

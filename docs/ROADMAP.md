@@ -104,8 +104,12 @@ On the phone (`mobile/phase0`, build 57) all ten are there too: `street.rs`, `st
 `crates/globecraft-mobile/src/`, and `Street*.kt` and `OwnPhotos.kt`. There a photo is shared or saved as what
 one sees, not the whole of it. A touch on the plan opens the map over the photo, each in half of the screen.
 
-**Next: headsets on the computer** (M): 360° photos through OpenXR, on Windows and Linux (macOS has
-no runtime for it), with `eyes.rs` for both eyes.
+**Headsets on the computer** (`crates/globecraft-headset`, `street_photos/headset.rs`,
+`photo.headset`): photos around the wearer through OpenXR, on Windows and Linux (macOS has no runtime
+for it). Going on by a long look at a ring on the street or by the trigger, turning by the stick;
+the large view follows the head. Tried with Monado's simulated headset only. Left out: names,
+measuring and comparing in the headset, the globe itself in it, Flatpak and Snap (their sandbox hides
+the headset's software).
 
 Dropped: levelling the horizon by the photo's pitch and roll. Measured on 18 photos (GoPro Max and
 Fusion, Insta360 X3, LG R105 and others), the 360° pictures are levelled already: mostly within 3°,

@@ -1478,6 +1478,14 @@ pub const COMMANDS: &[CommandSpec] = &[
         View,
         TOGGLE
     ),
+    command!(
+        "photo.headset",
+        "photo-headset",
+        "headset",
+        Map,
+        View,
+        TOGGLE
+    ),
     command!("photo.own", "photo-own", "camera", Map, Interface, TOGGLE),
     command!(
         "photo.addOwn",

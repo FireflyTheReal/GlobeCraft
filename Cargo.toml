@@ -5,6 +5,7 @@ members = [
     "crates/globecraft-data",
     "crates/globecraft-render",
     "crates/globecraft-assistant",
+    "crates/globecraft-headset",
 ]
 default-members = ["apps/globecraft"]
 # The fuzz targets are their own workspace (nightly-only dependencies); see fuzz/README.md.
@@ -23,6 +24,7 @@ globecraft-core = { path = "crates/globecraft-core" }
 globecraft-data = { path = "crates/globecraft-data", default-features = false }
 globecraft-render = { path = "crates/globecraft-render", default-features = false }
 globecraft-assistant = { path = "crates/globecraft-assistant" }
+globecraft-headset = { path = "crates/globecraft-headset" }
 eframe = "0.36.2"
 # Building roofs with courtyards (roadmap 8.6): Mapbox's earcut, ported by georust.
 earcut = "0.4.12"

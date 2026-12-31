@@ -503,6 +503,7 @@ impl eframe::App for App {
             .request
             .requested
             .load(std::sync::atomic::Ordering::Acquire);
+        self.close_headset();
         self.persist_settings();
         match self.saved.writer.finish() {
             Ok(()) => {}

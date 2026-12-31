@@ -36,6 +36,27 @@ pub fn flat_grid(photo: Look, size: Vec2) -> impl Iterator<Item = (DVec3, [f32; 
     })
 }
 
+/// Where the points of a `part` of a 360° photo (0 to 1 across and down) stand around it
+/// (metres, in its own frame), row after row, with their places in the part; and how many
+/// cells there are across and down.
+pub fn round_grid(
+    around: &Around,
+    facing_deg: f64,
+    part: Rect,
+) -> (Vec<(DVec3, [f32; 2])>, [usize; 2]) {
+    let cells = |all: usize, share: f32| ((all as f32 * share).ceil() as usize).max(1);
+    let (columns, rows) = (cells(COLUMNS, part.width()), cells(ROWS, part.height()));
+    let points = (0..=rows).flat_map(|row| {
+        (0..=columns).map(move |column| {
+            let place = [column as f32 / columns as f32, row as f32 / rows as f32];
+            let at = part.lerp_inside(Vec2::from(place));
+            let toward = direction(f64::from(at.x), f64::from(at.y));
+            (around.place(facing_deg, toward), place)
+        })
+    });
+    (points.collect(), [columns, rows])
+}
+
 /// Which eye.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Eye {
@@ -283,6 +304,22 @@ mod tests {
             ..seen
         };
         assert!(away.flat(SCREEN, Eye::Left, look, size).1.is_empty());
+    }
+
+    #[test]
+    fn a_round_photo_stands_on_the_street_all_around() {
+        let around = Around::new(&[], (48.0, 11.0), 0.0);
+        let (points, [columns, rows]) = round_grid(&around, 0.0, WHOLE);
+        assert_eq!(points.len(), (columns + 1) * (rows + 1));
+        // Its middle is far ahead along the street, its lowest row right under the camera.
+        let (ahead, place) = points[(rows / 2) * (columns + 1) + columns / 2];
+        assert!(ahead.z > 100.0 && ahead.x.abs() < 1e-6 && place == [0.5, 0.5]);
+        let (below, _) = points[points.len() - 1];
+        assert!(below.x.hypot(below.z) < 0.1 && below.y < 0.0);
+        // A part of it has the same points where the whole has them.
+        let right = Rect::from_min_max(Pos2::new(0.5, 0.5), Pos2::new(1.0, 1.0));
+        let (part, _) = round_grid(&around, 0.0, right);
+        assert!((part[0].0 - ahead).length() < 1e-6 && part[0].1 == [0.0, 0.0]);
     }
 
     #[test]

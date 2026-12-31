@@ -28,6 +28,7 @@ use std::sync::Arc;
 mod choice;
 mod drive;
 pub(super) mod figure;
+mod headset;
 mod keep;
 mod large;
 mod logo;
@@ -83,6 +84,8 @@ pub(super) struct StreetPhotoState {
     /// The markers were placed while tiles faded: their opacity is not final.
     placed_fading: bool,
     pub(super) selected: Option<SelectedPhoto>,
+    /// The headset that shows it as well.
+    headset: Option<headset::Worn>,
     /// The figure is held here over the globe.
     figure: Option<Pos2>,
     /// The photo nearest to a place is looked for.
@@ -662,6 +665,7 @@ impl App {
                 selected.view.measuring = on.then(overlay::Measuring::default);
                 Ok(json!({"on": on}))
             }
+            PhotoCommand::Headset(switch) => self.photo_in_headset(switch.on),
             PhotoCommand::Own(switch) => Ok(self.own_photos_shown(switch.on)),
             PhotoCommand::AddOwn(asked) => self.add_own_photos(asked.path),
             PhotoCommand::PlaceOwn(asked) => self.place_own_photo(&asked),
@@ -1069,6 +1073,7 @@ fn help_key(id: &str) -> &'static str {
         "photo.names" => "cmd-photo-names-help",
         "photo.evenLight" => "cmd-photo-even-light-help",
         "photo.measure" => "cmd-photo-measure-help",
+        "photo.headset" => "cmd-photo-headset-help",
         "photo.copyLink" => "cmd-photo-copy-link-help",
         "photo.keep" => "cmd-photo-keep-help",
         "photo.save" => "cmd-photo-save-help",

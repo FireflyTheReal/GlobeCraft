@@ -2112,6 +2112,7 @@ dependencies = [
  "globecraft-assistant",
  "globecraft-core",
  "globecraft-data",
+ "globecraft-headset",
  "globecraft-render",
  "image",
  "muda",
@@ -2196,6 +2197,22 @@ dependencies = [
  "tokio-rusqlite",
  "url",
  "zip",
+]
+
+[[package]]
+name = "globecraft-headset"
+version = "0.9.0"
+dependencies = [
+ "ash",
+ "bytemuck",
+ "glam",
+ "globecraft-data",
+ "libloading",
+ "openxr",
+ "pollster 1.0.1",
+ "serde_json",
+ "wgpu",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3912,6 +3929,25 @@ name = "openssl-probe"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe"
+
+[[package]]
+name = "openxr"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d347129f9c426eeb745e54f508bc8095fcc5592e2740485cae883f94129e247"
+dependencies = [
+ "libc",
+ "openxr-sys",
+]
+
+[[package]]
+name = "openxr-sys"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a14ca57ec44ce3b701d9a02f64ab0179ba53dfb30365df236a03377366037fb"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "orbclient"
