@@ -1,5 +1,5 @@
 //! Editable place hierarchy. IDs are session-local and survive moves and snapshots.
-use super::{GroundOverlay, NetworkLink, PlacePath, Placemark};
+use super::{GroundOverlay, NetworkLink, PlaceModel, PlacePath, Placemark, ScreenPicture};
 use crate::body::Body;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -23,6 +23,10 @@ pub enum PlaceItem {
     Tour(crate::tour::Tour),
     /// A picture on the ground (E5).
     Overlay(GroundOverlay),
+    /// A 3D model.
+    Model(PlaceModel),
+    /// A picture that stays on the screen.
+    Screen(ScreenPicture),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +49,12 @@ impl PlaceNode {
     }
     pub fn overlay(overlay: GroundOverlay) -> Self {
         Self::new(PlaceItem::Overlay(overlay))
+    }
+    pub fn model(model: PlaceModel) -> Self {
+        Self::new(PlaceItem::Model(model))
+    }
+    pub fn screen(picture: ScreenPicture) -> Self {
+        Self::new(PlaceItem::Screen(picture))
     }
     pub fn folder(name: String, description: String, document: bool, children: Vec<Self>) -> Self {
         Self::new(PlaceItem::Folder {
@@ -87,6 +97,8 @@ impl PlaceNode {
             PlaceItem::Path(path) => &path.name,
             PlaceItem::Tour(tour) => &tour.name,
             PlaceItem::Overlay(overlay) => &overlay.name,
+            PlaceItem::Model(model) => &model.name,
+            PlaceItem::Screen(picture) => &picture.name,
         }
     }
     pub fn name_mut(&mut self) -> &mut String {
@@ -96,6 +108,8 @@ impl PlaceNode {
             PlaceItem::Path(path) => &mut path.name,
             PlaceItem::Tour(tour) => &mut tour.name,
             PlaceItem::Overlay(overlay) => &mut overlay.name,
+            PlaceItem::Model(model) => &mut model.name,
+            PlaceItem::Screen(picture) => &mut picture.name,
         }
     }
     pub fn description_mut(&mut self) -> &mut String {
@@ -105,16 +119,15 @@ impl PlaceNode {
             PlaceItem::Path(path) => &mut path.desc,
             PlaceItem::Tour(tour) => &mut tour.desc,
             PlaceItem::Overlay(overlay) => &mut overlay.desc,
+            PlaceItem::Model(model) => &mut model.desc,
+            PlaceItem::Screen(picture) => &mut picture.desc,
         }
     }
     fn contains(&self, id: u64) -> bool {
         self.id == id
             || match &self.item {
                 PlaceItem::Folder { children, .. } => children.iter().any(|node| node.contains(id)),
-                PlaceItem::Marker(_)
-                | PlaceItem::Path(_)
-                | PlaceItem::Tour(_)
-                | PlaceItem::Overlay(_) => false,
+                _ => false,
             }
     }
 }
@@ -132,6 +145,12 @@ impl Places {
     }
     pub fn len(&self) -> usize {
         self.markers(false).count()
+    }
+    /// Everything in the tree but its folders: markers, paths, pictures, models, tours.
+    pub fn count(&self) -> usize {
+        let mut count = 0;
+        self.walk(|_, node| count += usize::from(!matches!(node.item, PlaceItem::Folder { .. })));
+        count
     }
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
@@ -191,6 +210,27 @@ impl Places {
             _ => None,
         })
     }
+    /// The 3D models with their node ids, in tree order.
+    pub fn models(&self) -> impl Iterator<Item = (u64, &PlaceModel)> {
+        self.leaves(false).filter_map(|node| match &node.item {
+            PlaceItem::Model(model) => Some((node.id, model)),
+            _ => None,
+        })
+    }
+    /// The 3D models shown on a world, with their node ids.
+    pub fn models_on(&self, world: Body) -> impl Iterator<Item = (u64, &PlaceModel)> {
+        self.shown_on(world).filter_map(|node| match &node.item {
+            PlaceItem::Model(model) => Some((node.id, model)),
+            _ => None,
+        })
+    }
+    /// The pictures on the screen shown while `world` is, in tree order.
+    pub fn screen_pictures(&self, world: Body) -> impl Iterator<Item = &ScreenPicture> {
+        self.shown_on(world).filter_map(|node| match &node.item {
+            PlaceItem::Screen(picture) => Some(picture),
+            _ => None,
+        })
+    }
     fn shown_on(&self, world: Body) -> impl Iterator<Item = &PlaceNode> {
         (self.leaves(true)).filter(move |node| node.world == world)
     }
@@ -208,12 +248,7 @@ impl Places {
                     Some(node) if visible_only && !node.visible => {}
                     Some(node) => match &node.item {
                         PlaceItem::Folder { children, .. } => stack.push(children.iter()),
-                        PlaceItem::Marker(_)
-                        | PlaceItem::Path(_)
-                        | PlaceItem::Tour(_)
-                        | PlaceItem::Overlay(_) => {
-                            return Some(node);
-                        }
+                        _ => return Some(node),
                     },
                 }
             }

@@ -51,6 +51,7 @@ pub enum CameraCommand {
     TopDown,
     Follow(Follow),
     Walk(Walk),
+    Fly(Fly),
     GlobalView,
     AutoRotate(Switch),
 }
@@ -76,6 +77,10 @@ pub enum PlacesCommand {
     Viewshed(ViewshedParams),
     RefreshLink(RefreshLink),
     TransformOverlay(TransformOverlay),
+    AddModel(AddModel),
+    TransformModel(TransformModel),
+    AddAddresses(AddAddresses),
+    Photo(AddFolder),
     EditPoints(AddFolder),
     Style(PlaceStyle),
     Move(MovePlace),
@@ -102,6 +107,7 @@ pub enum RulerCommand {
     Clear,
     CloseShape(Switch),
     Profile,
+    Volume(RulerVolume),
     LineOfSight(LineOfSight),
     Unit(SetRulerUnit),
     EditPoints,
@@ -418,6 +424,7 @@ command_table! {
     "camera.topDown" => Camera(CameraCommand::TopDown),
     "camera.follow" => Camera(CameraCommand::Follow(Follow)),
     "camera.walk" => Camera(CameraCommand::Walk(Walk)),
+    "camera.fly" => Camera(CameraCommand::Fly(Fly)),
     "camera.globalView" => Camera(CameraCommand::GlobalView),
     "camera.autoRotate" => Camera(CameraCommand::AutoRotate(Switch)),
     "places.addAtCenter" => Places(PlacesCommand::AddAtCenter(PlaceText)),
@@ -438,6 +445,10 @@ command_table! {
     "places.viewshed" => Places(PlacesCommand::Viewshed(ViewshedParams)),
     "places.refreshLink" => Places(PlacesCommand::RefreshLink(RefreshLink)),
     "places.transformOverlay" => Places(PlacesCommand::TransformOverlay(TransformOverlay)),
+    "places.addModel" => Places(PlacesCommand::AddModel(AddModel)),
+    "places.transformModel" => Places(PlacesCommand::TransformModel(TransformModel)),
+    "places.addAddresses" => Places(PlacesCommand::AddAddresses(AddAddresses)),
+    "places.photo" => Places(PlacesCommand::Photo(AddFolder)),
     "places.editPoints" => Places(PlacesCommand::EditPoints(AddFolder)),
     "places.style" => Places(PlacesCommand::Style(PlaceStyle)),
     "places.move" => Places(PlacesCommand::Move(MovePlace)),
@@ -459,6 +470,7 @@ command_table! {
     "ruler.clear" => Ruler(RulerCommand::Clear),
     "ruler.closeShape" => Ruler(RulerCommand::CloseShape(Switch)),
     "ruler.profile" => Ruler(RulerCommand::Profile),
+    "ruler.volume" => Ruler(RulerCommand::Volume(RulerVolume)),
     "ruler.lineOfSight" => Ruler(RulerCommand::LineOfSight(LineOfSight)),
     "ruler.unit" => Ruler(RulerCommand::Unit(SetRulerUnit)),
     "ruler.editPoints" => Ruler(RulerCommand::EditPoints),
@@ -727,8 +739,8 @@ mod tests {
             assert!(missing_optional.is_ok(), "{}", spec.id);
         }
         assert_eq!(
-            Command::parse("camera.fly", &json!({})).unwrap_err(),
-            "unknown command 'camera.fly'"
+            Command::parse("camera.nowhere", &json!({})).unwrap_err(),
+            "unknown command 'camera.nowhere'"
         );
         assert_eq!(
             Command::parse("camera.flyTo", &json!({"lat": 1})).unwrap_err(),

@@ -23,7 +23,19 @@ pub struct GeoResult {
     pub alt: f64,
 }
 
+/// Nominatim's usage policy: at most one request a second, whoever asks.
+const NOMINATIM_EVERY: std::time::Duration = std::time::Duration::from_millis(1_100);
+static NOMINATIM_LAST: tokio::sync::Mutex<Option<tokio::time::Instant>> =
+    tokio::sync::Mutex::const_new(None);
+
 pub async fn geocode(q: &str, lang: &str) -> Result<Vec<GeoResult>, crate::Error> {
+    {
+        let mut last = NOMINATIM_LAST.lock().await;
+        if let Some(last) = *last {
+            tokio::time::sleep_until(last + NOMINATIM_EVERY).await;
+        }
+        *last = Some(tokio::time::Instant::now());
+    }
     let request = crate::http::client(crate::http::Policy::Search)?
         .get("https://nominatim.openstreetmap.org/search")
         .query(&[

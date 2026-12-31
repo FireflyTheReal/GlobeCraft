@@ -103,6 +103,8 @@ impl App {
         }
         let interacting = if self.walks() {
             self.walk_input(ui, &resp, rect)
+        } else if self.flies() {
+            self.fly_input(ui, &resp, rect)
         } else {
             self.navigation_input(ui, &resp, rect, ruler_captured, press.swallow)
         };
@@ -273,6 +275,8 @@ impl App {
         }
         if press.swallow {
             // The long press's own release is not a click.
+        } else if self.flies() {
+            // Nothing is picked from the cockpit.
         } else if self.walks()
             && resp.clicked()
             && let Some(at) = resp.interact_pointer_pos().filter(|p| rect.contains(*p))
@@ -617,17 +621,18 @@ impl App {
 
         // Google Earth style navigation controls (rotate / move / zoom)
         let dt_nav = super::frame_timing::navigation_delta_secs(ui);
-        if !self.capturing_globe() && self.nav_controls(ui, viewport, dt_nav) {
+        // From a cockpit nothing is moved with them.
+        let controls = !self.capturing_globe() && !self.flies();
+        if controls && self.nav_controls(ui, viewport, dt_nav) {
             self.touch_by_user();
             ui.request_repaint();
         }
-        if !self.capturing_globe()
-            && let Some((centre, scale)) = self.nav.figure_at
-        {
+        if controls && let Some((centre, scale)) = self.nav.figure_at {
             self.street_figure(ui, viewport, centre, scale);
         }
         if !self.capturing_globe() {
             self.walk_bar(ui, viewport);
+            self.flight_overlay(ui, viewport);
         }
         // The controls on the globe (timeline, scale bar, note, credits, navigator)
         // stand in the globe's area on screen, not on the frame's picture: a frame of
@@ -1019,8 +1024,11 @@ impl App {
             self.frame.raster_scale,
         );
         self.paint_screen_rasters(painter, &display_basis, rect);
-        // The blocks' mesh also carries the LiDAR points.
-        let meshed = self.layer(MapLayer::Buildings) || self.layer(MapLayer::PointClouds);
+        // The blocks' mesh also carries the LiDAR points and one's own 3D models.
+        self.update_placed_models();
+        let meshed = self.layer(MapLayer::Buildings)
+            || self.layer(MapLayer::PointClouds)
+            || !self.places.models.is_empty();
         let live_geometry = if self.layer(MapLayer::Roads)
             || meshed
             || self.layer(MapLayer::Traffic)
@@ -1163,6 +1171,7 @@ impl App {
             display_cam.alt,
             live_geometry.as_deref(),
         );
+        self.paint_screen_pictures(painter, rect);
         self.draw_tile_diagnostics(painter, &display_basis, rect);
     }
 
@@ -1181,6 +1190,7 @@ impl App {
         self.prepare_overlays(painter, frame, &taken);
         self.paint_world(painter, &display_basis, rect, world);
         self.draw_overlays(painter, &display_basis, rect);
+        self.paint_screen_pictures(painter, rect);
         self.draw_tile_diagnostics(painter, &display_basis, rect);
     }
 
@@ -1225,8 +1235,8 @@ impl App {
         display_basis: &Basis,
         display_cam: Cam,
     ) {
-        // Level over a street no one length fits what is seen.
-        if self.walks() {
+        // Level over the ground no one length fits what is seen.
+        if self.walks() || self.flies() {
             return;
         }
         if let Some(scale_bar) = self.frame.scale_bar.for_view(

@@ -2,11 +2,16 @@ use super::theme::Tokens;
 use super::widgets::section_heading;
 use crate::app::App;
 use eframe::egui;
+use globecraft_core::placemark::PlaceItem;
 const PLACES_DETAILS_HEIGHT_POINTS: f32 = 135.0;
 /// A selected path's or polygon's rows more (E4): length, area, look, Edit Path Points.
 const PATH_DETAILS_HEIGHT_POINTS: f32 = 92.0;
 /// A selected tour's rows more (E2): its stops and length, Play and the Tour panel.
 const TOUR_DETAILS_HEIGHT_POINTS: f32 = 52.0;
+/// A 3D model's rows more: its way, size and height, what the height is over, Move Here.
+const MODEL_DETAILS_HEIGHT_POINTS: f32 = 92.0;
+/// A photo's row more: its button to look at it.
+const PHOTO_DETAILS_HEIGHT_POINTS: f32 = 26.0;
 /// The recording's line under the name field while one runs.
 const TOUR_RECORDING_LINE_POINTS: f32 = 20.0;
 const PLACES_ADD_HEIGHT_POINTS: f32 = 84.0;
@@ -25,8 +30,15 @@ impl App {
             PLACES_DETAILS_HEIGHT_POINTS + PATH_DETAILS_HEIGHT_POINTS
         } else if self.selected_tour().is_some() {
             PLACES_DETAILS_HEIGHT_POINTS + TOUR_DETAILS_HEIGHT_POINTS
-        } else if self.places.selection.is_some() {
-            PLACES_DETAILS_HEIGHT_POINTS
+        } else if let Some(id) = self.places.selection {
+            let more = match self.places.items.find(id).map(|node| &node.item) {
+                Some(PlaceItem::Model(_)) => MODEL_DETAILS_HEIGHT_POINTS,
+                Some(PlaceItem::Marker(marker)) if marker.photo.is_some() => {
+                    PHOTO_DETAILS_HEIGHT_POINTS
+                }
+                _ => 0.0,
+            };
+            PLACES_DETAILS_HEIGHT_POINTS + more
         } else {
             0.0
         };

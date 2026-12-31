@@ -275,6 +275,12 @@ impl Controllers {
         };
         (motion, actions)
     }
+    /// The sticks and triggers of the pad in use, for flying: left x and y, right x and y
+    /// (up and right are 1), then the two triggers.
+    pub(super) fn sticks(&self) -> Option<[f64; 6]> {
+        let device = (self.devices.iter()).find(|device| device.key == self.selected)?;
+        Some(device.state.axes)
+    }
 }
 fn device(id: GamepadId, gamepad: gilrs::Gamepad<'_>) -> Device {
     // gilrs UUID identifies a model, not a unique physical serial number.
@@ -335,7 +341,7 @@ impl App {
                 self.run_reporting(id, serde_json::Value::Null);
             }
         }
-        if motion.is_active() && !self.windows.settings {
+        if motion.is_active() && !self.windows.settings && !self.flies() {
             self.motion.fly = None;
             let dt = super::frame_timing::navigation_delta_secs(ctx);
             let model = (self.explorer.on_globe()).then(|| self.active_earth_model());

@@ -154,6 +154,7 @@ impl App {
             return jobs;
         }
         self.ask_for_place_icons();
+        self.ask_for_screen_pictures();
         // Of all these only the user's own pictures lie on other worlds.
         if !self.explorer.on_earth() {
             let own = self.ground_overlay_sample();

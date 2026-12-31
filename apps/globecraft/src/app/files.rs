@@ -233,7 +233,11 @@ impl App {
                 Ok(FileOutcome::LinkLoaded { href, places }) => {
                     self.network_link_loaded(href, places);
                 }
+                Ok(FileOutcome::ModelLoaded { place, shape }) => {
+                    self.placed_model_loaded(&place, shape);
+                }
                 Ok(FileOutcome::OverlayLoaded { href, picture }) => {
+                    self.screen_picture_loaded(&href, &picture);
                     self.place_icon_loaded(&href, &picture);
                     self.overlay_picture_loaded(href, picture);
                 }
@@ -272,7 +276,7 @@ impl App {
                     self.status = self.lang.format(
                         "kml-import-success",
                         &[
-                            ("count", placemarks.len().into()),
+                            ("count", placemarks.count().into()),
                             ("path", path.display().to_string().into()),
                         ],
                     );
@@ -282,15 +286,25 @@ impl App {
                     });
                     self.places.kml_path = path.to_string_lossy().into_owned();
                     // One place from near, the first of several from afar; without any
-                    // the first path.
+                    // the first path or 3D model. A photo in the landscape is not opened.
                     let several = placemarks.len() > 1;
-                    let marker = placemarks.marker_nodes(false).next().map(|(id, _)| id);
-                    let first = marker.or_else(|| placemarks.paths(false).next().map(|(id, _)| id));
+                    let photo = |photo: bool| {
+                        let mut marked = placemarks.marker_nodes(false);
+                        let found = marked.find(|(_, pm)| pm.photo.is_some() == photo);
+                        found.map(|(id, _)| id)
+                    };
+                    let path = || placemarks.paths(false).next().map(|(id, _)| id);
+                    let model = || placemarks.models().next().map(|(id, _)| id);
+                    let first = photo(false).or_else(path).or_else(model);
+                    let (first, from_afar) = match first {
+                        Some(first) => (Some(first), several),
+                        None => (photo(true), true),
+                    };
                     self.places.saved.extend(placemarks.clone());
                     self.places.items.extend(placemarks);
                     if let Some(first) = first {
-                        let _ =
-                            self.fly_to_place(first, several.then_some(SEVERAL_PLACES_ALTITUDE_KM));
+                        let _ = self
+                            .fly_to_place(first, from_afar.then_some(SEVERAL_PLACES_ALTITUDE_KM));
                     }
                 }
                 Ok(FileOutcome::SourcesSaved { path, count }) => {
@@ -371,7 +385,8 @@ impl App {
                         FileKind::OpenSettings => "settings-import-error",
                         FileKind::SaveSettings => "settings-export-error",
                         FileKind::Export => "places-export-error",
-                        FileKind::Overlay => "places-overlay-picture-error",
+                        // A model that cannot be read says so itself.
+                        FileKind::Overlay | FileKind::Model => "places-overlay-picture-error",
                         FileKind::Link => "places-link-error",
                         FileKind::Image(globecraft_data::files::ImageTarget::FlatEarth) => {
                             self.flat_earth.image_failed = true;
@@ -489,8 +504,12 @@ impl App {
             let archive = path
                 .to_str()
                 .and_then(super::ui::add_data::archive_template);
+            let table = format == Some(globecraft_data::user_data::FeatureFormat::Csv);
             if is_kml {
                 self.load_kml_from(path);
+            } else if table && super::ui::address_table::has_addresses(path) {
+                // Addresses in place of coordinates.
+                self.run_reporting("places.addAddresses", serde_json::json!({"path": path}));
             } else if let (Some(template), Some(location)) = (archive, path.to_str()) {
                 // A tile archive becomes an image layer, as from Add Data → Web map.
                 let name = path
@@ -517,7 +536,7 @@ impl App {
                     .lang
                     .format("add-data-added-status", &[("name", name.into())]);
             } else if let (Some(format), Some(location)) = (format, path.to_str()) {
-                // GeoJSON, GPX, CSV and Shapefiles become a layer, as from Add Data → File.
+                // GeoJSON, GPX, CSV, Shapefiles and GeoPackages become a layer, as from Add Data → File.
                 let name = path
                     .file_stem()
                     .and_then(|stem| stem.to_str())

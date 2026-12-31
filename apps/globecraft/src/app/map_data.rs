@@ -25,6 +25,8 @@ pub(super) struct MapDataQuery {
     pub(super) photos: bool,
     /// So do the photos on Wikimedia Commons.
     pub(super) commons: bool,
+    /// Somebody wants to take off from a runway around here.
+    pub(super) runways: Option<(f64, f64)>,
 }
 
 /// Roads, buildings, transport and places of interest: their tiles around the view and the
@@ -33,6 +35,8 @@ pub(super) struct MapDataQuery {
 pub(super) struct MapDataState {
     pub(super) transport: globecraft_data::transport::TransportTiles,
     pub(super) transport_shapes: live_layers::TransportShapes,
+    /// The runways around a place, while somebody wants to take off (`flying`).
+    pub(super) runways: globecraft_data::transport::TransportTiles,
     pub(super) poi: globecraft_data::poi::PoiTiles,
     pub(super) poi_shapes: live_layers::PoiShapes,
     pub(super) roads: roads::RoadOverlay,
@@ -62,6 +66,8 @@ impl MapDataState {
             },
             wake(),
         );
+        self.runways
+            .look_for_runways(runtime, query.runways, wake());
         self.poi
             .update(runtime, query.earth && query.poi, query.view, wake());
         let roads = query.earth && query.roads;

@@ -9,7 +9,7 @@ How each feature works is in [features/](features/), every command in
 | Release | What people get | Why in this place |
 | --- | --- | --- |
 | [0.9](#09-street-view) Street view | Sharp 360° photos, arrows on the ground, a figure to drop on the map, on computer and phone | Built; the release waits for its tag |
-| [0.10](#010-coming-from-google-earth-pro) Coming from Google Earth Pro | My Places taken over, 3D models, Shapefile, GeoPackage, flight simulator | Out before **2027-06-25**, when Google ends its downloads |
+| [0.10](#010-coming-from-google-earth-pro) Coming from Google Earth Pro | My Places taken over, 3D models, Shapefile, GeoPackage, flight simulator | Built; out before **2027-06-25**, when Google ends its downloads |
 | [0.11](#011-newer-and-sharper-pictures) Newer and sharper pictures | Satellite pictures days old, countries' own aerial photos, pictures after disasters | Free, no key |
 | [0.12](#012-getting-around) Getting around | Directions, how far in 15 minutes, buses and trains | Rests on free servers of others |
 | [0.13](#013-the-same-everywhere) The same everywhere | The same places on computer and phone, the phone's missing features | Many screens, little risk |
@@ -149,14 +149,25 @@ and [the page](FROM_GOOGLE_EARTH_PRO.md) that tells where everything is.
 Shapefiles become layers (dropped on the window, or Data Sources › File; the `.shp` with the files
 beside it, or their ZIP file), from national grids too: 66 descriptions of 33 grids agree with PROJ.
 
-| Item | How | Size |
-| --- | --- | --- |
-| 3D models in KML (left out now) | COLLADA with `quick-xml`, glTF with `gltf`; drawn by the building pass with position, heading, scale | M |
-| Photo and screen overlays (left out now) | PhotoOverlay opens in the street view viewer; ScreenOverlay lies over the globe | S |
-| GeoPackage | `rusqlite`; its grids go through `user_data/projection.rs`, as Shapefiles do | S |
-| Tables with addresses | Nominatim, one a second, with progress and stop, answers kept | S |
-| Flight simulator | Lift, drag, thrust, stall at a fixed step over our terrain; cockpit view and controllers are there; starts on a runway or in the air | M |
-| Volume | Earth to add or remove in a measured area, against a level or a plane through its edge, with the terrain's resolution | S |
+On `main` since 2026-12-31, without a new library:
+
+- **GeoPackage** (`user_data/geopackage.rs`): its tables of points, lines and areas, arcs too, from the
+  grids Shapefiles come in; a local file however large. Its tables of pictures are left out.
+- **3D models** (`place_models/`): COLLADA read by our own reader, binary glTF by the one of the
+  building models; drawn in the building pass with their colours and pictures, repeated as on a
+  brick wall; on the ground, over it or over the sea. `places.addModel` and `places.transformModel`
+  add and turn one's own. A model on the ground takes the place of the map's block there. Left out:
+  see-through parts, smooth shading, moving parts, other worlds.
+- **Photo and screen overlays** (`kml/stand.rs`): a photo in the landscape is a placemark that opens
+  in the photo viewer, on a cylinder or a sphere as a 360° one; pictures on the screen lie over the
+  globe. Left out: photos of thousands of tiles.
+- **Tables with addresses** (`addresses.rs`, `places.addAddresses`): the columns found by their names in six
+  languages, one address a second (as every search of the app now), 1,000 rows at most, answers kept.
+- **Volume** (`volume.rs`, `ruler.volume`): earth over and under the plane of the shape's edge or a level.
+- **Flight simulator** (`aeroplane.rs`, `camera.fly`): a light aeroplane and a jet; lift, drag, thrust and
+  stall at 120 steps a second; takes off from runways on the map, lands, crashes into ground and
+  houses; keys or a controller; the horizon leans (`bank.rs`). Left out: wind, other aircraft's views,
+  engine sound, a view from outside.
 
 ## 0.11 Newer and sharper pictures
 

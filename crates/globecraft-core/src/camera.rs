@@ -87,6 +87,7 @@ impl Cam {
             let raise = DQuat::from_axis_angle(f.cross(up).normalize(), look_up.to_radians());
             (f, up) = (raise * f, raise * up);
         }
+        up = crate::bank::leaned(f, up, crate::bank::deg());
         // Geographic world axes are right-handed. View space is X-right/Y-up/-Z-forward.
         let view_from_world = rh::view::look_to_mat3(f, up);
         let target = if model == EarthModel::PerfectSphere {

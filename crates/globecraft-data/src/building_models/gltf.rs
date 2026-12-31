@@ -3,8 +3,10 @@
 //! Reads only what buildings need: positions, indices and feature ids, with
 //! `KHR_mesh_quantization`, `EXT_meshopt_compression` and `KHR_draco_mesh_compression`,
 //! and when asked the photographs on them (one picture, as PLATEAU has); normals and
-//! materials but `doubleSided` are left alone.
+//! materials but `doubleSided` are left alone. `parts` reads any `.glb` with its
+//! materials, for the models someone keeps as places.
 use crate::Error;
+use crate::place_models::{Material, Part, Picture};
 use glam::{DMat4, DQuat, DVec3};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -75,47 +77,9 @@ pub fn decode(bytes: &[u8], transform: DMat4, photos: bool) -> Result<Triangles,
         ..Triangles::default()
     };
     let photo = photo.map(|(image, _)| image);
-    let scene = json
-        .get("scene")
-        .and_then(Value::as_u64)
-        .unwrap_or_default() as usize;
-    let roots: Vec<usize> = match json.pointer(&format!("/scenes/{scene}/nodes")) {
-        Some(Value::Array(nodes)) => nodes
-            .iter()
-            .filter_map(|n| Some(n.as_u64()? as usize))
-            .collect(),
-        _ => (0..array(&json, "nodes").len()).collect(),
-    };
-    let mut stack: Vec<(usize, DMat4, u32)> = roots.into_iter().map(|n| (n, place, 0)).collect();
-    let mut visits = 0;
-    while let Some((index, parent, depth)) = stack.pop() {
-        // Nodes shared by many parents would be visited once per path: a file that
-        // asks for more than this is broken, or built to hang us.
-        visits += 1;
-        if visits > MAX_NODE_VISITS {
-            return Err(Error::Unsupported("glTF nodes shared past reason".into()));
-        }
-        let Some(node) = array(&json, "nodes").get(index) else {
-            continue;
-        };
-        if depth > MAX_NODE_DEPTH {
-            return Err(Error::Unsupported("glTF nodes nested too deep".into()));
-        }
-        let matrix = parent * node_matrix(node);
-        if let Some(mesh) = node.get("mesh").and_then(Value::as_u64) {
-            gltf.mesh(mesh as usize, matrix, photo, &mut out)?;
-        }
-        for child in node
-            .get("children")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(child) = child.as_u64() {
-                stack.push((child as usize, matrix, depth + 1));
-            }
-        }
-    }
+    each_mesh(&json, place, |mesh, matrix| {
+        gltf.mesh(mesh, matrix, photo, &mut out)
+    })?;
     // Features that share a name are one building.
     if let Some(names) = names {
         let mut first_of: std::collections::HashMap<&str, u32> = Default::default();
@@ -133,6 +97,110 @@ pub fn decode(bytes: &[u8], transform: DMat4, photos: bool) -> Result<Triangles,
         }
     }
     Ok(out)
+}
+
+/// A model's parts, and the pictures in its file by their numbers.
+pub(crate) type PartsAndPictures = (Vec<Part>, Vec<Option<Vec<u8>>>);
+
+/// The parts of a model someone keeps as a place (a `.glb` file), each with its
+/// material, and the pictures in the file by their numbers.
+pub(crate) fn parts(bytes: &[u8], place: DMat4) -> Result<PartsAndPictures, Error> {
+    let (json, bin) = chunks(bytes)?;
+    let gltf = Gltf::new(&json, bin)?;
+    let mut parts = Vec::new();
+    let mut corners = 0;
+    each_mesh(&json, place, |mesh, matrix| {
+        let primitives = array(&json, "meshes").get(mesh);
+        for primitive in primitives.map_or(&[][..], |mesh| array(mesh, "primitives")) {
+            if primitive["mode"].as_u64().unwrap_or(TRIANGLES) != TRIANGLES {
+                continue;
+            }
+            let read = gltf.corners(primitive, true)?;
+            corners += read.positions.len() / 3;
+            crate::place_models::room(corners)?;
+            let points: Vec<DVec3> = (read.positions.chunks_exact(3))
+                .map(|point| matrix.transform_point3(DVec3::from_slice(point)))
+                .collect();
+            let places = read
+                .places
+                .filter(|places| places.len() == points.len())
+                .unwrap_or_default();
+            let mut material = gltf.material(primitive);
+            if places.is_empty() {
+                material.picture = None;
+            }
+            let indices = (read.indices).unwrap_or_else(|| (0..points.len() as u32).collect());
+            let triangles = (indices.chunks_exact(3))
+                .map(|corners| [corners[0], corners[1], corners[2]].map(|corner| corner as usize))
+                .filter(|corners| corners.iter().all(|corner| *corner < points.len()))
+                .collect();
+            parts.push(Part {
+                material,
+                points,
+                places,
+                triangles,
+            });
+        }
+        Ok(())
+    })?;
+    let images = array(&json, "images").iter();
+    let pictures = images
+        .map(|image| {
+            let view = image.get("bufferView")?.as_u64()?;
+            Some(gltf.view(view as usize).ok()?.0.into_owned())
+        })
+        .collect();
+    Ok((parts, pictures))
+}
+
+/// Calls `visit` with each mesh of the scene shown and where it stands.
+fn each_mesh(
+    json: &Value,
+    place: DMat4,
+    mut visit: impl FnMut(usize, DMat4) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let scene = json
+        .get("scene")
+        .and_then(Value::as_u64)
+        .unwrap_or_default() as usize;
+    let roots: Vec<usize> = match json.pointer(&format!("/scenes/{scene}/nodes")) {
+        Some(Value::Array(nodes)) => nodes
+            .iter()
+            .filter_map(|n| Some(n.as_u64()? as usize))
+            .collect(),
+        _ => (0..array(json, "nodes").len()).collect(),
+    };
+    let mut stack: Vec<(usize, DMat4, u32)> = roots.into_iter().map(|n| (n, place, 0)).collect();
+    let mut visits = 0;
+    while let Some((index, parent, depth)) = stack.pop() {
+        // Nodes shared by many parents would be visited once per path: a file that
+        // asks for more than this is broken, or built to hang us.
+        visits += 1;
+        if visits > MAX_NODE_VISITS {
+            return Err(Error::Unsupported("glTF nodes shared past reason".into()));
+        }
+        let Some(node) = array(json, "nodes").get(index) else {
+            continue;
+        };
+        if depth > MAX_NODE_DEPTH {
+            return Err(Error::Unsupported("glTF nodes nested too deep".into()));
+        }
+        let matrix = parent * node_matrix(node);
+        if let Some(mesh) = node.get("mesh").and_then(Value::as_u64) {
+            visit(mesh as usize, matrix)?;
+        }
+        for child in node
+            .get("children")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(child) = child.as_u64() {
+                stack.push((child as usize, matrix, depth + 1));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Nodes nested deeper than this are a broken (or cyclic) file.
@@ -405,10 +473,7 @@ impl<'a> Gltf<'a> {
                 features,
                 places,
                 indices,
-            } = match primitive.pointer("/extensions/KHR_draco_mesh_compression") {
-                Some(draco) => self.draco(draco, photographed)?,
-                None => self.plain(primitive, photographed)?,
-            };
+            } = self.corners(primitive, photographed)?;
             let first = out.points.len() as u32;
             for point in positions.chunks_exact(3) {
                 out.points
@@ -440,6 +505,45 @@ impl<'a> Gltf<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The material of a primitive: its picture, or its colour.
+    fn material(&self, primitive: &Value) -> Material {
+        let mut out = Material {
+            picture: self.material_photo(primitive).map(Picture::Inside),
+            // glTF's own, without a material.
+            colour: [1.0; 3],
+        };
+        let colour = primitive["material"]
+            .as_u64()
+            .and_then(|number| array(self.json, "materials").get(number as usize))
+            .and_then(|material| {
+                material
+                    .pointer("/pbrMetallicRoughness/baseColorFactor")?
+                    .as_array()
+            });
+        for (channel, value) in out.colour.iter_mut().zip(colour.into_iter().flatten()) {
+            // From light to the bytes a screen shows.
+            let light = value.as_f64().unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+            *channel = if light <= 0.003_130_8 {
+                light * 12.92
+            } else {
+                1.055 * light.powf(1.0 / 2.4) - 0.055
+            };
+        }
+        out
+    }
+
+    /// A primitive's corners, compressed or not.
+    fn corners(
+        &self,
+        primitive: &Value,
+        photographed: bool,
+    ) -> Result<super::draco::Corners, Error> {
+        match primitive.pointer("/extensions/KHR_draco_mesh_compression") {
+            Some(draco) => self.draco(draco, photographed),
+            None => self.plain(primitive, photographed),
+        }
     }
 
     /// A primitive's corners as stored.

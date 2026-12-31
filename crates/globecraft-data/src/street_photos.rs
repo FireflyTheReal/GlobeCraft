@@ -16,6 +16,7 @@ pub mod near;
 pub mod own;
 mod recent;
 mod sharp;
+pub mod standing;
 pub mod upload;
 pub mod walk;
 pub use recent::{forget_recent, prefetch};
@@ -796,6 +797,9 @@ async fn details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
 
 /// One of the user's own photos, from its file.
 async fn own_details(photo: Photo) -> Result<PhotoDetails, crate::Error> {
+    if let Some(known) = standing::known(&photo.id) {
+        return standing::details(photo, known).await;
+    }
     let own = own::get(&photo.id).ok_or_else(|| crate::Error::msg("no such photo"))?;
     let path = own.path.clone();
     let picture = crate::cpu::run(crate::cpu::Service::Files, move || {

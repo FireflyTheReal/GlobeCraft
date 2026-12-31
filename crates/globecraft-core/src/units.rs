@@ -83,6 +83,24 @@ impl DistanceUnits {
             }
         }
     }
+    /// A volume of earth: cubic metres or yards, cubic kilometres or miles.
+    pub fn volume(self, m3: f64) -> String {
+        const LARGE_M3: f64 = 1e9;
+        const M3_PER_YD3: f64 = 0.764_554_857_984;
+        let small = |value: f64, unit: &str| {
+            if value < 10.0 {
+                format!("{value:.1} {unit}")
+            } else {
+                format!("{} {unit}", grouped(value.round()))
+            }
+        };
+        match self {
+            Self::Metric if m3 < LARGE_M3 => small(m3, "m³"),
+            Self::Metric => format!("{:.2} km³", m3 / 1e9),
+            Self::Imperial if m3 < LARGE_M3 => small(m3 / M3_PER_YD3, "yd³"),
+            Self::Imperial => format!("{:.2} mi³", m3 / 1e9 / KM_PER_MILE.powi(3)),
+        }
+    }
     /// A ground height: whole metres or feet.
     pub fn elevation(self, metres: f64) -> String {
         match self {

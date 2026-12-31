@@ -410,6 +410,8 @@ impl App {
                         .renderer
                         .displayed_view()
                         .map_or(self.cam.heading, |(cam, _)| cam.heading);
+                    // A leaning view's top points elsewhere than the aeroplane.
+                    let heading = self.flown_heading().unwrap_or(heading);
                     if super::compass::heading_readout(ui, heading, lang) {
                         let _ = self.run("camera.resetNorth", serde_json::Value::Null);
                         ui.request_repaint();

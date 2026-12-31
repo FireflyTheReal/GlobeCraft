@@ -10,6 +10,8 @@ pub struct Placemark {
     /// then only.
     pub time: Option<crate::time::PlaceTime>,
     pub style: MarkerStyle,
+    /// The photo standing there.
+    pub photo: Option<StandingPhoto>,
 }
 
 /// How a placemark is drawn (KML `IconStyle` and `LabelStyle`). Colours as in
@@ -168,7 +170,10 @@ impl PlacePath {
     }
 }
 
+mod model;
 mod overlay;
+mod photo;
+mod screen;
 mod tree;
 
 /// A KML `NetworkLink` (E6): where its places are loaded from and how often again.
@@ -219,7 +224,10 @@ impl ViewRefresh {
         format!("{href}{join}{query}")
     }
 }
+pub use model::{HeightFrom, PlaceModel};
 pub use overlay::{GroundOverlay, KMZ_ENTRY_MARK};
+pub use photo::{PhotoShape, StandingPhoto};
+pub use screen::{Along, ScreenPicture};
 pub use tree::{PlaceItem, PlaceNode, Places};
 
 #[cfg(test)]

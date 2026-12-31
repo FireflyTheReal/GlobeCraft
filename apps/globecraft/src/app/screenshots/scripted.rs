@@ -6,7 +6,7 @@ const DRAWN_EVERY_SECONDS: f32 = 2.0;
 /// Runs the script in `GLOBECRAFT_SHOT_SCRIPT` (a JSON file) and saves its pictures in
 /// `GLOBECRAFT_SHOTS`. The script is a list of steps: `{"run": "camera.set", "params":
 /// {…}}` runs a command, `{"settle": 8}` waits up to that many seconds for the view to
-/// come to rest, `{"wait": 8}` the whole time, `{"save": "name"}` saves the window. Manual: most views need the
+/// come to rest, `{"wait": 8}` the whole time, `{"open": "file.kmz"}` opens places, `{"save": "name"}` saves the window. Manual: most views need the
 /// network.
 #[test]
 #[ignore = "manual: runs the script in GLOBECRAFT_SHOT_SCRIPT"]
@@ -33,6 +33,11 @@ fn scripted_screenshots() {
         }
         if let Some(tab) = step["tab"].as_str().and_then(Tab::ribbon_from_code) {
             h.state_mut().settings.workspace.ribbon_tab = tab;
+            h.step();
+        }
+        // A KML or KMZ file opened.
+        if let Some(file) = step["open"].as_str() {
+            h.state_mut().load_kml_from(std::path::Path::new(file));
             h.step();
         }
         // A click at a place, points.

@@ -415,6 +415,7 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
             roof: normal.z.abs() > ROOF_UP_SHARE,
             two_sided,
             photographed,
+            colour: None,
             triangles: first..out_triangles.len() as u32,
         });
     }
@@ -429,6 +430,7 @@ fn building(triangles: &Triangles, members: &[u32]) -> Option<ModelBuilding> {
         faces: out_faces,
         height_m,
         radius_m,
+        stands: super::Stands::OnGround,
     })
 }
 

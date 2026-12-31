@@ -35,6 +35,7 @@ impl App {
                 self.ruler_json()
             }
             RulerCommand::LineOfSight(p) => self.toggle_line_of_sight(p)?,
+            RulerCommand::Volume(p) => self.show_ruler_volume(p)?,
             RulerCommand::Profile => {
                 let profile = self
                     .ruler_profile()

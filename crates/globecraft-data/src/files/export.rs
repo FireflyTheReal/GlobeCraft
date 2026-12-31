@@ -100,10 +100,7 @@ impl ExportContent {
                         walk(children, folders, out);
                         folders.pop();
                     }
-                    PlaceItem::Marker(_)
-                    | PlaceItem::Path(_)
-                    | PlaceItem::Tour(_)
-                    | PlaceItem::Overlay(_) => {}
+                    _ => {}
                 }
             }
         }

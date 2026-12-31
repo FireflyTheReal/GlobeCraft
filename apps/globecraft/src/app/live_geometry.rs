@@ -122,7 +122,7 @@ impl App {
             },
             roads: self.map_data.roads.current.clone(),
             buildings: self.map_data.buildings.current.clone(),
-            models: self.map_data.buildings.models_current.clone(),
+            models: (self.places.models).among(self.map_data.buildings.models_current.as_ref()),
             point_cloud: (self.layer(globecraft_core::layers::MapLayer::PointClouds)
                 && self.explorer.on_earth())
             .then(|| self.live.point_clouds.cloud())

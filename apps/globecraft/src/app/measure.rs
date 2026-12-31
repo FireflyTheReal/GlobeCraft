@@ -17,4 +17,6 @@ pub(super) struct MeasureState {
     pub(super) profile_hover: Option<(f64, f64)>,
     /// The line of sight's eye height over the ruler's first point (E8), while shown.
     pub(super) sight: Option<f64>,
+    /// The volume in the ruler's shape.
+    pub(super) volume: super::ruler_volume::VolumeState,
 }

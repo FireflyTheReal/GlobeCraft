@@ -108,7 +108,16 @@ impl App {
                 let steps = self.measure.paths.undo_steps();
                 self.places.moved(id, from, steps, false);
             }
+            let photo = (self.places.dragging.filter(|_| response.clicked()))
+                .and_then(|(id, _)| self.places.items.find(id))
+                .is_some_and(|node| {
+                    matches!(&node.item, globecraft_core::placemark::PlaceItem::Marker(pm)
+                        if pm.photo.is_some())
+                });
             self.places.dragging = None;
+            if photo {
+                self.run_reporting("places.photo", Value::Null);
+            }
         }
         true
     }

@@ -4,7 +4,7 @@ use eframe::egui::{self, collapsing_header::CollapsingState};
 use globecraft_core::body::Body;
 use globecraft_core::{
     language::Lang,
-    placemark::{MarkerStyle, PlaceItem, PlaceNode, Placemark, Places},
+    placemark::{HeightFrom, MarkerStyle, PlaceItem, PlaceModel, PlaceNode, Placemark, Places},
 };
 
 const DESCRIPTION_ROWS: usize = 3;
@@ -43,6 +43,8 @@ enum Icon {
     Tour,
     Overlay,
     Link,
+    Model,
+    Photo,
 }
 
 impl Icon {
@@ -50,11 +52,13 @@ impl Icon {
         match item {
             PlaceItem::Folder { link: Some(_), .. } => Self::Link,
             PlaceItem::Folder { .. } => Self::Folder,
+            PlaceItem::Marker(pm) if pm.photo.is_some() => Self::Photo,
             PlaceItem::Marker(_) => Self::Marker,
             PlaceItem::Path(path) if path.is_polygon() => Self::Polygon,
             PlaceItem::Path(_) => Self::Path,
             PlaceItem::Tour(_) => Self::Tour,
-            PlaceItem::Overlay(_) => Self::Overlay,
+            PlaceItem::Overlay(_) | PlaceItem::Screen(_) => Self::Overlay,
+            PlaceItem::Model(_) => Self::Model,
         }
     }
 }
@@ -105,6 +109,32 @@ fn paint_icon(ui: &egui::Ui, rect: egui::Rect, icon: Icon, stroke: egui::Stroke)
             ],
             stroke,
         ));
+    } else if icon == Icon::Model {
+        // A box seen from a corner.
+        let top = [at(0.5, 0.0), at(1.0, 0.25), at(0.5, 0.5), at(0.0, 0.25)];
+        ui.painter()
+            .add(egui::Shape::closed_line(top.to_vec(), stroke));
+        for side in [
+            vec![
+                at(0.0, 0.25),
+                at(0.0, 0.75),
+                at(0.5, 1.0),
+                at(1.0, 0.75),
+                at(1.0, 0.25),
+            ],
+            vec![at(0.5, 0.5), at(0.5, 1.0)],
+        ] {
+            ui.painter().add(egui::Shape::line(side, stroke));
+        }
+    } else if icon == Icon::Photo {
+        // A camera: its body with the lens.
+        let body = egui::Rect::from_min_max(at(0.0, 0.2), at(1.0, 0.9));
+        ui.painter()
+            .rect_stroke(body, 1.0, stroke, egui::StrokeKind::Middle);
+        ui.painter()
+            .circle_stroke(body.center(), rect.width() * 0.2, stroke);
+        ui.painter()
+            .line_segment([at(0.3, 0.05), at(0.7, 0.05)], stroke);
     } else if icon == Icon::Link {
         // A network link: a globe with its meridian and equator.
         let (centre, radius) = (rect.center(), rect.width() * 0.45);
@@ -250,7 +280,8 @@ fn has_view(item: &PlaceItem) -> bool {
         PlaceItem::Marker(_) => true,
         PlaceItem::Path(path) => !path.points.is_empty(),
         PlaceItem::Tour(tour) => !tour.stops.is_empty(),
-        PlaceItem::Overlay(_) => true,
+        PlaceItem::Overlay(_) | PlaceItem::Model(_) => true,
+        PlaceItem::Screen(_) => false,
         PlaceItem::Folder { .. } => false,
     }
 }
@@ -388,6 +419,8 @@ impl App {
         let mut link_selected = false;
         let mut style: Option<serde_json::Value> = None;
         let mut pick_icon = false;
+        let mut turned: Option<serde_json::Value> = None;
+        let mut photo_selected = false;
         if let Some(id) = self.places.selection
             && let Some(node) = self.places.items.find_mut(id)
         {
@@ -398,7 +431,11 @@ impl App {
                 path_selected = true;
                 style = path_details(ui, path, (node.world, earth_model), units, lang);
             }
+            if let PlaceItem::Model(model) = &node.item {
+                turned = model_details(ui, model, lang);
+            }
             if let PlaceItem::Marker(pm) = &node.item {
+                photo_selected = pm.photo.is_some();
                 (style, pick_icon) = marker_details(ui, &pm.style, lang);
             }
             if let PlaceItem::Folder {
@@ -466,6 +503,9 @@ impl App {
                 .find(id)
                 .is_some_and(|node| matches!(node.item, PlaceItem::Marker(_)))
         });
+        if photo_selected {
+            super::widgets::small(ui, self, "places.photo", serde_json::Value::Null);
+        }
         if marker_selected {
             super::widgets::small(ui, self, "places.viewshed", serde_json::Value::Null);
         }
@@ -485,6 +525,13 @@ impl App {
         }
         if let Some(params) = style {
             self.run_reporting("places.style", params);
+        }
+        if let Some(mut params) = turned {
+            // Moved to where one looks, by the view's middle.
+            if params.get("here").is_some() {
+                params = serde_json::json!({"lat": self.cam.lat, "lon": self.cam.lon});
+            }
+            self.run_reporting("places.transformModel", params);
         }
         if stretch {
             self.run_reporting("places.editPoints", serde_json::Value::Null);
@@ -635,6 +682,71 @@ fn marker_details(
         })
     });
     (changed, pick)
+}
+
+/// A 3D model's way, size and height. A change, as `places.transformModel` parameters;
+/// `here` when it is to come to the middle of the view.
+fn model_details(ui: &mut egui::Ui, model: &PlaceModel, lang: Lang) -> Option<serde_json::Value> {
+    let mut changed = None;
+    let mut number =
+        |ui: &mut egui::Ui, label: &str, key: &str, value: f64, speed: f64, end: &str| {
+            let mut now = value;
+            let name = lang.text(label);
+            ui.label(name);
+            let drag = egui::DragValue::new(&mut now)
+                .speed(speed)
+                .suffix(end)
+                .max_decimals(3);
+            let field = ui.add(drag);
+            super::widgets::name_widget(&field, name);
+            if field.changed() {
+                changed = Some(serde_json::json!({key: now}));
+            }
+        };
+    ui.horizontal_wrapped(|ui| {
+        number(
+            ui,
+            "places-model-heading",
+            "heading_deg",
+            model.heading_deg,
+            1.0,
+            "°",
+        );
+        let scale = model.scale[0];
+        let speed = (scale.abs() * 0.01).max(0.001);
+        number(ui, "places-model-size", "scale", scale, speed, "");
+        let height = match model.from {
+            HeightFrom::OnGround => 0.0,
+            HeightFrom::Ground | HeightFrom::Sea => model.height_m,
+        };
+        number(ui, "places-model-height", "height_m", height, 0.5, " m");
+    });
+    let mut from = model.from;
+    ui.horizontal_wrapped(|ui| {
+        for (kind, label) in [
+            (HeightFrom::OnGround, "places-model-on-ground"),
+            (HeightFrom::Ground, "places-model-over-ground"),
+            (HeightFrom::Sea, "places-model-over-sea"),
+        ] {
+            ui.selectable_value(&mut from, kind, lang.text(label));
+        }
+    });
+    if from != model.from {
+        let code = match from {
+            HeightFrom::OnGround => "on_ground",
+            HeightFrom::Ground => "ground",
+            HeightFrom::Sea => "sea",
+        };
+        changed = Some(serde_json::json!({"height_from": code}));
+    }
+    let here = ui.button(lang.text("places-model-here"));
+    if here
+        .on_hover_text(lang.text("places-model-here-help"))
+        .clicked()
+    {
+        changed = Some(serde_json::json!({"here": true}));
+    }
+    changed
 }
 
 fn selected_name_editor(ui: &mut egui::Ui, name: &mut String, reveal: bool) -> egui::Response {

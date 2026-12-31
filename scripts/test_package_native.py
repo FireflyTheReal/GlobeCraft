@@ -253,6 +253,8 @@ class NativePackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             archive = root / "globecraft.snap"
+            # With the app's own keys around (the release's FreeBSD job) they go in there.
+            (root / "source").mkdir()
 
             def snapcraft(command, **options):
                 if command[:2] == ["sudo", "chown"]:

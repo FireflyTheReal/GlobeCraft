@@ -27,6 +27,9 @@ pub(super) struct PlacesState {
     pub(super) pictures: super::ground_overlays::OverlayPictures,
     /// The icons of the placemarks shown.
     pub(super) icons: super::place_icons::PlaceIcons,
+    /// The 3D models shown, and the pictures on the screen.
+    pub(super) models: super::placed_models::PlacedModels,
+    pub(super) screen: super::screen_pictures::ScreenPictures,
     /// The viewshed shown from a placemark (E8).
     pub(super) viewshed: Option<super::sight::ViewshedState>,
     /// The shown network links' clocks and the Network Link dialog (E6).
@@ -62,7 +65,7 @@ pub(super) struct PlacesState {
 
 /// A change to the places that Undo takes back.
 pub(super) enum PlaceStep {
-    Deleted(Deleted),
+    Deleted(Box<Deleted>),
     /// Placemark `id` dragged on the globe from (`lat`, `lon`).
     Moved {
         id: u64,
@@ -100,11 +103,11 @@ impl PlacesState {
             return;
         };
         self.record(
-            PlaceStep::Deleted(Deleted {
+            PlaceStep::Deleted(Box::new(Deleted {
                 parent,
                 index,
                 node,
-            }),
+            })),
             ruler_steps,
             redo,
         );
@@ -133,8 +136,12 @@ impl PlacesState {
         match step {
             PlaceStep::Deleted(deleted) => {
                 let id = deleted.node.id();
-                self.items
-                    .insert_at(deleted.parent, deleted.index, deleted.node);
+                let Deleted {
+                    parent,
+                    index,
+                    node,
+                } = *deleted;
+                self.items.insert_at(parent, index, node);
                 Some(PlaceRedo::Delete(id))
             }
             PlaceStep::Moved { id, from } => {
@@ -174,6 +181,8 @@ impl Default for PlacesState {
             quit: QuitAsk::Idle,
             pictures: Default::default(),
             icons: Default::default(),
+            models: Default::default(),
+            screen: Default::default(),
             overlay_drag: None,
             links: Default::default(),
             viewshed: None,

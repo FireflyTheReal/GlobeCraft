@@ -169,6 +169,19 @@ impl App {
         }
     }
 
+    /// The first place named `name`, or the selected one, when it is one `wanted`.
+    pub(super) fn named_or_selected(
+        &self,
+        name: Option<&str>,
+        wanted: impl Fn(&PlaceItem) -> bool,
+    ) -> Option<u64> {
+        let node = match name.filter(|name| !name.is_empty()) {
+            Some(name) => self.places.items.find_by_name(name),
+            None => (self.places.selection).and_then(|id| self.places.items.find(id)),
+        };
+        node.filter(|node| wanted(&node.item)).map(PlaceNode::id)
+    }
+
     /// The path place, or picture on the ground (E5), named `name`, or the selected one.
     pub(super) fn path_id(&self, name: Option<&str>) -> Result<u64, String> {
         let is_path =
@@ -267,15 +280,8 @@ impl App {
 
     /// The place `places.style` is about: anything but a folder and a tour.
     fn styled_id(&self, name: Option<&str>) -> Result<u64, String> {
-        let is_marker = |node: &PlaceNode| matches!(node.item, PlaceItem::Marker(_));
-        let node = match name.filter(|name| !name.is_empty()) {
-            Some(name) => self.places.items.find_by_name(name),
-            None => (self.places.selection).and_then(|id| self.places.items.find(id)),
-        };
-        match node.filter(|node| is_marker(node)) {
-            Some(node) => Ok(node.id()),
-            None => self.path_id(name),
-        }
+        let marker = self.named_or_selected(name, |item| matches!(item, PlaceItem::Marker(_)));
+        marker.map_or_else(|| self.path_id(name), Ok)
     }
 
     /// `places.style`: a placemark's icon, colours and sizes, a path's line colour and

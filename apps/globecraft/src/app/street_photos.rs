@@ -397,6 +397,12 @@ pub(super) fn source_code(source: PhotoSource) -> &'static str {
     source.code()
 }
 
+/// What a photo from a file is called: one's own, or by the name it has among the places
+/// (whose that is nobody knows).
+fn own_words(shown: &Shown, lang: globecraft_core::language::Lang) -> &str {
+    (shown.author.as_deref()).unwrap_or_else(|| lang.text("photo-save-own"))
+}
+
 impl App {
     /// Whether photos, or the roads with photos, show now.
     fn street_photos_shown(&self) -> bool {
@@ -999,12 +1005,12 @@ impl App {
                 ui.horizontal(|ui| {
                     step = step_buttons(ui, lang, shown, selected.stepping);
                 });
-                if let Some(author) = &shown.author {
-                    ui.label(lang.format("photo-author", &[("author", author.clone().into())]));
-                }
                 if photo.source == PhotoSource::Own {
-                    ui.label(lang.text("photo-save-own"));
+                    ui.label(own_words(shown, lang));
                 } else {
+                    if let Some(author) = &shown.author {
+                        ui.label(lang.format("photo-author", &[("author", author.clone().into())]));
+                    }
                     ui.label(lang.format(
                         "photo-licence",
                         &[

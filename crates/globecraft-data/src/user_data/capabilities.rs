@@ -24,7 +24,7 @@ pub async fn wms_layers(base: String) -> Result<Vec<WmsLayer>, crate::Error> {
 
 /// The text an entity or character reference stands for (`&amp;`, `&#233;`); `None`
 /// for a reference XML does not define.
-pub(super) fn reference_text(reference: &quick_xml::events::BytesRef) -> Option<String> {
+pub(crate) fn reference_text(reference: &quick_xml::events::BytesRef) -> Option<String> {
     if let Ok(Some(character)) = reference.resolve_char_ref() {
         return Some(character.to_string());
     }

@@ -179,6 +179,7 @@ impl RasterView {
                     self.camera.tilt.to_bits(),
                     self.camera.look_up.to_bits(),
                     globecraft_core::fov::half_tan().to_bits(),
+                    globecraft_core::bank::deg().to_bits(),
                 ),
                 self.width,
                 self.height,

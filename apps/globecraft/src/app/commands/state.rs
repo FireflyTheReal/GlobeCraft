@@ -34,8 +34,13 @@ impl App {
                 enabled: self.can_walk(),
                 checked: self.walks() && params.as_object().is_none_or(|p| p.is_empty()),
             },
+            "camera.fly" => CommandState {
+                enabled: self.can_walk(),
+                checked: self.flies() && params.as_object().is_none_or(|p| p.is_empty()),
+            },
             "ruler.enable" => on(self.measure.on),
             "ruler.closeShape" => on(self.measure.paths.closed()),
+            "ruler.volume" => on(self.measure.volume.on()),
             "ruler.lineOfSight" => on(self.measure.sight.is_some()),
             "camera.follow" => CommandState {
                 enabled: self.following()

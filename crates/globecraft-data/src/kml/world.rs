@@ -71,8 +71,10 @@ pub(super) fn told(children: &[Element]) -> String {
 pub(super) fn hint(places: &Places) -> Option<(String, String)> {
     let mut worlds = Vec::new();
     places.walk(|_, node| {
-        if !matches!(node.item, PlaceItem::Folder { .. } | PlaceItem::Tour(_))
-            && !worlds.contains(&node.world)
+        if !matches!(
+            node.item,
+            PlaceItem::Folder { .. } | PlaceItem::Tour(_) | PlaceItem::Screen(_)
+        ) && !worlds.contains(&node.world)
         {
             worlds.push(node.world);
         }

@@ -1,6 +1,6 @@
 //! Features of a user layer: points with their names, and lines (tracks, routes and
-//! the outlines of areas), read from GeoJSON, GPX or CSV with coordinate columns, from
-//! a file or a URL. A URL that is a live feed is read again at its interval.
+//! the outlines of areas), read from GeoJSON, GPX, CSV with coordinate columns, Shapefiles
+//! or GeoPackages, from a file or a URL. A URL that is a live feed is read again at its interval.
 use super::FeatureFormat;
 use super::properties::{PointProperties, PropertyReader, Scalar};
 use std::sync::{Arc, Mutex};
@@ -133,12 +133,18 @@ pub fn parse_features(
     // part of the first column's name, and JSON does not allow it.
     let bytes = bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes);
     let mut reader = PropertyReader::new(value_field);
-    let mut set = match format {
+    let set = match format {
         FeatureFormat::GeoJson => geojson(bytes, &mut reader)?,
         FeatureFormat::Gpx => gpx(bytes)?,
         FeatureFormat::Csv => csv(bytes, &mut reader)?,
         FeatureFormat::Shapefile => super::shapefile::read(bytes, MAX_BYTES, &mut reader)?,
+        FeatureFormat::GeoPackage => super::geopackage::read_bytes(bytes, &mut reader)?,
     };
+    finished(set, &reader)
+}
+
+/// What was read, with its bounds and values; an error when there is nothing.
+fn finished(mut set: FeatureSet, reader: &PropertyReader) -> Result<FeatureSet, crate::Error> {
     set.value_field = reader.value_field().map(str::to_owned);
     let set = set.finish();
     if set.points.is_empty() && set.lines.is_empty() {
@@ -381,8 +387,22 @@ fn coordinates(element: &quick_xml::events::BytesStart) -> Option<(f64, f64)> {
 
 // ---- CSV ----
 
-fn csv(bytes: &[u8], reader: &mut PropertyReader) -> Result<FeatureSet, crate::Error> {
-    let text = String::from_utf8_lossy(bytes);
+/// Names of the columns coordinates are in.
+pub(crate) const LATITUDES: [&str; 5] = ["lat", "latitude", "y", "lat_dd", "decimallatitude"];
+pub(crate) const LONGITUDES: [&str; 7] = [
+    "lon",
+    "lng",
+    "long",
+    "longitude",
+    "x",
+    "lon_dd",
+    "decimallongitude",
+];
+
+/// A table's column names as written, what parts its fields, and its other lines.
+pub(crate) fn csv_table(
+    text: &str,
+) -> Result<(Vec<String>, char, impl Iterator<Item = &str>), crate::Error> {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
     let header = lines
         .next()
@@ -391,23 +411,20 @@ fn csv(bytes: &[u8], reader: &mut PropertyReader) -> Result<FeatureSet, crate::E
         .into_iter()
         .max_by_key(|d| header.matches(*d).count())
         .unwrap_or(',');
+    Ok((split(header, delimiter), delimiter, lines))
+}
+
+fn csv(bytes: &[u8], reader: &mut PropertyReader) -> Result<FeatureSet, crate::Error> {
+    let text = String::from_utf8_lossy(bytes);
     // The column names as written (for the hover card) and in lower case (to find
     // the coordinates).
-    let headers: Vec<String> = split(header, delimiter);
+    let (headers, delimiter, lines) = csv_table(&text)?;
     let columns: Vec<String> = headers.iter().map(|c| c.to_ascii_lowercase()).collect();
     let find = |names: &[&str]| columns.iter().position(|c| names.contains(&c.as_str()));
-    let lat = find(&["lat", "latitude", "y", "lat_dd", "decimallatitude"])
+    let lat = find(&LATITUDES)
         .ok_or_else(|| crate::Error::msg("no latitude column (lat, latitude or y)"))?;
-    let lon = find(&[
-        "lon",
-        "lng",
-        "long",
-        "longitude",
-        "x",
-        "lon_dd",
-        "decimallongitude",
-    ])
-    .ok_or_else(|| crate::Error::msg("no longitude column (lon, lng, longitude or x)"))?;
+    let lon = find(&LONGITUDES)
+        .ok_or_else(|| crate::Error::msg("no longitude column (lon, lng, longitude or x)"))?;
     let name = find(&["name", "title", "label", "place", "city"]);
     let mut set = FeatureSet::default();
     for line in lines {
@@ -436,7 +453,7 @@ fn csv(bytes: &[u8], reader: &mut PropertyReader) -> Result<FeatureSet, crate::E
 
 /// A CSV line's fields, trimmed, honouring double quotes: a quoted field may hold
 /// the delimiter, and `""` inside it is one quote.
-fn split(line: &str, delimiter: char) -> Vec<String> {
+pub(crate) fn split(line: &str, delimiter: char) -> Vec<String> {
     let mut fields = Vec::new();
     let mut field = String::new();
     let mut quoted = false;
@@ -635,6 +652,15 @@ pub async fn load(
     format: FeatureFormat,
     value_field: Option<String>,
 ) -> Result<FeatureSet, crate::Error> {
+    // A database file is read where it lies, however large it is.
+    if format == FeatureFormat::GeoPackage && !super::is_url(&location) {
+        return crate::cpu::run(crate::cpu::Service::Features, move || {
+            let mut reader = PropertyReader::new(value_field.as_deref());
+            let set = super::geopackage::read_file(location.as_ref(), &mut reader)?;
+            finished(set, &reader)
+        })
+        .await;
+    }
     // One byte over the limit is read, to tell a file that is too large from one
     // that just fits: a file cut off at the limit used to fail as broken JSON.
     let bytes = if super::is_url(&location) {

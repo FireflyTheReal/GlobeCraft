@@ -22,7 +22,7 @@ const FRAME_BYTES: usize = 16 * 1024 * 1024;
 /// when one has to be cut down (the list runs from the nearest).
 const FARTHER_COUNTS: f64 = 12.0;
 /// Numbers per picture in the shader's list: its corner and size as shares of a layer,
-/// then its layer and size in pixels.
+/// then its layer and size in pixels, and whether it repeats.
 const NUMBERS: usize = 8;
 
 /// Where a picture is: the levels left out of its own, its layer and corner (pixels).
@@ -278,7 +278,7 @@ impl Facades {
                 place.layer as f32,
                 width,
                 height,
-                0.0,
+                if facade.repeats { 1.0 } else { 0.0 },
             ]);
         }
         numbers

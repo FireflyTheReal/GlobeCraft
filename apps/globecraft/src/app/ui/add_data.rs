@@ -1,7 +1,7 @@
 //! The Add Data window (roadmap 2.1–2.3): the library of checked sources, a form for a
 //! web map (XYZ or WMTS REST tiles, a WMS with its layer list, or a PMTiles or MBTiles
 //! archive of images), and a form for
-//! points and lines (GeoJSON, GPX, CSV, Shapefile) from a file or a URL. Each form can fetch a
+//! points and lines (GeoJSON, GPX, CSV, Shapefile, GeoPackage) from a file or a URL. Each form can fetch a
 //! sample first ("Test") so a broken address shows before it becomes a layer.
 use crate::app::App;
 use eframe::egui;
@@ -189,6 +189,7 @@ fn format_name(format: Option<FeatureFormat>) -> &'static str {
         Some(FeatureFormat::Gpx) => "add-data-format-gpx",
         Some(FeatureFormat::Csv) => "add-data-format-csv",
         Some(FeatureFormat::Shapefile) => "add-data-format-shapefile",
+        Some(FeatureFormat::GeoPackage) => "add-data-format-geopackage",
     }
 }
 
@@ -619,7 +620,10 @@ impl AddDataDialog {
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter(
                                 lang.text("add-data-file-filter"),
-                                &["geojson", "json", "gpx", "csv", "tsv", "txt", "shp", "zip"],
+                                &[
+                                    "geojson", "json", "gpx", "csv", "tsv", "txt", "shp", "zip",
+                                    "gpkg",
+                                ],
                             )
                             .pick_file()
                     {

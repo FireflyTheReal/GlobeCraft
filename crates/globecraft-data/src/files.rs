@@ -3,7 +3,7 @@ mod export;
 mod images;
 mod link;
 mod overlay;
-pub(crate) use overlay::{MAX_PICTURE_BYTES, is_web, read_local};
+pub(crate) use overlay::{MAX_PICTURE_BYTES, bytes_at, is_web, read_local};
 pub mod poster;
 pub use link::LinkedPlaces;
 pub use overlay::{MAX_PICTURE_SIDE_PX, OverlayPicture, load as load_overlay_picture};
@@ -11,7 +11,10 @@ mod screenshot;
 pub use export::{ExportContent, ExportFormat, ExportPath};
 pub use screenshot::ScreenshotStrips;
 mod session;
-use globecraft_core::{language::Lang, placemark::Places};
+use globecraft_core::{
+    language::Lang,
+    placemark::{PlaceModel, Places},
+};
 pub use images::{ImageSource, ImageTarget, LoadedImage, PlanetSave};
 pub use session::RestoredKml;
 use std::{
@@ -74,6 +77,11 @@ pub enum FileOutcome {
         href: String,
         picture: OverlayPicture,
     },
+    /// A 3D model kept as a place, or why it could not be had.
+    ModelLoaded {
+        place: Box<PlaceModel>,
+        shape: Result<Arc<crate::place_models::ModelShape>, crate::Error>,
+    },
     /// Places and ruler paths written as GeoJSON or GPX.
     Exported {
         path: PathBuf,
@@ -96,6 +104,7 @@ pub enum FileKind {
     Export,
     Overlay,
     Link,
+    Model,
 }
 pub struct FileCompletion {
     pub kind: FileKind,
@@ -115,6 +124,7 @@ enum Job {
     Export(PathBuf, ExportFormat, ExportContent),
     Overlay(String),
     Link(String, Lang),
+    Model(Box<PlaceModel>),
 }
 impl Job {
     fn kind(&self) -> FileKind {
@@ -132,6 +142,7 @@ impl Job {
             Self::Export(..) => FileKind::Export,
             Self::Overlay(..) => FileKind::Overlay,
             Self::Link(..) => FileKind::Link,
+            Self::Model(..) => FileKind::Model,
         }
     }
     fn run(self) -> Result<FileOutcome, crate::Error> {
@@ -217,9 +228,9 @@ impl Job {
                     paths,
                 })
             }
-            Self::Overlay(href) | Self::Link(href, _) => Err(crate::Error::msg(format!(
-                "'{href}' is loaded by the file worker's loop"
-            ))),
+            Self::Overlay(_) | Self::Link(..) | Self::Model(_) => Err(crate::Error::msg(
+                "this is loaded by the file worker's loop",
+            )),
         }
     }
 }
@@ -249,6 +260,10 @@ impl FileJobs {
                     Job::Link(href, lg) => Ok(FileOutcome::LinkLoaded {
                         places: link::load(&href, lg).await,
                         href,
+                    }),
+                    Job::Model(place) => Ok(FileOutcome::ModelLoaded {
+                        shape: crate::place_models::load((*place).clone()).await,
+                        place,
                     }),
                     job => crate::cpu::run(crate::cpu::Service::Files, move || job.run()).await,
                 };
@@ -308,6 +323,11 @@ impl FileJobs {
     /// web address); it comes back as [`FileOutcome::OverlayLoaded`].
     pub fn load_overlay(&self, href: String) -> Result<(), crate::Error> {
         self.submit(Job::Overlay(href))
+    }
+    /// Reads the 3D model of `place` with its pictures; it comes back as
+    /// [`FileOutcome::ModelLoaded`].
+    pub fn load_model(&self, place: PlaceModel) -> Result<(), crate::Error> {
+        self.submit(Job::Model(Box::new(place)))
     }
     /// Loads what a network link points to; it comes back as
     /// [`FileOutcome::LinkLoaded`].

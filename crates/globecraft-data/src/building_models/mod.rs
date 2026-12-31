@@ -124,7 +124,7 @@ const RECHOOSE: Duration = Duration::from_secs(2);
 
 /// A building of a model: its triangles in metres east, north and up from its
 /// footprint's middle at its lowest point, its faces (flat parts) in order.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ModelBuilding {
     pub lat: f64,
     pub lon: f64,
@@ -138,7 +138,24 @@ pub struct ModelBuilding {
     /// the ground (metres).
     pub height_m: f32,
     pub radius_m: f32,
+    pub stands: Stands,
 }
+
+/// What a building's lowest point stands on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Stands {
+    /// The ground, on a slope at its lowest foot.
+    #[default]
+    OnGround,
+    /// This many metres over the ground at its middle.
+    Over(f32),
+    /// This many metres over the sea.
+    AtSea(f32),
+}
+
+/// The `source` of the tiles of models kept as places (`place_models`): none of
+/// `SOURCES`.
+pub const PLACED: usize = SOURCES.len();
 
 /// A building's flat parts turned one way: `triangles` into the building's.
 #[derive(Clone, Debug)]
@@ -150,6 +167,8 @@ pub struct ModelFace {
     pub two_sided: bool,
     /// Shown by its content's photographs (`ModelTile::facade`).
     pub photographed: bool,
+    /// Its own colour (sRGB, 0 to 1); without one it is a wall or roof as any other.
+    pub colour: Option<[f32; 3]>,
     pub triangles: std::ops::Range<u32>,
 }
 
@@ -211,6 +230,12 @@ impl ModelTile {
         }
     }
 
+    /// Without ground of its own: the map's blocks under it stay.
+    pub(crate) fn without_footprint(mut self) -> Self {
+        self.footprint = footprint::Footprint::default();
+        self
+    }
+
     fn with_facade(mut self, facade: facade::Facade) -> Self {
         self.bytes += facade.bytes();
         self.facade = Some(Arc::new(facade));
@@ -255,6 +280,13 @@ impl ModelSnapshot {
     pub fn new(tiles: Vec<Arc<ModelTile>>) -> Self {
         let stand_ins = tiles.len();
         Self::with_stand_ins(tiles, stand_ins)
+    }
+
+    /// These tiles with those of models kept as places before them: they show when many
+    /// are, and what stands where they stand gives way.
+    pub fn with_placed(&self, placed: &[Arc<ModelTile>]) -> Self {
+        let tiles = placed.iter().chain(&self.tiles).cloned().collect();
+        Self::with_stand_ins(tiles, placed.len() + self.stand_ins)
     }
 
     /// `tiles`, of which those from `stand_ins` on stand in for better ones.
@@ -343,7 +375,10 @@ impl ModelSnapshot {
     pub fn sources(&self) -> impl Iterator<Item = &'static ModelSource> + '_ {
         let mut seen = [false; SOURCES.len()];
         for tile in &self.tiles {
-            seen[tile.source] = true;
+            // A model kept as a place has none.
+            if let Some(seen) = seen.get_mut(tile.source) {
+                *seen = true;
+            }
         }
         SOURCES
             .iter()
@@ -1165,6 +1200,7 @@ mod tests {
             faces: Vec::new(),
             height_m: 10.0,
             radius_m,
+            ..Default::default()
         };
         let tile = |buildings| Arc::new(ModelTile::new(buildings, 0));
         let snapshot = ModelSnapshot::new(vec![
@@ -1209,6 +1245,7 @@ mod tests {
             faces: Vec::new(),
             height_m: 8.0,
             radius_m: 14.2,
+            ..Default::default()
         };
         let snapshot = ModelSnapshot::new(vec![Arc::new(ModelTile::new(
             vec![house(48.0), house(48.0018)],
@@ -1241,6 +1278,7 @@ mod tests {
             faces: Vec::new(),
             height_m: 8.0,
             radius_m: 14.2,
+            ..Default::default()
         };
         let (here, there) = (house(35.66), house(35.661));
         let better = Arc::new(ModelTile::new(vec![here.clone()], 3));

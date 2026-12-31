@@ -30,12 +30,18 @@ fn counts(places: &Places) -> Vec<(&'static str, usize)> {
         ("kml-came-tours", 0),
         ("kml-came-links", 0),
         ("kml-came-folders", 0),
+        ("kml-came-models", 0),
+        ("kml-came-photos", 0),
+        ("kml-came-screen", 0),
     ];
     places.walk(|_, node| {
         let kind = match &node.item {
+            PlaceItem::Marker(pm) if pm.photo.is_some() => 7,
             PlaceItem::Marker(_) => 0,
             PlaceItem::Path(_) => 1,
             PlaceItem::Overlay(_) => 2,
+            PlaceItem::Screen(_) => 8,
+            PlaceItem::Model(_) => 6,
             PlaceItem::Tour(_) => 3,
             PlaceItem::Folder { link: Some(_), .. } => 4,
             PlaceItem::Folder { .. } => 5,

@@ -1,5 +1,6 @@
 //! Map services and persistence. Background loaders report values to the desktop app.
 #![forbid(unsafe_code)]
+pub mod addresses;
 pub mod air_quality;
 pub mod aircraft;
 pub mod airports;
@@ -40,6 +41,7 @@ mod mvt;
 pub mod network;
 pub mod night_sky;
 mod paths;
+pub mod place_models;
 pub mod planet;
 mod pmtiles;
 pub mod poi;

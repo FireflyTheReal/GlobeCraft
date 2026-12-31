@@ -3,7 +3,7 @@
 kml-open-dialog-title = KML oder KMZ öffnen
 kml-save-dialog-title = KML oder KMZ sichern unter
 screenshot-empty-error = Es gibt noch nichts zu sichern.
-kml-drop-type-error = Hier lassen sich nur KML-, KMZ-, GeoJSON-, GPX-, Shapefile-, CSV-, MBTiles- und PMTiles-Dateien ablegen.
+kml-drop-type-error = Hier lassen sich nur KML-, KMZ-, GeoJSON-, GPX-, Shapefile-, GeoPackage-, CSV-, MBTiles- und PMTiles-Dateien ablegen.
 globe-placemark-action = Ortsmarke hier setzen
 globe-fly-to-action = Hierhin fliegen
 globe-ruler-point-action = Linealpunkt setzen
@@ -539,6 +539,18 @@ places-link-dialog-refresh-hint = einmal
 places-link-dialog-add = Hinzufügen
 places-link-address = Link: { $href }
 places-overlay-fallback-name = Bild auf dem Boden
+places-screen-fallback-name = Bild auf dem Bildschirm
+places-model-fallback-name = 3D-Modell
+places-model-error = 3D-Modell „{ $name }“ konnte nicht gelesen werden: { $error }
+places-model-pictures-missing = 3D-Modell „{ $name }“: { $count } seiner Bilder wurden nicht gefunden.
+places-model-heading = Richtung
+places-model-size = Größe
+places-model-height = Höhe
+places-model-on-ground = Auf dem Boden
+places-model-over-ground = Über dem Boden
+places-model-over-sea = Über dem Meer
+places-model-here = Hierher holen
+places-model-here-help = Versetzt das Modell in die Mitte der Ansicht.
 places-overlay-picture-error = Das Bild auf dem Boden ließ sich nicht lesen: { $error }
 places-overlay-opacity-label = Deckkraft
 places-overlay-handles-hint = Ziehe das Bild zum Verschieben, eine Ecke zum Skalieren, den runden Griff zum Drehen.
@@ -1130,6 +1142,8 @@ cmd-camera-look-around-help = Dreht die Ansicht um die Kamera, wie man den Kopf 
 cmd-camera-tilt-help = Neigt die Ansicht zum Horizont oder zurück (Umschalt+Scrollen, Umschalt+Ziehen oder Ziehen mit rechts nach oben und unten, Umschalt+Auf/Ab). Nahe am Boden weicht die Kamera so weit zurück, wie die Neigung braucht.
 cmd-camera-walk = Zu Fuß gehen
 cmd-camera-walk-help = In Augenhöhe durch ein Modell der Straßen gehen, wo es kein Foto gibt: die 3D-Gebäude auf dem Luftbild. Ziehen zum Umsehen; auf den Boden klicken, scrollen oder die Pfeiltasten oder W, A, S, D drücken zum Gehen (Umschalt: schneller); Escape beendet es.
+cmd-camera-fly = Flugsimulator
+cmd-camera-fly-help = Flieg ein Leichtflugzeug oder einen Jet über das Relief, von der Ansicht aus oder von einer Startbahn: Pfeiltasten oder linker Stick zum Steuern, Bild auf und Bild ab für den Schub; Escape beendet.
 cmd-camera-follow = Folgen
 cmd-camera-follow-help = Mit dem gewählten Flugzeug, Schiff oder Satelliten mitreisen und mitdrehen; ziehe den Globus oder drücke Escape, um auszusteigen.
 cmd-camera-top-down = Senkrecht von oben
@@ -1168,6 +1182,14 @@ cmd-places-add-overlay = Bild auf dem Boden …
 cmd-places-add-overlay-help = Legt ein Bild (PNG, JPEG oder WebP) in der Mitte der Ansicht auf den Boden; ausgewählt lässt es sich auf dem Globus verschieben, skalieren und drehen.
 cmd-places-transform-overlay = Bild verschieben, skalieren oder drehen
 cmd-places-transform-overlay-help = Verschiebt ein Bild auf dem Boden, macht es größer oder kleiner, ohne es zu verzerren, oder dreht es; auf dem Globus ziehst du das gewählte Bild, seine Ecken oder den runden Griff.
+cmd-places-add-model = 3D-Modell …
+cmd-places-add-model-help = Stellt ein 3D-Modell (COLLADA, binäres glTF oder eine KMZ-Datei damit) in der Mitte der Ansicht auf den Boden; unter Orte ausgewählt lässt es sich drehen, skalieren und anheben.
+cmd-places-transform-model = 3D-Modell verschieben, drehen, skalieren oder anheben
+cmd-places-transform-model-help = Ändert, wo ein 3D-Modell steht, wohin es zeigt, wie groß es ist und wie hoch es steht.
+cmd-places-add-addresses = Tabelle mit Adressen …
+cmd-places-add-addresses-help = Macht die Zeilen einer Tabelle (CSV) zu Orten: Ihre Adressen werden bei OpenStreetMap nachgeschlagen, eine pro Sekunde.
+cmd-places-photo = Foto zeigen
+cmd-places-photo-help = Zeigt ein Foto, das laut einer KML-Datei in der Landschaft steht, im Fotobetrachter.
 cmd-places-add-link = Netzwerklink …
 cmd-places-add-link-help = Fügt einen Ordner hinzu, dessen Orte aus einer KML- oder KMZ-Webadresse oder -Datei geladen werden, auf Wunsch alle paar Sekunden neu.
 cmd-places-refresh-link = Neu laden
@@ -1194,6 +1216,8 @@ cmd-ruler-close-shape = Form schließen
 cmd-ruler-close-shape-help = Verbindet jede Strecke mit drei oder mehr Punkten mit ihrem ersten Punkt und misst die umschlossene Fläche.
 cmd-ruler-profile = Höhenprofil
 cmd-ruler-profile-help = Die Höhe des Bodens entlang des Lineals: tiefster und höchster Punkt, Aufstieg, Abstieg und die Höhen unterwegs.
+cmd-ruler-volume = Volumen
+cmd-ruler-volume-help = Wie viel Erde in der geschlossenen Form des Lineals über oder unter einer Fläche liegt: abzutragen und aufzufüllen.
 cmd-ruler-unit = Einheit des Lineals
 cmd-ruler-unit-help = Wählt die Einheit, in der Messungen gezeigt werden.
 cmd-ruler-edit-points = Punkte bearbeiten
@@ -1242,7 +1266,7 @@ cmd-offline-remove-help = Löscht ein Offline-Gebiet und seine Kacheln von diese
 cmd-ui-add-data = Datenquellen
 cmd-ui-add-data-help = Jede Quelle, die GlobeCraft zeigen kann, mit einem Schalter, und die Schlüssel für die, die einen brauchen; für Fortgeschrittene auch eine eigene Webkarte oder eigene Punkte und Linien.
 cmd-data-add = Datenebene hinzufügen
-cmd-data-add-help = Fügt eine Quelle der Bibliothek, eine Webkarte oder einen GeoJSON-, GPX-, Shapefile- oder CSV-Feed als Ebene hinzu.
+cmd-data-add-help = Fügt eine Quelle der Bibliothek, eine Webkarte oder einen GeoJSON-, GPX-, Shapefile-, GeoPackage- oder CSV-Feed als Ebene hinzu.
 cmd-data-atlas = ArcGIS Living Atlas durchsuchen
 cmd-data-atlas-help = Findet Karten- und Bilddienste in Esris Living Atlas of the World und fügt sie als Ebenen hinzu; ohne Konto.
 cmd-data-services = Offene Dienste durchsuchen
@@ -1784,6 +1808,14 @@ measure-points-label = { $count } Punkte
 measure-area-label = Fläche: { $area }
 measure-profile-title = Höhenprofil
 measure-profile-loading = Höhen des Bodens werden geladen …
+volume-edge = Gegen den Rand
+volume-edge-help = Die Ebene, die am besten durch den Rand der Form geht: was ein Haufen oder eine Grube ausmacht.
+volume-level = Gegen eine Höhe
+volume-level-help = Eine Höhe über dem Meer.
+volume-cut = Abzutragen: { $volume }
+volume-fill = Aufzufüllen: { $volume }
+volume-heights = Tiefster Punkt { $low }, höchster { $high }
+volume-exact = So genau wie das Relief dort: etwa 1 m, wo ein Land aus der Luft vermessen ist, sonst 30 m.
 measure-profile-stats = Tiefster { $min } · höchster { $max } · hinauf { $ascent } · hinab { $descent }
 measure-profile-hover = { $distance } · { $height }
 measure-how-title = So wird gemessen
@@ -1942,13 +1974,14 @@ add-data-attribution-hint = Was die Lizenz der Daten zu zeigen verlangt
 add-data-location-label = Datei oder URL
 add-data-location-hint = Ein Pfad auf diesem Computer oder https://…
 add-data-browse-action = Auswählen …
-add-data-file-filter = GeoJSON, GPX, Shapefile oder CSV
+add-data-file-filter = GeoJSON, GPX, Shapefile, GeoPackage oder CSV
 add-data-format-label = Format
 add-data-format-auto = Nach dem Dateinamen
 add-data-format-geojson = GeoJSON
 add-data-format-gpx = GPX
 add-data-format-csv = CSV mit Koordinaten
 add-data-format-shapefile = Shapefile (.shp oder als ZIP)
+add-data-format-geopackage = GeoPackage (.gpkg)
 add-data-format-unknown = Wähle das Format: Der Dateiname verrät es nicht.
 add-data-refresh-label = Neu laden alle
 add-data-refresh-help = Für laufende Daten: wie oft neu gelesen wird. 0 liest einmal.
@@ -2636,7 +2669,7 @@ kml-left-heading =
        *[other] { $count } Einträge wurden nicht übernommen
     }
 kml-left-help = Sie bleiben in der Datei. Beim Speichern über die Datei gingen sie verloren: nutze „Speichern unter“.
-kml-left-models = 
+kml-came-models = 
     { $count ->
         [1] { $count } 3D-Modell
        *[other] { $count } 3D-Modelle
@@ -2646,7 +2679,12 @@ kml-left-photos =
         [1] { $count } Foto in der Landschaft
        *[other] { $count } Fotos in der Landschaft
     }
-kml-left-screen = 
+kml-came-photos = 
+    { $count ->
+        [1] { $count } Foto in der Landschaft
+       *[other] { $count } Fotos in der Landschaft
+    }
+kml-came-screen = 
     { $count ->
         [1] { $count } Bild auf dem Bildschirm
        *[other] { $count } Bilder auf dem Bildschirm
@@ -2663,3 +2701,35 @@ kml-left-broken =
     }
 kml-left-unnamed = Ohne Namen
 kml-left-more = …und { $count } weitere
+
+addresses-title = Tabelle mit Adressen
+addresses-columns = Die Adresse steht in
+addresses-columns-help = Klicke die Spalten in der Reihenfolge an, in der man eine Adresse schreibt.
+addresses-name = Name:
+addresses-name-address = Die Adresse
+addresses-slow = { $count } Zeilen. Die Suche von OpenStreetMap beantwortet eine Adresse pro Sekunde: etwa { $minutes } min. Antworten werden behalten, keine wird zweimal gefragt.
+addresses-left-out = { $count } weitere Zeilen bleiben weg: höchstens { $most } auf einmal.
+addresses-start = Nachschlagen
+addresses-progress = { $asked } von { $all } gefragt, { $found } gefunden
+addresses-stop = Anhalten und Gefundenes behalten
+addresses-found = { $count } Orte liegen im Ordner „{ $folder }“ unter Orte.
+addresses-error = Die Suche endete vorzeitig: { $error }
+addresses-open = { $count } Zeilen wurden nicht gefragt. Starte erneut: Bekanntes wird nicht noch einmal gefragt.
+addresses-missing = Nicht gefunden ({ $count }):
+
+fly-help = ↑ ↓ Knüppel (↓ zieht die Nase hoch) · ← → Querlage · A D Seitenruder · Bild auf/ab Schub · F V Klappen · Leertaste Pause · R noch einmal · H blendet das aus
+fly-help-runway = Bild auf: voller Schub. Bei etwa dem 1,2-Fachen der Überziehgeschwindigkeit hochziehen (↓). A D lenken am Boden, B bremst.
+fly-crashed = Abgestürzt. R beginnt noch einmal.
+fly-paused = Pause. Leertaste fliegt weiter.
+fly-light = Leichtflugzeug
+fly-jet = Jet
+fly-from-runway = Von einer Startbahn
+fly-from-air = In der Luft
+fly-looks-for-runway = Suche eine Startbahn in der Nähe…
+fly-no-runway = Im Umkreis von 20 km wurde keine Startbahn gefunden. Geh näher an einen Flughafen oder starte in der Luft.
+fly-speed = Tempo
+fly-height = Höhe
+fly-over-ground = { $height } über dem Boden
+fly-throttle = Schub { $percent } %
+fly-flaps = Klappen { $now } von { $most }
+fly-stall = STRÖMUNGSABRISS: Nase runter, mehr Schub
