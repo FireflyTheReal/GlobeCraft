@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -294,18 +295,13 @@ private val ARROW = Color(0xE6FFFFFF)
 fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesScreen(state, host) else {
     var whole by remember { mutableStateOf(IntSize.Zero) }
     val share by animateFloatAsState(if (state.map) 1f else 0f, tween(MAP_MS), label = "map")
-    val map = mapPart(whole, share)
     LaunchedEffect(state.map, whole) {
         if (whole == IntSize.Zero) return@LaunchedEffect
         // Until the photo covers it again the globe keeps its place.
         if (!state.map) delay(MAP_MS + 50L)
         host.placeMap(if (state.map) mapPart(whole, 1f).let { IntSize(it.width.toInt(), it.height.toInt()) } else null)
     }
-    Box(Modifier.fillMaxSize().onSizeChanged { whole = it }) {
-        val room = with(LocalDensity.current) { if (whole.width > whole.height) Modifier.padding(start = map.width.toDp()) else Modifier.padding(top = map.height.toDp()) }
-        PhotoPart(state, host, if (share == 0f) Modifier else room)
-        StreetMap(state, host, whole, share)
-    }
+    Box(Modifier.fillMaxSize().onSizeChanged { whole = it }) { StreetParts(state, host, whole, share) }
     BackHandler {
         when {
             state.more != null -> state.more = null
@@ -316,6 +312,15 @@ fun StreetScreen(state: StreetState, host: StreetHost) = if (state.viewer) EyesS
             else -> host.endStreet()
         }
     }
+}
+
+/** The photo, and the map as far as it is open ([share]). */
+@Composable
+internal fun BoxScope.StreetParts(state: StreetState, host: StreetHost, whole: IntSize, share: Float) {
+    val map = mapPart(whole, share)
+    val room = with(LocalDensity.current) { if (whole.width > whole.height) Modifier.padding(start = map.width.toDp()) else Modifier.padding(top = map.height.toDp()) }
+    PhotoPart(state, host, if (share == 0f) Modifier else room)
+    StreetMap(state, host, whole, share)
 }
 
 /** The photo and what one does with it, in its part of the screen ([room]). */

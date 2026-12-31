@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -53,6 +54,9 @@ import kotlin.math.sin
  */
 
 private val PLAN_SIZE = 132.dp
+
+/** From the corner, before the layout has told where the plan is. */
+private val PLAN_FROM = 16.dp
 /** Metres from its middle to its edge. */
 private const val PLAN_REACH_M = 100f
 private val PLAN_ROUND = 20.dp
@@ -128,9 +132,9 @@ internal fun mapPart(whole: IntSize, share: Float): Rect {
 internal fun BoxScope.StreetMap(state: StreetState, host: StreetHost, whole: IntSize, share: Float) {
     if (share == 0f || whole == IntSize.Zero) return
     val full = mapPart(whole, 1f)
-    val small = state.planAt ?: Rect(0f, 0f, 1f, 1f)
-    val at = lerp(small, full, share)
     val px = LocalDensity.current
+    val small = state.planAt ?: with(px) { Rect(Offset(PLAN_FROM.toPx(), PLAN_FROM.toPx()), Size(PLAN_SIZE.toPx(), PLAN_SIZE.toPx())) }
+    val at = lerp(small, full, share)
     // It gives way to the map once it is nearly there.
     val shows = ((1 - share) / PLAN_GOES_FROM).coerceAtMost(1f)
     state.plan?.takeIf { it.isNotEmpty() && shows > 0 }?.let { plan ->

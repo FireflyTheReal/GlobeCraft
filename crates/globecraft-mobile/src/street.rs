@@ -908,7 +908,11 @@ impl Globe {
 
     /// Goes to the photo nearest to a place picked on the map.
     pub fn go_to_street(&mut self, lat: f64, lon: f64) -> bool {
-        let Some(street) = self.street.as_mut().filter(|street| street.coming.is_none()) else {
+        let Some(street) = self
+            .street
+            .as_mut()
+            .filter(|street| street.coming.is_none())
+        else {
             return false;
         };
         street.trouble = None;

@@ -63,7 +63,10 @@ impl Globe {
         let Some(seen) = self.eyes(head) else {
             return Vec::new();
         };
-        let shown = self.street.as_ref().and_then(|street| street.shown.as_ref());
+        let shown = self
+            .street
+            .as_ref()
+            .and_then(|street| street.shown.as_ref());
         let Some(shown) = shown else {
             return Vec::new();
         };
